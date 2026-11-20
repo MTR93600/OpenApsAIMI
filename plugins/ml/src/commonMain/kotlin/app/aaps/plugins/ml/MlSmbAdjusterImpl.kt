@@ -28,12 +28,14 @@ import kotlinx.datetime.TimeZone
 class MlSmbAdjusterImpl(
     plugin: MlPlugin,
     store: MlSampleStore,
+    historySource: MlHistorySource,
     dateUtil: DateUtil,
     aapsLogger: AAPSLogger,
 ) : MlSmbAdjuster {
 
     private val capture = MlCapture(
         store = store,
+        historySource = historySource,
         scope = CoroutineScope(SupervisorJob() + aapsIoDispatcher),
         isEnabled = { plugin.isEnabled() },
         now = { dateUtil.now() },

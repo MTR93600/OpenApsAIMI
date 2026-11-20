@@ -40,6 +40,11 @@ data class MlSmbRequest(
     /** Tick time, epoch ms, the same as the APSResult of the tick. */
     val timestamp: Long,
     val bgMgdl: Double,
+    /**
+     * Time of the CGM reading behind [bgMgdl], epoch ms. It can be older than [timestamp] (a loop
+     * run may reuse a reading a few minutes old). The +30 min outcome is matched on this time.
+     */
+    val bgTimestamp: Long,
     /** Deltas in mg/dL per 5 minutes. */
     val deltaMgdl5m: Double?,
     val shortAvgDeltaMgdl5m: Double?,

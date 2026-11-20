@@ -5,6 +5,9 @@ import app.aaps.core.interfaces.aps.ml.MlPredCurve
 import app.aaps.core.interfaces.aps.ml.MlSample
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.core.interfaces.aps.ml.MlSmbRequest
+import app.aaps.plugins.aimilearning.history.HistoryWindow
+import app.aaps.plugins.aimilearning.history.TreatmentHistory
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -21,11 +24,12 @@ class MlCaptureTest {
     // 2026-11-21 00:00 UTC, a Saturday.
     private val t0 = 1_795_219_200_000L
 
-    private class FakeStore(var failWith: Exception? = null) : MlSampleStore {
+    private class FakeStore(var failWith: Exception? = null, val blockForever: Boolean = false) : MlSampleStore {
         val written = mutableListOf<MlSample>()
         var calls = 0
         override suspend fun insertSamples(samples: List<MlSample>): Int {
             calls++
+            if (blockForever) awaitCancellation()
             failWith?.let { throw it }
             written += samples
             return samples.size
@@ -34,30 +38,52 @@ class MlCaptureTest {
         override suspend fun countSamples(hostId: String): Int = written.count { it.hostId == hostId }
     }
 
+    private class RecordingHistory : MlHistorySource {
+        val windows = mutableListOf<HistoryWindow>()
+        override suspend fun load(window: HistoryWindow): TreatmentHistory {
+            windows += window
+            return TreatmentHistory()
+        }
+    }
+
     private var clock = t0
 
-    private fun TestScope.capture(store: MlSampleStore, enabled: () -> Boolean = { true }, errors: MutableList<String> = mutableListOf()) =
-        MlCapture(
-            store = store,
-            scope = backgroundScope,
-            isEnabled = enabled,
-            now = { clock },
-            utcOffsetAt = { 0L },
-            timeZone = { TimeZone.UTC },
-            logError = { errors += it },
-        )
+    private fun TestScope.capture(
+        store: MlSampleStore,
+        enabled: () -> Boolean = { true },
+        errors: MutableList<String> = mutableListOf(),
+        history: MlHistorySource = RecordingHistory(),
+    ) = MlCapture(
+        store = store,
+        historySource = history,
+        scope = backgroundScope,
+        isEnabled = enabled,
+        now = { clock },
+        utcOffsetAt = { 0L },
+        timeZone = { TimeZone.UTC },
+        logError = { errors += it },
+    )
 
-    private fun request(timestamp: Long, bg: Double, host: String = "OPENAPS_SMB", baseline: Double = 0.4) = MlSmbRequest(
-        hostId = host, hostBaselineVersion = 1, timestamp = timestamp, bgMgdl = bg,
+    private fun request(
+        timestamp: Long,
+        bg: Double,
+        host: String = "OPENAPS_SMB",
+        baseline: Double = 0.4,
+        bgTimestamp: Long = timestamp,
+    ) = MlSmbRequest(
+        hostId = host, hostBaselineVersion = 1, timestamp = timestamp, bgMgdl = bg, bgTimestamp = bgTimestamp,
         deltaMgdl5m = 2.0, shortAvgDeltaMgdl5m = 1.5, longAvgDeltaMgdl5m = Double.NaN, iobU = 1.2, cobG = 0.0,
         targetBgMgdl = 100.0, sensUsedMgdlPerU = 45.0, sensitivityRatio = 1.0, profileIsfMgdlPerU = 50.0,
         profileIcGPerU = 10.0, profileBasalUPerH = 0.8, insulinEndHours = 5.0, baselineSmbU = baseline,
         eventualBgMgdl = 160.0, predBg30Mgdl = 130.0, predCurve = MlPredCurve.IOB, maxIobU = 6.0, smbIntervalMin = 3,
     )
 
-    /** One tick every 5 minutes from [t0], BG 100, 101, 102, ... */
-    private fun TestScope.runTicks(capture: MlCapture, count: Int, host: String = "OPENAPS_SMB") {
-        repeat(count) { i ->
+    /**
+     * Ticks number [from] to [until] (excluded), one every 5 minutes from [t0], BG 100 + i.
+     * Tick i closes the outcome window of tick i - 10, so after tick n the ticks 0 to n - 10 are resolved.
+     */
+    private fun TestScope.runTicks(capture: MlCapture, from: Int = 0, until: Int, host: String = "OPENAPS_SMB") {
+        for (i in from until until) {
             clock = t0 + i * 5 * minute
             capture.record(request(clock, 100.0 + i, host))
             capture.recordFinal(host, clock, if (i == 0) 0.3 else 0.0)
@@ -66,27 +92,111 @@ class MlCaptureTest {
     }
 
     @Test
-    fun a_tick_is_written_once_its_outcome_window_is_closed() = runTest {
+    fun a_tick_waits_for_its_outcome_window() = runTest {
         val store = FakeStore()
         val capture = capture(store)
 
-        runTicks(capture, count = 10) // last tick at +45 min: the first tick is not closed yet
-        assertTrue(store.written.isEmpty())
+        runTicks(capture, until = 10) // last tick at +45 min: the first tick is not closed yet
+        assertEquals(10, capture.pendingCount("OPENAPS_SMB"))
+        assertEquals(0, capture.samplesInMemory())
 
-        runTicks(capture, count = 11) // +50 min closes the first tick
-        val sample = store.written.single()
-        assertEquals(t0, sample.timestamp)
-        assertEquals(106.0, sample.outcomeBg30Mgdl) // reading at +30 min
-        assertEquals(t0 + 30 * minute, sample.outcomeTimestampMs)
-        assertEquals(0.3, sample.deliveredSmbU)
+        runTicks(capture, from = 10, until = 11) // +50 min closes the first tick, it is held
+        assertEquals(1, capture.samplesInMemory())
+        assertEquals(0, store.calls)
+    }
+
+    @Test
+    fun resolved_samples_are_written_as_one_batch_of_twelve() = runTest {
+        val store = FakeStore()
+        val history = RecordingHistory()
+        val capture = capture(store, history = history)
+
+        runTicks(capture, until = 21) // ticks 0 to 10 are resolved: 11 held
+        assertEquals(11, capture.samplesInMemory())
+        assertEquals(0, store.calls)
+
+        runTicks(capture, from = 21, until = 22) // the 12th resolved sample sends the batch
+        assertEquals(1, store.calls)
+        assertEquals((0 until 12).map { t0 + it * 5 * minute }, store.written.map { it.timestamp })
+        assertEquals(0, capture.samplesInMemory())
+
+        val first = store.written.first()
+        assertEquals(106.0, first.outcomeBg30Mgdl) // reading at +30 min
+        assertEquals(t0 + 30 * minute, first.outcomeTimestampMs)
+        assertEquals(0.3, first.deliveredSmbU)
+
+        // The history is read once for the whole batch, over the window of all its ticks.
+        assertEquals(listOf(HistoryWindow.forTicks(t0, t0 + 55 * minute)), history.windows)
+    }
+
+    @Test
+    fun the_oldest_sample_waiting_sixty_minutes_sends_a_small_batch() = runTest {
+        val store = FakeStore()
+        val capture = capture(store)
+
+        clock = t0
+        capture.record(request(clock, 100.0))
+        clock = t0 + 50 * minute // closes the tick at t0: it is held from now
+        capture.record(request(clock, 110.0))
+        runCurrent()
+        assertEquals(1, capture.samplesInMemory())
+
+        clock = t0 + 109 * minute // held 59 min: still waits (the tick at +50 min is resolved too)
+        capture.record(request(clock, 120.0))
+        runCurrent()
+        assertEquals(0, store.calls)
+        assertEquals(2, capture.samplesInMemory())
+
+        clock = t0 + 110 * minute // held 60 min: the batch goes
+        capture.record(request(clock, 121.0))
+        runCurrent()
+        assertEquals(1, store.calls)
+        assertEquals(listOf(t0, t0 + 50 * minute), store.written.map { it.timestamp })
+    }
+
+    @Test
+    fun the_outcome_uses_the_time_of_the_reading_not_of_the_run() = runTest {
+        val store = FakeStore()
+        val capture = capture(store)
+
+        clock = t0
+        capture.record(request(clock, 100.0))
+        clock = t0 + 20 * minute
+        capture.record(request(clock, 140.0))
+        // A run at +27 min reuses the reading of +20 min. If it were offered at +27 min, it would
+        // be closer to +30 min and win, with the wrong time.
+        clock = t0 + 27 * minute
+        capture.record(request(clock, 140.0, bgTimestamp = t0 + 20 * minute))
+        clock = t0 + 50 * minute // outside the outcome window of t0, closes it
+        capture.record(request(clock, 160.0))
+        clock = t0 + 110 * minute // the oldest held sample waited 60 min: the batch goes
+        capture.record(request(clock, 170.0))
+        runCurrent()
+
+        val sample = store.written.first { it.timestamp == t0 }
+        assertEquals(140.0, sample.outcomeBg30Mgdl)
+        assertEquals(t0 + 20 * minute, sample.outcomeTimestampMs)
+    }
+
+    @Test
+    fun at_most_256_samples_wait_in_memory_and_the_oldest_are_dropped() = runTest {
+        // The writer never finishes its first batch: every later batch stays in memory.
+        val store = FakeStore(blockForever = true)
+        val capture = capture(store)
+
+        runTicks(capture, until = 300) // ticks 0 to 289 are resolved: 290 samples
+        assertEquals(1, store.calls) // the first 12 are taken by the writer, not counted in memory
+        assertEquals(MlCapture.MAX_SAMPLES_IN_MEMORY, capture.samplesInMemory())
+        assertEquals(290L - 12L - MlCapture.MAX_SAMPLES_IN_MEMORY, capture.droppedFromQueue)
     }
 
     @Test
     fun the_sample_carries_the_request_and_the_pre_cap_label() = runTest {
         val store = FakeStore()
-        runTicks(capture(store), count = 11)
+        runTicks(capture(store), until = 22)
 
-        val s = store.written.single()
+        val s = store.written.first()
+        assertEquals(t0, s.timestamp)
         assertEquals("OPENAPS_SMB", s.hostId)
         assertEquals(MlSample.Provenance.NATIVE, s.provenance)
         assertEquals(MlSample.Phase.BASELINE, s.phase)
@@ -101,36 +211,44 @@ class MlCaptureTest {
         assertNull(s.longAvgDeltaMgdl5m) // NaN is stored as unknown, never as a number
         assertEquals(0, s.hourOfDay)
         assertEquals(1, s.isWeekend)
+        // Empty history: no profile, so no TDD and filter F5; unknown long delta, so filter F1.
         assertEquals(0, s.inResidualCorpus)
+        assertNull(s.tdd7dPerHour)
     }
 
     @Test
     fun nothing_is_recorded_when_the_plugin_is_off() = runTest {
         val store = FakeStore()
-        runTicks(capture(store, enabled = { false }), count = 20)
+        val capture = capture(store, enabled = { false })
+        runTicks(capture, until = 40)
         assertEquals(0, store.calls)
+        assertEquals(0, capture.pendingCount("OPENAPS_SMB"))
     }
 
     @Test
     fun an_unknown_host_is_not_recorded() = runTest {
         val store = FakeStore()
-        runTicks(capture(store), count = 20, host = "OPENAPS_AUTOISF")
+        val capture = capture(store)
+        runTicks(capture, until = 40, host = "OPENAPS_AUTOISF")
         assertEquals(0, store.calls)
+        assertEquals(0, capture.pendingCount("OPENAPS_AUTOISF"))
     }
 
     @Test
     fun hosts_are_kept_apart() = runTest {
         val store = FakeStore()
         val capture = capture(store)
-        repeat(11) { i ->
+        // From tick 10 on, each tick resolves one sample per host: 12 after tick 15.
+        repeat(16) { i ->
             clock = t0 + i * 5 * minute
             capture.record(request(clock, 100.0 + i, host = "AIMI"))
             capture.record(request(clock, 200.0 + i, host = "OPENAPS_SMB"))
         }
         runCurrent()
 
-        assertEquals(106.0, store.written.single { it.hostId == "AIMI" }.outcomeBg30Mgdl)
-        assertEquals(206.0, store.written.single { it.hostId == "OPENAPS_SMB" }.outcomeBg30Mgdl)
+        assertEquals(12, store.written.size)
+        assertEquals(106.0, store.written.single { it.hostId == "AIMI" && it.timestamp == t0 }.outcomeBg30Mgdl)
+        assertEquals(206.0, store.written.single { it.hostId == "OPENAPS_SMB" && it.timestamp == t0 }.outcomeBg30Mgdl)
     }
 
     @Test
@@ -139,8 +257,8 @@ class MlCaptureTest {
         val errors = mutableListOf<String>()
         val capture = capture(store, errors = errors)
 
-        // Each tick from +50 min on closes one earlier tick: three closes, three failed writes.
-        runTicks(capture, count = 13)
+        // Batches go at ticks 21, 33 and 45: three batches, three failed writes.
+        runTicks(capture, until = 46)
         assertEquals(3, store.calls)
         assertEquals(3L, capture.writeFailures)
         assertTrue(errors.all { it.startsWith("AIMI_ML sample insert failed") })

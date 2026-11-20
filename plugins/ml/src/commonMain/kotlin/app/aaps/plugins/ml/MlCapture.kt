@@ -7,10 +7,11 @@ import app.aaps.core.interfaces.aps.ml.MlSmbRequest
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.plugins.aimilearning.cap.AdjustmentCap
+import app.aaps.plugins.aimilearning.enrich.NativeSampleEnricher
+import app.aaps.plugins.aimilearning.history.HistoryWindow
 import app.aaps.plugins.aimilearning.sample.PendingSampleBuffer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DayOfWeek
@@ -23,12 +24,27 @@ import kotlin.time.Instant
  *
  * On the tick ([record], [recordFinal]) only memory work happens, under one lock: no I/O, no
  * waiting, no exception that can reach the host. A tick is kept until the BG at +30 min is known
- * (at most 45 min), then sent to a bounded queue. One coroutine on [scope] empties the queue into
- * [store]. A failed write loses the batch (a hole in the corpus, never a dose risk) and is
- * counted; three failures in a row suspend the capture for six hours.
+ * (at most 45 min). The resolved samples then stay in memory and are sent to the writer as one
+ * batch only when there are [FLUSH_COUNT] of them or the oldest one has waited [FLUSH_AFTER_MS].
+ * This is decided on the [record] path, from [now]: no timer. One coroutine on [scope] writes the
+ * batches: for each batch it reads the history once from [historySource], over the window of the
+ * whole batch, adds the fields the host does not send (TDD, last carb age, context, filters, corpus
+ * flag, see [NativeSampleEnricher]) and writes the batch into [store]. Without batching, every loop
+ * run read 7 days of history and computed the TDD again.
+ *
+ * At most [MAX_SAMPLES_IN_MEMORY] resolved samples wait in memory (held and queued together); when
+ * there are more, the oldest is dropped and counted in [droppedFromQueue].
+ *
+ * Known limit: everything in memory is lost when the process dies. Because of the batching this is
+ * up to about 60 minutes of resolved samples more than before (plus the ticks still waiting for
+ * their outcome). It is a hole in the corpus, never a dose risk.
+ *
+ * A failed read or write loses the batch and is counted; three failures in a row suspend the
+ * capture for six hours.
  */
 class MlCapture(
     private val store: MlSampleStore,
+    private val historySource: MlHistorySource,
     private val scope: CoroutineScope,
     private val isEnabled: () -> Boolean,
     private val now: () -> Long,
@@ -39,7 +55,18 @@ class MlCapture(
 
     private val lock = AapsLock()
     private val buffers = mutableMapOf<String, PendingSampleBuffer<MlSmbRequest>>()
-    private val queue = Channel<MlSample>(QUEUE_CAPACITY, BufferOverflow.DROP_OLDEST) { droppedFromQueue++ }
+
+    /** Resolved samples not yet sent to the writer, oldest first. */
+    private val held = ArrayDeque<MlSample>()
+
+    /** When the oldest sample of [held] came in (from [now]). */
+    private var heldSinceMs = 0L
+
+    /** Batches sent to the writer and not yet taken by it, oldest first. */
+    private val queued = ArrayDeque<ArrayDeque<MlSample>>()
+
+    /** Wakes the writer. Conflated: the writer empties [queued] each time it wakes. */
+    private val wakeUp = Channel<Unit>(Channel.CONFLATED)
 
     private var consecutiveWriteFailures = 0
     private var suspendedUntilMs = 0L
@@ -48,7 +75,7 @@ class MlCapture(
     var writeFailures: Long = 0
         private set
 
-    /** Samples lost because the write queue was full. */
+    /** Samples lost because too many were waiting in memory. */
     var droppedFromQueue: Long = 0
         private set
 
@@ -59,17 +86,24 @@ class MlCapture(
     /** Ticks waiting for their outcome, for [hostId]. */
     fun pendingCount(hostId: String): Int = lock.withLock { buffers[hostId]?.size ?: 0 }
 
+    /** Resolved samples in memory that the writer has not taken yet (held and queued). */
+    fun samplesInMemory(): Int = lock.withLock { samplesInMemoryLocked() }
+
     fun record(request: MlSmbRequest) {
         runCatching {
             if (!acceptsCapture(request.hostId)) return
+            val nowMs = now()
             val ready = lock.withLock {
                 val buffer = buffers.getOrPut(request.hostId) { PendingSampleBuffer() }
-                buffer.offerReading(request.timestamp, request.bgMgdl)
+                // The outcome is matched on the time of the reading, not on the time of the run:
+                // a run can reuse a reading a few minutes old.
+                buffer.offerReading(request.bgTimestamp, request.bgMgdl)
                 buffer.add(request.timestamp, request)
                 buffer.drainResolved(request.timestamp)
             }
-            val writtenAt = now()
-            ready.forEach { queue.trySend(it.toSample(writtenAt)) }
+            val samples = ready.map { it.toSample(nowMs) }
+            val flushed = lock.withLock { holdAndMaybeFlush(samples, nowMs) }
+            if (flushed) wakeUp.trySend(Unit)
         }.onFailure { logError("AIMI_ML capture failed: ${it.message}") }
     }
 
@@ -83,27 +117,66 @@ class MlCapture(
     private fun acceptsCapture(hostId: String): Boolean =
         hostId in ACCEPTED_HOSTS && isEnabled() && now() >= lock.withLock { suspendedUntilMs }
 
+    /** Under [lock]. Adds [samples] to [held], keeps the memory bound, and moves [held] to [queued] when it is time. */
+    private fun holdAndMaybeFlush(samples: List<MlSample>, nowMs: Long): Boolean {
+        if (samples.isNotEmpty() && held.isEmpty()) heldSinceMs = nowMs
+        held.addAll(samples)
+        while (samplesInMemoryLocked() > MAX_SAMPLES_IN_MEMORY) dropOldestLocked()
+        if (held.isEmpty()) return false
+        if (held.size < FLUSH_COUNT && nowMs - heldSinceMs < FLUSH_AFTER_MS) return false
+        queued.addLast(ArrayDeque(held))
+        held.clear()
+        return true
+    }
+
+    private fun samplesInMemoryLocked(): Int = held.size + queued.sumOf { it.size }
+
+    /** Under [lock]. The oldest samples are in the oldest queued batch, then in [held]. */
+    private fun dropOldestLocked() {
+        val first = queued.firstOrNull()
+        if (first != null) {
+            first.removeFirst()
+            if (first.isEmpty()) queued.removeFirst()
+        } else {
+            held.removeFirst()
+        }
+        droppedFromQueue++
+    }
+
     private suspend fun writeLoop() {
-        for (first in queue) {
-            val batch = mutableListOf(first)
-            while (batch.size < BATCH_SIZE) batch += queue.tryReceive().getOrNull() ?: break
-            try {
-                store.insertSamples(batch)
-                lock.withLock { consecutiveWriteFailures = 0 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                lock.withLock {
-                    writeFailures++
-                    consecutiveWriteFailures++
-                    if (consecutiveWriteFailures >= MAX_CONSECUTIVE_FAILURES) {
-                        suspendedUntilMs = now() + SUSPEND_MS
-                        consecutiveWriteFailures = 0
-                    }
-                }
-                logError("AIMI_ML sample insert failed: n=${batch.size} firstTs=${batch.first().timestamp} cause=${e.message}")
+        while (true) {
+            wakeUp.receive()
+            while (true) {
+                val batch = lock.withLock { queued.removeFirstOrNull() } ?: break
+                writeBatch(batch)
             }
         }
+    }
+
+    private suspend fun writeBatch(batch: List<MlSample>) {
+        try {
+            store.insertSamples(enrich(batch))
+            lock.withLock { consecutiveWriteFailures = 0 }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            lock.withLock {
+                writeFailures++
+                consecutiveWriteFailures++
+                if (consecutiveWriteFailures >= MAX_CONSECUTIVE_FAILURES) {
+                    suspendedUntilMs = now() + SUSPEND_MS
+                    consecutiveWriteFailures = 0
+                }
+            }
+            logError("AIMI_ML sample insert failed: n=${batch.size} firstTs=${batch.first().timestamp} cause=${e.message}")
+        }
+    }
+
+    /** Off the tick: one history read for the whole batch, then the pure rules for each sample. */
+    private suspend fun enrich(batch: List<MlSample>): List<MlSample> {
+        val history = historySource.load(HistoryWindow.forTicks(batch.minOf { it.timestamp }, batch.maxOf { it.timestamp }))
+        val zone = timeZone()
+        return batch.map { it.enrichedWith(NativeSampleEnricher.enrich(it.toFacts(), history, zone)) }
     }
 
     private fun PendingSampleBuffer.Resolved<MlSmbRequest>.toSample(writtenAt: Long): MlSample {
@@ -149,8 +222,8 @@ class MlCapture(
             deliveredSmbU = finalSmbU.finiteOrNull(),
             outcomeBg30Mgdl = outcomeBgMgdl,
             outcomeTimestampMs = outcomeTimestampMs,
-            // TDD (F10-F13), last carb age (F16), context and filters come in the next step:
-            // until then no sample enters the training corpus (inResidualCorpus stays 0).
+            // TDD (F10-F13), last carb age (F16), context, flags and the corpus flag are added
+            // by the writer (enrich), off the tick.
         )
     }
 
@@ -161,8 +234,14 @@ class MlCapture(
         /** Hosts accepted in V1 (spec 6, section 2.3). */
         val ACCEPTED_HOSTS = setOf("AIMI", "OPENAPS_SMB")
 
-        const val QUEUE_CAPACITY = 256
-        const val BATCH_SIZE = 64
+        /** Resolved samples kept in memory at most, held and queued together. */
+        const val MAX_SAMPLES_IN_MEMORY = 256
+
+        /** A batch is sent to the writer when this many samples are held ... */
+        const val FLUSH_COUNT = 12
+
+        /** ... or when the oldest held sample has waited this long. */
+        const val FLUSH_AFTER_MS = 60 * 60_000L
         const val MAX_CONSECUTIVE_FAILURES = 3
         const val SUSPEND_MS = 6 * 60 * 60 * 1000L
     }

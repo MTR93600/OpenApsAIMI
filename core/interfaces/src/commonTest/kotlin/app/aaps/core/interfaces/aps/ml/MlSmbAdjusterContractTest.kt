@@ -23,7 +23,7 @@ class MlSmbAdjusterContractTest {
             override fun reportFinal(hostId: String, timestamp: Long, finalSmbU: Double?) = Unit
         }
         val request = MlSmbRequest(
-            hostId = "OPENAPS_SMB", hostBaselineVersion = 1, timestamp = 0L, bgMgdl = 120.0,
+            hostId = "OPENAPS_SMB", hostBaselineVersion = 1, timestamp = 0L, bgMgdl = 120.0, bgTimestamp = 0L,
             deltaMgdl5m = null, shortAvgDeltaMgdl5m = null, longAvgDeltaMgdl5m = null, iobU = null,
             cobG = null, targetBgMgdl = null, sensUsedMgdlPerU = null, sensitivityRatio = null,
             profileIsfMgdlPerU = null, profileIcGPerU = null, profileBasalUPerH = null,

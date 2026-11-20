@@ -1,8 +1,9 @@
 // Plugin ML AIMI - MTRDIAB
 //
-// The pure part of the ML plugin: feature schema, sample buffer, and later the cap and registry
-// rules. No platform, no database, no coroutines (aimi-domain-import-check below). The AAPS side
-// of the plugin lives in :plugins:ml, which depends on this module.
+// The pure part of the ML plugin: feature schema, sample buffer, cap, and the sample rules (TDD,
+// context, filters, corpus). Later the registry rules. No platform, no database, no coroutines
+// (aimi-domain-import-check below). The AAPS side of the plugin lives in :plugins:ml, which
+// depends on this module.
 // Android target: needed because :plugins:ml uses this module from commonMain.
 plugins {
     id("kmp-android-library")
@@ -27,6 +28,12 @@ kotlin {
     }
 
     sourceSets {
+        commonMain {
+            dependencies {
+                // Local calendar day and local hour for the TDD rules (pure library, no platform).
+                implementation(libs.kotlinx.datetime)
+            }
+        }
         getByName("commonTest") {
             dependencies {
                 implementation(kotlin("test"))

@@ -125,6 +125,7 @@ par ses tests.
 | Champ | Ce que l'hôte doit y mettre | Absent |
 |---|---|---|
 | `timestamp` | Horodatage du tick (epoch ms), le même que celui de l'`APSResult` du tick | interdit |
+| `bgTimestamp` | Horodatage de la lecture CGM derrière `bgMgdl` (peut être plus ancien que le tick). Le résultat à +30 min est apparié sur cette heure, pas sur l'heure du tick (revue du 20 nov. 2026) | interdit (à défaut : `timestamp`) |
 | `bgMgdl` | Glycémie utilisée par le tick | interdit |
 | `deltaMgdl5m`, `shortAvgDeltaMgdl5m`, `longAvgDeltaMgdl5m` | Deltas utilisés par le tick, en mg/dL par 5 min | `null` |
 | `iobU`, `cobG` | IOB totale et COB utilisées par le tick | `null` (jamais 0 pour « inconnu ») |
@@ -152,11 +153,17 @@ Toute valeur non finie (NaN, ±∞) doit être envoyée comme `null`.
 ### 3.4 Moment et usage du résultat
 
 - **A6.** Un seul appel `adjust` par tick, **avant** les caps de l'hôte. Aucun deuxième appel.
-- **A7.** L'hôte vérifie `|adjustmentU| ≤ capU` et `capU ≤ 0,15 U` (plafond SPEC 4, ou 0,50 U en
-  extension montée agressive). Sinon il ignore le résultat et journalise. Le plugin vérifie
-  lui aussi, avant de répondre.
+- **A7.** L'hôte est une **seconde barrière indépendante** (revue du 20 nov. 2026). Il n'accepte
+  la réponse que si : toutes les valeurs sont finies ; `0 ≤ capU ≤ 0,15 U` ;
+  `|adjustmentU| ≤ capU` ; et `|adjustmentU| ≤ 0,5 × baselineSmbU` (plafond relatif de 50 % de
+  la SPEC 4, vérifié par l'hôte lui-même). Sinon il ignore le résultat et journalise. L'extension
+  « montée agressive » à 0,50 U n'est **pas** acceptée par un hôte tant qu'il ne voit pas lui-même
+  le contexte de montée : elle demandera une révision de cette règle. Le plugin vérifie lui aussi,
+  avant de répondre.
 - **A8.** L'hôte calcule `refined = baselineSmbU + adjustmentU`, puis applique **tous** ses caps
-  et gardes, sans changement. Le résultat ne contourne aucun cap.
+  et gardes, sans changement. Le résultat ne contourne aucun cap. En particulier, un cap que
+  l'hôte applique **avant** la baseline (OpenAPS SMB : `insulinReq` ramené à `max_iob − iob`) doit
+  être réappliqué au résultat : `refined ≤ max(0, max_iob − iob)` (revue du 20 nov. 2026).
 - **A9.** Aucun mélange pondéré, aucun boost après les caps au nom du ML.
 - **A10.** En fin de tick, l'hôte appelle `reportFinal` avec la dose SMB finale (`0.0` si aucune
   SMB, `null` si inconnue).
@@ -416,12 +423,28 @@ première apparition.
 
 ## 8. Hypothèses à vérifier
 
-- **H6-1** — AIMI : quelle courbe de `rT.predBGs` correspond à `work.eventualBG` ? À trancher
-  avant le branchement AIMI.
-- **H6-2** — Historique : `resultJson.predBGs` est-il conservé dans `apsResults` pour SMB sur
-  90 jours ? (taux de présence mesuré au premier import).
-- **H6-3** — L'indice 6 vaut +30 min seulement si la série est à pas de 5 min ; à vérifier pour
-  les deux hôtes avec un CGM à 1 min.
+- **H6-1 — RÉPONDU (recherche du 20 nov. 2026).** Aucune courbe publiée dans `rT.predBGs` ne donne
+  l'`eventualBG` d'AIMI. En fin de tick, `work.eventualBG` vient de l'un de trois endroits :
+  (a) la fin de la courbe hybride PKPD (`work.lastAdvancedPredictionCurves.hybrid`), **jamais
+  publiée ni stockée** ; (b) la fin du scénario retenu (`lastScenarioProjection.scenarioBest`),
+  republié dans `predBGs.UAM` après remappage ; (c) une valeur de réconciliation ou de plancher qui
+  n'est sur aucune courbe. Règle pour l'hôte AIMI, lue en direct après le dernier
+  `publishDoseTerminal` du tick : (c) ⇒ `predBg30 = null` ; scénario gagnant (terminal d'autorité
+  = terminal du scénario à 0,5 mg/dL près et > PKPD) ⇒ `scenarioBest.pointsMgdl[6]` ; sinon hybride,
+  seulement si sa fin vaut l'`eventualBG` PKPD à 0,5 mg/dL près ⇒ `hybrid[6]` ; sinon `null`.
+  `predCurve = HOST_DEFINED` pour toutes les lignes AIMI. Conséquence : l'historique AIMI ne permet
+  pas de reconstruire `predBg30` pour les ticks du cas (a) ; le bootstrap AIMI n'aura de label que
+  sur une partie des lignes. Le taux de lignes sans label est à mesurer au premier import.
+- **H6-2 — RÉPONDU.** `predBGs` et `eventualBG` sont stockés tels quels dans `resultJson` pour SMB et
+  AIMI. SMB garde au moins 13 points (IOB, COB, UAM) et 7 points (ZT) ; COB et UAM n'existent que
+  quand ils participent. AIMI stocke 49 points, sans dire si le remappage a eu lieu. Après un VACUUM
+  manquant de mémoire, `trimForVacuum` ne garde que 2 jours.
+- **H6-3 — RÉPONDU.** Pour les deux hôtes, l'indice k vaut +5k min quel que soit le CGM (série à pas
+  de 5 min ancrée sur l'heure du tick). Exceptions AIMI : séries de repli à 1 ou 3 points (⇒ null)
+  et chemin T3C qui retire les NaN (décale les indices).
+- **Précision SMB** : le « terme IOB » d'`eventualBG` (`naive_eventualBG + deviation`) n'est pas
+  exactement la fin de `IOBpredBGs` : `predCurve = IOB` est une approximation de la courbe
+  d'origine.
 
 ## 9. Décisions restantes pour l'auteur
 
