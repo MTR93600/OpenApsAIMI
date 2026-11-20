@@ -14,7 +14,7 @@ interface MlSampleStore {
     /**
      * Counters for the status screen of the plugin (spec 6 section 5 bis.2), over the samples of
      * [hostId] with provenance [MlSample.Provenance.NATIVE] only: the rows recorded live by this
-     * phone. Imported rows (bootstrap, not built yet) are not counted here.
+     * phone. Imported rows (bootstrap, `MlBootstrapRunner`) are not counted here.
      * [MlHostSampleStats.recent] counts the same things over the samples taken at or after [recentSinceMs].
      */
     suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats

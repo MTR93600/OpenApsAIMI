@@ -4,6 +4,8 @@ import androidx.room.Transactor.SQLiteTransactionType
 import androidx.room.useWriterConnection
 import app.aaps.database.daos.AimiMlContextCounts
 import app.aaps.database.daos.AimiMlSampleCounts
+import app.aaps.database.daos.ApsResultRaw
+import app.aaps.database.daos.ApsResultSpanRow
 import app.aaps.database.daos.ApsResultVariableSens
 import app.aaps.database.entities.APSResult
 import app.aaps.database.entities.AimiMlSample
@@ -1019,6 +1021,12 @@ class AppRepository internal constructor(
 
     suspend fun getApsResultVariableSens(start: Long, end: Long): List<ApsResultVariableSens> =
         database.apsResultDao.getVariableSens(start, end)
+
+    suspend fun getRawApsResults(start: Long, end: Long): List<ApsResultRaw> =
+        database.apsResultDao.getRawApsResults(start, end)
+
+    suspend fun getApsResultSpans(): List<ApsResultSpanRow> =
+        database.apsResultDao.getApsResultSpans()
 
     // AIMI ML plugin samples. Not in cleanupDatabase / trimForVacuum on purpose: the plugin purges them.
 

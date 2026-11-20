@@ -42,8 +42,16 @@ data class TempBasalEntry(
 /** One basal block of a profile: [durationMs] long, from local midnight, in order. */
 data class BasalBlock(val durationMs: Long, val rateUPerH: Double)
 
-/** An effective profile switch. [durationMs] 0 means permanent. */
-data class ProfileEntry(val timestamp: Long, val durationMs: Long, val basalBlocks: List<BasalBlock>) {
+/**
+ * An effective profile switch. [durationMs] 0 means permanent.
+ * [insulinEndHours] is the end of insulin action of this profile, in hours, or null when unknown.
+ */
+data class ProfileEntry(
+    val timestamp: Long,
+    val durationMs: Long,
+    val basalBlocks: List<BasalBlock>,
+    val insulinEndHours: Double? = null,
+) {
 
     fun isActiveAt(t: Long): Boolean = t >= timestamp && (durationMs <= 0L || t < timestamp + durationMs)
 

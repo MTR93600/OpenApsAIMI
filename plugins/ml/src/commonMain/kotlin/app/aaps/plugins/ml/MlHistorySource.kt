@@ -101,11 +101,15 @@ internal fun TB.toEntry() = TempBasalEntry(
 
 internal fun TB.Type.isPumpSuspend(): Boolean = this == TB.Type.PUMP_SUSPEND || this == TB.Type.EMULATED_PUMP_SUSPEND
 
-/** Effective profile switches already hold the final blocks (percentage and time shift applied). */
+/**
+ * Effective profile switches already hold the final blocks (percentage and time shift applied).
+ * The end of insulin action is read the same way as the hosts read it (spec 6 section 6.3).
+ */
 internal fun EPS.toEntry() = ProfileEntry(
     timestamp = timestamp,
     durationMs = originalDuration,
     basalBlocks = basalBlocks.map { BasalBlock(durationMs = it.duration, rateUPerH = it.amount) },
+    insulinEndHours = iCfg.takeIf { it.isUsable }?.let { it.insulinEndTime / 3_600_000.0 },
 )
 
 internal fun CA.toEntry() = CarbsEntry(timestamp = timestamp, amountG = amount)

@@ -1800,6 +1800,45 @@ interface PersistenceLayer {
     suspend fun getApsResults(start: Long, end: Long): List<APSResult>
 
     /**
+     * Every stored APSResult in [start, end), oldest first (same time: smallest id first), with its JSON
+     * exactly as stored. Nothing is decoded, so a row with JSON the current classes cannot read is still
+     * returned. Only valid rows that are not an old version of another row. Used by the AIMI ML plugin to
+     * rebuild samples from the history (bootstrap). [getApsResults] cannot be used for that: it decodes
+     * every row and one unreadable row fails the whole read.
+     *
+     * @param start from (included)
+     * @param end to (excluded)
+     */
+    suspend fun getApsResultRecords(start: Long, end: Long): List<ApsResultRecord>
+
+    /** One stored APSResult with its JSON as stored. See [getApsResultRecords]. */
+    data class ApsResultRecord(
+        val id: Long,
+        val timestamp: Long,
+        val utcOffset: Long,
+        val algorithm: APSResult.Algorithm,
+        val glucoseStatusJson: String?,
+        val iobDataJson: String?,
+        val profileJson: String?,
+        val mealDataJson: String?,
+        val autosensDataJson: String?,
+        val resultJson: String
+    )
+
+    /**
+     * For each algorithm that has stored APSResults: the time of the first and the last one, and how many
+     * there are. Same rows as [getApsResultRecords]. Cheap: nothing is decoded.
+     */
+    suspend fun getApsResultSpans(): List<ApsResultSpan>
+
+    data class ApsResultSpan(
+        val algorithm: APSResult.Algorithm,
+        val firstMs: Long,
+        val lastMs: Long,
+        val count: Int
+    )
+
+    /**
      * Get the variable sensitivity of every APSResult in an interval, oldest first
      *
      * Reads only the time and the value, not the whole result, so it is cheap enough to run on every
