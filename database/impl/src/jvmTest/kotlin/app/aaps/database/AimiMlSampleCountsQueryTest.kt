@@ -1,0 +1,168 @@
+// Plugin ML AIMI - MTRDIAB
+package app.aaps.database
+
+import app.aaps.database.daos.AimiMlContextCounts
+import app.aaps.database.daos.AimiMlSampleCounts
+import app.aaps.database.di.JvmAppDatabaseBuilder
+import app.aaps.database.entities.AimiMlSample
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.test.runTest
+import kotlin.io.path.createTempDirectory
+import kotlin.test.AfterTest
+import kotlin.test.Test
+
+/** The counters of the status screen of the ML plugin, run on the real SQLite. */
+class AimiMlSampleCountsQueryTest {
+
+    private val directory = createTempDirectory("aaps-aimi-ml-counts-test")
+
+    @AfterTest
+    fun tearDown() {
+        directory.toFile().deleteRecursively()
+    }
+
+    @Test
+    fun `an empty table gives zero counts and no times`() = runTest {
+        val database = JvmAppDatabaseBuilder().provideAppDatabase("$directory/aaps.db")
+        try {
+            assertThat(database.aimiMlSampleDao.countsForAlgorithm(HOST, 0L)).isEqualTo(AimiMlSampleCounts(0, 0, 0, 0, 0, null, null))
+            assertThat(database.aimiMlSampleDao.contextCountsForAlgorithm(HOST)).isEmpty()
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun `counters follow the corpus flag the delivered SMB and the context`() = runTest {
+        val database = JvmAppDatabaseBuilder().provideAppDatabase("$directory/aaps.db")
+        try {
+            val dao = database.aimiMlSampleDao
+            dao.insertAll(
+                listOf(
+                    // Day 0: usable, dosed, during a declared meal.
+                    sample(T0 + 1 * MIN, usable = true, delivered = 0.3, context = AimiMlSample.ContextCode.MEAL_ANNOUNCED),
+                    // Day 0: usable, dosed, outside a meal.
+                    sample(T0 + 6 * MIN, usable = true, delivered = 0.2, context = AimiMlSample.ContextCode.HYPER_CORRECTION),
+                    // Day 1: usable, dosed, but no context: never counted as outside a meal.
+                    sample(T0 + DAY + 1 * MIN, usable = true, delivered = 0.1, context = null),
+                    // Day 1: usable, no dose.
+                    sample(T0 + DAY + 6 * MIN, usable = true, delivered = 0.0, context = AimiMlSample.ContextCode.NIGHT),
+                    // Day 2: not usable, dosed: does not count as dosed.
+                    sample(T0 + 2 * DAY + 1 * MIN, usable = false, delivered = 0.4, context = AimiMlSample.ContextCode.OTHER),
+                    // Day 2: delivered unknown.
+                    sample(T0 + 2 * DAY + 6 * MIN, usable = true, delivered = null, context = AimiMlSample.ContextCode.OTHER),
+                    // Other host and imported rows are never counted.
+                    sample(T0 + 2 * DAY + 11 * MIN, usable = true, delivered = 0.5, context = AimiMlSample.ContextCode.OTHER, host = "AIMI"),
+                    sample(T0 + 2 * DAY + 16 * MIN, usable = true, delivered = 0.5, context = AimiMlSample.ContextCode.OTHER, provenance = AimiMlSample.Provenance.RECONSTRUCTED_BDD),
+                )
+            )
+
+            assertThat(dao.countsForAlgorithm(HOST, 0L)).isEqualTo(
+                AimiMlSampleCounts(
+                    samples = 6,
+                    usableSamples = 5,
+                    usableDosedSamples = 3,
+                    usableDosedOutsideMealSamples = 1,
+                    collectionDays = 3,
+                    firstSampleMs = T0 + 1 * MIN,
+                    lastSampleMs = T0 + 2 * DAY + 6 * MIN
+                )
+            )
+            // From day 1 on.
+            assertThat(dao.countsForAlgorithm(HOST, T0 + DAY)).isEqualTo(
+                AimiMlSampleCounts(
+                    samples = 4,
+                    usableSamples = 3,
+                    usableDosedSamples = 1,
+                    usableDosedOutsideMealSamples = 0,
+                    collectionDays = 2,
+                    firstSampleMs = T0 + DAY + 1 * MIN,
+                    lastSampleMs = T0 + 2 * DAY + 6 * MIN
+                )
+            )
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun `a day is the local calendar day`() = runTest {
+        val database = JvmAppDatabaseBuilder().provideAppDatabase("$directory/aaps.db")
+        try {
+            val dao = database.aimiMlSampleDao
+            // 23:30 UTC and 00:30 UTC the next day are two UTC days, but one local day at UTC-2.
+            val minusTwoHours = -2 * 60 * MIN
+            dao.insertAll(
+                listOf(
+                    sample(T0 + DAY - 30 * MIN, usable = false, delivered = null, context = null, utcOffset = minusTwoHours),
+                    sample(T0 + DAY + 30 * MIN, usable = false, delivered = null, context = null, utcOffset = minusTwoHours),
+                )
+            )
+
+            assertThat(dao.countsForAlgorithm(HOST, 0L).collectionDays).isEqualTo(1)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun `coverage counts per context use the corpus flag and the label`() = runTest {
+        val database = JvmAppDatabaseBuilder().provideAppDatabase("$directory/aaps.db")
+        try {
+            val dao = database.aimiMlSampleDao
+            dao.insertAll(
+                listOf(
+                    sample(T0 + 1 * MIN, usable = true, delivered = 0.0, label = 0.2, context = AimiMlSample.ContextCode.NIGHT),
+                    sample(T0 + 6 * MIN, usable = true, delivered = 0.0, label = 0.0, context = AimiMlSample.ContextCode.NIGHT),
+                    sample(T0 + 11 * MIN, usable = false, delivered = 0.0, label = 0.3, context = AimiMlSample.ContextCode.NIGHT),
+                    sample(T0 + 16 * MIN, usable = true, delivered = 0.0, label = 0.1, context = AimiMlSample.ContextCode.POST_HYPO),
+                    sample(T0 + 21 * MIN, usable = true, delivered = 0.0, label = 0.1, context = null),
+                )
+            )
+
+            assertThat(dao.contextCountsForAlgorithm(HOST)).containsExactly(
+                AimiMlContextCounts("NIGHT", samples = 3, usableSamples = 2, usableLabelNonZero = 1),
+                AimiMlContextCounts("POST_HYPO", samples = 1, usableSamples = 1, usableLabelNonZero = 1),
+            )
+        } finally {
+            database.close()
+        }
+    }
+
+    private fun sample(
+        timestamp: Long,
+        usable: Boolean,
+        delivered: Double?,
+        context: AimiMlSample.ContextCode?,
+        label: Double? = delivered,
+        host: String = HOST,
+        provenance: AimiMlSample.Provenance = AimiMlSample.Provenance.NATIVE,
+        utcOffset: Long = 0L,
+    ) = AimiMlSample(
+        timestamp = timestamp,
+        utcOffset = utcOffset,
+        algorithm = host,
+        provenance = provenance,
+        phase = AimiMlSample.Phase.BASELINE,
+        decisionOrigin = AimiMlSample.DecisionOrigin.BASELINE,
+        contextCode = context,
+        createdAtMs = timestamp,
+        bgMgdl = 120.0,
+        hourOfDay = 12,
+        isWeekend = 0,
+        labelSmbU = label,
+        labelKind = AimiMlSample.LabelKind.PRE_CAP,
+        deliveredSmbU = delivered,
+        inResidualCorpus = if (usable) 1 else 0,
+    )
+
+    private companion object {
+
+        const val HOST = "OPENAPS_SMB"
+        const val MIN = 60_000L
+        const val DAY = 24 * 60 * MIN
+
+        // 2026-11-21 00:00 UTC.
+        const val T0 = 1_795_219_200_000L
+    }
+}

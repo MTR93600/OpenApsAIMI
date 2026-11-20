@@ -11272,6 +11272,34 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         if (allFinal) markCorpusDeleteNoteDone(note.timestamp)
     }
 
+    /**
+     * What the AIMI ML plugin is told about this tick (spec 6, section 3.2), read live. Only reads, no
+     * write and no log, so building it changes nothing in the tick.
+     *
+     * [live] = true inside `finalizeAndCapSMB`: the target, ISF, IOB and max IOB are the values that
+     * terminal caps with. [live] = false at the end of a tick that never reached it: those fields can
+     * still hold the previous tick's values on an early return, so they are left out and the request
+     * uses the RT and the tick inputs instead. The prediction fields are reset at every tick start, so
+     * [AimiMlTick.predBg30] is safe on both paths.
+     */
+    private fun mlTickState(rT: RT, live: Boolean): AimiMlTickState {
+        val predBg30 = AimiMlTick.predBg30(
+            tickEventualMgdl = rT.eventualBG,
+            snapshot = lastDoseTerminalSnapshot,
+            pkpdEventualMgdl = work.lastDecisionPredictionAuthority?.pkpdEventualMgdl,
+            scenarioBest = lastScenarioProjection?.scenarioBest,
+            hybrid = work.lastAdvancedPredictionCurves?.hybrid,
+        )
+        if (!live) return AimiMlTickState(predBg30Mgdl = predBg30)
+        return AimiMlTickState(
+            targetBgMgdl = targetBg.toDouble(),
+            sensUsedMgdlPerU = variableSensitivity.toDouble(),
+            iobU = work.iob.toDouble(),
+            maxIobU = work.maxIob,
+            predBg30Mgdl = predBg30,
+        )
+    }
+
     private fun finalizeAndCapSMB(
         rT: RT,
         proposedUnits: Double,
@@ -11294,9 +11322,23 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             recordSmbActionType("none")
             return
         }
+        // AIMI ML plugin (spec 6, rules A6 to A9): the one call of the tick, with the dose proposed to
+        // this terminal as the baseline. Before lot L6 only a small bounded reduction may be applied here,
+        // BEFORE every cap and guard below, so they all still apply unchanged. No tick, an explicit user action, a null
+        // answer or a second call: exactly proposedUnits, as before. See AimiMlTick.
+        val mlTick = work.mlTick
+        val smbBeforeCaps = if (mlTick == null || isExplicitUserAction) {
+            proposedUnits
+        } else {
+            mlTick.refineSmb(
+                baselineU = proposedUnits,
+                rT = rT,
+                log = { work.consoleLog.add(it) },
+            ) { mlTickState(rT, live = true) }
+        }
         val side = decideFinalizeAndCapSmb(
             rT = rT,
-            proposedUnits = proposedUnits,
+            proposedUnits = smbBeforeCaps,
             reasonHeader = reasonHeader,
             mealData = mealData,
             hypoThreshold = hypoThreshold,
@@ -14614,6 +14656,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * @param dynIsfMode True if Dynamic ISF modulation is active.
      * @param uiInteraction Interface for communicating status/warnings to the user interface.
      * @param extraDebug Optional debug string injected from external gateways (e.g., Cosine Gate).
+     * @param mlTick Connects this tick to the AIMI ML plugin (spec 6, section 3). Only [OpenAPSAIMIPlugin]
+     *   passes one. Without it (simulations, replays, tests) the tick runs exactly as before. See [AimiMlTick].
      * @return [RT] (Result Type) containing the finalized basal and SMB instructions.
      * @see runDetermineBasalTick
      * @see app.aaps.plugins.aps.openAPSAIMI.orchestration.AimiDetermineBasalTickOrchestrator
@@ -14626,7 +14670,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         effective_peak_minutes: Double? = null,
         extraDebug: String = "",
         kinetics_view: InsulinKineticsView? = null,
+        mlTick: AimiMlTick? = null,
     ): RT {
+        // AIMI ML plugin (spec 6, section 3): the inputs every request needs, also on a skipped or failed tick.
+        mlTick?.begin(currentTime, glucose_status, iob_data_array.firstOrNull()?.iob, mealData, autosens_data.ratio, profile)
         // Sync legacy prebolus latch into causal state for the replay harness.
         // Transitional: the getters below read preferences (shell concern).
         causalState.syncFromLegacyPrebolus(
@@ -14698,8 +14745,13 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             work = AimiTickWorkingState()
             carryOverFromPreviousTick(previousTick, work)
             work.smbSwitchOnThisTick = ctx.microBolusAllowed
+            // Set under the tick lock, on the fresh scratch: finalizeAndCapSMB reads it there.
+            work.mlTick = mlTick
             // The next tick resolves its kinetics with the posterior of this one.
-            runTickKeepingKineticsContext(ctx.currentTime) { AimiDetermineBasalTickOrchestrator.run(this, ctx) }
+            val tickResult = runTickKeepingKineticsContext(ctx.currentTime) { AimiDetermineBasalTickOrchestrator.run(this, ctx) }
+            // A tick that never reached finalizeAndCapSMB still gives the plugin its one call (baseline 0).
+            mlTick?.endOfTick(tickResult, log = { work.consoleLog.add(it) }) { mlTickState(tickResult, live = false) }
+            tickResult
         }
     }
 

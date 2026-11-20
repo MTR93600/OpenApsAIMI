@@ -16,6 +16,9 @@ import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.MealData
 import app.aaps.core.interfaces.aps.OapsProfileAimi
 import app.aaps.core.interfaces.aps.RT
+import app.aaps.core.interfaces.aps.ml.MlSmbAdjuster
+import app.aaps.core.interfaces.aps.ml.MlSmbAdjustment
+import app.aaps.core.interfaces.aps.ml.MlSmbRequest
 import app.aaps.core.interfaces.iob.IobCobCalculator
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.notifications.NotificationManager
@@ -39,6 +42,7 @@ import app.aaps.plugins.aps.openAPSAIMI.context.ContextIntent
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextManager
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.AimiDecisionContext
+import app.aaps.plugins.aps.openAPSAIMI.AimiMlTick
 import app.aaps.plugins.aps.openAPSAIMI.aimiEpochAtLocalTime
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.AimiUamHandler
@@ -613,6 +617,66 @@ class ShellDecisionTraceTest {
         }.replace(Regex("(?<![A-Za-z])ts=\\d+"), "ts=<clock>")
         assertEquals(0.15, rT.units ?: -1.0, 1e-6)
         assertEquals(FINALIZE_CAP_TRACE, trace)
+    }
+
+    /** Answers [answer] to each `adjust` and records the requests (AIMI ML plugin, spec 6). */
+    private class RecordingMlAdjuster(private val answer: MlSmbAdjustment?) : MlSmbAdjuster {
+
+        val requests = mutableListOf<MlSmbRequest>()
+
+        override fun adjust(request: MlSmbRequest): MlSmbAdjustment? {
+            requests.add(request)
+            return answer
+        }
+
+        override fun reportFinal(hostId: String, timestamp: Long, finalSmbU: Double?) = Unit
+    }
+
+    /** The state of [finalizeCapCutsAProposedSmbDownToMaxSmb]. */
+    private fun armFinalizeCapScene() {
+        setField(tick, "preferences", recordingPreferences(emptyMap()))
+        setField(tick, "bg", 180.0)
+        setField(tick, "delta", 2.0f)
+        setField(tick, "shortAvgDelta", 1.0f)
+        setField(tick, "targetBg", 100.0f)
+        setField(tick, "iob", 1.0f)
+        setField(tick, "maxIob", 10.0)
+        setField(tick, "maxSMB", 0.5)
+        setField(tick, "maxSMBHB", 0.5)
+        setField(tick, "eventualBG", 180.0)
+        setField(tick, "lastBolusAgeMinutes", 999.0)
+    }
+
+    @Test
+    fun finalizeWithAnMlPluginThatAnswersNullIsExactlyTheSame() {
+        // Spec 6, rule A11: with a null answer the tick is byte for byte the tick without a plugin.
+        armFinalizeCapScene()
+        val adjuster = RecordingMlAdjuster(answer = null)
+        setField(tick, "mlTick", AimiMlTick(adjuster, insulinEndHours = 5.0))
+        val rT = RT(runningDynamicIsf = false)
+        val trace = capture {
+            invokeFinalize(rT, proposedUnits = 3.0)
+        }.replace(Regex("(?<![A-Za-z])ts=\\d+"), "ts=<clock>")
+        assertEquals(0.15, rT.units ?: -1.0, 1e-6)
+        assertEquals(FINALIZE_CAP_TRACE, trace)
+        // Rule A6: one call, with the dose proposed to the terminal as the baseline.
+        assertEquals(1, adjuster.requests.size)
+        assertEquals(3.0, adjuster.requests.single().baselineSmbU, 0.0)
+        assertEquals(AimiMlTick.HOST_ID, adjuster.requests.single().hostId)
+    }
+
+    @Test
+    fun finalizeStillCapsAnSmbTheMlPluginAdjusted() {
+        // Spec 6, rule A8: the adjustment is added before the caps, so the caps still decide.
+        armFinalizeCapScene()
+        val adjuster = RecordingMlAdjuster(MlSmbAdjustment(adjustmentU = 0.15, capU = 0.15, modelId = "test"))
+        setField(tick, "mlTick", AimiMlTick(adjuster, insulinEndHours = 5.0))
+        val rT = RT(runningDynamicIsf = false)
+        capture {
+            invokeFinalize(rT, proposedUnits = 3.0)
+        }
+        assertEquals(0.15, rT.units ?: -1.0, 1e-6)
+        assertEquals(1, adjuster.requests.size)
     }
 
     @Test

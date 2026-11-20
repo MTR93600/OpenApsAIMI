@@ -51,6 +51,11 @@ import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleInfo
  * See `_docs/kmp/annex-8-state-replay-and-extraction-contract.md`, lot E2.
  */
 internal class AimiTickWorkingState {
+    /**
+     * The AIMI ML plugin tick of this run, or null (simulations, replays, tests). Set by
+     * `determine_basal`, read by `finalizeAndCapSMB`. Never carried to the next tick.
+     */
+    var mlTick: AimiMlTick? = null
     var lastPostHypoDeliveryAuthority: PostHypoDeliveryAuthority.Decision =
         PostHypoDeliveryAuthority.INACTIVE
     var mealModeSmbReason: String? = null

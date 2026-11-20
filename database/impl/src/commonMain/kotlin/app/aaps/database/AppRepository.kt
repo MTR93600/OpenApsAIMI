@@ -2,6 +2,8 @@ package app.aaps.database
 
 import androidx.room.Transactor.SQLiteTransactionType
 import androidx.room.useWriterConnection
+import app.aaps.database.daos.AimiMlContextCounts
+import app.aaps.database.daos.AimiMlSampleCounts
 import app.aaps.database.daos.ApsResultVariableSens
 import app.aaps.database.entities.APSResult
 import app.aaps.database.entities.AimiMlSample
@@ -1025,6 +1027,12 @@ class AppRepository internal constructor(
 
     suspend fun countAimiMlSamples(algorithm: String): Int =
         database.aimiMlSampleDao.countForAlgorithm(algorithm)
+
+    suspend fun getAimiMlSampleCounts(algorithm: String, since: Long): AimiMlSampleCounts =
+        database.aimiMlSampleDao.countsForAlgorithm(algorithm, since)
+
+    suspend fun getAimiMlContextCounts(algorithm: String): List<AimiMlContextCounts> =
+        database.aimiMlSampleDao.contextCountsForAlgorithm(algorithm)
 
     suspend fun getGlucoseValueByPumpIdAndSource(source: String, pumpId: Long): GlucoseValue? =
         database.glucoseValueDao.getGlucoseValueByPumpIdAndSource(source, pumpId)

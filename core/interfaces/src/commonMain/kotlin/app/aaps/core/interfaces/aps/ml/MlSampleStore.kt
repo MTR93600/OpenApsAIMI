@@ -10,7 +10,57 @@ interface MlSampleStore {
     suspend fun insertSamples(samples: List<MlSample>): Int
 
     suspend fun countSamples(hostId: String): Int
+
+    /**
+     * Counters for the status screen of the plugin (spec 6 section 5 bis.2), over the samples of
+     * [hostId] with provenance [MlSample.Provenance.NATIVE] only: the rows recorded live by this
+     * phone. Imported rows (bootstrap, not built yet) are not counted here.
+     * [MlHostSampleStats.recent] counts the same things over the samples taken at or after [recentSinceMs].
+     */
+    suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats
 }
+
+/**
+ * Counters over a set of native samples of one host.
+ *
+ * "Usable" means in the residual corpus (`inResidualCorpus = 1`): the sample passed every filter.
+ * "Dosed" means a usable sample where the host really gave an SMB (`deliveredSmbU > 0`).
+ * "Outside a declared meal" means a dosed sample with a known context that is not
+ * [MlSample.ContextCode.MEAL_ANNOUNCED]. A sample with no context is never counted as outside a meal.
+ * [collectionDays] is the number of different local calendar days (`timestamp + utcOffset`) that
+ * have at least one sample. [firstSampleMs] and [lastSampleMs] are null when there is no sample.
+ */
+data class MlSampleCounts(
+    val samples: Int,
+    val usableSamples: Int,
+    val usableDosedSamples: Int,
+    val usableDosedOutsideMealSamples: Int,
+    val collectionDays: Int,
+    val firstSampleMs: Long?,
+    val lastSampleMs: Long?,
+)
+
+/**
+ * The samples of one host in one context (spec 1 section 6.3), with the numbers the coverage rule needs:
+ * [usableSamples] is `corpusRows` and [usableLabelNonZero] is `corpusLabelNonZero` (`labelSmbU > 0`).
+ */
+data class MlContextCounts(
+    val context: MlSample.ContextCode,
+    val samples: Int,
+    val usableSamples: Int,
+    val usableLabelNonZero: Int,
+)
+
+/**
+ * Everything the status screen reads for one host. [contexts] has one entry per context that has at
+ * least one sample; a context that is missing has no sample at all.
+ */
+data class MlHostSampleStats(
+    val hostId: String,
+    val all: MlSampleCounts,
+    val recent: MlSampleCounts,
+    val contexts: List<MlContextCounts>,
+)
 
 /**
  * One stored sample. Same fields and same meaning as the database entity

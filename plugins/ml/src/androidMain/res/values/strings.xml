@@ -2,4 +2,63 @@
 <resources>
     <string name="ml_plugin_name">AIMI ML</string>
     <string name="ml_plugin_description">Learns from your own loop data. For now it only records data: it does not change any dose.</string>
+
+    <!-- Status screen (spec 6 section 5 bis). These texts are reviewed by the author. -->
+    <string name="ml_status_plugin_on">The plugin is on. It records data from your loop. In this version it never changes a dose: there is no model yet.</string>
+    <string name="ml_status_plugin_off">The plugin is off. It records nothing and changes nothing.</string>
+    <string name="ml_status_load_failed">The counters could not be read. Close this screen and open it again.</string>
+
+    <string name="ml_words_title">Words used on this screen</string>
+    <string name="ml_word_smb">SMB (super micro bolus): a small bolus that the loop algorithm gives by itself, every few minutes, when it is needed.</string>
+    <string name="ml_word_iob">IOB (insulin on board): the insulin from earlier doses that is still acting in your body.</string>
+    <string name="ml_word_shadow">Silent evaluation (shadow): the plugin computes its change on every loop run and checks it against what really happened, but never applies it.</string>
+
+    <string name="ml_host_openaps_smb">OpenAPS SMB</string>
+    <string name="ml_host_aimi">AIMI</string>
+
+    <string name="ml_stage_collecting">Collecting data</string>
+    <string name="ml_stage_shadow">Silent evaluation</string>
+    <string name="ml_stage_ready">Ready to be turned on</string>
+    <string name="ml_stage_active">Active</string>
+    <string name="ml_stage_collecting_text">The plugin records the data of this algorithm. No model exists yet, so no dose is changed.</string>
+    <string name="ml_targets_met">All collection targets are reached. The next step, the silent evaluation, is not available in this version yet. The plugin keeps collecting and changes no dose.</string>
+    <string name="ml_no_samples">No data recorded for this algorithm yet. Data is recorded only while this algorithm runs your loop and the plugin is on.</string>
+
+    <string name="ml_counter_days" comment="%1$d = days done, %2$d = days needed. Example: Days of collection: 3 of 7">Days of collection: %1$d of %2$d</string>
+    <string name="ml_counter_usable" comment="%1$d = samples done, %2$d = samples needed. Example: Usable samples: 640 of 2000">Usable samples: %1$d of %2$d</string>
+    <string name="ml_counter_dosed" comment="%1$d = samples done, %2$d = samples needed. Example: Usable samples with an SMB given: 21 of 50">Usable samples with an SMB given: %1$d of %2$d</string>
+    <string name="ml_counter_dosed_outside_meal" comment="%1$d = samples done, %2$d = samples needed. Example: Of these, outside a declared meal: 6 of 15">Of these, outside a declared meal: %1$d of %2$d</string>
+    <string name="ml_counter_reached">Reached</string>
+    <string name="ml_counters_explain">A sample is one loop run. It is usable when it passed every quality check: sensor working, loop closed, glucose known 30 minutes later, and more.</string>
+    <string name="ml_total_samples" comment="%1$d = number of samples. Example: All recorded samples: 812">All recorded samples: %1$d</string>
+    <string name="ml_first_last_sample" comment="%1$s = date and time of the first sample, %2$s = date and time of the last sample">First sample: %1$s. Last sample: %2$s.</string>
+    <string name="ml_estimate" comment="%1$s = a date. Example: Estimated end of collection: 28/11/2026. This is an estimate ...">Estimated end of collection: %1$s. This is an estimate from the pace of the last 3 days, not a promise.</string>
+    <string name="ml_estimate_none">No estimated date yet: there is not enough recent data to measure the pace.</string>
+
+    <string name="ml_coverage_title">Data per situation</string>
+    <string name="ml_coverage_explain">In a situation without enough data, the plugin will never change the dose.</string>
+    <string name="ml_context_post_hypo">After a low</string>
+    <string name="ml_context_meal">Declared meal</string>
+    <string name="ml_context_hyper">High glucose without a meal</string>
+    <string name="ml_context_rise">Rise without a declared meal</string>
+    <string name="ml_context_night">Night</string>
+    <string name="ml_context_other">Other moments</string>
+    <string name="ml_coverage_covered">enough data</string>
+    <string name="ml_coverage_poor">some data, not enough yet</string>
+    <string name="ml_coverage_absent">not enough data yet</string>
+    <string name="ml_coverage_row" comment="%1$s = situation, %2$s = how much data, %3$d = number of usable samples. Example: Night: not enough data yet (120 usable samples)">%1$s: %2$s (%3$d usable samples)</string>
+
+    <string name="ml_restart_title">What starts a counter again from zero</string>
+    <string name="ml_restart_text">A change of 10 percent or more in your profile (insulin sensitivity, carb ratio or basal), a change of pump, of sensor model or of loop algorithm. This is on purpose: the plugin must not learn from two different situations mixed together.</string>
+    <string name="ml_restart_not_yet">In this version the counters are not started again yet. This rule will apply when the learning part is added.</string>
+
+    <string name="ml_help_title">What you can do to help</string>
+    <string name="ml_help_text">Keep the loop closed and your sensor running. Enter your carbs. During the collection, avoid profile changes that are not needed. There is no other way to make the learning faster.</string>
+
+    <string name="ml_about_title">About this plugin</string>
+    <string name="ml_about_does">What it does: later, when a model is ready and you turn it on, it can add or remove a small amount of insulin to the SMB that the algorithm has already decided. At the start, at most 0.05 U per dose.</string>
+    <string name="ml_about_never">What it never does: it does not give insulin when the algorithm gives none. It never goes above any limit (max IOB, max SMB, stop at low glucose). It does not change the basal.</string>
+    <string name="ml_about_consent">Nothing changes without you: collecting data and the silent evaluation never change a dose. Turning the adjustment on needs your own action, one algorithm at a time.</string>
+    <string name="ml_about_stop">How to stop it: turn it off with its switch. This takes effect at the next loop run.</string>
+    <string name="ml_about_disclaimer">This plugin is a software tool, not medical advice. Talk with your care team before you turn the adjustment on. Keep checking your glucose as usual.</string>
 </resources>

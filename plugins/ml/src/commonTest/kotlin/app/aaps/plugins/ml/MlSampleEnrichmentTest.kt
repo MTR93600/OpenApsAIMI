@@ -4,6 +4,7 @@ package app.aaps.plugins.ml
 import app.aaps.core.data.model.RM
 import app.aaps.core.data.model.TB
 import app.aaps.core.data.model.TE
+import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
 import app.aaps.core.interfaces.aps.ml.MlPredCurve
 import app.aaps.core.interfaces.aps.ml.MlSample
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
@@ -45,6 +46,8 @@ class MlSampleEnrichmentTest {
         }
 
         override suspend fun countSamples(hostId: String): Int = written.count { it.hostId == hostId }
+
+        override suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats = throw UnsupportedOperationException("not used here")
     }
 
     private class FakeHistory(var history: TreatmentHistory, var failWith: Exception? = null) : MlHistorySource {

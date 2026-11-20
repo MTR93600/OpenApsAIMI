@@ -1,6 +1,7 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.ml
 
+import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
 import app.aaps.core.interfaces.aps.ml.MlPredCurve
 import app.aaps.core.interfaces.aps.ml.MlSample
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
@@ -36,6 +37,8 @@ class MlCaptureTest {
         }
 
         override suspend fun countSamples(hostId: String): Int = written.count { it.hostId == hostId }
+
+        override suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats = throw UnsupportedOperationException("not used here")
     }
 
     private class RecordingHistory : MlHistorySource {

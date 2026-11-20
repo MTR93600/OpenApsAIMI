@@ -29,9 +29,18 @@ kotlin {
                 implementation(project(":core:data"))
                 implementation(project(":core:interfaces"))
                 implementation(project(":plugins:aimi-learning"))
+                // The status screen: AapsCard, AapsSpacing, stringResource, ComposablePluginContent.
+                implementation(project(":core:ui"))
 
                 implementation(libs.jetbrains.compose.runtime)
+                implementation(libs.jetbrains.compose.foundation)
+                implementation(libs.jetbrains.compose.ui)
+                implementation(libs.jetbrains.compose.material3)
                 implementation(libs.jetbrains.compose.material.icons.extended)
+                // The multiplatform lifecycle, as in :plugins:calibration: ViewModel, viewModelScope
+                // and collectAsStateWithLifecycle, so the screen is not pinned to Android.
+                implementation(libs.jetbrains.lifecycle.viewmodel.compose)
+                implementation(libs.jetbrains.lifecycle.runtime.compose)
                 implementation(libs.kotlinx.datetime)
             }
         }

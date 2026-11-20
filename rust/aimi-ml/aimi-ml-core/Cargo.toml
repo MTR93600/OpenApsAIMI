@@ -1,0 +1,16 @@
+# Plugin ML AIMI - MTRDIAB
+[package]
+name = "aimi-ml-core"
+description = "AIMI ML kernel: model format reader and writer, f32 forward, z-score, SplitMix64. no_std + alloc."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "aimi_ml_core"
+
+[dependencies]
+libm = { workspace = true }

@@ -1,0 +1,70 @@
+// Plugin ML AIMI - MTRDIAB
+package app.aaps.plugins.ml.compose
+
+import androidx.compose.runtime.Immutable
+import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
+import app.aaps.core.interfaces.aps.ml.MlSampleCounts
+import app.aaps.plugins.aimilearning.enrich.SampleContext
+import app.aaps.plugins.aimilearning.progress.CollectionCounts
+import app.aaps.plugins.aimilearning.progress.ContextCoverage
+import app.aaps.plugins.aimilearning.progress.CoverageLevel
+import app.aaps.plugins.aimilearning.progress.HostProgress
+import app.aaps.plugins.aimilearning.progress.SlowPathProgress
+import app.aaps.plugins.ml.toContextCode
+
+/** What the status screen shows (spec 6 section 5 bis). Only real counts, no invented value. */
+@Immutable
+data class MlStatusUiState(
+    val loading: Boolean = true,
+    val loadFailed: Boolean = false,
+    val pluginEnabled: Boolean = false,
+    val hosts: List<MlHostCard> = emptyList(),
+)
+
+/** One card per host. */
+@Immutable
+data class MlHostCard(
+    val hostId: String,
+    val progress: HostProgress,
+    val samples: Int,
+    val firstSampleMs: Long?,
+    val lastSampleMs: Long?,
+    /** Always the six contexts, in the order C1 to C6. A context with no sample is [CoverageLevel.ABSENT]. */
+    val coverage: List<MlCoverageRow>,
+)
+
+@Immutable
+data class MlCoverageRow(
+    val context: SampleContext,
+    val level: CoverageLevel,
+    val usableSamples: Int,
+)
+
+/** The pure part of the screen: from the stored counters to the card. [nowMs] must be the time used for the recent window. */
+internal fun MlHostSampleStats.toHostCard(nowMs: Long): MlHostCard {
+    val byContext = contexts.associateBy { it.context }
+    return MlHostCard(
+        hostId = hostId,
+        progress = SlowPathProgress.of(all.toCollectionCounts(), recent.toCollectionCounts(), all.firstSampleMs, nowMs),
+        samples = all.samples,
+        firstSampleMs = all.firstSampleMs,
+        lastSampleMs = all.lastSampleMs,
+        coverage = SampleContext.entries.map { context ->
+            val counts = byContext[context.toContextCode()]
+            val usable = counts?.usableSamples ?: 0
+            MlCoverageRow(
+                context = context,
+                level = ContextCoverage.level(context, usable, counts?.usableLabelNonZero ?: 0),
+                usableSamples = usable,
+            )
+        },
+    )
+}
+
+internal fun MlSampleCounts.toCollectionCounts() = CollectionCounts(
+    samples = samples,
+    usableSamples = usableSamples,
+    dosedSamples = usableDosedSamples,
+    dosedOutsideMealSamples = usableDosedOutsideMealSamples,
+    collectionDays = collectionDays,
+)
