@@ -51,6 +51,8 @@ class ContributedPluginsTest {
             700, 710,
             // constraints, every-build bucket only
             800, 850, 860,
+            // general. 870 is this fork's AIMI ML plugin (:plugins:ml).
+            870,
             1000
         )
     }

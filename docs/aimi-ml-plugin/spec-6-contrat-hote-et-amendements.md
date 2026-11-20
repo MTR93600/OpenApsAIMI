@@ -229,13 +229,26 @@ une entrée `carbs` de `amount > 0`, ou un bolus `NORMAL` (manuel ou calculateur
 Compteur `excludedF11LabelWindowDisturbed`. Les SMB de l'hôte dans la fenêtre ne frappent pas :
 ils font partie du fonctionnement normal que la prédiction devait couvrir.
 
-### 4.5 Conséquence pour le bootstrap (H-M)
+### 4.5 Conséquence pour le bootstrap : H-M est retiré (Math, 20 nov. 2026)
 
 `resultJson.predBGs` et `resultJson.eventualBG` existent dans l'historique des deux hôtes. Le
 label bootstrap a donc **le même sens** que le label natif : il ne dépend plus de la formule
-proxy. **Proposition de l'agent, à trancher par l'auteur :** garder H-M en V1 (candidat
-bootstrap non promouvable) par prudence, et réévaluer après la première comparaison
-bootstrap / natif.
+proxy. La raison d'être de H-M (deux cibles différentes) a disparu.
+
+**Décision : H-M est retiré.** Le premier modèle est construit à partir d'une **copie des
+données de la BDD AAPS existante** (bootstrap, SPEC 1 : copie dans `aimiMlSamples`, protégée de
+la purge AAPS). Ce modèle entre en shadow et **peut être promu**, mais **uniquement sur preuve
+native** : toutes les portes contraignantes de la SPEC 4 (held-out, véto hypo, rejeu) sont
+évaluées sur les lignes natives capturées pendant le shadow B2 (règle H-L, inchangée).
+Conséquences :
+- le champ `promotionEligible` du registre et le marquage `promotion_eligible = false` du journal
+  (SPEC 2 étape 5, SPEC 4 §2.2) sont supprimés ;
+- deux risques restent, et ce sont les portes natives qui les couvrent : (1) l'historique a été
+  produit par d'anciennes versions du code de l'hôte, dont la prédiction a pu changer ; (2) les
+  features reconstruites diffèrent un peu des features du tick (deltas sur valeurs brutes, TDD
+  recalculée). Un modèle qui a appris un biais périmé échoue aux portes natives ;
+- première activation possible pour un utilisateur avec historique : environ 6 jours de shadow
+  (H-O), au lieu d'environ 3 semaines avec H-M.
 
 ---
 
@@ -298,9 +311,81 @@ bootstrap / natif.
   par hôte (modèle actif, anneau, shadow, couverture).
 - §2.4 (réglages) : les clés `aimi_ml_*` vivent dans les réglages du plugin ML, pas dans le
   manifeste AIMI. Les interrupteurs d'inférence et d'ajustement existent **par hôte**
-  (ex. `aimi_ml_adjustment_smb`). Nommage à valider (§9).
+  (préfixe `AIMI_ML_<HÔTE>`, ex. `aimi_ml_smb_adjustment`, §9).
 - §2.3 (consentement) : l'ajustement s'active **hôte par hôte**, avec un texte qui dit
   clairement que la dose SMB de cet algorithme peut être ajustée.
+
+---
+
+## 5 bis. Information de l'utilisateur, en particulier quand il démarre de zéro
+
+### 5 bis.1 Les trois situations de départ
+
+Le plugin détecte la situation au premier démarrage (SPEC 5 §2.3, écran 1) et l'affiche :
+
+| Situation | Détection | Chemin |
+|---|---|---|
+| **Historique suffisant** | Bootstrap possible, profondeur ≥ 30 jours | Copie de la BDD → premier modèle → shadow (~6 jours) → activation proposée |
+| **Historique court** | Bootstrap possible mais profondeur < 30 jours (`insufficientDepth`) | Copie de ce qui existe, puis collecte jusqu'aux seuils ; le modèle n'est entraîné que quand les seuils sont atteints |
+| **Départ de zéro** | Aucun run de l'hôte dans la BDD (nouvel utilisateur AAPS, ou nouvel hôte) | Voie lente (SPEC 4 §3) : collecte 7 jours → shadow 14 jours → activation proposée |
+
+### 5 bis.2 Ce que l'écran doit dire à un utilisateur qui démarre de zéro
+
+L'écran d'état (§5.5) affiche, pour chaque hôte, une **carte de progression** :
+
+1. **L'étape en cours**, en mots simples : « Collecte des données », « Évaluation silencieuse »
+   (shadow), « Prêt à être activé », « Actif ».
+2. **Des compteurs réels**, jamais des pourcentages inventés :
+   - jours de collecte faits / jours nécessaires ;
+   - échantillons utilisables / échantillons nécessaires (2 000) ;
+   - échantillons où une dose a été donnée / nécessaires (50, dont 15 hors repas déclaré) ;
+   - pendant le shadow : jours faits / 14, prédictions faites / 4 000.
+3. **Une date estimée** de la prochaine étape, calculée sur le rythme réel des 3 derniers jours,
+   marquée « estimation » et jamais présentée comme une promesse.
+4. **Ce qui fait repartir un compteur**, dit avant que cela arrive : un changement de profil de
+   10 % ou plus (ISF, ratio glucides, basale), un changement de pompe, de capteur ou
+   d'algorithme. Le texte explique que c'est voulu : le plugin ne doit pas apprendre sur deux
+   situations différentes mélangées.
+5. **Ce que l'utilisateur peut faire pour aider** : garder la boucle fermée et le capteur en
+   marche, saisir ses glucides, éviter les changements de profil inutiles pendant la collecte.
+   Il ne peut pas accélérer l'apprentissage autrement, et l'écran le dit.
+6. **La couverture par situation** (SPEC 1 §6.3) en langage simple : « repas déclarés : assez
+   de données », « nuit : pas encore assez », etc. Le texte dit que dans une situation sans assez
+   de données, le plugin ne change rien à la dose (facteur de couverture 0).
+
+### 5 bis.3 Messages fixes (toutes situations)
+
+L'écran et le parcours d'activation affichent, sans jargon :
+
+- **Ce que fait le plugin** : il peut ajouter ou retirer une petite quantité d'insuline à la
+  micro-dose (SMB) que l'algorithme a déjà décidée ; au départ, au plus 0,05 U par dose.
+- **Ce qu'il ne fait jamais** : il ne donne pas d'insuline quand l'algorithme n'en donne pas ;
+  il ne passe au-dessus d'aucune limite (max IOB, max SMB, arrêt en hypo) ; il ne change pas la
+  basale.
+- **Rien ne change sans l'accord de l'utilisateur** : la collecte et l'évaluation silencieuse
+  ne modifient aucune dose ; l'activation demande un geste explicite, hôte par hôte.
+- **Comment l'arrêter** : un interrupteur, effet au prochain cycle de boucle.
+- **Mise en garde** : le plugin est un outil logiciel, pas un avis médical. Avant d'activer
+  l'ajustement, parlez-en avec votre équipe soignante. Continuez à surveiller votre glycémie
+  comme d'habitude.
+
+Les jargons inévitables (SMB, IOB, shadow) sont expliqués une fois, en une phrase, à leur
+première apparition.
+
+### 5 bis.4 Notifications
+
+- Fin de la collecte (passage en évaluation silencieuse) : notification simple.
+- « Prêt à être activé » : notification qui ouvre l'écran ; **aucune activation automatique**.
+- Compteur remis à zéro par un événement de régime : notification qui en donne la cause.
+- Rétrogradation, retour arrière ou quarantaine (SPEC 4 §4.3) : toujours notifiés (inchangé).
+
+### 5 bis.5 Règles d'écriture des textes
+
+- Chaînes en anglais simple dans `values/strings.xml` uniquement (traductions par Crowdin) ;
+  `comment="…"` seulement pour les chaînes à paramètres (compteurs, dates).
+- Valeurs et unités par gabarits de format, jamais par concaténation (CLAUDE.md).
+- Le texte de ce §5 bis est le **contenu attendu**, pas le texte final : le texte final est
+  relu par l'auteur avant le lot qui crée l'écran.
 
 ---
 
@@ -340,6 +425,11 @@ bootstrap / natif.
 
 ## 9. Décisions restantes pour l'auteur
 
-1. Garder H-M (bootstrap non promouvable) en V1 ? Proposition : oui (§4.5).
-2. Nommage des interrupteurs par hôte (§5.5).
-3. Accord sur les nouvelles dépendances du module `aimi-learning` (§2.3).
+1. H-M : **RETIRÉ (Math, 20 nov. 2026)** — le premier modèle vient d'une copie de la BDD
+   existante, il est promouvable sur preuve native uniquement (§4.5). Information de
+   l'utilisateur qui démarre de zéro : §5 bis.
+2. Nommage des interrupteurs par hôte : **RÉSOLU (Math, 20 nov. 2026)** — préfixe
+   `AIMI_ML_<HÔTE>` : pour SMB, enum `AimiMlSmbInference` / `AimiMlSmbAdjustment`, clés
+   `aimi_ml_smb_inference` / `aimi_ml_smb_adjustment` ; pour AIMI, même règle avec `AIMI`.
+   L'entraînement reste un interrupteur unique `aimi_ml_training`.
+3. Nouvelles dépendances du module `aimi-learning` (§2.3) : **ACCORDÉES (Math, 20 nov. 2026)**.

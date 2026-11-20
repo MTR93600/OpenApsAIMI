@@ -1,6 +1,7 @@
 package app.aaps.database
 
 import app.aaps.database.daos.APSResultDao
+import app.aaps.database.daos.AimiMlSampleDao
 import app.aaps.database.daos.BolusCalculatorResultDao
 import app.aaps.database.daos.BolusDao
 import app.aaps.database.daos.CalibrationEntryDao
@@ -52,4 +53,5 @@ internal interface AppDatabaseDaos {
     val heartRateDao: HeartRateDao
     val stepsCountDao: StepsCountDao
     val calibrationEntryDao: CalibrationEntryDao
+    val aimiMlSampleDao: AimiMlSampleDao
 }

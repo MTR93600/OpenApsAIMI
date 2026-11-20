@@ -52,6 +52,7 @@ val migratedModules = listOf(
     ":plugins:libkeks",
     ":plugins:libre3",
     ":plugins:main",
+    ":plugins:ml",
     ":plugins:sensitivity",
     ":plugins:smoothing",
     ":plugins:source",

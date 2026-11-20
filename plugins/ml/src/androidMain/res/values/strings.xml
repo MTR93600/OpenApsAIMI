@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ml_plugin_name">AIMI ML</string>
+    <string name="ml_plugin_description">Learns from your own loop data. For now it only records data: it does not change any dose.</string>
+</resources>

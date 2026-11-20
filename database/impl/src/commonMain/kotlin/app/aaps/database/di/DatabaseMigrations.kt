@@ -3,6 +3,7 @@ package app.aaps.database.di
 import androidx.room.migration.Migration
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
+import app.aaps.database.entities.TABLE_AIMI_ML_SAMPLES
 import app.aaps.database.entities.TABLE_APS_RESULTS
 import app.aaps.database.entities.TABLE_BOLUSES
 import app.aaps.database.entities.TABLE_CALIBRATION_ENTRIES
@@ -387,6 +388,32 @@ private val migration35to36 = object : Migration(35, 36) {
     }
 }
 
+/**
+ * Adds the sample table of the AIMI ML plugin (docs/aimi-ml-plugin, spec 1 section 2.7, amended by
+ * spec 6 section 5.1). Purely additive: no existing table is touched. Must stay identical to the
+ * table Room expects for `AimiMlSample` - `AimiMlSampleMigrationTest` compares it with 37.json.
+ */
+private val migration36to37 = object : Migration(36, 37) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "CREATE TABLE IF NOT EXISTS `$TABLE_AIMI_ML_SAMPLES` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp` INTEGER NOT NULL, `utcOffset` INTEGER NOT NULL, `apsResultId` INTEGER, `algorithm` TEXT, `schemaVersion` INTEGER NOT NULL, " +
+                "`provenance` TEXT NOT NULL, `reconstructionVersion` INTEGER, `phase` TEXT NOT NULL, `decisionOrigin` TEXT NOT NULL, `contextCode` TEXT, `createdAtMs` INTEGER NOT NULL, " +
+                "`resolvedAtMs` INTEGER, `bgMgdl` REAL NOT NULL, `deltaMgdl5m` REAL, `shortAvgDeltaMgdl5m` REAL, `longAvgDeltaMgdl5m` REAL, `iobU` REAL, " +
+                "`cobG` REAL, `targetBgMgdl` REAL, `sensUsedMgdlPerU` REAL, `sensitivityRatio` REAL, `tdd7dPerHour` REAL, `tdd2dPerHour` REAL, " +
+                "`tddDailyPerHour` REAL, `tdd24hPerHour` REAL, `hourOfDay` INTEGER NOT NULL, `isWeekend` INTEGER NOT NULL, `lastCarbAgeMin` INTEGER, `profileIsfMgdlPerU` REAL, " +
+                "`profileIcGPerU` REAL, `profileBasalUPerH` REAL, `insulinEndHours` REAL, `eventualBgMgdl` REAL, `predBg30Mgdl` REAL, `predCurve` TEXT, " +
+                "`baselineSmbU` REAL, `baselineFormulaVersion` INTEGER NOT NULL, `adjustmentCapU` REAL, `predictedActiveU` REAL, `activeModelId` TEXT, `predictedShadowU` REAL, " +
+                "`shadowModelId` TEXT, `maxIobU` REAL, `maxSmbU` REAL, `smbIntervalMin` INTEGER, `labelSmbU` REAL, `labelKind` TEXT NOT NULL, " +
+                "`deliveredSmbU` REAL, `outcomeBg30Mgdl` REAL, `outcomeTimestampMs` INTEGER, `regimeFlags` INTEGER NOT NULL, `exclusionFlags` INTEGER NOT NULL, `inResidualCorpus` INTEGER NOT NULL)"
+        )
+        connection.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_aimiMlSamples_timestamp_provenance` ON `$TABLE_AIMI_ML_SAMPLES` (`timestamp`, `provenance`)")
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_aimiMlSamples_inResidualCorpus_timestamp` ON `$TABLE_AIMI_ML_SAMPLES` (`inResidualCorpus`, `timestamp`)")
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_aimiMlSamples_phase_timestamp` ON `$TABLE_AIMI_ML_SAMPLES` (`phase`, `timestamp`)")
+        dropCustomIndexes(connection)
+    }
+}
+
 /** Every migration, in order. Passed to the Room builder by each platform. */
 internal val databaseMigrations: Array<Migration> = arrayOf(
     migration22to23,
@@ -403,4 +430,5 @@ internal val databaseMigrations: Array<Migration> = arrayOf(
     migration33to34,
     migration34to35,
     migration35to36,
+    migration36to37,
 )

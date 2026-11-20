@@ -4,6 +4,7 @@ import androidx.room.Transactor.SQLiteTransactionType
 import androidx.room.useWriterConnection
 import app.aaps.database.daos.ApsResultVariableSens
 import app.aaps.database.entities.APSResult
+import app.aaps.database.entities.AimiMlSample
 import app.aaps.database.entities.Bolus
 import app.aaps.database.entities.BolusCalculatorResult
 import app.aaps.database.entities.CalibrationEntry
@@ -1016,6 +1017,14 @@ class AppRepository internal constructor(
 
     suspend fun getApsResultVariableSens(start: Long, end: Long): List<ApsResultVariableSens> =
         database.apsResultDao.getVariableSens(start, end)
+
+    // AIMI ML plugin samples. Not in cleanupDatabase / trimForVacuum on purpose: the plugin purges them.
+
+    suspend fun insertAimiMlSamples(samples: List<AimiMlSample>): List<Long> =
+        database.aimiMlSampleDao.insertAll(samples)
+
+    suspend fun countAimiMlSamples(algorithm: String): Int =
+        database.aimiMlSampleDao.countForAlgorithm(algorithm)
 
     suspend fun getGlucoseValueByPumpIdAndSource(source: String, pumpId: Long): GlucoseValue? =
         database.glucoseValueDao.getGlucoseValueByPumpIdAndSource(source, pumpId)
