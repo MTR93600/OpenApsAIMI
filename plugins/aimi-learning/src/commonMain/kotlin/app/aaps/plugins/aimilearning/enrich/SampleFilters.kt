@@ -6,6 +6,7 @@ import app.aaps.plugins.aimilearning.history.TherapyEventEntry
 import app.aaps.plugins.aimilearning.history.TreatmentHistory
 import app.aaps.plugins.aimilearning.history.between
 import app.aaps.plugins.aimilearning.history.lastIndexAtOrBefore
+import app.aaps.plugins.aimilearning.schema.TrainedBgRange
 
 /**
  * What the rules need to know about one tick, already stored in the sample.
@@ -75,8 +76,6 @@ object SampleFilters {
     const val MAX_BG_AGE_MS = 10 * MINUTE_MS
     const val MAX_READING_GAP_MS = 20 * MINUTE_MS
     const val DEFAULT_SMB_INTERVAL_MIN = 3
-    const val MIN_BG_MGDL = 40.0
-    const val MAX_BG_MGDL = 400.0
     const val MAX_LABEL_U = 15.0
     const val WARMUP_MS = 30 * MINUTE_MS
     const val LABEL_WINDOW_MS = 30 * MINUTE_MS
@@ -154,8 +153,8 @@ object SampleFilters {
         return history.boluses.between(tickMs - intervalMs + 1, tickMs - 1) { it.timestamp }.any { it.kind == BolusEntry.Kind.SMB }
     }
 
-    /** F8: BG under 40 or over 400 mg/dL. */
-    fun isBgOutOfRange(bgMgdl: Double): Boolean = !bgMgdl.isFinite() || bgMgdl < MIN_BG_MGDL || bgMgdl > MAX_BG_MGDL
+    /** F8: BG under 40 or over 400 mg/dL ([TrainedBgRange], the same range as the call of a VALUE model). */
+    fun isBgOutOfRange(bgMgdl: Double): Boolean = !TrainedBgRange.contains(bgMgdl)
 
     /** F9: a known label that is not a number, negative or over 15 U. It is set to null, never cut to the bound. */
     fun isLabelAberrant(labelSmbU: Double?): Boolean =

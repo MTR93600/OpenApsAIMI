@@ -1,7 +1,9 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.aimilearning.inference
 
+import app.aaps.plugins.aimilearning.enrich.SampleFilters
 import app.aaps.plugins.aimilearning.schema.AimiUamFeatureSchemaV1
+import app.aaps.plugins.aimilearning.schema.TrainedBgRange
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -142,10 +144,42 @@ class AimiUamFeatureVectorTest {
 
     @Test
     fun domain_bounds_are_inside() {
-        val v = features(AimiUamFeatureVector.prepare(tick.copy(bgMgdl = 39.0, iobU = 60.0, steps5m = 2_000), keptRare))
-        assertEquals(39.0, v[0])
+        val v = features(AimiUamFeatureVector.prepare(tick.copy(iobU = 60.0, steps5m = 2_000), keptRare))
         assertEquals(60.0, v[4])
         assertEquals(2_000.0, v[20])
+    }
+
+    // --- BG range of the training (filter F8) --------------------------------------------------
+
+    @Test
+    fun bg_39_and_401_fall_back_although_inside_the_domain() {
+        assertFallBack(AimiUamFeatureVector.prepare(tick.copy(bgMgdl = 39.0), keptRare), ValueFallBackReason.BG_OUTSIDE_TRAINED_RANGE, 1)
+        assertFallBack(AimiUamFeatureVector.prepare(tick.copy(bgMgdl = 401.0), keptRare), ValueFallBackReason.BG_OUTSIDE_TRAINED_RANGE, 1)
+        assertFallBack(AimiUamFeatureVector.prepare(tick.copy(bgMgdl = 39.0), masked), ValueFallBackReason.BG_OUTSIDE_TRAINED_RANGE, 1)
+    }
+
+    @Test
+    fun bg_40_and_400_use_the_model() {
+        assertEquals(40.0, features(AimiUamFeatureVector.prepare(tick.copy(bgMgdl = 40.0), keptRare))[0])
+        assertEquals(400.0, features(AimiUamFeatureVector.prepare(tick.copy(bgMgdl = 400.0), keptRare))[0])
+    }
+
+    @Test
+    fun call_bg_range_is_the_training_f8_range() {
+        assertEquals(40.0, TrainedBgRange.MIN_MGDL)
+        assertEquals(400.0, TrainedBgRange.MAX_MGDL)
+        for (bg in listOf(39.0, 39.99, 40.0, 150.0, 400.0, 400.01, 401.0)) {
+            val call = AimiUamFeatureVector.prepare(tick.copy(bgMgdl = bg), keptRare)
+            assertEquals(SampleFilters.isBgOutOfRange(bg), call is AimiUamInput.FallBackTflite, "bg $bg")
+        }
+    }
+
+    @Test
+    fun the_training_row_keeps_bg_outside_the_trained_range() {
+        // The BG rule is for the call only: the row itself has no fault, F8 removes it from the corpus.
+        val row = AimiUamFeatureVector.row(tick.copy(bgMgdl = 39.0), stepsBlockMasked = false)
+        assertEquals(39.0, row.features[0])
+        assertTrue(row.faults.isEmpty())
     }
 
     // --- Steps: night, missing, masked --------------------------------------------------------

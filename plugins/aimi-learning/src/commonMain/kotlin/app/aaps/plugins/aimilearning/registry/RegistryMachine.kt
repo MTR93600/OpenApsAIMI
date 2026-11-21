@@ -1,0 +1,484 @@
+// Plugin ML AIMI - MTRDIAB
+package app.aaps.plugins.aimilearning.registry
+
+/** Why a transition was refused. The registry is then unchanged. */
+enum class RefusalReason {
+
+    /** The registry itself breaks a rule ([ModelRegistry.problems]). Nothing can be changed. */
+    REGISTRY_NOT_VALID,
+
+    /** No model with this id. */
+    UNKNOWN_MODEL,
+
+    /** The model id or the dataset fingerprint is already in the registry (spec 4 section 2.3: duplicate). */
+    DUPLICATE,
+
+    /** Host, head mode, schema or block mask do not fit the registry (see [RegistryRules.kindProblem]). */
+    WRONG_KIND,
+
+    /** The model id, file name, fingerprint or size of the new model is not valid. */
+    BAD_INPUT,
+
+    /** The transition is not allowed from the current state (spec 4 section 2.3). */
+    WRONG_STATE,
+
+    /** The bytes the caller read do not match the stored fingerprint and size. */
+    INTEGRITY_MISMATCH,
+
+    /** The shadow evidence is not valid for this model (times, counts, errors). */
+    BAD_EVIDENCE,
+
+    /** The promotion rule did not pass; see [RegistryOutcome.Refused.promotionBlocks]. */
+    PROMOTION_BLOCKED,
+
+    /** Spec 7 gives a promotion rule for the VALUE mode only. The RESIDUAL gates are not built yet. */
+    PROMOTION_RULE_NOT_BUILT,
+
+    /** No retired model with its file is left in the ring. */
+    NO_ROLLBACK_TARGET,
+}
+
+/** The result of a transition. Pure data: the caller writes the registry, then deletes the files. */
+sealed interface RegistryOutcome {
+
+    /**
+     * The new registry, and the model file names (`<modelId>.aimi`, in the host folder) to delete
+     * **after** the registry was written (spec 4 section 2.4).
+     */
+    data class Applied(val registry: ModelRegistry, val filesToDelete: List<String> = emptyList()) : RegistryOutcome
+
+    /** Nothing changed. */
+    data class Refused(
+        val reason: RefusalReason,
+        val detail: String,
+        val promotionBlocks: List<PromotionBlock> = emptyList(),
+    ) : RegistryOutcome
+}
+
+/**
+ * What the caller knows about a new model, after it wrote the `.aimi` file and the reader accepted
+ * it. [blockMask] and [stepsMissingPermille] are the values the reader returned.
+ */
+data class NewChallenger(
+    val modelId: String,
+    val schemaId: String,
+    val headMode: HeadMode,
+    val modelVersion: Long,
+    val formatVersion: Int,
+    val trainingRunId: String,
+    val datasetFingerprint: String,
+    val artifactSha256: String,
+    val artifactSizeBytes: Long,
+    val blockMask: Int,
+    val stepsMissingPermille: Int,
+)
+
+/**
+ * The life cycle of the models of one host, as pure transitions (spec 4 section 2.3 to 2.5, with
+ * spec 6 section 5.4 and spec 7 section 2.2 and 3). Every function takes a registry and gives a
+ * [RegistryOutcome]; nothing is written here.
+ *
+ * Allowed transitions:
+ *
+ * | Function | From | To |
+ * |---|---|---|
+ * | [addChallenger] | (new) | SHADOW (an old SHADOW or READY becomes REJECTED / SUPERSEDED) |
+ * | [recordShadowEvidence] | SHADOW, READY | same state, READY back to SHADOW when the rule no longer passes, or REJECTED on a live hypo veto |
+ * | [promoteToReady] | SHADOW | READY |
+ * | [activateByUser] | READY | ACTIVE (the old ACTIVE becomes RETIRED) |
+ * | [deactivate] | ACTIVE | RETIRED |
+ * | [rollbackByUser] | RETIRED in the ring | ACTIVE (the old ACTIVE becomes RETIRED) |
+ * | [rejectChallenger] | SHADOW, READY | REJECTED |
+ * | [quarantine] | SHADOW, READY, ACTIVE, RETIRED | QUARANTINED |
+ * | [purgeQuarantined] | QUARANTINED | REJECTED |
+ *
+ * Every other move is refused with [RefusalReason.WRONG_STATE]. Spec 7 wins over spec 4 on one
+ * point: only a user gesture makes a model ACTIVE. So there is no automatic rollback; an automatic
+ * safety action only takes the model out, and the host falls back to TFLite.
+ */
+object RegistryMachine {
+
+    fun addChallenger(registry: ModelRegistry, model: NewChallenger, nowMs: Long): RegistryOutcome {
+        validOrRefused(registry)?.let { return it }
+        if (!RegistryRules.isValidModelId(model.modelId)) return refused(RefusalReason.BAD_INPUT, "model id ${model.modelId}")
+        if (!Sha256.isFingerprint(model.artifactSha256)) return refused(RefusalReason.BAD_INPUT, "fingerprint ${model.artifactSha256}")
+        if (model.artifactSizeBytes <= 0) return refused(RefusalReason.BAD_INPUT, "size ${model.artifactSizeBytes}")
+        RegistryRules.kindProblem(registry.hostId, model.headMode, model.schemaId, model.blockMask, model.stepsMissingPermille)
+            ?.let { return refused(RefusalReason.WRONG_KIND, it) }
+        if (registry.byId(model.modelId) != null) return refused(RefusalReason.DUPLICATE, "model id ${model.modelId}")
+        // Spec 4 section 2.3: the dataset fingerprint alone must not be in the registry yet, in any
+        // state (records are never removed). Spec 4 section 2.2 speaks of the pair (run, fingerprint);
+        // the fingerprint alone is the stricter reading.
+        if (registry.models.any { it.datasetFingerprint == model.datasetFingerprint }) {
+            return refused(RefusalReason.DUPLICATE, "dataset ${model.datasetFingerprint}")
+        }
+        val toDelete = mutableListOf<String>()
+        val updated = registry.models.map { m ->
+            if (m.role == ModelRole.CHALLENGER) {
+                toDelete += m.artifactFileName
+                m.copy(
+                    state = ModelState.REJECTED,
+                    decisionCode = DecisionCode.SUPERSEDED,
+                    decisionBy = DecisionBy.AUTO,
+                    decisionDetail = "replaced by ${model.modelId}",
+                    retiredAtMs = nowMs,
+                    artifactDeletedAtMs = nowMs,
+                )
+            } else {
+                m
+            }
+        }
+        val entry = ModelEntry(
+            modelId = model.modelId,
+            hostId = registry.hostId,
+            headMode = model.headMode,
+            schemaId = model.schemaId,
+            modelVersion = model.modelVersion,
+            formatVersion = model.formatVersion,
+            trainingRunId = model.trainingRunId,
+            datasetFingerprint = model.datasetFingerprint,
+            artifactFileName = RegistryRules.fileNameOf(model.modelId),
+            artifactSha256 = model.artifactSha256,
+            artifactSizeBytes = model.artifactSizeBytes,
+            blockMask = model.blockMask,
+            stepsMissingPermille = model.stepsMissingPermille,
+            parentModelId = registry.active?.modelId,
+            state = ModelState.SHADOW,
+            decisionCode = DecisionCode.SHADOW_STARTED,
+            decisionBy = DecisionBy.AUTO,
+            decisionDetail = null,
+            createdAtMs = nowMs,
+            shadowStartedAtMs = nowMs,
+            readyAtMs = null,
+            activatedAtMs = null,
+            retiredAtMs = null,
+            artifactDeletedAtMs = null,
+            inRing = false,
+            shadowEvidence = null,
+            liveVetoEvents = 0,
+        )
+        return applied(registry.copy(models = updated + entry), toDelete)
+    }
+
+    /**
+     * Stores the latest [evidence] of the challenger [modelId].
+     *
+     * The evidence must cover the whole shadow phase: it starts exactly at the shadow start of the
+     * model, and ends at or before [nowMs] and not before the evidence already stored. A sliding
+     * window is refused. The running veto count of the entry ([ModelEntry.liveVetoEvents]) never
+     * goes down: evidence with fewer veto events than already counted is refused.
+     *
+     * - With one veto event or more, the challenger is rejected at once (`HYPO_VETO_LIVE`, spec 4
+     *   section 1 step 3, live rule), also when it is already READY.
+     * - A READY model whose new evidence no longer passes [PromotionRule] goes back to SHADOW. Its
+     *   shadow start does not change. Spec 4 has no code for this move; `SHADOW_STARTED` is used,
+     *   with the blocks in the detail (a spec gap).
+     */
+    fun recordShadowEvidence(registry: ModelRegistry, modelId: String, evidence: ShadowEvidence, nowMs: Long): RegistryOutcome {
+        validOrRefused(registry)?.let { return it }
+        val m = registry.byId(modelId) ?: return refused(RefusalReason.UNKNOWN_MODEL, modelId)
+        if (m.role != ModelRole.CHALLENGER) return refused(RefusalReason.WRONG_STATE, "${m.state} is not a challenger")
+        evidenceProblem(m, evidence, nowMs)?.let { return refused(RefusalReason.BAD_EVIDENCE, it) }
+        val vetoCount = maxOf(m.liveVetoEvents, evidence.hypo.vetoEvents)
+        if (vetoCount > 0) {
+            val rejected = m.copy(
+                state = ModelState.REJECTED,
+                decisionCode = DecisionCode.HYPO_VETO_LIVE,
+                decisionBy = DecisionBy.VETO,
+                decisionDetail = "events $vetoCount",
+                retiredAtMs = nowMs,
+                artifactDeletedAtMs = nowMs,
+                shadowEvidence = evidence,
+                liveVetoEvents = vetoCount,
+            )
+            return applied(registry.replace(rejected), listOf(m.artifactFileName))
+        }
+        val stored = m.copy(shadowEvidence = evidence, liveVetoEvents = vetoCount)
+        if (m.state == ModelState.READY) {
+            val blocks = PromotionRule.blocks(evidence, lastActivationOf(registry), nowMs)
+            if (blocks.isNotEmpty()) {
+                val back = stored.copy(
+                    state = ModelState.SHADOW,
+                    decisionCode = DecisionCode.SHADOW_STARTED,
+                    decisionBy = DecisionBy.AUTO,
+                    decisionDetail = "back to shadow: ${blocks.joinToString()}",
+                    readyAtMs = null,
+                )
+                return applied(registry.replace(back))
+            }
+        }
+        return applied(registry.replace(stored))
+    }
+
+    /** SHADOW to READY, when the stored evidence passes [PromotionRule]. VALUE hosts only. */
+    fun promoteToReady(registry: ModelRegistry, modelId: String, nowMs: Long): RegistryOutcome {
+        validOrRefused(registry)?.let { return it }
+        val m = registry.byId(modelId) ?: return refused(RefusalReason.UNKNOWN_MODEL, modelId)
+        if (registry.headMode != HeadMode.VALUE) {
+            return refused(RefusalReason.PROMOTION_RULE_NOT_BUILT, "no promotion rule for ${registry.headMode} yet")
+        }
+        if (m.state != ModelState.SHADOW) return refused(RefusalReason.WRONG_STATE, "${m.state} cannot be promoted")
+        val evidence = m.shadowEvidence ?: return refused(RefusalReason.PROMOTION_BLOCKED, "no evidence", listOf(PromotionBlock.SHADOW_TOO_SHORT))
+        val blocks = PromotionRule.blocks(evidence, lastActivationOf(registry), nowMs)
+        if (blocks.isNotEmpty()) return refused(RefusalReason.PROMOTION_BLOCKED, blocks.joinToString(), blocks)
+        val ready = m.copy(
+            state = ModelState.READY,
+            decisionCode = DecisionCode.PROMOTED,
+            decisionBy = DecisionBy.AUTO,
+            decisionDetail = null,
+            readyAtMs = nowMs,
+        )
+        return applied(registry.replace(ready))
+    }
+
+    /**
+     * READY to ACTIVE, by a gesture of the user. [observedSha256] and [observedSizeBytes] come from
+     * the bytes the caller just read; a mismatch refuses the activation (call [quarantine] then).
+     * [PromotionRule] is checked again on the stored evidence at [nowMs]; any block refuses the
+     * activation (the model stays READY until new evidence moves it). The old ACTIVE model becomes
+     * RETIRED; the ring is then cut to [RegistryRules.RING_SIZE].
+     */
+    fun activateByUser(
+        registry: ModelRegistry,
+        modelId: String,
+        observedSha256: String,
+        observedSizeBytes: Long,
+        nowMs: Long,
+    ): RegistryOutcome {
+        validOrRefused(registry)?.let { return it }
+        val m = registry.byId(modelId) ?: return refused(RefusalReason.UNKNOWN_MODEL, modelId)
+        if (m.state != ModelState.READY) return refused(RefusalReason.WRONG_STATE, "${m.state} cannot be activated")
+        val evidence = m.shadowEvidence ?: return refused(RefusalReason.PROMOTION_BLOCKED, "no evidence", listOf(PromotionBlock.SHADOW_TOO_SHORT))
+        val blocks = PromotionRule.blocks(evidence, lastActivationOf(registry), nowMs)
+        if (blocks.isNotEmpty()) return refused(RefusalReason.PROMOTION_BLOCKED, blocks.joinToString(), blocks)
+        integrityProblem(m, observedSha256, observedSizeBytes)?.let { return refused(RefusalReason.INTEGRITY_MISMATCH, it) }
+        val activated = m.copy(
+            state = ModelState.ACTIVE,
+            decisionCode = DecisionCode.ACTIVATED_MANUAL,
+            decisionBy = DecisionBy.USER,
+            decisionDetail = null,
+            activatedAtMs = nowMs,
+            inRing = true,
+        )
+        return switchActive(registry, activated, DecisionCode.SUPERSEDED, DecisionBy.USER, nowMs)
+    }
+
+    /**
+     * ACTIVE to RETIRED: the host falls back to TFLite at the next tick. The model stays in the ring
+     * and can be turned on again with [rollbackByUser].
+     * - by [DecisionBy.USER]: code `BASELINE_ONLY_MANUAL` (button "turn the ML off");
+     * - by [DecisionBy.VETO] or [DecisionBy.AUTO]: code `BASELINE_ONLY_AUDIT` (an automatic safety action).
+     */
+    fun deactivate(registry: ModelRegistry, by: DecisionBy, nowMs: Long, detail: String? = null): RegistryOutcome {
+        validOrRefused(registry)?.let { return it }
+        val m = registry.active ?: return refused(RefusalReason.WRONG_STATE, "no active model")
+        val code = if (by == DecisionBy.USER) DecisionCode.BASELINE_ONLY_MANUAL else DecisionCode.BASELINE_ONLY_AUDIT
+        val retired = m.copy(state = ModelState.RETIRED, decisionCode = code, decisionBy = by, decisionDetail = detail, retiredAtMs = nowMs)
+        return applied(registry.replace(retired))
+    }
+
+    /**
+     * The most recent RETIRED model of the ring becomes ACTIVE again (spec 4 section 2.5, button
+     * "go back to the previous model"). Allowed with or without an active model; the active one
+     * becomes RETIRED. [observedSha256] and [observedSizeBytes] are checked against the target.
+     */
+    fun rollbackByUser(registry: ModelRegistry, observedSha256: String, observedSizeBytes: Long, nowMs: Long): RegistryOutcome {
+        validOrRefused(registry)?.let { return it }
+        val target = rollbackTarget(registry) ?: return refused(RefusalReason.NO_ROLLBACK_TARGET, "no retired model in the ring")
+        integrityProblem(target, observedSha256, observedSizeBytes)?.let { return refused(RefusalReason.INTEGRITY_MISMATCH, it) }
+        val restored = target.copy(
+            state = ModelState.ACTIVE,
+            decisionCode = DecisionCode.ROLLBACK_MANUAL,
+            decisionBy = DecisionBy.USER,
+            decisionDetail = null,
+            activatedAtMs = nowMs,
+            retiredAtMs = null,
+        )
+        return switchActive(registry, restored, DecisionCode.ROLLBACK_MANUAL, DecisionBy.USER, nowMs)
+    }
+
+    /**
+     * The model [rollbackByUser] would restore: among the RETIRED models of the ring with their file,
+     * the one with the latest retire time, but only a model retired by a user gesture or by a newer
+     * activation ([isRollbackCandidate]). A model taken out by a safety action (decision by
+     * [DecisionBy.VETO] or [DecisionBy.AUTO], code `BASELINE_ONLY_AUDIT` or a veto code) is never
+     * the target: the user cannot turn it back on by "go back to the previous model".
+     */
+    fun rollbackTarget(registry: ModelRegistry): ModelEntry? =
+        registry.models
+            .filter { it.state == ModelState.RETIRED && it.inRing && it.artifactDeletedAtMs == null && isRollbackCandidate(it) }
+            .maxByOrNull { it.retiredAtMs ?: Long.MIN_VALUE }
+
+    /**
+     * The decision codes of a RETIRED model that can be rolled back to, always with
+     * [DecisionBy.USER]: replaced by a newer activation (`SUPERSEDED`), replaced by a rollback
+     * (`ROLLBACK_MANUAL`), or turned off by the user (`BASELINE_ONLY_MANUAL`). A list of what is
+     * allowed, so a new safety code is never a rollback target by mistake.
+     */
+    val ROLLBACK_CANDIDATE_CODES: Set<DecisionCode> =
+        setOf(DecisionCode.SUPERSEDED, DecisionCode.ROLLBACK_MANUAL, DecisionCode.BASELINE_ONLY_MANUAL)
+
+    /** True when [entry] was retired by a user gesture or a newer activation, not by a safety action. */
+    fun isRollbackCandidate(entry: ModelEntry): Boolean =
+        entry.decisionBy == DecisionBy.USER && entry.decisionCode in ROLLBACK_CANDIDATE_CODES
+
+    /** SHADOW or READY to REJECTED, for a rule that failed outside this module (for example a replay). */
+    fun rejectChallenger(registry: ModelRegistry, modelId: String, code: DecisionCode, by: DecisionBy, nowMs: Long): RegistryOutcome {
+        validOrRefused(registry)?.let { return it }
+        val m = registry.byId(modelId) ?: return refused(RefusalReason.UNKNOWN_MODEL, modelId)
+        if (m.role != ModelRole.CHALLENGER) return refused(RefusalReason.WRONG_STATE, "${m.state} is not a challenger")
+        val rejected = m.copy(
+            state = ModelState.REJECTED,
+            decisionCode = code,
+            decisionBy = by,
+            decisionDetail = null,
+            retiredAtMs = nowMs,
+            artifactDeletedAtMs = nowMs,
+        )
+        return applied(registry.replace(rejected), listOf(m.artifactFileName))
+    }
+
+    /**
+     * Any served or restorable model to QUARANTINED (spec 4 section 2.3): it leaves the ring, it is
+     * never served again, its file is kept for inspection. A quarantined ACTIVE model leaves the
+     * host with no active model: the host falls back to TFLite (no automatic rollback, spec 7).
+     */
+    fun quarantine(registry: ModelRegistry, modelId: String, code: DecisionCode, nowMs: Long, detail: String? = null): RegistryOutcome {
+        validOrRefused(registry)?.let { return it }
+        val m = registry.byId(modelId) ?: return refused(RefusalReason.UNKNOWN_MODEL, modelId)
+        val allowed = m.state == ModelState.SHADOW || m.state == ModelState.READY ||
+            m.state == ModelState.ACTIVE || (m.state == ModelState.RETIRED && m.inRing)
+        if (!allowed) return refused(RefusalReason.WRONG_STATE, "${m.state} cannot be quarantined")
+        val q = m.copy(
+            state = ModelState.QUARANTINED,
+            decisionCode = code,
+            decisionBy = DecisionBy.VETO,
+            decisionDetail = detail,
+            retiredAtMs = nowMs,
+            inRing = false,
+        )
+        return applied(registry.replace(q))
+    }
+
+    /**
+     * Checks the bytes of [modelId] against the registry. A mismatch quarantines the model
+     * (`QUARANTINE_HASH`); a match changes nothing. Use it when a model file is loaded.
+     */
+    fun verifyArtifact(registry: ModelRegistry, modelId: String, observedSha256: String, observedSizeBytes: Long, nowMs: Long): RegistryOutcome {
+        validOrRefused(registry)?.let { return it }
+        val m = registry.byId(modelId) ?: return refused(RefusalReason.UNKNOWN_MODEL, modelId)
+        val problem = integrityProblem(m, observedSha256, observedSizeBytes) ?: return applied(registry)
+        return quarantine(registry, modelId, DecisionCode.QUARANTINE_HASH, nowMs, problem)
+    }
+
+    /** QUARANTINED to REJECTED, by the user only, after inspection. The file is deleted. */
+    fun purgeQuarantined(registry: ModelRegistry, modelId: String, nowMs: Long): RegistryOutcome {
+        validOrRefused(registry)?.let { return it }
+        val m = registry.byId(modelId) ?: return refused(RefusalReason.UNKNOWN_MODEL, modelId)
+        if (m.state != ModelState.QUARANTINED) return refused(RefusalReason.WRONG_STATE, "${m.state} is not quarantined")
+        val purged = m.copy(
+            state = ModelState.REJECTED,
+            decisionCode = DecisionCode.PURGED_MANUAL,
+            decisionBy = DecisionBy.USER,
+            decisionDetail = null,
+            artifactDeletedAtMs = nowMs,
+        )
+        return applied(registry.replace(purged), listOf(m.artifactFileName))
+    }
+
+    /** Null when the bytes match [entry], else the reason. */
+    fun integrityProblem(entry: ModelEntry, observedSha256: String, observedSizeBytes: Long): String? = when {
+        entry.artifactDeletedAtMs != null -> "file of ${entry.modelId} was deleted"
+        observedSha256 != entry.artifactSha256 -> "fingerprint of ${entry.modelId} does not match"
+        observedSizeBytes != entry.artifactSizeBytes -> "size of ${entry.modelId} does not match"
+        else -> null
+    }
+
+    // The new active model replaces the old one in one step, then the ring is cut.
+    private fun switchActive(
+        registry: ModelRegistry,
+        newActive: ModelEntry,
+        oldCode: DecisionCode,
+        by: DecisionBy,
+        nowMs: Long,
+    ): RegistryOutcome {
+        val models = registry.models.map { m ->
+            when {
+                m.modelId == newActive.modelId -> newActive
+                m.state == ModelState.ACTIVE -> m.copy(
+                    state = ModelState.RETIRED,
+                    decisionCode = oldCode,
+                    decisionBy = by,
+                    decisionDetail = "replaced by ${newActive.modelId}",
+                    retiredAtMs = nowMs,
+                )
+
+                else -> m
+            }
+        }
+        return evictOutsideRing(registry.copy(models = models), nowMs)
+    }
+
+    /**
+     * Spec 4 section 2.4: while more than [RegistryRules.RING_SIZE] models are in the ring, the
+     * RETIRED model with the oldest activation leaves it, and its file is deleted. The ACTIVE model
+     * is never evicted. The record stays.
+     */
+    fun evictOutsideRing(registry: ModelRegistry, nowMs: Long): RegistryOutcome.Applied {
+        var models = registry.models
+        val toDelete = mutableListOf<String>()
+        while (models.count { it.inRing } > RegistryRules.RING_SIZE) {
+            val oldest = models
+                .filter { it.inRing && it.state == ModelState.RETIRED }
+                .minByOrNull { it.activatedAtMs ?: Long.MIN_VALUE } ?: break
+            toDelete += oldest.artifactFileName
+            models = models.map {
+                if (it.modelId == oldest.modelId) {
+                    it.copy(
+                        inRing = false,
+                        artifactDeletedAtMs = nowMs,
+                        decisionCode = DecisionCode.RING_EVICTED,
+                        decisionBy = DecisionBy.AUTO,
+                        decisionDetail = null,
+                    )
+                } else {
+                    it
+                }
+            }
+        }
+        return RegistryOutcome.Applied(registry.copy(models = models), toDelete)
+    }
+
+    // The latest activation of any model of the host, null when none (spec 4: 7 days between promotions).
+    private fun lastActivationOf(registry: ModelRegistry): Long? = registry.models.mapNotNull { it.activatedAtMs }.maxOrNull()
+
+    private fun evidenceProblem(m: ModelEntry, e: ShadowEvidence, nowMs: Long): String? {
+        val start = m.shadowStartedAtMs ?: return "model has no shadow start"
+        val old = m.shadowEvidence
+        return when {
+            e.fromMs != start -> "evidence must start at the shadow start"
+            old != null && e.toMs < old.toMs -> "evidence ends before the stored evidence"
+            e.hypo.vetoEvents < m.liveVetoEvents -> "fewer veto events than already counted"
+            e.toMs < e.fromMs -> "evidence ends before it starts"
+            e.toMs > nowMs -> "evidence ends in the future"
+            e.predictions < 0 -> "negative prediction count"
+            !e.modelMaeU.isFinite() || !e.tfliteMaeU.isFinite() || e.modelMaeU < 0.0 || e.tfliteMaeU < 0.0 -> "errors must be finite and not negative"
+            e.hypo.hypoSetTicks < 0 || e.hypo.vetoEvents < 0 || e.hypo.vetoEvents > e.hypo.hypoSetTicks -> "bad hypo counts"
+            else -> null
+        }
+    }
+
+    private fun ModelRegistry.replace(entry: ModelEntry): ModelRegistry =
+        copy(models = models.map { if (it.modelId == entry.modelId) entry else it })
+
+    private fun validOrRefused(registry: ModelRegistry): RegistryOutcome.Refused? {
+        val problems = registry.problems()
+        return if (problems.isEmpty()) null else RegistryOutcome.Refused(RefusalReason.REGISTRY_NOT_VALID, problems.joinToString("; "))
+    }
+
+    private fun refused(reason: RefusalReason, detail: String, blocks: List<PromotionBlock> = emptyList()) =
+        RegistryOutcome.Refused(reason, detail, blocks)
+
+    private fun applied(registry: ModelRegistry, filesToDelete: List<String> = emptyList()) =
+        RegistryOutcome.Applied(registry, filesToDelete)
+}

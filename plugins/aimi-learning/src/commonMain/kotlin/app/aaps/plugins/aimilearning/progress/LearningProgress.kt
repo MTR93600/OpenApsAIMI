@@ -6,10 +6,11 @@ import kotlin.math.ceil
 /**
  * The stage of the learning for one host, as the user sees it (spec 6 section 5 bis.2).
  *
- * In this version only [COLLECTING] can be reached. There is no training, no model, no shadow
- * evaluation and no model registry yet, so nothing can move a host to [SHADOW], [READY] or
- * [ACTIVE]. They exist so the screen and its texts are ready for the later lots; nothing in the
- * code sets them today, and [SlowPathProgress.of] always answers [COLLECTING].
+ * In this version only [COLLECTING] can be reached. The model registry exists (package
+ * `app.aaps.plugins.aimilearning.registry`, with the states SHADOW, READY and ACTIVE), but it is not
+ * linked to this stage yet: nothing here reads the registry, so nothing can move a host to
+ * [SHADOW], [READY] or [ACTIVE]. They exist so the screen and its texts are ready for the later
+ * lots; nothing in the code sets them today, and [SlowPathProgress.of] always answers [COLLECTING].
  */
 enum class LearningStage {
 
