@@ -54,54 +54,40 @@ The build output goes to `rust/aimi-ml/target`, which git ignores.
 - The test `v1_frozen_output_bits_are_the_same_on_every_target` holds a frozen output. It
   passes on aarch64 and on x86_64.
 
-## How the Android libraries will be built (next lot, not done yet)
+## How the Android and iOS libraries are built (lot L2b)
 
-Targets: `aarch64-linux-android` (arm64-v8a) and `armv7-linux-androideabi` (armeabi-v7a).
-`x86_64-linux-android` only for the emulator and tests, not shipped.
+Gradle builds them: `plugins/ml/build.gradle.kts` runs `cargo rustc --release --locked -p aimi-ml-ffi`
+per target. Nobody copies a `.so` or `.a` by hand, and none is committed (`.gitignore`).
 
-1. Add the targets: `~/.cargo/bin/rustup target add aarch64-linux-android armv7-linux-androideabi`.
-2. Install the cargo-ndk helper: `~/.cargo/bin/cargo install cargo-ndk`.
-3. Point it to the NDK of the Android SDK. On this Mac the NDK found is
-   `~/Library/Android/sdk/ndk/28.2.13676358` (NDK r28c):
-   `export ANDROID_NDK_HOME=~/Library/Android/sdk/ndk/28.2.13676358`.
-4. Build:
-   ```sh
-   ~/.cargo/bin/cargo ndk -t arm64-v8a -t armeabi-v7a --platform 31 \
-       -o ../../plugins/aimi-learning/src/androidMain/jniLibs build -p aimi-ml-ffi --release
-   ```
-   This writes `jniLibs/arm64-v8a/libaimi_kernel.so` and `jniLibs/armeabi-v7a/libaimi_kernel.so`.
-   These files are never committed: the root `.gitignore` ignores `jniLibs/**/libaimi_kernel.so`.
-   Open question: SPEC 5 puts them in `:plugins:aimi-learning`, but SPEC 6 makes that the pure
-   module (no androidMain today). They may belong in `:plugins:ml` instead.
-   (`--platform 31` is `Versions.minSdk` in `buildSrc`; keep them equal.)
-5. A Gradle task will run this command, so that the `.so` files are never copied or committed
-   by hand (SPEC 5 section 1.3.1). The JNI glue is a separate small piece of code, also in the
-   next lot.
+Install once on the build machine (no Homebrew, no cargo-ndk needed):
 
-Notes for Android: the release profile keeps `panic = "unwind"` so that the C ABI can turn a
-panic into the `INTERNAL` code. 16 KB page alignment (needed for Android 15+ devices) is the
-default with NDK r28, but check it with `llvm-readelf -l` on the result.
+```sh
+~/.cargo/bin/rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+~/.cargo/bin/rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+```
 
-## How the iOS framework will be built (next lot, not done yet)
+**Android.** Task `:plugins:ml:buildAimiKernelAndroid`, cargo feature `jni`, crate type `cdylib`,
+for arm64-v8a, armeabi-v7a and x86_64. The linker is the clang of the newest NDK of the Android SDK
+(`-PaimiMl.ndkVersion=28.2.13676358` to choose one), API level `Versions.minSdk`. The output folder
+`plugins/ml/build/aimi-kernel/jniLibs` is given to AGP as generated jniLibs, so it is built only
+when an APK or AAR is packaged, never for unit tests. Check: `unzip -l app-full-debug.apk | grep libaimi_kernel`.
+16 KB pages: the link adds `-z max-page-size=16384` (`llvm-readelf -l` shows `0x4000`).
 
-Targets: `aarch64-apple-ios` (devices) and `aarch64-apple-ios-sim` (simulator on Apple
-silicon). `x86_64-apple-ios` only if an Intel simulator is needed.
+**iOS.** Tasks `:plugins:ml:buildAimiKernelIosArm64` and `...IosSimulatorArm64`, crate type
+`staticlib`. A cinterop (`plugins/ml/src/nativeInterop/cinterop/aimi_kernel.def`) reads
+`aimi_ml.h`; the archive is linked into the test binaries of `:plugins:ml` only. The app framework
+(`:ios:shell`) does not link it yet: nothing outside `:plugins:ml` calls the kernel, so the Kotlin
+code that calls it is removed from the framework (checked: no undefined `aimi_ml_*` symbol). When
+the dose path calls it, the Xcode project must add the archive to `OTHER_LDFLAGS`, as it does for
+TensorFlow Lite. The Rust std archive needs only `-lSystem -lc -lm`.
 
-1. `~/.cargo/bin/rustup target add aarch64-apple-ios aarch64-apple-ios-sim`
-2. Build the static library for each target:
-   ```sh
-   ~/.cargo/bin/cargo build -p aimi-ml-ffi --release --target aarch64-apple-ios
-   ~/.cargo/bin/cargo build -p aimi-ml-ffi --release --target aarch64-apple-ios-sim
-   ```
-3. Make the XCFramework from the two `libaimi_kernel.a` files and the header:
-   ```sh
-   xcodebuild -create-xcframework \
-     -library target/aarch64-apple-ios/release/libaimi_kernel.a -headers aimi-ml-ffi/include \
-     -library target/aarch64-apple-ios-sim/release/libaimi_kernel.a -headers aimi-ml-ffi/include \
-     -output build/AimiKernel.xcframework
-   ```
-4. Kotlin/Native reads `aimi_ml.h` through a cinterop `.def` file and links the static
-   library (SPEC 5 section 1.3.2). A missing framework breaks the build, never the phone.
+**Without Rust.** When cargo, a Rust target or the NDK is missing, the build goes on and prints a
+`w: AIMI ML kernel: ...` warning: the APK has no `.so` (the Kotlin side then reports "library not
+available"), and iOS compiles `src/iosKernelMissing` (a kernel that always reports "not available")
+instead of the cinterop code. `-PaimiMl.nativeKernel=false` does the same on purpose. JVM and
+Android host unit tests never need the library.
 
-Remember the trap noted for TFLite: a static framework can hide undefined symbols until the
-app itself is linked. Build the iOS app with `xcodebuild`, not only the Gradle link task.
+Notes: the release profile keeps `panic = "unwind"` so that the C ABI can turn a panic into the
+`INTERNAL` code. Remember the trap noted for TFLite: a static framework can hide undefined
+symbols until the app itself is linked. Build the iOS app with `xcodebuild`, not only the Gradle
+link task.

@@ -54,6 +54,16 @@ data class ShadowEvidence(
  * [liveVetoEvents] is the running count of live hypo veto events seen in the shadow evidence of
  * this model. It never goes down. A model with one event or more is never served again: it is
  * REJECTED (or QUARANTINED).
+ *
+ * [firstUserActivationMs] is the time of the first activation by a gesture of the user
+ * ([RegistryMachine.activateByUser] or [RegistryMachine.rollbackByUser]), null when the user never
+ * turned this model on. It never changes after that. Only such a model can be turned on again by
+ * the registry itself (spec 7 D7-14).
+ *
+ * [safetyStoppedAtMs] is the time a safety action stopped this model (hypo veto, fingerprint or
+ * size mismatch, non-finite output, audit), null when it never happened. It never goes back to
+ * null: a model stopped once by a safety action is never turned on again automatically, and the
+ * user cannot roll back to it either.
  */
 data class ModelEntry(
     val modelId: String,
@@ -84,6 +94,8 @@ data class ModelEntry(
     val shadowEvidence: ShadowEvidence?,
     val liveVetoEvents: Int,
     val author: String = AUTHOR,
+    val firstUserActivationMs: Long? = null,
+    val safetyStoppedAtMs: Long? = null,
 ) {
 
     /** Champion when [ModelState.ACTIVE], challenger when [ModelState.SHADOW] or [ModelState.READY]. */
@@ -232,20 +244,35 @@ object RegistryRules {
         return out
     }
 
-    /** Spec 7 section 2.2: only these decisions can make a model ACTIVE. Both are a gesture of the user. */
+    /** Spec 7 section 2.2: the decisions of the user that can make a model ACTIVE. */
     val ACTIVE_DECISION_CODES: Set<DecisionCode> = setOf(DecisionCode.ACTIVATED_MANUAL, DecisionCode.ROLLBACK_MANUAL)
 
     /**
-     * An ACTIVE model must come from a user gesture on a model that was READY: decision by
-     * [DecisionBy.USER] with a code of [ACTIVE_DECISION_CODES], a ready time and stored shadow
-     * evidence. A RETIRED model of the ring must also have been ready and active. A file edited by
-     * hand that breaks this is not used at all (no model is served).
+     * An ACTIVE model must come from one of two decisions:
+     * - a gesture of the user: decision by [DecisionBy.USER] with a code of [ACTIVE_DECISION_CODES];
+     * - the automatic rollback of spec 7 D7-14: decision by [DecisionBy.AUTO] with code
+     *   `ROLLBACK_AUTO`, and only on a model the user turned on before ([ModelEntry.firstUserActivationMs]).
+     *
+     * In both cases the model must have a ready time and stored shadow evidence, and it must never
+     * have been stopped by a safety action ([ModelEntry.safetyStoppedAtMs] is null). A RETIRED model
+     * of the ring must also have been ready and active. A file edited by hand that breaks this is
+     * not used at all (no model is served).
      */
     private fun activeOrRetiredProblems(m: ModelEntry): List<String> {
         val out = mutableListOf<String>()
         if (m.state == ModelState.ACTIVE) {
-            if (m.decisionBy != DecisionBy.USER) out += "active model ${m.modelId} was not turned on by the user"
-            if (m.decisionCode !in ACTIVE_DECISION_CODES) out += "active model ${m.modelId} has code ${m.decisionCode}"
+            when (m.decisionBy) {
+                DecisionBy.USER ->
+                    if (m.decisionCode !in ACTIVE_DECISION_CODES) out += "active model ${m.modelId} has code ${m.decisionCode}"
+
+                DecisionBy.AUTO -> {
+                    if (m.decisionCode != DecisionCode.ROLLBACK_AUTO) out += "active model ${m.modelId} has code ${m.decisionCode}"
+                    if (m.firstUserActivationMs == null) out += "active model ${m.modelId} is back by itself but the user never turned it on"
+                }
+
+                DecisionBy.VETO -> out += "active model ${m.modelId} was not turned on by the user or by a rollback"
+            }
+            if (m.safetyStoppedAtMs != null) out += "active model ${m.modelId} was stopped by a safety action before"
             if (m.readyAtMs == null) out += "active model ${m.modelId} was never ready"
             if (m.shadowEvidence == null) out += "active model ${m.modelId} has no shadow evidence"
         }

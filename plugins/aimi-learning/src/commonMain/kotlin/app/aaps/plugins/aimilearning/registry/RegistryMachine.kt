@@ -44,8 +44,15 @@ sealed interface RegistryOutcome {
     /**
      * The new registry, and the model file names (`<modelId>.aimi`, in the host folder) to delete
      * **after** the registry was written (spec 4 section 2.4).
+     *
+     * [autoRollback] is set only when a safety action stopped the ACTIVE model: it tells what the
+     * automatic rollback of spec 7 D7-14 did. It is null for every other transition.
      */
-    data class Applied(val registry: ModelRegistry, val filesToDelete: List<String> = emptyList()) : RegistryOutcome
+    data class Applied(
+        val registry: ModelRegistry,
+        val filesToDelete: List<String> = emptyList(),
+        val autoRollback: AutoRollback? = null,
+    ) : RegistryOutcome
 
     /** Nothing changed. */
     data class Refused(
@@ -54,6 +61,31 @@ sealed interface RegistryOutcome {
         val promotionBlocks: List<PromotionBlock> = emptyList(),
     ) : RegistryOutcome
 }
+
+/** What the automatic rollback did after a safety action stopped the active model (spec 7 D7-14). */
+enum class AutoRollback {
+
+    /** The previous valid model of the ring is ACTIVE again (decision by AUTO, code `ROLLBACK_AUTO`). */
+    RESTORED,
+
+    /** No valid model to go back to. No model is active: the host uses its fallback (TFLite for AIMI). */
+    NO_CANDIDATE,
+
+    /**
+     * There is a candidate, but the caller gave no bytes for it, or bytes of another model. No model
+     * is active. The stop itself is never refused for this: stopping a bad model comes first.
+     */
+    NOT_VERIFIED,
+
+    /** The bytes of the candidate do not match the registry: it is quarantined too. No model is active. */
+    CANDIDATE_QUARANTINED,
+}
+
+/**
+ * The fingerprint and size of the bytes the caller just read from the file of [modelId]. The caller
+ * gets [modelId] from [RegistryMachine.autoRollbackTarget] before it calls a safety action.
+ */
+data class ObservedArtifact(val modelId: String, val sha256: String, val sizeBytes: Long)
 
 /**
  * What the caller knows about a new model, after it wrote the `.aimi` file and the reader accepted
@@ -86,15 +118,26 @@ data class NewChallenger(
  * | [recordShadowEvidence] | SHADOW, READY | same state, READY back to SHADOW when the rule no longer passes, or REJECTED on a live hypo veto |
  * | [promoteToReady] | SHADOW | READY |
  * | [activateByUser] | READY | ACTIVE (the old ACTIVE becomes RETIRED) |
- * | [deactivate] | ACTIVE | RETIRED |
+ * | [deactivate] | ACTIVE | RETIRED (by a safety action: the previous valid model may become ACTIVE, see below) |
  * | [rollbackByUser] | RETIRED in the ring | ACTIVE (the old ACTIVE becomes RETIRED) |
  * | [rejectChallenger] | SHADOW, READY | REJECTED |
- * | [quarantine] | SHADOW, READY, ACTIVE, RETIRED | QUARANTINED |
+ * | [quarantine] | SHADOW, READY, ACTIVE, RETIRED | QUARANTINED (from ACTIVE: the previous valid model may become ACTIVE) |
  * | [purgeQuarantined] | QUARANTINED | REJECTED |
  *
- * Every other move is refused with [RefusalReason.WRONG_STATE]. Spec 7 wins over spec 4 on one
- * point: only a user gesture makes a model ACTIVE. So there is no automatic rollback; an automatic
- * safety action only takes the model out, and the host falls back to TFLite.
+ * Every other move is refused with [RefusalReason.WRONG_STATE].
+ *
+ * Automatic rollback (spec 7 D7-14). A safety action on the ACTIVE model ([deactivate] by
+ * [DecisionBy.VETO] or [DecisionBy.AUTO], [quarantine], or [verifyArtifact] on a mismatch) stops it
+ * and, in the same transition, turns on again the model of [autoRollbackTarget], with decision by
+ * [DecisionBy.AUTO] and code `ROLLBACK_AUTO`. This is the only move to ACTIVE that is not a gesture
+ * of the user, and it only goes to a model the user turned on before and that no safety action
+ * ever stopped. The model just stopped can never come back by itself.
+ *
+ * The caller must pass the bytes of the candidate ([ObservedArtifact]): it asks [autoRollbackTarget]
+ * first, reads that file, then calls the safety action. Without bytes, or with bytes of another
+ * model, the stop still happens and no model is active ([AutoRollback.NOT_VERIFIED]). With bytes that
+ * do not match, the candidate is quarantined too ([AutoRollback.CANDIDATE_QUARANTINED]). The safety
+ * stop is never refused because of the rollback. With no candidate, the host falls back to TFLite.
  */
 object RegistryMachine {
 
@@ -259,22 +302,48 @@ object RegistryMachine {
             decisionDetail = null,
             activatedAtMs = nowMs,
             inRing = true,
+            firstUserActivationMs = m.firstUserActivationMs ?: nowMs,
         )
         return switchActive(registry, activated, DecisionCode.SUPERSEDED, DecisionBy.USER, nowMs)
     }
 
     /**
-     * ACTIVE to RETIRED: the host falls back to TFLite at the next tick. The model stays in the ring
-     * and can be turned on again with [rollbackByUser].
-     * - by [DecisionBy.USER]: code `BASELINE_ONLY_MANUAL` (button "turn the ML off");
-     * - by [DecisionBy.VETO] or [DecisionBy.AUTO]: code `BASELINE_ONLY_AUDIT` (an automatic safety action).
+     * ACTIVE to RETIRED. The model stays in the ring.
+     * - by [DecisionBy.USER]: code `BASELINE_ONLY_MANUAL` (button "turn the ML off"). The host falls
+     *   back to TFLite at the next tick; the user can turn the model on again with [rollbackByUser].
+     *   [rollback] is not used: the user asked for no model.
+     * - by [DecisionBy.VETO] or [DecisionBy.AUTO]: code `BASELINE_ONLY_AUDIT`, a safety action (for
+     *   example the live hypo veto). The model is marked as stopped by a safety action for ever, and
+     *   the automatic rollback of spec 7 D7-14 runs with [rollback] (see the class documentation).
      */
-    fun deactivate(registry: ModelRegistry, by: DecisionBy, nowMs: Long, detail: String? = null): RegistryOutcome {
+    fun deactivate(
+        registry: ModelRegistry,
+        by: DecisionBy,
+        nowMs: Long,
+        detail: String? = null,
+        rollback: ObservedArtifact? = null,
+    ): RegistryOutcome {
         validOrRefused(registry)?.let { return it }
         val m = registry.active ?: return refused(RefusalReason.WRONG_STATE, "no active model")
-        val code = if (by == DecisionBy.USER) DecisionCode.BASELINE_ONLY_MANUAL else DecisionCode.BASELINE_ONLY_AUDIT
-        val retired = m.copy(state = ModelState.RETIRED, decisionCode = code, decisionBy = by, decisionDetail = detail, retiredAtMs = nowMs)
-        return applied(registry.replace(retired))
+        if (by == DecisionBy.USER) {
+            val retired = m.copy(
+                state = ModelState.RETIRED,
+                decisionCode = DecisionCode.BASELINE_ONLY_MANUAL,
+                decisionBy = by,
+                decisionDetail = detail,
+                retiredAtMs = nowMs,
+            )
+            return applied(registry.replace(retired))
+        }
+        val stopped = m.copy(
+            state = ModelState.RETIRED,
+            decisionCode = DecisionCode.BASELINE_ONLY_AUDIT,
+            decisionBy = by,
+            decisionDetail = detail,
+            retiredAtMs = nowMs,
+            safetyStoppedAtMs = m.safetyStoppedAtMs ?: nowMs,
+        )
+        return autoRollBack(registry.replace(stopped), m.modelId, rollback, nowMs)
     }
 
     /**
@@ -293,6 +362,7 @@ object RegistryMachine {
             decisionDetail = null,
             activatedAtMs = nowMs,
             retiredAtMs = null,
+            firstUserActivationMs = target.firstUserActivationMs ?: nowMs,
         )
         return switchActive(registry, restored, DecisionCode.ROLLBACK_MANUAL, DecisionBy.USER, nowMs)
     }
@@ -318,9 +388,27 @@ object RegistryMachine {
     val ROLLBACK_CANDIDATE_CODES: Set<DecisionCode> =
         setOf(DecisionCode.SUPERSEDED, DecisionCode.ROLLBACK_MANUAL, DecisionCode.BASELINE_ONLY_MANUAL)
 
-    /** True when [entry] was retired by a user gesture or a newer activation, not by a safety action. */
+    /**
+     * True when [entry] was retired by a user gesture or a newer activation, and no safety action
+     * ever stopped it ([ModelEntry.safetyStoppedAtMs] is null).
+     */
     fun isRollbackCandidate(entry: ModelEntry): Boolean =
-        entry.decisionBy == DecisionBy.USER && entry.decisionCode in ROLLBACK_CANDIDATE_CODES
+        entry.decisionBy == DecisionBy.USER && entry.decisionCode in ROLLBACK_CANDIDATE_CODES && entry.safetyStoppedAtMs == null
+
+    /**
+     * The model the automatic rollback of spec 7 D7-14 would turn on again after a safety action on
+     * the active model, or null when there is none. The same choice as [rollbackTarget], but only
+     * among models the user turned on before ([ModelEntry.firstUserActivationMs]). The active model
+     * itself is never the target. Before a safety action, the caller reads the file of this model
+     * and passes its fingerprint and size as an [ObservedArtifact].
+     */
+    fun autoRollbackTarget(registry: ModelRegistry): ModelEntry? =
+        registry.models
+            .filter {
+                it.state == ModelState.RETIRED && it.inRing && it.artifactDeletedAtMs == null &&
+                    isRollbackCandidate(it) && it.firstUserActivationMs != null
+            }
+            .maxByOrNull { it.retiredAtMs ?: Long.MIN_VALUE }
 
     /** SHADOW or READY to REJECTED, for a rule that failed outside this module (for example a replay). */
     fun rejectChallenger(registry: ModelRegistry, modelId: String, code: DecisionCode, by: DecisionBy, nowMs: Long): RegistryOutcome {
@@ -340,10 +428,21 @@ object RegistryMachine {
 
     /**
      * Any served or restorable model to QUARANTINED (spec 4 section 2.3): it leaves the ring, it is
-     * never served again, its file is kept for inspection. A quarantined ACTIVE model leaves the
-     * host with no active model: the host falls back to TFLite (no automatic rollback, spec 7).
+     * never served again, its file is kept for inspection. It is marked as stopped by a safety
+     * action for ever. For a non-finite output of the active model use code `QUARANTINE_NONFINITE_PROD`,
+     * for a fingerprint or size mismatch `QUARANTINE_HASH`.
+     *
+     * When the model was ACTIVE, the automatic rollback of spec 7 D7-14 runs with [rollback] (see the
+     * class documentation). For any other state [rollback] is not used.
      */
-    fun quarantine(registry: ModelRegistry, modelId: String, code: DecisionCode, nowMs: Long, detail: String? = null): RegistryOutcome {
+    fun quarantine(
+        registry: ModelRegistry,
+        modelId: String,
+        code: DecisionCode,
+        nowMs: Long,
+        detail: String? = null,
+        rollback: ObservedArtifact? = null,
+    ): RegistryOutcome {
         validOrRefused(registry)?.let { return it }
         val m = registry.byId(modelId) ?: return refused(RefusalReason.UNKNOWN_MODEL, modelId)
         val allowed = m.state == ModelState.SHADOW || m.state == ModelState.READY ||
@@ -356,19 +455,29 @@ object RegistryMachine {
             decisionDetail = detail,
             retiredAtMs = nowMs,
             inRing = false,
+            safetyStoppedAtMs = m.safetyStoppedAtMs ?: nowMs,
         )
+        if (m.state == ModelState.ACTIVE) return autoRollBack(registry.replace(q), m.modelId, rollback, nowMs)
         return applied(registry.replace(q))
     }
 
     /**
      * Checks the bytes of [modelId] against the registry. A mismatch quarantines the model
-     * (`QUARANTINE_HASH`); a match changes nothing. Use it when a model file is loaded.
+     * (`QUARANTINE_HASH`); a match changes nothing. Use it when a model file is loaded. A mismatch
+     * on the ACTIVE model runs the automatic rollback with [rollback], like [quarantine].
      */
-    fun verifyArtifact(registry: ModelRegistry, modelId: String, observedSha256: String, observedSizeBytes: Long, nowMs: Long): RegistryOutcome {
+    fun verifyArtifact(
+        registry: ModelRegistry,
+        modelId: String,
+        observedSha256: String,
+        observedSizeBytes: Long,
+        nowMs: Long,
+        rollback: ObservedArtifact? = null,
+    ): RegistryOutcome {
         validOrRefused(registry)?.let { return it }
         val m = registry.byId(modelId) ?: return refused(RefusalReason.UNKNOWN_MODEL, modelId)
         val problem = integrityProblem(m, observedSha256, observedSizeBytes) ?: return applied(registry)
-        return quarantine(registry, modelId, DecisionCode.QUARANTINE_HASH, nowMs, problem)
+        return quarantine(registry, modelId, DecisionCode.QUARANTINE_HASH, nowMs, problem, rollback)
     }
 
     /** QUARANTINED to REJECTED, by the user only, after inspection. The file is deleted. */
@@ -392,6 +501,43 @@ object RegistryMachine {
         observedSha256 != entry.artifactSha256 -> "fingerprint of ${entry.modelId} does not match"
         observedSizeBytes != entry.artifactSizeBytes -> "size of ${entry.modelId} does not match"
         else -> null
+    }
+
+    /**
+     * Spec 7 D7-14. [stopped] is the registry right after the safety action took the active model
+     * [stoppedId] out, so it has no active model. Turns on the [autoRollbackTarget] when [observed]
+     * is for that model and matches it. Any doubt leaves no active model (the host uses TFLite).
+     */
+    private fun autoRollBack(stopped: ModelRegistry, stoppedId: String, observed: ObservedArtifact?, nowMs: Long): RegistryOutcome.Applied {
+        val target = autoRollbackTarget(stopped) ?: return RegistryOutcome.Applied(stopped, autoRollback = AutoRollback.NO_CANDIDATE)
+        if (observed == null || observed.modelId != target.modelId) {
+            return RegistryOutcome.Applied(stopped, autoRollback = AutoRollback.NOT_VERIFIED)
+        }
+        val problem = integrityProblem(target, observed.sha256, observed.sizeBytes)
+        if (problem != null) {
+            val q = target.copy(
+                state = ModelState.QUARANTINED,
+                decisionCode = DecisionCode.QUARANTINE_HASH,
+                decisionBy = DecisionBy.VETO,
+                decisionDetail = problem,
+                retiredAtMs = nowMs,
+                inRing = false,
+                safetyStoppedAtMs = target.safetyStoppedAtMs ?: nowMs,
+            )
+            return RegistryOutcome.Applied(stopped.replace(q), autoRollback = AutoRollback.CANDIDATE_QUARANTINED)
+        }
+        val restored = target.copy(
+            state = ModelState.ACTIVE,
+            decisionCode = DecisionCode.ROLLBACK_AUTO,
+            decisionBy = DecisionBy.AUTO,
+            decisionDetail = "back after the safety stop of $stoppedId",
+            activatedAtMs = nowMs,
+            retiredAtMs = null,
+        )
+        val next = stopped.replace(restored)
+        // The rules must accept the result; if not, keep no active model rather than a doubtful one.
+        if (next.problems().isNotEmpty()) return RegistryOutcome.Applied(stopped, autoRollback = AutoRollback.NO_CANDIDATE)
+        return RegistryOutcome.Applied(next, autoRollback = AutoRollback.RESTORED)
     }
 
     // The new active model replaces the old one in one step, then the ring is cut.

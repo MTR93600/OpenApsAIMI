@@ -84,6 +84,8 @@ object ModelRegistryJson {
         put("inRing", m.inRing)
         put("liveVetoEvents", m.liveVetoEvents)
         put("author", m.author)
+        put("firstUserActivationMs", m.firstUserActivationMs)
+        put("safetyStoppedAtMs", m.safetyStoppedAtMs)
         put("shadowEvidence", m.shadowEvidence?.let { evidenceTree(it) } ?: JsonNull)
     }
 
@@ -145,6 +147,8 @@ object ModelRegistryJson {
             shadowEvidence = evidence,
             liveVetoEvents = o.reqInt("liveVetoEvents") ?: return null,
             author = o.reqString("author") ?: return null,
+            firstUserActivationMs = (o.optLong("firstUserActivationMs") ?: return null).value,
+            safetyStoppedAtMs = (o.optLong("safetyStoppedAtMs") ?: return null).value,
         )
     }
 

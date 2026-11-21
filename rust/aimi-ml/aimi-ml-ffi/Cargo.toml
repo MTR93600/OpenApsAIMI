@@ -16,6 +16,11 @@ name = "aimi_kernel"
 # cdylib: Android .so. staticlib: iOS. rlib: so that the Rust tests can call the exports.
 crate-type = ["cdylib", "staticlib", "rlib"]
 
+[features]
+# The JNI entry points for Android (src/jni.rs). Only the Android build turns it on; the iOS
+# static library and the host tests do not need it. No outside crate is added.
+jni = []
+
 [dependencies]
 aimi-ml-core = { workspace = true }
 aimi-ml-train = { workspace = true }

@@ -8,6 +8,8 @@ import app.aaps.plugins.aimilearning.corpus.value.SampleDecisionOrigin
 import app.aaps.plugins.aimilearning.corpus.value.SamplePhase
 import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusBuilder
 import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusExclusion
+import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusSample
+import app.aaps.plugins.aimilearning.regime.RegimeEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -18,13 +20,14 @@ import kotlin.test.assertTrue
 class MlValueCorpusMappingTest {
 
     private fun stored(
+        timestamp: Long = 1_700_000_000_000L,
         hostId: String? = "AIMI",
         schemaVersion: Int = 1,
         phase: MlSample.Phase = MlSample.Phase.BASELINE,
         decisionOrigin: MlSample.DecisionOrigin = MlSample.DecisionOrigin.BASELINE,
         activeModelId: String? = null,
     ) = MlSample(
-        timestamp = 1_700_000_000_000L,
+        timestamp = timestamp,
         utcOffset = 0L,
         hostId = hostId,
         schemaVersion = schemaVersion,
@@ -61,19 +64,45 @@ class MlValueCorpusMappingTest {
         headMode = MlHeadMode.VALUE,
     )
 
+    /** One stored sample alone, with no regime event. */
+    private fun MlSample.alone(rowId: Long = 1L): ValueCorpusSample = valueCorpusSamples(listOf(MlStoredSample(rowId, this)), emptyList()).single()
+
     @Test
     fun hostSchemaPhaseOriginAndModelAreMapped() {
         val sample = stored(
             hostId = "OPENAPS_SMB", schemaVersion = 2, phase = MlSample.Phase.SHADOW,
             decisionOrigin = MlSample.DecisionOrigin.MANUAL, activeModelId = "model-1",
-        ).toValueCorpusSample(rowId = 5L, regimeId = 3)
+        ).alone(rowId = 5L)
+        assertEquals(5L, sample.rowId)
         assertEquals("OPENAPS_SMB", sample.hostId)
         assertEquals(2, sample.featureSchemaVersion)
         assertEquals(SamplePhase.SHADOW, sample.phase)
         assertEquals(SampleDecisionOrigin.MANUAL, sample.decisionOrigin)
         assertEquals("model-1", sample.activeModelId)
-        assertEquals(3, sample.regimeId)
-        assertNull(stored().toValueCorpusSample(rowId = 1L, regimeId = 0).activeModelId)
+        assertEquals(0, sample.regimeId)
+        assertNull(stored().alone().activeModelId)
+    }
+
+    @Test
+    fun regimeIdsComeFromTheTimelineInTheOrderOfTheRows() {
+        val start = 1_700_000_000_000L
+        val fiveMin = 5 * 60_000L
+        // Rows given out of time order: the ids still follow time, and stay in the order given.
+        val rows = listOf(3, 0, 2, 1).map { MlStoredSample(rowId = it.toLong(), sample = stored(timestamp = start + it * fiveMin)) }
+        val ids = valueCorpusSamples(rows, listOf(RegimeEvent.SensorChanged(start + fiveMin + 1L))).map { it.rowId to it.regimeId }
+        assertEquals(listOf(3L to 1, 0L to 0, 2L to 1, 1L to 0), ids)
+    }
+
+    @Test
+    fun withoutEventEveryRowKeepsTheSameRegimeButARowOfAnotherHostStartsANewOne() {
+        val start = 1_700_000_000_000L
+        val fiveMin = 5 * 60_000L
+        val rows = listOf(
+            MlStoredSample(1L, stored(timestamp = start)),
+            MlStoredSample(2L, stored(timestamp = start + fiveMin, hostId = "OPENAPS_SMB")),
+            MlStoredSample(3L, stored(timestamp = start + 2 * fiveMin)),
+        )
+        assertEquals(listOf(0, 1, 2), valueCorpusSamples(rows, emptyList()).map { it.regimeId })
     }
 
     @Test
@@ -84,7 +113,7 @@ class MlValueCorpusMappingTest {
 
     @Test
     fun eachTriggerOfTheStoredSampleMarksTheRowMlInfluenced() {
-        fun markers(s: MlSample) = ValueCorpusBuilder.build(listOf(s.toValueCorpusSample(rowId = 1L, regimeId = 0))).rows.single().markers
+        fun markers(s: MlSample) = ValueCorpusBuilder.build(listOf(s.alone())).rows.single().markers
         assertEquals(0, markers(stored()))
         assertEquals(CorpusMarker.ML_INFLUENCED, markers(stored(decisionOrigin = MlSample.DecisionOrigin.ML)))
         assertEquals(CorpusMarker.ML_INFLUENCED, markers(stored(decisionOrigin = MlSample.DecisionOrigin.UNKNOWN)))
@@ -95,10 +124,10 @@ class MlValueCorpusMappingTest {
     @Test
     fun storedRowOfAnotherHostOrSchemaIsExcluded() {
         val corpus = ValueCorpusBuilder.build(
-            listOf(stored(hostId = "OPENAPS_SMB"), stored(hostId = null), stored(schemaVersion = 2)).map { it.toValueCorpusSample(rowId = 1L, regimeId = 0) },
+            listOf(stored(hostId = "OPENAPS_SMB"), stored(hostId = null), stored(schemaVersion = 2)).map { it.alone() },
         )
         assertTrue(corpus.rows.isEmpty())
         assertEquals(mapOf(ValueCorpusExclusion.NOT_AIMI_HOST to 2, ValueCorpusExclusion.NOT_FEATURE_SCHEMA_V1 to 1), corpus.excluded)
-        assertFalse(ValueCorpusBuilder.isMlInfluenced(stored().toValueCorpusSample(rowId = 1L, regimeId = 0)))
+        assertFalse(ValueCorpusBuilder.isMlInfluenced(stored().alone()))
     }
 }

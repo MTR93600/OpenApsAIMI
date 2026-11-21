@@ -644,3 +644,58 @@ by the gate.
 - The margin is a choice of this lot, not written in SPEC 7: confirm it.
 - `MONOTONIC_STEPS_VIOLATION` is written in English like the task asked; the other outcome
   names are French. Rename it (`REFUS_MONOTONIE_PAS`?) before the Kotlin side reads it?
+
+---
+
+# Lot L2b: the Kotlin binding (written 21 November 2026)
+
+## 27. What the author accepted, and how the binding is built
+
+**The ABI below was accepted by the author on 21 November 2026 (go-ahead after the stateless design was explained):**
+- the stateless kernel (point 4): the model bytes are given at each call; the Kotlin side keeps
+  the verified `ByteArray` in memory. No load/handle API.
+- the four signature changes: `host_ptr/host_len` and `features_len` on the predict calls
+  (point 4), `out_metrics_len` on `aimi_ml_simulate_int8` (point 4), the in/out lengths of
+  `aimi_ml_train_collect` (point 4), and the new export `aimi_ml_predict_value` (point 17.1);
+- the return code `9 MODEL_REFUSED` (point 25);
+- the native libraries belong to `:plugins:ml`, not to `:plugins:aimi-learning` (which stays pure).
+
+`ABI_VERSION` is now **2** (point 17.2 is replaced): the signatures above changed, and lot L2b
+also changed one rule of `aimi_ml_train_collect` (below). The Kotlin side checks the version
+(`KernelAbi.VERSION`) and gives an unavailable kernel for any other one.
+
+**Collect never hands back a journal that was not written.** On every failure where nothing is
+copied (null or unknown run id, still running, the run went away), the C function sets **both
+lengths to 0**. Only a size query and a "buffer too small" answer write the sizes, and neither
+copies. The JNI glue uses the same Rust body (`collect_into`) and copies to the Java arrays only
+when the run was really taken. The Kotlin side accepts a result only when the code comes with a
+journal, the lengths are the sizes of the query, and the journal buffer was written (a JSON
+journal never starts with a zero byte); in every other case it returns `KernelResult.Failed`.
+
+**No exception and no stale message reach the dose path.** Every call of `JniAimiMlNative` is in
+`try/catch(Throwable)`: an `UnsatisfiedLinkError` or any JNI exception gives `INTERNAL` with a
+message of the glue. A failure made by the glue itself (JNI in Rust, cinterop in Kotlin), before
+the C function runs, sets its own last error, so an old message of an earlier call is never
+attached to it.
+
+**Android JNI.** The cargo feature `jni` of `aimi-ml-ffi` adds `src/jni.rs`: one
+`Java_app_aaps_plugins_ml_kernel_AimiMlJni_<name>` function per C export. No outside crate: the
+seven JNI functions used are read from the `JNIEnv` table by their index in jni.h (171, 200, 203,
+205, 208, 211, 213, 228; counted in the NDK r28 header). Java arrays are copied in and out with
+`Get/Set<Type>ArrayRegion`, never pinned. Every export is inside `catch_unwind`; a null array or a
+JNI exception gives `INVALID_ARGUMENT`. `trainCollect` takes the two lengths as an `IntArray(2)`,
+in/out like the C pointers. Tests with a fake `JNIEnv` (`cargo test -p aimi-ml-ffi --features jni`).
+The feature is off for iOS and for the host tests, so the shipped iOS library has no JNI symbol.
+
+**Kotlin side.** `AimiMlNative` (one function per C export, raw codes) has two implementations,
+JNI and cinterop. `NativeAimiMlKernel` holds every rule once: code to `KernelFailure`, a value only
+when the code is 0 and the value is finite, collect in two calls (size query, then exact copy).
+`readModelInfo` reads the registry fields of the file in Kotlin, then asks the kernel to validate
+the whole file (a predict call on zero inputs, output not used): without the library no file is
+accepted.
+
+**Cross-language golden.** `aimi-ml-ffi/tests/kotlin_kernel_golden.rs` checks that
+`plugins/ml/src/commonTest/.../kernel/KernelGoldenFixture.kt` holds the bytes of
+`sample_teacher("AIMI", 2026, aimi-uam-v1, VALUE)` (SYNTHETIC, random weights) and the bits of
+`aimi_ml_predict_value` on its fixed input. The iOS simulator test calls the real kernel through
+cinterop and must get the same bits.

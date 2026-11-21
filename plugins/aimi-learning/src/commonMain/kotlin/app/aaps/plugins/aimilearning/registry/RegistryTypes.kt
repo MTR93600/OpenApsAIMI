@@ -78,6 +78,9 @@ enum class DecisionBy {
  *
  * [PURGED_MANUAL] is not in spec 4: spec 4 lets the user move a quarantined model to REJECTED but
  * gives no code for it. It is added here and listed as a spec gap.
+ *
+ * [ROLLBACK_AUTO] is not in spec 4 either: it marks the model that the registry turned on again by
+ * itself after a safety action stopped the active model (spec 7 D7-14).
  */
 enum class DecisionCode {
     CREATED,
@@ -106,6 +109,7 @@ enum class DecisionCode {
     RAMP_STAGE_UP,
     RAMP_STAGE_DOWN_VETO,
     ROLLBACK_MANUAL,
+    ROLLBACK_AUTO,
     ROLLBACK_VETO,
     ROLLBACK_AUDIT,
     ROLLBACK_BREAKER,

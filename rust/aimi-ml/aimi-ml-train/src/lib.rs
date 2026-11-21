@@ -36,7 +36,7 @@ pub const CORE_ENGINE_VERSION: u32 = aimi_ml_core::ENGINE_VERSION_PACKED;
 
 /// Version of the C ABI of `aimi-ml-ffi` (written in the journal; the FFI crate uses this
 /// constant, so there is one value).
-pub const FFI_ABI_VERSION: u32 = 1;
+pub const FFI_ABI_VERSION: u32 = 2;
 
 /// The `libm` version pinned in `Cargo.lock` (journal, spec 2 section 4 point 10). A test
 /// reads `Cargo.lock` and fails when they differ.

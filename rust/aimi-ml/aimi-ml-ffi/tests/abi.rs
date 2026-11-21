@@ -37,8 +37,8 @@ fn neutral_features() -> Vec<f32> {
 }
 
 #[test]
-fn abi_version_is_1() {
-    assert_eq!(aimi_ml_abi_version(), 1);
+fn abi_version_is_2() {
+    assert_eq!(aimi_ml_abi_version(), 2);
 }
 
 #[test]

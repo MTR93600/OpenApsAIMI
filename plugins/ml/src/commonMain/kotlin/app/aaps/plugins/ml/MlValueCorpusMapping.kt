@@ -8,21 +8,44 @@ import app.aaps.plugins.aimilearning.corpus.value.SampleDecisionOrigin
 import app.aaps.plugins.aimilearning.corpus.value.SamplePhase
 import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusSample
 import app.aaps.plugins.aimilearning.inference.AimiUamTickValues
+import app.aaps.plugins.aimilearning.regime.RegimeEvent
+import app.aaps.plugins.aimilearning.regime.RegimeSample
+import app.aaps.plugins.aimilearning.regime.RegimeTimeline
+
+/** A stored sample with the `id` column of its row: [MlSample] does not carry it. */
+internal data class MlStoredSample(val rowId: Long, val sample: MlSample)
 
 /**
- * The values of a stored sample that the VALUE corpus reads (spec 7, lot L8).
+ * The stored samples, as the VALUE corpus reads them (spec 7, lot L8), each with its regime id
+ * (spec 2 step 2).
  *
- * [rowId] is the `id` column of the table: [MlSample] does not carry it, so the reader of the
- * table must give it.
+ * No stored column holds the regime, so [RegimeTimeline] derives it from [regimeEvents] (profile,
+ * pump and sensor events, read by [MlRegimeEventSource] over the same window) and from the host and
+ * baseline version of the rows. There is no default and no constant on purpose: one id for every row
+ * gives no regime change at all, and that silently turns off the regime filter and the washout of
+ * `rust/aimi-ml/aimi-ml-train/src/pipeline.rs` step 2. Rows from before a profile, pump or sensor
+ * change would then be trained on as if nothing had changed.
  *
- * [regimeId] is the regime of the row (spec 2 step 2). No stored column holds it, so it has no
- * default value on purpose: the caller must derive it from the profile, insulin, pump and sensor
- * events of the treatment history, so that the id changes at each regime event. A constant (the
- * same id for every row) gives no regime change at all, and that silently turns off the regime
- * filter and the washout of `rust/aimi-ml/aimi-ml-train/src/pipeline.rs` step 2: rows from before
- * a profile, insulin, pump or sensor change would then be trained on as if nothing had changed.
+ * Give every row of the window, of every host, not only the AIMI rows: a change of host is a regime
+ * event only if the timeline sees the rows of the other host. [ValueCorpusSample] keeps the host, and
+ * the VALUE corpus leaves the other hosts out after this.
  */
-internal fun MlSample.toValueCorpusSample(rowId: Long, regimeId: Int) = ValueCorpusSample(
+internal fun valueCorpusSamples(stored: List<MlStoredSample>, regimeEvents: List<RegimeEvent>): List<ValueCorpusSample> {
+    val regimes = RegimeTimeline.assign(
+        samples = stored.map {
+            RegimeSample(
+                timestampMs = it.sample.timestamp,
+                hostId = it.sample.hostId,
+                baselineVersion = it.sample.baselineFormulaVersion,
+                provenance = it.sample.provenance.toCorpusProvenance(),
+            )
+        },
+        events = regimeEvents,
+    )
+    return stored.mapIndexed { index, row -> row.sample.toValueCorpusSample(row.rowId, regimes.regimeIds[index]) }
+}
+
+private fun MlSample.toValueCorpusSample(rowId: Long, regimeId: Int) = ValueCorpusSample(
     rowId = rowId,
     timestampMs = timestamp,
     hostId = hostId,

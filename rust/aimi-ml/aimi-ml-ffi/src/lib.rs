@@ -7,7 +7,8 @@
 //!   border. Each export runs its body inside `catch_unwind`; a panic becomes
 //!   [code::INTERNAL] and a short message (at most 256 bytes, never patient data) is kept
 //!   in a thread-local buffer, read with [aimi_ml_last_error].
-//! - All `unsafe` code of the kernel is in this file.
+//! - All `unsafe` code of the kernel is in this file and, for Android, in `jni.rs` (cargo
+//!   feature `jni`, the JNI glue that copies Java arrays to and from these exports).
 //!
 //! The C declarations are in `include/aimi_ml.h`.
 
@@ -20,13 +21,17 @@ use aimi_ml_train::config::CONFIG_LEN;
 use aimi_ml_train::runner::STATUS_LEN;
 use aimi_ml_train::{Outcome, RunError, Runner, StartError};
 
+#[cfg(feature = "jni")]
+mod jni;
+
 /// ABI version. The shell refuses to go on if it differs from the one it expects.
-/// Lot L8 adds `aimi_ml_predict_value` and fills the training exports but keeps version 1:
-/// the ABI is not approved yet (SPEC_NOTES.md, point 17).
+/// Version 2 since lot L2b: the signatures changed (point 4 of SPEC_NOTES.md, and
+/// `aimi_ml_predict_value`), and `aimi_ml_train_collect` sets both lengths to 0 when it copies
+/// nothing (SPEC_NOTES.md, point 27).
 pub const ABI_VERSION: u32 = aimi_ml_train::FFI_ABI_VERSION;
 
 /// Return codes: 0 to 8 exactly as spec 2 lists them, then 9 added by spec 7 section 7.1
-/// (SPEC_NOTES.md, point 25; the ABI is not approved yet).
+/// (SPEC_NOTES.md, point 25; accepted by the author on 21 November 2026 (go-ahead after the stateless design was explained), point 27).
 pub mod code {
     pub const OK: i32 = 0;
     pub const INVALID_ARGUMENT: i32 = 1;
@@ -84,7 +89,7 @@ fn guarded(body: impl FnOnce() -> i32) -> i32 {
     }
 }
 
-/// Version of the C ABI (1 in V1).
+/// Version of the C ABI ([ABI_VERSION]).
 #[no_mangle]
 pub extern "C" fn aimi_ml_abi_version() -> u32 {
     catch_unwind(|| ABI_VERSION).unwrap_or(0)
@@ -235,7 +240,7 @@ pub unsafe extern "C" fn aimi_ml_predict_residual(
 /// units before any cap. The host uses it in place of the `modelUAM.tflite` output and caps
 /// it (spec 7 section 2.1). Same arguments, checks and codes as [aimi_ml_predict_residual];
 /// a RESIDUAL model is refused with `E_HEAD_MODE_MISMATCH`. **New in lot L8, not in the
-/// spec 2 export list: to be approved (SPEC_NOTES.md, point 17).**
+/// spec 2 export list; accepted by the author on 21 November 2026 (go-ahead after the stateless design was explained) (SPEC_NOTES.md, points 17 and 27).**
 ///
 /// # Safety
 /// Same as [aimi_ml_predict_residual].
@@ -414,24 +419,98 @@ pub unsafe extern "C" fn aimi_ml_train_status(run_id: *const u8, out_status_ptr:
     })
 }
 
+/// What one collect call did. Shared by the C export and the JNI glue (`jni.rs`), so both follow
+/// the same rule about what was written.
+pub(crate) struct Collected {
+    /// The return code of the call.
+    pub(crate) rc: i32,
+    /// The model size to give back to the caller.
+    pub(crate) model_len: usize,
+    /// The journal size to give back to the caller.
+    pub(crate) journal_len: usize,
+    /// True only when the run was taken and its journal (and model, if any) were copied.
+    /// Read by the JNI glue; the C export does not need it (its lengths already say it).
+    #[cfg_attr(not(feature = "jni"), allow(dead_code))]
+    pub(crate) copied: bool,
+}
+
+impl Collected {
+    /// Nothing was copied and no size is known: both lengths are given back as 0.
+    fn nothing(rc: i32) -> Collected {
+        Collected { rc, model_len: 0, journal_len: 0, copied: false }
+    }
+}
+
+/// Copies `src` to the start of `out`. True when done (an empty `src` needs no buffer).
+fn copy_to(src: &[u8], out: Option<&mut [u8]>) -> bool {
+    if src.is_empty() {
+        return true;
+    }
+    match out.and_then(|o| o.get_mut(..src.len())) {
+        Some(dst) => {
+            dst.copy_from_slice(src);
+            true
+        }
+        None => false,
+    }
+}
+
+/// The body of a collect call, on Rust slices. `model_out` and `journal_out` are the caller's
+/// buffers (None for a null pointer); their length is the capacity. Must run inside `guarded`
+/// (C) or `jni_guarded` (JNI).
+pub(crate) fn collect_into(id: &[u8; 16], model_out: Option<&mut [u8]>, journal_out: Option<&mut [u8]>) -> Collected {
+    let model_cap = model_out.as_ref().map_or(0, |b| b.len());
+    let journal_cap = journal_out.as_ref().map_or(0, |b| b.len());
+    let (model_size, journal_size) = match RUNNER.sizes(id) {
+        Ok(s) => s,
+        // Unknown run or still running: nothing is copied, no size is given.
+        Err(e) => return Collected::nothing(run_error(e)),
+    };
+    if model_cap == 0 && journal_cap == 0 {
+        return Collected { rc: code::OK, model_len: model_size, journal_len: journal_size, copied: false };
+    }
+    if model_cap < model_size || journal_cap < journal_size {
+        set_error("a collect buffer is null or too small");
+        return Collected { rc: code::INVALID_ARGUMENT, model_len: model_size, journal_len: journal_size, copied: false };
+    }
+    let result = match RUNNER.take(id) {
+        Ok(r) => r,
+        // The run went away between the two calls: nothing is copied, no size is given.
+        Err(e) => return Collected::nothing(run_error(e)),
+    };
+    let model: &[u8] = result.model.as_deref().unwrap_or(&[]);
+    let journal = result.journal.as_bytes();
+    // The capacities were checked against the same finished result, so these never fail.
+    if !copy_to(model, model_out) || !copy_to(journal, journal_out) {
+        set_error("collect buffers changed during the call");
+        return Collected::nothing(code::INTERNAL);
+    }
+    let rc = outcome_code(result.outcome);
+    if rc != code::OK {
+        set_error(&format!("training run ended: {}", result.outcome.name()));
+    }
+    Collected { rc, model_len: model.len(), journal_len: journal.len(), copied: true }
+}
+
 /// Collects the candidate model and the journal of a finished run, then frees the run.
 ///
-/// `out_model_len` and `out_journal_len` are in/out: on input the capacity of each buffer,
-/// on output always the size needed (the model size is 0 when the run made no candidate).
+/// `out_model_len` and `out_journal_len` are in/out: on input the capacity of each buffer.
 ///
 /// - Size query: both capacities 0. The sizes are written, the run is kept, the result is OK.
 /// - Copy: both capacities big enough. The model (if any) and the journal are copied, the run
-///   is freed, and the result is the code of the outcome: OK for `CANDIDAT_PRODUIT`,
-///   INSUFFICIENT_DATA, INVALID_ARGUMENT (`CORPUS_ILLISIBLE`), NUMERIC_FAILURE
-///   (`NON_CONVERGENCE`, `NAN_ENTRAINEMENT`), BUDGET_EXCEEDED (`AVORTE_BUDGET`), INTERNAL,
-///   or MODEL_REFUSED (`MONOTONIC_STEPS_VIOLATION`, spec 7 section 7.1).
-///   The journal is copied for every outcome.
-/// - A capacity too small (not 0): INVALID_ARGUMENT, sizes written, the run is kept.
-/// - The run is still running: BUSY. Unknown run id: INVALID_ARGUMENT.
+///   is freed, the sizes copied are written, and the result is the code of the outcome: OK for
+///   `CANDIDAT_PRODUIT`, INSUFFICIENT_DATA, INVALID_ARGUMENT (`CORPUS_ILLISIBLE`),
+///   NUMERIC_FAILURE (`NON_CONVERGENCE`, `NAN_ENTRAINEMENT`), BUDGET_EXCEEDED (`AVORTE_BUDGET`),
+///   INTERNAL, or MODEL_REFUSED (`MONOTONIC_STEPS_VIOLATION`, spec 7 section 7.1).
+///   The journal is copied for every outcome; it is never empty (JSON).
+/// - A capacity too small (not 0): INVALID_ARGUMENT, the sizes needed are written, the run is kept.
+/// - Every other failure (null run id, unknown run id, still running = BUSY, the run went away):
+///   nothing is copied and **both lengths are set to 0** (when the length pointers are valid).
+///   So a caller never reads a journal that was not written: a journal length of 0 means "no copy".
 ///
 /// # Safety
-/// `run_id` must point to 16 readable bytes; each length pointer must be valid; each buffer
-/// must be null or valid for the capacity given.
+/// `run_id` must be null or point to 16 readable bytes; each length pointer must be null or
+/// valid; each buffer must be null or valid for the capacity given.
 #[no_mangle]
 pub unsafe extern "C" fn aimi_ml_train_collect(
     run_id: *const u8,
@@ -441,52 +520,45 @@ pub unsafe extern "C" fn aimi_ml_train_collect(
     out_journal_len: *mut usize,
 ) -> i32 {
     guarded(|| {
-        // SAFETY: the caller's contract.
-        let Some(id) = (unsafe { read_run_id(run_id) }) else {
-            set_error("run_id is null");
-            return code::INVALID_ARGUMENT;
-        };
         if out_model_len.is_null() || out_journal_len.is_null() || !out_model_len.is_aligned() || !out_journal_len.is_aligned() {
             set_error("a length pointer is null or not aligned");
             return code::INVALID_ARGUMENT;
         }
-        let (model_size, journal_size) = match RUNNER.sizes(&id) {
-            Ok(s) => s,
-            Err(e) => return run_error(e),
-        };
         // SAFETY: checked non-null and aligned.
         let (model_cap, journal_cap) = unsafe { (out_model_len.read(), out_journal_len.read()) };
-        unsafe {
-            out_model_len.write(model_size);
-            out_journal_len.write(journal_size);
-        }
-        if model_cap == 0 && journal_cap == 0 {
-            return code::OK;
-        }
-        let model_ok = model_cap >= model_size && (model_size == 0 || !out_model_ptr.is_null());
-        let journal_ok = journal_cap >= journal_size && (journal_size == 0 || !out_journal_ptr.is_null());
-        if !model_ok || !journal_ok {
-            set_error("a collect buffer is null or too small");
-            return code::INVALID_ARGUMENT;
-        }
-        let result = match RUNNER.take(&id) {
-            Ok(r) => r,
-            Err(e) => return run_error(e),
+        // SAFETY: the caller's contract.
+        let done = match unsafe { read_run_id(run_id) } {
+            None => {
+                set_error("run_id is null");
+                Collected::nothing(code::INVALID_ARGUMENT)
+            }
+            Some(id) => {
+                // SAFETY: a non-null buffer is valid for its capacity (the caller's contract).
+                let model_out = (!out_model_ptr.is_null() && model_cap > 0)
+                    .then(|| unsafe { std::slice::from_raw_parts_mut(out_model_ptr, model_cap) });
+                let journal_out = (!out_journal_ptr.is_null() && journal_cap > 0)
+                    .then(|| unsafe { std::slice::from_raw_parts_mut(out_journal_ptr, journal_cap) });
+                // A null buffer with a capacity counts as capacity 0, so it is "too small" for
+                // any content, never a size query (unless both capacities are 0).
+                if (model_cap > 0 && model_out.is_none()) || (journal_cap > 0 && journal_out.is_none()) {
+                    match RUNNER.sizes(&id) {
+                        Ok((m, j)) => {
+                            set_error("a collect buffer is null or too small");
+                            Collected { rc: code::INVALID_ARGUMENT, model_len: m, journal_len: j, copied: false }
+                        }
+                        Err(e) => Collected::nothing(run_error(e)),
+                    }
+                } else {
+                    collect_into(&id, model_out, journal_out)
+                }
+            }
         };
-        if let Some(model) = &result.model {
-            // SAFETY: non-null, capacity >= model size checked above.
-            unsafe { std::slice::from_raw_parts_mut(out_model_ptr, model.len()) }.copy_from_slice(model);
+        // SAFETY: checked non-null and aligned.
+        unsafe {
+            out_model_len.write(done.model_len);
+            out_journal_len.write(done.journal_len);
         }
-        let journal = result.journal.as_bytes();
-        if !journal.is_empty() {
-            // SAFETY: non-null, capacity >= journal size checked above.
-            unsafe { std::slice::from_raw_parts_mut(out_journal_ptr, journal.len()) }.copy_from_slice(journal);
-        }
-        let rc = outcome_code(result.outcome);
-        if rc != code::OK {
-            set_error(&format!("training run ended: {}", result.outcome.name()));
-        }
-        rc
+        done.rc
     })
 }
 

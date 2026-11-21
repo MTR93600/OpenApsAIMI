@@ -145,6 +145,13 @@ fn second_start_is_busy_and_cancel_ends_in_budget_exceeded() {
     let (mut m, mut j) = (0usize, 0usize);
     let rc = unsafe { aimi_ml_train_collect(id.as_ptr(), ptr::null_mut(), &mut m, ptr::null_mut(), &mut j) };
     assert_eq!(rc, code::BUSY);
+    // A copy request while running: BUSY, nothing copied, both lengths 0.
+    let (mut model, mut journal) = ([0xEEu8; 8], [0xEEu8; 8]);
+    let (mut m, mut j) = (model.len(), journal.len());
+    let rc = unsafe { aimi_ml_train_collect(id.as_ptr(), model.as_mut_ptr(), &mut m, journal.as_mut_ptr(), &mut j) };
+    assert_eq!(rc, code::BUSY);
+    assert_eq!((m, j), (0, 0));
+    assert_eq!((model, journal), ([0xEEu8; 8], [0xEEu8; 8]));
     let (rc, s) = status(&id);
     assert_eq!(rc, code::OK, "the run is still there");
     assert_eq!(s[0], state::RUNNING);
@@ -222,6 +229,28 @@ fn bad_arguments_are_refused() {
     let (rc, _, _) = collect(&id);
     assert_eq!(rc, code::BUDGET_EXCEEDED);
     assert_eq!(unsafe { aimi_ml_train_collect(id.as_ptr(), ptr::null_mut(), &mut m, ptr::null_mut(), &mut j) }, code::INVALID_ARGUMENT);
+    assert_eq!((m, j), (0, 0), "a collected run is unknown: no size is given");
+}
+
+#[test]
+fn a_collect_that_copies_nothing_sets_both_lengths_to_0() {
+    // Unknown run id with real buffers: nothing is copied, and the caller cannot mistake the
+    // capacities it passed for the sizes of a journal.
+    let unknown = [0x5Au8; 16];
+    let (mut model, mut journal) = ([0xEEu8; 8], [0xEEu8; 16]);
+    let (mut m, mut j) = (model.len(), journal.len());
+    let rc = unsafe { aimi_ml_train_collect(unknown.as_ptr(), model.as_mut_ptr(), &mut m, journal.as_mut_ptr(), &mut j) };
+    assert_eq!(rc, code::INVALID_ARGUMENT);
+    assert_eq!((m, j), (0, 0));
+    assert_eq!(model, [0xEEu8; 8]);
+    assert_eq!(journal, [0xEEu8; 16]);
+    assert_eq!(last_error(), "unknown training run id");
+    // Null run id: the same.
+    let (mut m, mut j) = (model.len(), journal.len());
+    let rc = unsafe { aimi_ml_train_collect(ptr::null(), model.as_mut_ptr(), &mut m, journal.as_mut_ptr(), &mut j) };
+    assert_eq!(rc, code::INVALID_ARGUMENT);
+    assert_eq!((m, j), (0, 0));
+    assert_eq!(last_error(), "run_id is null");
 }
 
 #[test]

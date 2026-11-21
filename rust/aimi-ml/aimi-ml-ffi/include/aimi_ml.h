@@ -1,17 +1,21 @@
 /* Plugin ML AIMI - MTRDIAB
  *
- * C ABI of the AIMI ML kernel (libaimi_kernel), ABI version 1.
+ * C ABI of the AIMI ML kernel (libaimi_kernel), ABI version 2.
  * Spec 2, section 2 (b). Written by hand: keep it in step with aimi-ml-ffi/src/lib.rs.
  *
  * Every function returns an int32_t code:
  *   0 OK, 1 INVALID_ARGUMENT, 2 BUSY, 3 INSUFFICIENT_DATA, 4 IO_ERROR,
  *   5 NUMERIC_FAILURE, 6 BUDGET_EXCEEDED, 7 NOT_IMPLEMENTED, 8 INTERNAL,
- *   9 MODEL_REFUSED (spec 7 section 7.1, aimi_ml_train_collect only; not approved yet).
+ *   9 MODEL_REFUSED (spec 7 section 7.1, aimi_ml_train_collect only;
+ *     accepted by the author on 21 November 2026 (go-ahead after the stateless design was explained)).
  * No function calls back into the caller. No function keeps state between calls,
  * except the last error message of the calling thread and the single training run slot.
  *
- * Lot L8 (not approved yet, see rust/aimi-ml/SPEC_NOTES.md points 17 to 22):
- * aimi_ml_predict_value is new, and the four training functions are implemented.
+ * Lot L8 (see rust/aimi-ml/SPEC_NOTES.md points 17 to 22, and point 27 for what was
+ * accepted by the author on 21 November 2026 (go-ahead after the stateless design was explained)):
+ * aimi_ml_predict_value is new, and the four training functions are implemented. The Kotlin
+ * binding (Android JNI, iOS cinterop) is in :plugins:ml. ABI version 2 since lot L2b: the
+ * signatures changed, and aimi_ml_train_collect sets both lengths to 0 when it copies nothing.
  */
 #ifndef AIMI_ML_H
 #define AIMI_ML_H
@@ -47,7 +51,7 @@ extern "C" {
 #define AIMI_ML_OUTCOME_ERREUR_INTERNE 7
 #define AIMI_ML_OUTCOME_MONOTONIC_STEPS_VIOLATION 8
 
-/* ABI version (1). The shell stops if it is not the one it expects. */
+/* ABI version (2). The shell stops if it is not the one it expects. */
 uint32_t aimi_ml_abi_version(void);
 
 /* Copies the message of the last failed call of this thread (UTF-8, at most 256 bytes,
@@ -88,11 +92,13 @@ int32_t aimi_ml_simulate_int8(const uint8_t *teacher_ptr, size_t teacher_len,
  *   be read is not refused here: the run ends with CORPUS_ILLISIBLE and a journal.
  * train_status: writes 16 bytes (point 22): state (1 running, 2 finished), step, outcome
  *   code (0 none yet), reserved, epochs done u32, best epoch u32, max epochs u32.
- * train_collect: lengths are in/out. Both capacities 0 = size query (OK, run kept).
- *   Capacities big enough = copy, run freed, return code of the outcome (OK only for
- *   CANDIDAT_PRODUIT; MODEL_REFUSED for MONOTONIC_STEPS_VIOLATION, with no model); the
- *   journal is copied for every outcome. Too small = INVALID_ARGUMENT,
- *   run kept. Still running = BUSY.
+ * train_collect: lengths are in/out. Both capacities 0 = size query (OK, sizes written,
+ *   run kept). Capacities big enough = copy, run freed, sizes copied written, return code of
+ *   the outcome (OK only for CANDIDAT_PRODUIT; MODEL_REFUSED for MONOTONIC_STEPS_VIOLATION,
+ *   with no model); the journal (JSON, never empty) is copied for every outcome. Too small =
+ *   INVALID_ARGUMENT, sizes needed written, run kept. Every other failure (null or unknown
+ *   run id, still running = BUSY) copies nothing and sets BOTH lengths to 0: a journal length
+ *   of 0 always means that nothing was copied.
  * train_cancel: the run stops at its next epoch and ends with AVORTE_BUDGET (BUDGET_EXCEEDED
  *   at collect). */
 int32_t aimi_ml_train_start(const uint8_t *corpus_ptr, size_t corpus_len,
