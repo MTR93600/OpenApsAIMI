@@ -13,6 +13,7 @@ import java.util.Locale
 import java.util.Properties
 import javax.inject.Inject
 import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.MapProperty
@@ -47,6 +48,11 @@ registerKeyStrings("ml")
 //   is compiled in its place (src/iosKernelMissing).
 // JVM and Android host unit tests never need the native library.
 // Turn it off on purpose with -PaimiMl.nativeKernel=false.
+//
+// A build that ships to people must not go on without the iOS kernel: with
+// -PaimiMl.requireNativeKernel=true (or the environment variable AIMI_ML_REQUIRE_NATIVE_KERNEL=true,
+// which also reaches the gradle call inside the Xcode build phase) the configuration FAILS when the
+// iOS kernel cannot be built. Default false, so a machine without Rust still builds.
 // ---------------------------------------------------------------------------------------------
 
 val rustWorkspace: File = rootProject.layout.projectDirectory.dir("rust/aimi-ml").asFile
@@ -142,6 +148,23 @@ if (nativeKernelWanted) {
     }
 }
 
+val requireNativeKernel: Boolean =
+    ((findProperty("aimiMl.requireNativeKernel") as String?) ?: System.getenv("AIMI_ML_REQUIRE_NATIVE_KERNEL"))?.toBoolean() ?: false
+if (requireNativeKernel && !iosKernel) {
+    val why = when {
+        !nativeKernelWanted -> "-PaimiMl.nativeKernel=false was given"
+        !rustWorkspace.isDirectory -> "rust/aimi-ml is missing"
+        cargoExe == null -> "cargo not found (install Rust with rustup)"
+        rustSysroot == null -> "rustc --print sysroot failed"
+        else -> "missing Rust targets: " + iosRustTargets.values.filterNot(::rustTargetInstalled).joinToString()
+    }
+    throw GradleException(
+        "AIMI ML kernel: aimiMl.requireNativeKernel is true, but the iOS kernel cannot be built ($why). " +
+            "This build would ship an app whose ML model never answers. Install Rust and run " +
+            "'rustup target add aarch64-apple-ios aarch64-apple-ios-sim', or remove the property."
+    )
+}
+
 /**
  * Runs `cargo rustc --release` on aimi-ml-ffi for each Rust target and copies the library to
  * [outputDir]. Cargo keeps its own build cache in rust/aimi-ml/target (git ignores it), so a
@@ -186,6 +209,41 @@ abstract class CargoKernelBuild @Inject constructor(private val execOps: ExecOpe
                 commandLine(args)
             }
             ws.resolve("target/$rustTarget/release/$fileName").copyTo(out.resolve(relative), overwrite = true)
+        }
+    }
+}
+
+/**
+ * Writes a libaimi_kernel.a that holds no kernel, for an iOS build made without Rust.
+ *
+ * The Xcode project names the archive in OTHER_LDFLAGS, and the linker fails on a missing file. In
+ * such a build the Kotlin side compiles the "not available" kernel (src/iosKernelMissing), which calls
+ * no aimi_ml_* function, so an archive with one unused object is enough. The app then builds, and the
+ * AIMI ML model never answers: AIMI keeps its own value, the same as with no model.
+ */
+abstract class PlaceholderKernelArchive @Inject constructor(private val execOps: ExecOperations) : DefaultTask() {
+
+    /** `iphoneos` or `iphonesimulator`. */
+    @get:Input abstract val sdk: Property<String>
+
+    /** The clang target, for example `arm64-apple-ios15.0-simulator`. */
+    @get:Input abstract val clangTarget: Property<String>
+
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        out.mkdirs()
+        val source = File(temporaryDir, "aimi_kernel_placeholder.c")
+        source.writeText("/* This iOS build has no AIMI ML Rust kernel. Nothing calls this. */\nint aaps_aimi_kernel_placeholder = 0;\n")
+        val obj = File(temporaryDir, "aimi_kernel_placeholder.o")
+        execOps.exec {
+            commandLine("xcrun", "--sdk", sdk.get(), "clang", "-target", clangTarget.get(), "-c", source.absolutePath, "-o", obj.absolutePath)
+        }
+        execOps.exec {
+            commandLine("xcrun", "--sdk", sdk.get(), "libtool", "-static", "-o", out.resolve("libaimi_kernel.a").absolutePath, obj.absolutePath)
         }
     }
 }
@@ -247,23 +305,44 @@ kotlin {
         }
     }
 
-    // iOS: cinterop on aimi_ml.h, and libaimi_kernel.a linked into the test binaries. The iOS app
-    // framework (:ios:shell, static) does not link it: nothing outside this module calls the kernel
-    // yet. When the dose path uses it, the Xcode project must add the archive (OTHER_LDFLAGS), as it
-    // does for TensorFlow Lite.
+    // iOS: cinterop on aimi_ml.h, and libaimi_kernel.a linked into the test binaries of this module.
+    // The iOS app framework (:ios:shell) is static, so it cannot carry the archive: the Xcode project
+    // links build/aimi-kernel/<target>/libaimi_kernel.a itself (OTHER_LDFLAGS), as it does for
+    // TensorFlow Lite. :ios:shell makes its framework and test links depend on
+    // aimiKernelForApp<Target>, so the archive is always there when they run. Without Rust that task
+    // writes a placeholder archive (see PlaceholderKernelArchive): the Kotlin side then has the "not
+    // available" kernel and references no aimi_ml_* symbol, but the Xcode link still finds its file.
     targets.withType<KotlinNativeTarget>().configureEach {
         val rustTarget = iosRustTargets[name] ?: return@configureEach
-        if (!iosKernel) return@configureEach
         val targetName = name
+        val taskSuffix = targetName.replaceFirstChar { it.uppercase() }
         val outDir = layout.buildDirectory.dir("aimi-kernel/$targetName")
-        val cargoTask = tasks.register<CargoKernelBuild>("buildAimiKernel${targetName.replaceFirstChar { it.uppercase() }}") {
-            description = "Builds libaimi_kernel.a for $targetName with cargo"
-            commonCargoSetup()
-            targets.put(rustTarget, "libaimi_kernel.a")
-            crateType.set("staticlib")
-            features.set("")
-            outputDir.set(outDir)
+        val archiveTask = if (iosKernel) {
+            tasks.register<CargoKernelBuild>("buildAimiKernel$taskSuffix") {
+                description = "Builds libaimi_kernel.a for $targetName with cargo"
+                commonCargoSetup()
+                targets.put(rustTarget, "libaimi_kernel.a")
+                crateType.set("staticlib")
+                features.set("")
+                outputDir.set(outDir)
+            }
+        } else {
+            tasks.register<PlaceholderKernelArchive>("buildAimiKernelPlaceholder$taskSuffix") {
+                group = "aimi ml"
+                description = "Writes a placeholder libaimi_kernel.a for $targetName (this build has no Rust)"
+                sdk.set(if (targetName == "iosArm64") "iphoneos" else "iphonesimulator")
+                clangTarget.set(if (targetName == "iosArm64") "arm64-apple-ios15.0" else "arm64-apple-ios15.0-simulator")
+                outputDir.set(outDir)
+                // It needs xcrun. On another host no iOS binary is linked anyway.
+                onlyIf { System.getProperty("os.name").lowercase(Locale.ROOT).contains("mac") }
+            }
         }
+        tasks.register("aimiKernelForApp$taskSuffix") {
+            group = "aimi ml"
+            description = "Makes build/aimi-kernel/$targetName/libaimi_kernel.a for the iOS app link (real or placeholder)"
+            dependsOn(archiveTask)
+        }
+        if (!iosKernel) return@configureEach
         compilations.getByName("main").cinterops.create("aimiKernel") {
             definitionFile.set(layout.projectDirectory.file("src/nativeInterop/cinterop/aimi_kernel.def"))
             includeDirs(kernelHeaderDir)
@@ -271,7 +350,7 @@ kotlin {
         val staticLib = outDir.get().file("libaimi_kernel.a").asFile.absolutePath
         binaries.withType<TestExecutable>().configureEach {
             linkerOpts(staticLib)
-            linkTaskProvider.configure { dependsOn(cargoTask) }
+            linkTaskProvider.configure { dependsOn(archiveTask) }
         }
     }
 }

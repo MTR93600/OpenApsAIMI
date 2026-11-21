@@ -7,9 +7,14 @@ import app.aaps.core.data.plugin.PluginType
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.plugin.PluginBase
+import app.aaps.core.interfaces.plugin.PluginBaseWithPreferences
 import app.aaps.core.interfaces.plugin.PluginDescription
 import app.aaps.core.interfaces.resources.TextResolver
+import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.plugins.ml.compose.MlComposeContent
+import app.aaps.plugins.ml.keys.MlBooleanKey
+import app.aaps.plugins.ml.keys.MlStringKey
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -19,8 +24,11 @@ import dev.zacsweers.metro.binding
 
 /**
  * The AIMI ML plugin (docs/aimi-ml-plugin, spec 6). Off by default.
- * In this version it only records samples from the hosts that call [app.aaps.core.interfaces.aps.ml.MlSmbAdjuster];
- * it never changes a dose. Its screen shows the collection progress of each host ([MlComposeContent]).
+ * It records samples from the hosts that call [app.aaps.core.interfaces.aps.ml.MlSmbAdjuster]. Its
+ * screen shows the collection progress of each host ([MlComposeContent]).
+ *
+ * With [MlBooleanKey.AimiInference] on, a VALUE model of the registry answers on the AIMI ticks
+ * (spec 7). A model in silent evaluation never changes a dose; only a model the user turned on can.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -29,13 +37,28 @@ import dev.zacsweers.metro.binding
 class MlPlugin(
     aapsLogger: AAPSLogger,
     rh: TextResolver,
+    preferences: Preferences,
     notificationManager: NotificationManager
-) : PluginBase(
-    PluginDescription()
+) : PluginBaseWithPreferences(
+    pluginDescription = PluginDescription()
         .mainType(PluginType.GENERAL)
         .icon(Icons.Default.Psychology)
         .pluginName(MlStrings.ml_plugin_name)
         .description(MlStrings.ml_plugin_description)
         .composeContent { MlComposeContent() },
-    aapsLogger, rh, notificationManager
-)
+    ownPreferences = MlBooleanKey.entries + MlStringKey.entries,
+    aapsLogger = aapsLogger,
+    rh = rh,
+    preferences = preferences,
+    notificationManager = notificationManager
+) {
+
+    /** True when the plugin is on and the user lets the AIMI model answer (spec 7 section 2.2). */
+    fun isAimiInferenceOn(): Boolean = isEnabled() && preferences.get(MlBooleanKey.AimiInference)
+
+    override fun getPreferenceScreenContent() = PreferenceSubScreenDef(
+        key = "aimi_ml_settings",
+        title = MlStrings.ml_settings_title,
+        items = listOf(MlBooleanKey.AimiInference),
+    )
+}

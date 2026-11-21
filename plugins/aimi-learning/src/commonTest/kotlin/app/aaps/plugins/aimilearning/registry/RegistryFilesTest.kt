@@ -68,11 +68,11 @@ class RegistryFilesTest {
         store.files["AIMI/m1.aimi"] = bytesOf("m1")
         store.failReads = true
         val out = applied(RegistryMachine.addChallenger(aimi(), valueChallenger("m2"), T0 + DAY))
-        assertFalse(RegistryFiles.commit(store, out))
+        assertFalse(RegistryFiles.commit(store, out, Sha256.fingerprint(stored)))
         assertContentEquals(stored, store.files["AIMI/model_registry.json"])
         store.failReads = false
         store.failList = true
-        assertFalse(RegistryFiles.commit(store, out))
+        assertFalse(RegistryFiles.commit(store, out, Sha256.fingerprint(stored)))
         assertContentEquals(stored, store.files["AIMI/model_registry.json"])
     }
 
@@ -83,7 +83,7 @@ class RegistryFilesTest {
         store.files["AIMI/m1.aimi"] = bytesOf("m1")
         val r1 = add(aimi(), "m1", T0)
         val out = applied(RegistryMachine.addChallenger(r1, valueChallenger("m2"), T0 + DAY))
-        assertFalse(RegistryFiles.commit(store, out))
+        assertFalse(RegistryFiles.commit(store, out, RegistryFiles.ABSENT))
         assertEquals("not json", store.files["AIMI/model_registry.json"]!!.decodeToString())
         assertTrue("AIMI/m1.aimi" in store.files)
     }
@@ -120,9 +120,9 @@ class RegistryFilesTest {
         store.files["AIMI/m1.aimi"] = bytesOf("m1")
         store.files["AIMI/m2.aimi"] = bytesOf("m2")
         val r1 = add(aimi(), "m1", T0)
-        assertTrue(RegistryFiles.commit(store, RegistryOutcome.Applied(r1)))
+        assertTrue(RegistryFiles.commit(store, RegistryOutcome.Applied(r1), RegistryFiles.ABSENT))
         val out = applied(RegistryMachine.addChallenger(r1, valueChallenger("m2"), T0 + DAY))
-        assertTrue(RegistryFiles.commit(store, out))
+        assertTrue(RegistryFiles.commit(store, out, RegistryFiles.contentHash(store, host)!!))
         assertFalse("AIMI/m1.aimi" in store.files)
         assertTrue("AIMI/m2.aimi" in store.files)
         assertEquals(out.registry, RegistryFiles.load(store, host))
@@ -135,7 +135,7 @@ class RegistryFilesTest {
         val r1 = add(aimi(), "m1", T0)
         val out = applied(RegistryMachine.addChallenger(r1, valueChallenger("m2"), T0 + DAY))
         store.failWrites = true
-        assertFalse(RegistryFiles.commit(store, out))
+        assertFalse(RegistryFiles.commit(store, out, RegistryFiles.ABSENT))
         assertTrue("AIMI/m1.aimi" in store.files)
     }
 
@@ -169,5 +169,51 @@ class RegistryFilesTest {
         store.files["AIMI/m1.aimi"] = bytesOf("m1")
         store.files["AIMI/m2.aimi"] = bytesOf("m2")
         assertEquals(listOf("m1.aimi"), RegistryFiles.orphanFiles(store, r2))
+    }
+
+    @Test
+    fun load_with_hash_gives_the_hash_of_the_file_bytes() {
+        val store = InMemoryModelFileStore()
+        assertEquals(RegistryFiles.ABSENT, RegistryFiles.loadWithHash(store, host)!!.contentSha256)
+        assertEquals(RegistryFiles.ABSENT, RegistryFiles.contentHash(store, host))
+        store.files["AIMI/m1.aimi"] = bytesOf("m1")
+        val bytes = ModelRegistryJson.encode(add(aimi(), "m1", T0)).encodeToByteArray()
+        store.files["AIMI/model_registry.json"] = bytes
+        assertEquals(Sha256.fingerprint(bytes), RegistryFiles.loadWithHash(store, host)!!.contentSha256)
+        assertEquals(Sha256.fingerprint(bytes), RegistryFiles.contentHash(store, host))
+        store.failReads = true
+        assertNull(RegistryFiles.contentHash(store, host))
+    }
+
+    @Test
+    fun commit_refuses_when_the_file_changed_since_the_read() {
+        val store = InMemoryModelFileStore()
+        store.files["AIMI/m1.aimi"] = bytesOf("m1")
+        store.files["AIMI/m2.aimi"] = bytesOf("m2")
+        val r1 = add(aimi(), "m1", T0)
+        assertTrue(RegistryFiles.commit(store, RegistryOutcome.Applied(r1), RegistryFiles.ABSENT))
+        val read = RegistryFiles.loadWithHash(store, host)!!
+        // Another writer changes the file after our read.
+        val other = applied(RegistryMachine.addChallenger(r1, valueChallenger("m2"), T0 + DAY))
+        assertTrue(RegistryFiles.commit(store, other, read.contentSha256))
+        val afterOther = store.files["AIMI/model_registry.json"]!!.copyOf()
+        // Our outcome was computed from the old read: refused, nothing written, nothing deleted.
+        store.files["AIMI/m1.aimi"] = bytesOf("m1")
+        val ours = applied(RegistryMachine.addChallenger(read.registry, valueChallenger("m2"), T0 + 2 * DAY))
+        assertFalse(RegistryFiles.commit(store, ours, read.contentSha256))
+        assertContentEquals(afterOther, store.files["AIMI/model_registry.json"])
+        assertTrue("AIMI/m1.aimi" in store.files)
+    }
+
+    @Test
+    fun commit_refuses_a_file_that_appeared_after_a_read_of_no_file() {
+        val store = InMemoryModelFileStore()
+        val read = RegistryFiles.loadWithHash(store, host)!!
+        assertEquals(RegistryFiles.ABSENT, read.contentSha256)
+        store.files["AIMI/m1.aimi"] = bytesOf("m1")
+        val written = ModelRegistryJson.encode(add(aimi(), "m1", T0)).encodeToByteArray()
+        store.files["AIMI/model_registry.json"] = written
+        assertFalse(RegistryFiles.commit(store, RegistryOutcome.Applied(read.registry), read.contentSha256))
+        assertContentEquals(written, store.files["AIMI/model_registry.json"])
     }
 }

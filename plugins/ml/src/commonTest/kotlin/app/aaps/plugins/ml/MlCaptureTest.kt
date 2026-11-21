@@ -487,4 +487,44 @@ class MlCaptureTest {
 
         assertEquals(2, errors.size)
     }
+
+    @Test
+    fun the_tick_decision_goes_into_the_sample() = runTest {
+        val store = FakeStore()
+        val capture = capture(store)
+        val active = MlTickDecision(
+            phase = MlSample.Phase.ACTIVE,
+            decisionOrigin = MlSample.DecisionOrigin.ML,
+            pluginValueU = 0.6,
+            predictedActiveU = 0.6,
+            activeModelId = "m2",
+            predictedShadowU = 0.2,
+            shadowModelId = "s3",
+        )
+
+        clock = t0
+        capture.record(request(clock, 100.0, host = "AIMI"), active)
+        clock = t0 + 50 * minute
+        capture.record(request(clock, 110.0, host = "AIMI"))
+        clock = t0 + 110 * minute // the tick at t0 waited 60 minutes: the batch goes
+        capture.record(request(clock, 121.0, host = "AIMI"))
+        runCurrent()
+
+        val influenced = store.written.first { it.timestamp == t0 }
+        assertEquals(MlSample.Phase.ACTIVE, influenced.phase)
+        assertEquals(MlSample.DecisionOrigin.ML, influenced.decisionOrigin)
+        assertEquals("m2", influenced.activeModelId)
+        assertEquals(0.6, influenced.predictedActiveU)
+        assertEquals(0.6, influenced.pluginValueU)
+        assertEquals(0.6, influenced.labelSmbU) // the model value replaced the baseline
+        assertEquals("s3", influenced.shadowModelId)
+        assertEquals(0.2, influenced.predictedShadowU)
+
+        val plain = store.written.first { it.timestamp == t0 + 50 * minute }
+        assertEquals(MlSample.Phase.BASELINE, plain.phase)
+        assertEquals(MlSample.DecisionOrigin.BASELINE, plain.decisionOrigin)
+        assertNull(plain.activeModelId)
+        assertNull(plain.pluginValueU)
+        assertEquals(0.4, plain.labelSmbU)
+    }
 }

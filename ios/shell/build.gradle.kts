@@ -1,3 +1,4 @@
+import org.jetbrains.kotlin.gradle.plugin.mpp.Framework
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable
 import java.text.SimpleDateFormat
@@ -309,5 +310,23 @@ kotlin.targets.withType<KotlinNativeTarget>().configureEach {
     val staticLib = project(":plugins:aps").layout.buildDirectory.file("$libDir/libtensorflow-lite.a").get().asFile.absolutePath
     binaries.withType<TestExecutable>().configureEach {
         linkerOpts("-force_load", staticLib, "-lc++", "-framework", "CoreFoundation")
+    }
+}
+
+// The AIMI ML kernel (Rust, :plugins:ml) is in the dose path, so every binary that links the app
+// graph needs libaimi_kernel.a, like TensorFlow Lite above. The test binary gets it here. AapsShared
+// is static and cannot carry it, so the Xcode project links the archive (OTHER_LDFLAGS); the framework
+// link only depends on the task, so the file exists when Xcode links the app. A build without Rust
+// gets a placeholder archive and the "not available" kernel (see plugins/ml/build.gradle.kts).
+kotlin.targets.withType<KotlinNativeTarget>().configureEach {
+    if (name != "iosArm64" && name != "iosSimulatorArm64") return@configureEach
+    val kernelTask = ":plugins:ml:aimiKernelForApp${name.replaceFirstChar { it.uppercase() }}"
+    val kernelLib = project(":plugins:ml").layout.buildDirectory.file("aimi-kernel/$name/libaimi_kernel.a").get().asFile.absolutePath
+    binaries.withType<TestExecutable>().configureEach {
+        linkerOpts(kernelLib)
+        linkTaskProvider.configure { dependsOn(kernelTask) }
+    }
+    binaries.withType<Framework>().configureEach {
+        linkTaskProvider.configure { dependsOn(kernelTask) }
     }
 }

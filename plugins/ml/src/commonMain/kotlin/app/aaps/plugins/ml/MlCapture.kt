@@ -55,7 +55,7 @@ class MlCapture(
 ) {
 
     private val lock = AapsLock()
-    private val buffers = mutableMapOf<String, PendingSampleBuffer<MlSmbRequest>>()
+    private val buffers = mutableMapOf<String, PendingSampleBuffer<CapturedTick>>()
 
     /** Time of the last tick taken per host, so a tick gives one sample even when it is recorded twice. */
     private val lastTickByHost = mutableMapOf<String, Long>()
@@ -97,8 +97,11 @@ class MlCapture(
      * Records the tick of [request]. One sample per tick and host: a second call with the same host
      * and [MlSmbRequest.timestamp] is ignored, so a host that calls both `adjust` and `predictValue`
      * on one tick still gives one sample (the first call wins). Returns true when the tick was taken.
+     *
+     * [decision] says what decided the dose of the tick and what a VALUE model answered (spec 7
+     * section 6). The default is the host baseline alone.
      */
-    fun record(request: MlSmbRequest): Boolean =
+    fun record(request: MlSmbRequest, decision: MlTickDecision = MlTickDecision.BASELINE): Boolean =
         runCatching {
             if (!acceptsCapture(request.hostId)) return false
             val nowMs = now()
@@ -109,7 +112,7 @@ class MlCapture(
                 // The outcome is matched on the time of the reading, not on the time of the run:
                 // a run can reuse a reading a few minutes old.
                 buffer.offerReading(request.bgTimestamp, request.bgMgdl)
-                buffer.add(request.timestamp, request)
+                buffer.add(request.timestamp, CapturedTick(request, decision))
                 buffer.drainResolved(request.timestamp)
             }
             val samples = ready.map { it.toSample(nowMs) }
@@ -193,8 +196,9 @@ class MlCapture(
         return batch.map { it.enrichedWith(NativeSampleEnricher.enrich(it.toFacts(), history, zone)) }
     }
 
-    private fun PendingSampleBuffer.Resolved<MlSmbRequest>.toSample(writtenAt: Long): MlSample {
-        val r = payload
+    private fun PendingSampleBuffer.Resolved<CapturedTick>.toSample(writtenAt: Long): MlSample {
+        val r = payload.request
+        val d = payload.decision
         val steps = r.storedSteps()
         val meal = r.storedMealSignal()
         val local = Instant.fromEpochMilliseconds(r.timestamp).toLocalDateTime(timeZone())
@@ -204,9 +208,10 @@ class MlCapture(
             utcOffset = utcOffsetAt(r.timestamp),
             hostId = r.hostId,
             provenance = MlSample.Provenance.NATIVE,
-            // No model can be active or in shadow yet: the host baseline alone decided.
-            phase = MlSample.Phase.BASELINE,
-            decisionOrigin = MlSample.DecisionOrigin.BASELINE,
+            // Round 6 rule: a tick where an ACTIVE model gave the dose is marked (phase ACTIVE,
+            // origin ML, activeModelId), so the corpus can leave the influenced rows out.
+            phase = d.phase,
+            decisionOrigin = d.decisionOrigin,
             createdAtMs = writtenAt,
             resolvedAtMs = writtenAt,
             bgMgdl = r.bgMgdl,
@@ -230,21 +235,26 @@ class MlCapture(
             baselineSmbU = baseline,
             baselineFormulaVersion = r.hostBaselineVersion,
             adjustmentCapU = baseline?.let { AdjustmentCap.stage0(it) },
+            predictedActiveU = d.predictedActiveU,
+            activeModelId = d.activeModelId,
+            predictedShadowU = d.predictedShadowU,
+            shadowModelId = d.shadowModelId,
             maxIobU = r.maxIobU.finiteOrNull(),
             // Spec 7, D7-3: the VALUE label is bounded by maxSMB of the tick. null = unknown.
             maxSmbU = r.maxSmbU.finiteOrNull(),
             smbIntervalMin = r.smbIntervalMin,
-            // Pre-cap composition: baseline + a(t), and a(t) is 0 while no model is active.
-            labelSmbU = baseline,
+            // Pre-cap composition: baseline + a(t), and a(t) is 0 while no model is active. With an
+            // ACTIVE VALUE model, the value it gave replaced the baseline (spec 7 section 2.1).
+            labelSmbU = if (d.decisionOrigin == MlSample.DecisionOrigin.ML) d.predictedActiveU else baseline,
             labelKind = MlSample.LabelKind.PRE_CAP,
             deliveredSmbU = finalSmbU.finiteOrNull(),
             outcomeBg30Mgdl = outcomeBgMgdl,
             outcomeTimestampMs = outcomeTimestampMs,
             // TDD (F10-F13), last carb age (F16), context, flags and the corpus flag are added
             // by the writer (enrich), off the tick.
-            // Spec 7 section 6. No VALUE model exists yet, so there is never a plugin value.
+            // Spec 7 section 6: the value of the VALUE model that answered (SHADOW or ACTIVE), or null.
             headMode = r.headMode,
-            pluginValueU = null,
+            pluginValueU = d.pluginValueU,
             steps5m = steps.values[0],
             steps10m = steps.values[1],
             steps15m = steps.values[2],
@@ -259,6 +269,9 @@ class MlCapture(
     }
 
     private fun Double?.finiteOrNull(): Double? = this?.takeIf { it.isFinite() }
+
+    /** One tick as the host sent it, with what decided its dose. */
+    private class CapturedTick(val request: MlSmbRequest, val decision: MlTickDecision)
 
     private class StoredSteps(val values: List<Int?>, val available: Boolean)
 

@@ -271,9 +271,10 @@ jobs:
       # `:core:keys` is in that state today. `:core:interfaces`, `:plugins:aps` and
       # `:plugins:automation` were NOT - they had 26 Apple-only tests between them that ran on no
       # machine at all, which is what the unlisted check at the end of this job now prevents.
-      # The AIMI ML kernel (Rust, rust/aimi-ml) is linked into the :plugins:ml simulator tests only
-      # when the Rust iOS targets exist. Without them :plugins:ml compiles its "kernel not
-      # available" variant and its iosKernelMissingTest runs instead, so the job stays meaningful.
+      # The AIMI ML kernel (Rust, rust/aimi-ml) is linked into the :plugins:ml and :ios:shell
+      # simulator tests and into the app (Xcode OTHER_LDFLAGS) only when the Rust iOS targets exist.
+      # Without them :plugins:ml compiles its "kernel not available" variant, its
+      # iosKernelMissingTest runs instead, and the app links a placeholder libaimi_kernel.a.
       - name: Add the Rust iOS targets for the AIMI ML kernel
         run: |
           if command -v rustup >/dev/null 2>&1; then
@@ -388,6 +389,32 @@ jobs:
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
             CODE_SIGNING_ALLOWED=NO \
             build | tee xcodebuild.log
+
+      # The app links libaimi_kernel.a through OTHER_LDFLAGS. When the Rust targets were added above,
+      # the Kotlin side calls the kernel and the real archive must be in the app: a placeholder
+      # archive would build fine and the ML model would never answer. A Debug build may put the code
+      # in AAPS.debug.dylib, so every Mach-O file of the app is checked. Without rustup it is only a
+      # warning, like the step that adds the targets.
+      - name: Check the app holds the AIMI ML kernel
+        run: |
+          APP=$(find "$HOME/Library/Developer/Xcode/DerivedData" -maxdepth 6 -type d -path '*/Build/Products/Debug-iphoneos/AAPS.app' | head -n 1)
+          if [ -z "$APP" ]; then
+            echo "::error::Built AAPS.app not found in DerivedData"
+            exit 1
+          fi
+          found=no
+          for f in "$APP/AAPS" "$APP"/*.dylib; do
+            [ -f "$f" ] || continue
+            if nm -gU "$f" 2>/dev/null | grep -q ' _aimi_ml_predict_value$'; then found=yes; fi
+          done
+          if [ "$found" = yes ]; then
+            echo "AIMI ML kernel found in $APP"
+          elif command -v rustup >/dev/null 2>&1; then
+            echo "::error::_aimi_ml_predict_value is not in the app, although the Rust targets were added"
+            exit 1
+          else
+            echo "::warning::rustup not found: the app was built without the AIMI ML kernel"
+          fi
 
       - name: Upload test results
         if: always()

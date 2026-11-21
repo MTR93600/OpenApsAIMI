@@ -1,0 +1,624 @@
+// Plugin ML AIMI - MTRDIAB
+package app.aaps.plugins.ml.value
+
+import app.aaps.core.interfaces.concurrent.AapsLock
+import app.aaps.core.interfaces.concurrent.withLock
+import app.aaps.plugins.aimilearning.history.HistoryWindow
+import app.aaps.plugins.aimilearning.registry.DecisionBy
+import app.aaps.plugins.aimilearning.registry.DecisionCode
+import app.aaps.plugins.aimilearning.registry.HeadMode
+import app.aaps.plugins.aimilearning.registry.HostModelKind
+import app.aaps.plugins.aimilearning.registry.HypoVetoRule
+import app.aaps.plugins.aimilearning.registry.ModelEntry
+import app.aaps.plugins.aimilearning.registry.ModelFileStore
+import app.aaps.plugins.aimilearning.registry.ModelPaths
+import app.aaps.plugins.aimilearning.registry.ModelRegistry
+import app.aaps.plugins.aimilearning.registry.ModelState
+import app.aaps.plugins.aimilearning.registry.ObservedArtifact
+import app.aaps.plugins.aimilearning.registry.ReadRegistry
+import app.aaps.plugins.aimilearning.registry.RegistryFiles
+import app.aaps.plugins.aimilearning.registry.RegistryMachine
+import app.aaps.plugins.aimilearning.registry.RegistryOutcome
+import app.aaps.plugins.aimilearning.registry.Sha256
+import app.aaps.plugins.aimilearning.registry.StoreRead
+import app.aaps.plugins.aimilearning.registry.VetoTick
+import app.aaps.plugins.ml.MlHistorySource
+import app.aaps.plugins.ml.kernel.AimiMlKernel
+import app.aaps.plugins.ml.kernel.KernelResult
+import app.aaps.plugins.ml.kernel.ModelInfo
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+
+/** One model file in memory: the verified bytes, what the kernel read from them, and their fingerprint. */
+class LoadedValueModel(
+    val modelId: String,
+    val bytes: ByteArray,
+    val info: ModelInfo,
+    val fingerprint: String,
+)
+
+/**
+ * What the tick reads: the registry and the models whose bytes were checked. Never changed after it
+ * is made; the holder replaces it as a whole.
+ *
+ * - [activeBound]: the ACTIVE model of [registry] is the one turned on on this phone
+ *   ([ActiveModelBinding]).
+ * - [checkedAtMs]: when the registry was last read with success (also when it had not changed).
+ */
+class ValueModelSnapshot(
+    val registry: ModelRegistry?,
+    val models: Map<String, LoadedValueModel>,
+    val activeBound: Boolean = false,
+    val checkedAtMs: Long = Long.MIN_VALUE,
+) {
+
+    /** For [app.aaps.plugins.aimilearning.registry.TickModelSelector.choose]. */
+    val loadedFingerprints: Map<String, String> = models.mapValues { it.value.fingerprint }
+
+    /**
+     * Why the ACTIVE model must not answer at [nowMs], or null when it may:
+     * - [BLOCK_NOT_BOUND]: the registry names an ACTIVE model that was not turned on on this phone;
+     * - [BLOCK_STALE]: the last good read of the registry is [MlValueModelHolder.ACTIVE_MAX_AGE_MS]
+     *   old or more (the worker is stuck, or the storage fails): what this snapshot says may be false.
+     */
+    fun activeBlock(nowMs: Long): String? {
+        if (!activeBound) return BLOCK_NOT_BOUND
+        if (checkedAtMs == Long.MIN_VALUE) return BLOCK_STALE
+        val age = nowMs - checkedAtMs
+        if (age < 0 || age >= MlValueModelHolder.ACTIVE_MAX_AGE_MS) return BLOCK_STALE
+        return null
+    }
+
+    fun without(modelId: String) = ValueModelSnapshot(registry, models - modelId, activeBound, checkedAtMs)
+
+    companion object {
+
+        val EMPTY = ValueModelSnapshot(registry = null, models = emptyMap())
+        const val BLOCK_NOT_BOUND = "not_bound"
+        const val BLOCK_STALE = "stale"
+    }
+}
+
+/**
+ * Keeps the AIMI VALUE models in memory (spec 7 section 3) and does every file and registry action of
+ * the VALUE path, off the tick.
+ *
+ * Why off the tick, with one tick of delay: the host contract says `predictValue` does no I/O and
+ * never waits (spec 6 rule A12). Reading a model file and checking its SHA-256 takes milliseconds to
+ * tens of milliseconds on a slow phone and can block on storage. So the tick only does [onTick] (a
+ * time check that may post a job) and [snapshot] (a memory read). All work runs, one job at a time,
+ * on one coroutine of [scope]. Until the first load is done, the snapshot is empty: the tick gets
+ * "no model" and AIMI keeps its TFLite value, which is today's behaviour. The price is that a new
+ * model starts to answer one loop run after its registry changed.
+ *
+ * What a load does ([refresh]):
+ * - reads the registry file; when its bytes have the same SHA-256 as at the last load, and no file
+ *   is waiting for a new try, nothing more is done (the check runs at most every [CHECK_EVERY_MS],
+ *   or at once after [registryChanged]);
+ * - [RegistryFiles.loadWithHash]: a registry that cannot be read gives an empty snapshot (no model),
+ *   never an empty registry that could be written over the real one;
+ * - for the active model and the challenger: [RegistryFiles.readVerified]. A file whose bytes really
+ *   do not match the registry goes to [RegistryMachine.verifyArtifact] (quarantine, and the D7-14
+ *   automatic rollback when it was the active model), then [RegistryFiles.commit]. A file that is
+ *   missing or could not be read this time is only not served, and is tried again at the next check;
+ * - [AimiMlKernel.readModelInfo] once per file (a file already in memory with the same fingerprint is
+ *   kept as it is); a file the kernel refuses, or whose facts do not match the registry, is not served.
+ *
+ * Safety rules for the ACTIVE model (the one that changes doses):
+ * - it answers only when the registry names the model turned on on this phone ([ActiveModelBinding]);
+ * - it answers only when the last good registry read is younger than [ACTIVE_MAX_AGE_MS];
+ * - when the switch or the plugin is off ([onSwitchOff]), the snapshot is emptied and the registry
+ *   hash forgotten, so the first tick after "on" never uses what was in memory before;
+ * - a value that is not finite ([reportNonFinite]) and the live hypo veto ([recordActiveTick],
+ *   D7-14 and D7-15) take the model out of memory at once, on the tick or on the worker, so the next
+ *   tick cannot use it even if the registry write later fails. The registry action (quarantine or
+ *   `BASELINE_ONLY_AUDIT`, with the automatic rollback) runs as a job.
+ *
+ * Every registry write is a compare and swap on the bytes that were read ([RegistryFiles.commit]):
+ * when another writer changed the file in between, the holder reads it again and decides again.
+ */
+class MlValueModelHolder(
+    store: () -> ModelFileStore,
+    kernel: () -> AimiMlKernel,
+    private val binding: ActiveModelBinding,
+    private val history: MlHistorySource,
+    private val scope: CoroutineScope,
+    private val now: () -> Long,
+    private val log: (String) -> Unit,
+    private val logError: (String) -> Unit,
+) {
+
+    /** Made on the worker at the first load: on Android the folder choice may touch the disk. */
+    private val store: ModelFileStore by lazy(store)
+
+    /** Made on the worker at the first load: on Android it loads the native library. */
+    private val kernel: AimiMlKernel by lazy(kernel)
+
+    private val lock = AapsLock()
+    private var current: ValueModelSnapshot = ValueModelSnapshot.EMPTY
+    private var registryHash: String? = null
+    private var lastCheckMs = Long.MIN_VALUE
+    private var lastVetoAskMs = Long.MIN_VALUE
+    private var forceReload = false
+
+    /** False after [onSwitchOff] until the next [onTick]: a load that ends meanwhile is not published. */
+    private var serving = false
+
+    /** A model file was missing or could not be read: read the files again at the next check. */
+    private var retryFiles = false
+
+    /** The last registry problem written to the log, so the same problem is logged once. */
+    private var loggedRegistryProblem: String? = null
+
+    /** Models whose missing or unreadable file was already logged, so a retry every check does not flood the log. */
+    private val loggedFileProblems = mutableSetOf<String>()
+
+    /** Models stopped by a safety action in this process: model id to fingerprint. Never served again. */
+    private val stopped = mutableMapOf<String, String>()
+
+    /** Ticks where the ACTIVE model gave the dose, waiting for their 60 minutes of glucose. */
+    private val activeTicks = ArrayDeque<ActiveTick>()
+
+    private val jobs = Channel<Job>(Channel.UNLIMITED)
+
+    /** One tick of the ACTIVE model for the live hypo veto. [usedU] is `min(value ; maxSMB)`. */
+    class ActiveTick(
+        val modelId: String,
+        val fingerprint: String,
+        val tickMs: Long,
+        val usedU: Double,
+        val maxSmbU: Double?,
+        val baselineU: Double,
+    )
+
+    private sealed interface Job {
+        data object Refresh : Job
+        data object VetoOnly : Job
+        data class NonFinite(val modelId: String, val fingerprint: String, val detail: String) : Job
+    }
+
+    private enum class Commit { WRITTEN, CHANGED, NOT_WRITTEN }
+
+    init {
+        scope.launch { work() }
+    }
+
+    /** The kernel, for the tick. Only touched once a snapshot holds a model, so after the first load. */
+    fun kernelForTick(): AimiMlKernel = kernel
+
+    /** On the tick, switch on: posts a load when one is due. Memory work only. */
+    fun onTick(nowMs: Long) {
+        val due = lock.withLock {
+            serving = true
+            val due = forceReload || lastCheckMs == Long.MIN_VALUE || nowMs - lastCheckMs >= CHECK_EVERY_MS || nowMs < lastCheckMs
+            if (due) {
+                lastCheckMs = nowMs
+                forceReload = false
+            }
+            due
+        }
+        if (due) jobs.trySend(Job.Refresh)
+    }
+
+    /**
+     * On the tick, switch or plugin off: forgets the models and the registry hash, so the first tick
+     * after "on" answers no model and a fresh load reads the registry again. Memory work only.
+     *
+     * Ticks of the ACTIVE model that still wait for their glucose are kept: the live hypo veto still
+     * runs for them (a job at most every [CHECK_EVERY_MS]), so a model that caused a low is stopped
+     * even when the user turned the switch off just after.
+     */
+    fun onSwitchOff(nowMs: Long) {
+        val askVeto = lock.withLock {
+            serving = false
+            current = ValueModelSnapshot.EMPTY
+            registryHash = null
+            lastCheckMs = Long.MIN_VALUE
+            forceReload = false
+            val due = activeTicks.isNotEmpty() &&
+                (lastVetoAskMs == Long.MIN_VALUE || nowMs - lastVetoAskMs >= CHECK_EVERY_MS || nowMs < lastVetoAskMs)
+            if (due) lastVetoAskMs = nowMs
+            due
+        }
+        if (askVeto) jobs.trySend(Job.VetoOnly)
+    }
+
+    /** The models the tick may use. Memory read only. */
+    fun snapshot(): ValueModelSnapshot = lock.withLock { current }
+
+    /** Someone changed the registry (training, a gesture of the user): load it again at the next tick. */
+    fun registryChanged() {
+        lock.withLock { forceReload = true }
+    }
+
+    /**
+     * The ACTIVE model [model] gave the dose of the tick at [tickMs]: keeps it for the live hypo veto
+     * (D7-14, D7-15). [usedU] is the value the host received, `min(value ; maxSMB)`; [baselineU] is
+     * the TFLite value of the host for the same tick. Memory work only; at most [VETO_KEEP_TICKS]
+     * ticks over [VETO_KEEP_MS] are kept.
+     */
+    fun recordActiveTick(model: LoadedValueModel, tickMs: Long, usedU: Double, maxSmbU: Double?, baselineU: Double) {
+        lock.withLock {
+            activeTicks.addLast(ActiveTick(model.modelId, model.fingerprint, tickMs, usedU, maxSmbU, baselineU))
+            while (activeTicks.isNotEmpty() && (activeTicks.size > VETO_KEEP_TICKS || activeTicks.first().tickMs < tickMs - VETO_KEEP_MS)) {
+                activeTicks.removeFirst()
+            }
+        }
+    }
+
+    /** How many ACTIVE ticks wait for the live hypo veto (for the status screen and the tests). */
+    fun pendingVetoTicks(): Int = lock.withLock { activeTicks.size }
+
+    /**
+     * The ACTIVE model [model] gave a value that is not finite in production. Takes it out of memory
+     * now, then quarantines it with `QUARANTINE_NONFINITE_PROD` and runs the automatic rollback of
+     * D7-14, off the tick.
+     */
+    fun reportNonFinite(model: LoadedValueModel, detail: String) {
+        stopInMemory(model.modelId, model.fingerprint)
+        jobs.trySend(Job.NonFinite(model.modelId, model.fingerprint, detail))
+    }
+
+    private suspend fun work() {
+        while (true) {
+            val job = jobs.receive()
+            try {
+                when (job) {
+                    Job.Refresh -> {
+                        refresh(force = false)
+                        checkLiveVeto()
+                    }
+                    Job.VetoOnly -> checkLiveVeto()
+                    is Job.NonFinite -> quarantineNonFinite(job)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError("AIMI_ML value model job failed: ${e.message}")
+            }
+        }
+    }
+
+    /** Loads the registry and the files again. A committed or refused change loads once more, at most [MAX_ROUNDS] times. */
+    internal fun refresh(force: Boolean) {
+        var forceThisRound = force
+        repeat(MAX_ROUNDS) {
+            if (!loadOnce(forceThisRound)) return
+            forceThisRound = true
+        }
+    }
+
+    /** One load. Returns true when the registry changed under it (then the caller loads again). */
+    private fun loadOnce(force: Boolean): Boolean {
+        val registryPath = ModelPaths.registryFile(HOST) ?: return false
+        val hash = when (val raw = store.read(registryPath)) {
+            is StoreRead.Found -> Sha256.fingerprint(raw.value)
+            StoreRead.Missing -> RegistryFiles.ABSENT
+            is StoreRead.Failed -> {
+                publishEmpty()
+                registryProblem("AIMI_ML registry not readable: ${raw.reason}")
+                return false
+            }
+        }
+        val unchanged = lock.withLock { hash == registryHash && !retryFiles }
+        if (!force && unchanged) {
+            markChecked()
+            return false
+        }
+        val read = RegistryFiles.loadWithHash(store, HOST)
+        if (read == null) {
+            publishEmpty()
+            registryProblem("AIMI_ML registry not known (cannot be read, decoded, or not consistent)")
+            return false
+        }
+        registryProblem(null)
+        lock.withLock { retryFiles = false }
+        val registry = read.registry
+        val previous = lock.withLock { current.models }
+        val loaded = mutableMapOf<String, LoadedValueModel>()
+        for (entry in listOfNotNull(registry.active, registry.challenger)) {
+            if (entry.artifactDeletedAtMs != null || isStopped(entry)) continue
+            val bytes = RegistryFiles.readVerified(store, entry)
+            if (bytes == null) {
+                if (fileNotVerified(read, entry) != Commit.NOT_WRITTEN) return true
+                continue
+            }
+            val fingerprint = Sha256.fingerprint(bytes)
+            val kept = previous[entry.modelId]?.takeIf { it.fingerprint == fingerprint }
+            val model = kept ?: readInfo(entry, bytes, fingerprint) ?: continue
+            loaded[entry.modelId] = model
+            lock.withLock { loggedFileProblems.remove(entry.modelId) }
+        }
+        publish(registry, loaded, read.contentSha256)
+        return false
+    }
+
+    private fun readInfo(entry: ModelEntry, bytes: ByteArray, fingerprint: String): LoadedValueModel? {
+        val info = when (val r = kernel.readModelInfo(bytes, HOST)) {
+            is KernelResult.Ok -> r.value
+            is KernelResult.Failed -> {
+                logError("AIMI_ML model ${entry.modelId} not loaded: kernel ${r.failure} ${r.message}")
+                return null
+            }
+        }
+        val problem = when {
+            info.hostId != HOST -> "host ${info.hostId}"
+            info.headMode != HeadMode.VALUE -> "head mode ${info.headMode}"
+            info.artifactSha256 != entry.artifactSha256 -> "fingerprint"
+            info.blockMask != entry.blockMask -> "block mask"
+            info.stepsMissingPermille != entry.stepsMissingPermille -> "steps per mille"
+            info.schemaId != entry.schemaId -> "schema"
+            else -> null
+        }
+        if (problem != null) {
+            logError("AIMI_ML model ${entry.modelId} not loaded: the file and the registry differ ($problem)")
+            return null
+        }
+        log("AIMI_ML model ${entry.modelId} loaded (${entry.state})")
+        return LoadedValueModel(entry.modelId, bytes, info, fingerprint)
+    }
+
+    /**
+     * The file of [entry] did not pass [RegistryFiles.readVerified]. It is read once more:
+     * - missing, not readable, or now matching (the first read failed): a passing failure. The model
+     *   is not served on this load and the files are read again at the next check, even when the
+     *   registry did not change. Nothing is written.
+     * - there with bytes that really do not match ([RegistryMachine.integrityProblem]): the model is
+     *   stopped, then [RegistryMachine.verifyArtifact] quarantines it (with the automatic rollback
+     *   when it was ACTIVE) and the registry is written.
+     */
+    private fun fileNotVerified(read: ReadRegistry, entry: ModelEntry): Commit {
+        val path = ModelPaths.modelFile(HOST, entry.modelId) ?: return Commit.NOT_WRITTEN
+        val bytes = (store.read(path) as? StoreRead.Found)?.value
+        val fingerprint = bytes?.let { Sha256.fingerprint(it) }
+        val problem = if (bytes != null && fingerprint != null) RegistryMachine.integrityProblem(entry, fingerprint, bytes.size.toLong()) else null
+        if (bytes == null || fingerprint == null || problem == null) {
+            val first = lock.withLock {
+                retryFiles = true
+                loggedFileProblems.add(entry.modelId)
+            }
+            if (first) log("AIMI_ML model ${entry.modelId} not served: its file is missing or could not be read; tried again at each check")
+            return Commit.NOT_WRITTEN
+        }
+        stopInMemory(entry.modelId, entry.artifactSha256)
+        val rollback = if (entry.state == ModelState.ACTIVE) observeRollbackTarget(read.registry) else null
+        val outcome = RegistryMachine.verifyArtifact(read.registry, entry.modelId, fingerprint, bytes.size.toLong(), now(), rollback)
+        return commit(outcome, read, "fingerprint of ${entry.modelId} ($problem)")
+    }
+
+    private fun quarantineNonFinite(job: Job.NonFinite) {
+        stopActive(job.modelId, job.fingerprint, "non-finite output of ${job.modelId}") { registry, rollback ->
+            RegistryMachine.quarantine(registry, job.modelId, DecisionCode.QUARANTINE_NONFINITE_PROD, now(), detail = job.detail, rollback = rollback)
+        }
+        reloadAfterSafetyAction()
+    }
+
+    /**
+     * The live hypo veto (spec 4 section 1 step 3, D7-14, D7-15) on the ACTIVE ticks kept by
+     * [recordActiveTick]. For a tick whose 60 minutes are over, the glucose of `(t ; t + 60 min]` is
+     * read from the history; a reading below 70 mg/dL with an excess `min(value ; maxSMB) - TFLite`
+     * above 0.02 U (or not finite) is a veto event ([HypoVetoRule.isVetoEvent]). Then the model leaves
+     * memory at once, and the registry stops it (`BASELINE_ONLY_AUDIT`, by VETO) with the automatic
+     * rollback to the previous model.
+     *
+     * A tick with no event is checked again until [VETO_LATE_READINGS_MS] after its horizon, so a CGM
+     * reading that arrives late (backfill) is still seen. A history read that fails keeps the ticks.
+     */
+    private suspend fun checkLiveVeto() {
+        val nowMs = now()
+        val due = lock.withLock { activeTicks.filter { it.tickMs + HORIZON_MS <= nowMs } }
+        if (due.isEmpty()) return
+        val from = due.minOf { it.tickMs }
+        val to = due.maxOf { it.tickMs } + HORIZON_MS
+        val glucose = try {
+            history.load(HistoryWindow(treatmentsFromMs = from, recentFromMs = from, toMs = to)).glucose
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logError("AIMI_ML live hypo veto: glucose read failed, tried again later: ${e.message}")
+            return
+        }
+        var event: Pair<ActiveTick, VetoTick>? = null
+        for (tick in due) {
+            val lowest = glucose
+                .filter { it.timestamp > tick.tickMs && it.timestamp <= tick.tickMs + HORIZON_MS && it.valueMgdl.isFinite() }
+                .minOfOrNull { it.valueMgdl }
+            val veto = VetoTick(
+                tickMs = tick.tickMs,
+                excessU = HypoVetoRule.valueExcessU(tick.usedU, tick.maxSmbU, tick.baselineU),
+                lowestBgNext60MinMgdl = lowest,
+                horizonComplete = true,
+            )
+            if (HypoVetoRule.isVetoEvent(veto)) {
+                event = tick to veto
+                break
+            }
+        }
+        lock.withLock {
+            // Ticks with no event leave once late readings can no longer change them.
+            activeTicks.removeAll { it in due && it.tickMs + HORIZON_MS + VETO_LATE_READINGS_MS <= nowMs }
+        }
+        val (tick, veto) = event ?: return
+        val detail = "live hypo veto: tick ${veto.tickMs}, excess ${veto.excessU} U, lowest BG ${veto.lowestBgNext60MinMgdl} mg/dL in 60 min"
+        logError("AIMI_ML model ${tick.modelId} stopped: $detail")
+        stopInMemory(tick.modelId, tick.fingerprint)
+        stopActive(tick.modelId, tick.fingerprint, "live hypo veto of ${tick.modelId}") { registry, rollback ->
+            RegistryMachine.deactivate(registry, DecisionBy.VETO, now(), detail = detail, rollback = rollback)
+        }
+        reloadAfterSafetyAction()
+    }
+
+    /**
+     * Writes a safety action on the ACTIVE model [modelId] with the file [fingerprint]: reads the
+     * registry, reads the file of the D7-14 rollback target, applies [action], commits. When another
+     * writer changed the registry in between, it starts again (at most [MAX_ROUNDS] times). When the
+     * registry already moved on (the model is no longer that ACTIVE model), nothing is written.
+     */
+    private fun stopActive(modelId: String, fingerprint: String, what: String, action: (ModelRegistry, ObservedArtifact?) -> RegistryOutcome) {
+        repeat(MAX_ROUNDS) {
+            val read = RegistryFiles.loadWithHash(store, HOST)
+            if (read == null) {
+                logError("AIMI_ML $what: registry not known, the model stays stopped in memory only")
+                return
+            }
+            val entry = read.registry.byId(modelId)
+            if (entry == null || entry.state != ModelState.ACTIVE || entry.artifactSha256 != fingerprint) {
+                log("AIMI_ML $what: the registry already moved on, nothing to write")
+                return
+            }
+            val outcome = action(read.registry, observeRollbackTarget(read.registry))
+            if (commit(outcome, read, what) != Commit.CHANGED) return
+        }
+        logError("AIMI_ML $what: the registry kept changing, the model stays stopped in memory only")
+    }
+
+    /** After a safety action: loads at once while serving, else at the first tick after "on". */
+    private fun reloadAfterSafetyAction() {
+        val now = lock.withLock {
+            forceReload = true
+            serving
+        }
+        if (now) refresh(force = true)
+    }
+
+    /** Reads the file of the D7-14 rollback target, before the safety action (see [RegistryMachine]). */
+    private fun observeRollbackTarget(registry: ModelRegistry): ObservedArtifact? {
+        val target = RegistryMachine.autoRollbackTarget(registry) ?: return null
+        val path = ModelPaths.modelFile(HOST, target.modelId) ?: return null
+        val bytes = (store.read(path) as? StoreRead.Found)?.value ?: return null
+        return ObservedArtifact(target.modelId, Sha256.fingerprint(bytes), bytes.size.toLong())
+    }
+
+    /**
+     * Writes [outcome], computed from [read], with a compare and swap on the bytes of [read].
+     * - [Commit.WRITTEN]: written. When it was a safety stop of the ACTIVE model and that model was
+     *   the one turned on here, the [binding] follows: the restored model, or none.
+     * - [Commit.CHANGED]: not written, the file changed since [read]: read again.
+     * - [Commit.NOT_WRITTEN]: refused, no change, or the write failed.
+     */
+    private fun commit(outcome: RegistryOutcome, read: ReadRegistry, what: String): Commit = when (outcome) {
+        is RegistryOutcome.Refused -> {
+            logError("AIMI_ML safety action on $what refused: ${outcome.reason} ${outcome.detail}")
+            Commit.NOT_WRITTEN
+        }
+        is RegistryOutcome.Applied -> when {
+            outcome.registry == read.registry && outcome.filesToDelete.isEmpty() -> {
+                log("AIMI_ML safety action on $what changes nothing, not written")
+                Commit.NOT_WRITTEN
+            }
+            RegistryFiles.commit(store, outcome, read.contentSha256) -> {
+                followBinding(read.registry, outcome)
+                log("AIMI_ML safety action on $what written; automatic rollback: ${outcome.autoRollback}")
+                Commit.WRITTEN
+            }
+            RegistryFiles.contentHash(store, HOST) != read.contentSha256 -> {
+                log("AIMI_ML safety action on $what not written: the registry changed meanwhile, read again")
+                Commit.CHANGED
+            }
+            else -> {
+                logError("AIMI_ML safety action on $what NOT written; the model stays stopped in memory only")
+                Commit.NOT_WRITTEN
+            }
+        }
+    }
+
+    /**
+     * After a written safety stop of the ACTIVE model ([RegistryOutcome.Applied.autoRollback] set):
+     * when the stopped model was the one turned on on this phone, the record names the restored
+     * model, or nothing. A stopped model that was not turned on here leaves the record as it is, so
+     * a foreign registry never gets a model turned on through a rollback.
+     */
+    private fun followBinding(before: ModelRegistry, outcome: RegistryOutcome.Applied) {
+        if (outcome.autoRollback == null) return
+        val stoppedActive = before.active ?: return
+        val record = binding.read() ?: return
+        if (record.modelId != stoppedActive.modelId || record.sha256 != stoppedActive.artifactSha256) return
+        val restored = outcome.registry.active?.let { BoundModel(it.modelId, it.artifactSha256) }
+        binding.write(restored)
+        log("AIMI_ML model turned on on this phone is now ${restored?.modelId ?: "none"}")
+    }
+
+    private fun stopInMemory(modelId: String, fingerprint: String) {
+        lock.withLock {
+            stopped[modelId] = fingerprint
+            current = current.without(modelId)
+            activeTicks.removeAll { it.modelId == modelId }
+        }
+    }
+
+    private fun isStopped(entry: ModelEntry): Boolean = lock.withLock { stopped[entry.modelId] == entry.artifactSha256 }
+
+    private fun isBound(registry: ModelRegistry?, record: BoundModel?): Boolean {
+        val active = registry?.active ?: return false
+        return record != null && record.modelId == active.modelId && record.sha256 == active.artifactSha256
+    }
+
+    private fun publish(registry: ModelRegistry, models: Map<String, LoadedValueModel>, hash: String) {
+        val record = binding.read()
+        val checkedAt = now()
+        lock.withLock {
+            // Switched off while the load ran: what was read is not published.
+            if (!serving) return
+            // A model stopped while the load ran is not put back.
+            val kept = models.filterValues { stopped[it.modelId] != it.fingerprint }
+            current = ValueModelSnapshot(registry, kept, isBound(registry, record), checkedAt)
+            registryHash = hash
+        }
+    }
+
+    /** The registry did not change: the snapshot stays, with a new check time and the binding read again. */
+    private fun markChecked() {
+        val record = binding.read()
+        val checkedAt = now()
+        lock.withLock {
+            if (!serving || current.registry == null) return
+            val s = current
+            current = ValueModelSnapshot(s.registry, s.models, isBound(s.registry, record), checkedAt)
+        }
+    }
+
+    private fun publishEmpty() {
+        lock.withLock {
+            current = ValueModelSnapshot.EMPTY
+            registryHash = null
+        }
+    }
+
+    /** Logs [problem] once, when it differs from the last one; null means "no problem now". */
+    private fun registryProblem(problem: String?) {
+        val changed = lock.withLock {
+            val changed = loggedRegistryProblem != problem
+            loggedRegistryProblem = problem
+            changed
+        }
+        if (!changed) return
+        if (problem != null) logError(problem) else log("AIMI_ML registry readable again")
+    }
+
+    companion object {
+
+        const val HOST = HostModelKind.HOST_AIMI
+
+        /** How often the tick asks for a registry check (one small file read and hash, off the tick). */
+        const val CHECK_EVERY_MS = 5 * 60_000L
+
+        /** The ACTIVE model answers only when the last good registry read is younger than this. */
+        const val ACTIVE_MAX_AGE_MS = 2 * CHECK_EVERY_MS
+
+        /** Spec 4: the hypo veto horizon, 60 minutes. */
+        const val HORIZON_MS = HypoVetoRule.HORIZON_MIN * 60_000L
+
+        /** A tick with no event is checked again for this long after its horizon (late CGM readings). */
+        const val VETO_LATE_READINGS_MS = 15 * 60_000L
+
+        /** ACTIVE ticks older than this (from the newest) are dropped. */
+        const val VETO_KEEP_MS = 2 * 60 * 60_000L
+
+        /** At most this many ACTIVE ticks are kept (two hours of 1-minute ticks, with a margin). */
+        const val VETO_KEEP_TICKS = 256
+
+        private const val MAX_ROUNDS = 3
+    }
+}

@@ -65,10 +65,16 @@ object ModelPaths {
     }
 }
 
+/** A registry and the SHA-256 of the file bytes it was read from ([RegistryFiles.ABSENT] when there was no file). */
+class ReadRegistry(val registry: ModelRegistry, val contentSha256: String)
+
 /**
  * Glue between [ModelFileStore] and the pure registry. No platform code: it only calls the store.
  */
 object RegistryFiles {
+
+    /** [ReadRegistry.contentSha256] when there is no registry file. Never a valid SHA-256 text. */
+    const val ABSENT = "absent"
 
     /**
      * The registry of [hostId].
@@ -78,7 +84,14 @@ object RegistryFiles {
      *   cannot be decoded or belongs to another host (see [ModelRegistryJson.decode]). Then no model
      *   of the host is served, and the host keeps its fallback.
      */
-    fun load(store: ModelFileStore, hostId: String): ModelRegistry? {
+    fun load(store: ModelFileStore, hostId: String): ModelRegistry? = loadWithHash(store, hostId)?.registry
+
+    /**
+     * Same as [load], with the SHA-256 of the file bytes the registry was decoded from ([ABSENT]
+     * when the file is not there). Give this hash to [commit]: it refuses to write when the file
+     * changed since this read.
+     */
+    fun loadWithHash(store: ModelFileStore, hostId: String): ReadRegistry? {
         val path = ModelPaths.registryFile(hostId) ?: return null
         val listed = when (val names = store.list(hostId)) {
             is StoreRead.Found -> ModelPaths.REGISTRY_FILE_NAME in names.value
@@ -86,10 +99,26 @@ object RegistryFiles {
             is StoreRead.Failed -> return null
         }
         return when (val read = store.read(path)) {
-            is StoreRead.Found -> ModelRegistryJson.decode(read.value.decodeToString())?.takeIf { it.hostId == hostId }
+            is StoreRead.Found ->
+                ModelRegistryJson.decode(read.value.decodeToString())
+                    ?.takeIf { it.hostId == hostId }
+                    ?.let { ReadRegistry(it, Sha256.fingerprint(read.value)) }
             // The folder lists the file but the read says it is not there: the store is not
             // consistent, so the registry is not known.
-            StoreRead.Missing -> if (listed) null else ModelRegistry.empty(hostId)
+            StoreRead.Missing -> if (listed) null else ModelRegistry.empty(hostId)?.let { ReadRegistry(it, ABSENT) }
+            is StoreRead.Failed -> null
+        }
+    }
+
+    /**
+     * The SHA-256 of the registry file of [hostId] as it is now: [ABSENT] when there is no file,
+     * null when it cannot be read. No decoding.
+     */
+    fun contentHash(store: ModelFileStore, hostId: String): String? {
+        val path = ModelPaths.registryFile(hostId) ?: return null
+        return when (val read = store.read(path)) {
+            is StoreRead.Found -> Sha256.fingerprint(read.value)
+            StoreRead.Missing -> ABSENT
             is StoreRead.Failed -> null
         }
     }
@@ -100,13 +129,20 @@ object RegistryFiles {
      * then no file is deleted. A file that cannot be deleted stays: it is no longer served, because
      * the registry marks it deleted.
      *
+     * Compare and swap: [expectedContentSha256] is [ReadRegistry.contentSha256] of the read the
+     * outcome was computed from. When the file holds other bytes now (another writer changed it in
+     * between), nothing is written and the call returns false: the caller reads again and decides
+     * again. The check and the write are two calls on the store, so two writers in the same instant
+     * can still race; it closes the long window (a whole decision) to a short one.
+     *
      * A registry file that exists but cannot be read or decoded is never overwritten: records are
      * never removed (spec 4 section 2.1), so the call returns false and changes nothing.
      */
-    fun commit(store: ModelFileStore, outcome: RegistryOutcome.Applied): Boolean {
+    fun commit(store: ModelFileStore, outcome: RegistryOutcome.Applied, expectedContentSha256: String): Boolean {
         val hostId = outcome.registry.hostId
         val path = ModelPaths.registryFile(hostId) ?: return false
-        if (load(store, hostId) == null) return false
+        val current = loadWithHash(store, hostId) ?: return false
+        if (current.contentSha256 != expectedContentSha256) return false
         if (!store.writeAtomically(path, ModelRegistryJson.encode(outcome.registry).encodeToByteArray())) return false
         for (name in outcome.filesToDelete) {
             store.delete("$hostId/$name")

@@ -144,6 +144,8 @@ aimi_learned_compose|ApsIntentKey|false
 aimi_meal_advisor_compose|ApsIntentKey|false
 aimi_meal_advisor_trigger|BooleanKey|true
 aimi_meal_factor_scale_repaired|BooleanNonKey|true
+aimi_ml_aimi_active_model|MlStringKey|false
+aimi_ml_aimi_inference|MlBooleanKey|false
 aimi_mode_settings_compose|ApsIntentKey|false
 aimi_mpc_insulin_u_per_kg_per_5min|DoubleKey|true
 aimi_ngr_state_info|ApsIntentKey|false

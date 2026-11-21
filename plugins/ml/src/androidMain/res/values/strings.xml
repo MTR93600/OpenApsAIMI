@@ -61,4 +61,9 @@
     <string name="ml_about_consent">Nothing changes without you: collecting data and the silent evaluation never change a dose. Turning the adjustment on needs your own action, one algorithm at a time.</string>
     <string name="ml_about_stop">How to stop it: turn it off with its switch. This takes effect at the next loop run.</string>
     <string name="ml_about_disclaimer">This plugin is a software tool, not medical advice. Talk with your care team before you turn the adjustment on. Keep checking your glucose as usual.</string>
+
+    <!-- Settings (spec 7 section 2.2). -->
+    <string name="ml_settings_title">AIMI ML settings</string>
+    <string name="aimi_ml_aimi_inference_title">Use the AIMI model</string>
+    <string name="aimi_ml_aimi_inference_summary">Lets a model of this plugin answer on each AIMI loop run. A model in silent evaluation is only recorded and never changes a dose. Only a model that you turned on yourself can change the SMB, always within every AIMI limit. Off: no model is used.</string>
 </resources>
