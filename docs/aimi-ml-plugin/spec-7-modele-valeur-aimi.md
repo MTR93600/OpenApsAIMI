@@ -22,6 +22,9 @@ brouillon, à relire par l'auteur.
 | D7-6 | **Signal repas** : un champ en plus dans le contrat et des colonnes en plus dans la table (base **37 → 38**). | 21 nov. |
 | D7-7 | Question 1 du 20 nov., **option B avec règle écrite** : une valeur du plugin n'entre dans la dose **qu'en amont** de toutes les gardes et de tous les caps de l'hôte. Tout cap ajouté un jour en amont du point d'entrée doit être réappliqué au résultat du plugin. Cette règle est vérifiée en revue de code. | 21 nov. |
 | D7-8 | Question 2 du 20 nov., **option B** : on ne restreint pas les sources AIMI. En mode valeur, le plugin touche exactement les chemins qui lisent `predictedSMB` aujourd'hui, comme le TFLite. | 21 nov. |
+| D7-9 | **Pas de nouvelle règle « pas » après le modèle.** La valeur du plugin traverse déjà `EffortActivityBelief` et toute la chaîne d'AIMI (§2.1 point 4). | 21 nov. |
+| D7-10 | **Plus de pas ne fait jamais monter la dose** du modèle : pénalité à l'entraînement et porte de promotion obligatoire (§7.1). | 21 nov. |
+| D7-11 | **Le modèle s'adapte aux données présentes** (§4.1). **Dormir, c'est 0 pas mesuré, un cas normal** : ce n'est pas une donnée manquante. | 21 nov. |
 
 ## 2. Deux modes dans un seul contrat
 
@@ -94,6 +97,47 @@ valeurs neutres. On en ajoute 8 :
   120 dernières minutes = 120.
 - Groupe `CORE_V1` pour les 28 features. Nouveau code d'unité **STEPS = 13** (amendement SPEC 3).
 
+### 4.1 Un modèle qui s'adapte aux données présentes (D7-11)
+
+**Manquant ou zéro.** Une fenêtre vaut 0 quand une source de pas répond et ne compte aucun pas.
+C'est le cas de la nuit : dormir donne 0 pas mesuré, avec `stepsAvailable = 1`. « Manquant »
+(`stepsAvailable = 0`) veut dire qu'**aucune source** ne répond : pas de montre et pas de capteur
+de pas du téléphone. État constaté dans le code le 21 nov. 2026 :
+
+| Source | Fenêtre sans pas | Fenêtre sans source |
+|---|---|---|
+| Capteur du téléphone (Android) | 0 | null tant que le capteur n'a envoyé aucun événement depuis le démarrage de l'app |
+| Montre (lignes en base) | null (aucune ligne) → on prend le téléphone, qui donne 0 | null |
+
+Trou connu : si l'app redémarre la nuit, le téléphone reste « manquant » jusqu'au premier pas du
+matin. Ce trou n'est pas corrigé dans la chaîne de dose (risque d'un capteur muet lu comme 0). Il
+est seulement compté (taux de lignes manquantes, ci-dessous).
+
+**Blocs de features.** Bloc `BASE` : features 1 à 20 et 28 (toujours gardé). Bloc `STEPS` :
+features 21 à 27.
+
+**Règle à l'entraînement** (une seule implémentation, dans `aimi-ml-train`, sur le corpus VALUE
+après filtres) :
+
+1. Présence = part des lignes avec `stepsAvailable = 1`. Une ligne de nuit à 0 pas compte comme
+   présente.
+2. Présence < **30 %** : le bloc `STEPS` est **masqué**. Les features 21 à 27 prennent leur
+   valeur neutre sur toutes les lignes (`stepsAvailable` = 0). Le réseau garde ses 28 entrées : le
+   format SPEC 3 ne change pas.
+3. Sinon le bloc est gardé, et on note le **taux de lignes manquantes** = 1 − présence.
+4. `TRAINING_META` porte le masque des blocs (octet) et le taux de lignes manquantes (en ‰,
+   u16), dans les octets réservés en queue de payload.
+
+**Règle à l'appel** (côté Kotlin, fonction pure dans `aimi-learning`) :
+
+- Bloc masqué : les features 21 à 27 sont mises au neutre quoi que dise la requête. Le modèle
+  répond normalement.
+- Bloc gardé, tick avec `stepsAvailable = 1` (y compris 0 pas la nuit) : le modèle répond.
+- Bloc gardé, tick avec `stepsAvailable = 0` :
+  - taux de manquants à l'entraînement **< 5 %** : le modèle n'a presque jamais vu ce cas, donc
+    **repli TFLite** pour ce tick ;
+  - sinon : le modèle répond (il a appris ce cas avec `stepsAvailable = 0`).
+
 ## 5. Signal repas
 
 AIMI ne demande pas de saisir les glucides, OpenAPS SMB si. Le signal repas couvre les deux cas :
@@ -137,6 +181,20 @@ reçoivent `headMode = RESIDUAL`, et null ou 0 pour le reste (`stepsAvailable = 
   pas de prédiction à +30 (H6-1). Le corpus AIMI viendra donc surtout de la capture en direct.
 - La sortie est un fichier `.aimi` (§3), écrit par l'écrivain du noyau, et relu par le lecteur
   avant d'être enregistré.
+
+### 7.1 Plus de pas, jamais plus de dose (D7-10)
+
+Ne s'applique que si le bloc `STEPS` est gardé (§4.1).
+
+- **Pénalité** à l'entraînement : pour chaque ligne avec `stepsAvailable = 1`, on augmente les pas
+  (toutes les fenêtres ensemble, bornées à leur domaine) et on pénalise toute hausse de la sortie.
+- **Porte obligatoire** sur la validation et le hold-out : pour chaque ligne avec
+  `stepsAvailable = 1`, avec des pas augmentés (toutes les fenêtres ensemble, puis chaque fenêtre
+  seule), la dose ne doit pas monter de plus de **0,01 U**. Une seule ligne qui dépasse = le
+  modèle est refusé et n'est pas écrit. La porte s'ajoute à celles de la SPEC 2 et au veto hypo de
+  la SPEC 4.
+- La dose peut baisser quand les pas montent, mais la porte ne l'exige pas : c'est au label
+  d'apprendre combien.
 
 ## 8. Questions encore ouvertes
 
