@@ -78,6 +78,25 @@ class DeclaredMealUnknownStepsTest {
         assertEquals(unknown, loaded)
     }
 
+    // ---- steps for the AIMI ML plugin (spec 7 section 4) -----------------------------------------
+
+    @Test
+    fun theMlStepsStayUnknownDuringADeclaredMeal() {
+        val (dose, ml) = loadSteps(declaredMeal = true)
+        // The dose path reads 0 during a declared meal; the ML plugin is told "unknown".
+        assertEquals(AimiRecentSteps(0, 0, 0, 0, 0, 0), dose)
+        assertEquals(unknown, ml)
+    }
+
+    @Test
+    fun inWatchModeTheMlStepsUseThePhoneWhenTheWatchGaveNothing() {
+        val phone = AimiRecentSteps(10, 20, 30, 40, 50, 60)
+        val (dose, ml) = loadSteps(declaredMeal = false, phone = phone)
+        // The dose path is not changed: the watch gave nothing, so it stays unknown.
+        assertEquals(unknown, dose)
+        assertEquals(phone, ml)
+    }
+
     // ---- calm-meal basal x1.5 -------------------------------------------------------------------
 
     @Test
@@ -145,9 +164,16 @@ class DeclaredMealUnknownStepsTest {
         )
 
     /** Runs the tick step loading with the watch on and no step record, and returns what it stored. */
-    private fun loadStepsWithNoData(declaredMeal: Boolean): AimiRecentSteps {
+    private fun loadStepsWithNoData(declaredMeal: Boolean): AimiRecentSteps = loadSteps(declaredMeal).first
+
+    /**
+     * Runs the tick step loading with the watch on, no watch record and [phone] as the phone counter.
+     * Returns the steps stored for the dose path and the steps given to the ML plugin.
+     */
+    private fun loadSteps(declaredMeal: Boolean, phone: AimiRecentSteps = unknown): Pair<AimiRecentSteps, AimiRecentSteps?> {
         val now = aimiWallClockMs()
         var stored: AimiRecentSteps? = null
+        var mlStored: AimiRecentSteps? = null
         decideHeartRateIsf(
             glucoseStatus = GlucoseStatusAIMI(
                 glucose = 140.0,
@@ -171,13 +197,16 @@ class DeclaredMealUnknownStepsTest {
                 override fun setRecentSteps(steps5: Int?, steps10: Int?, steps15: Int?, steps30: Int?, steps60: Int?, steps180: Int?) {
                     stored = AimiRecentSteps(steps5, steps10, steps15, steps30, steps60, steps180)
                 }
+                override fun setMlSteps(steps: AimiRecentSteps) {
+                    mlStored = steps
+                }
                 override fun declaredMealWindowActive(): Boolean = declaredMeal
-                override fun phoneSteps5(): Int? = null
-                override fun phoneSteps10(): Int? = null
-                override fun phoneSteps15(): Int? = null
-                override fun phoneSteps30(): Int? = null
-                override fun phoneSteps60(): Int? = null
-                override fun phoneSteps180(): Int? = null
+                override fun phoneSteps5(): Int? = phone.steps5
+                override fun phoneSteps10(): Int? = phone.steps10
+                override fun phoneSteps15(): Int? = phone.steps15
+                override fun phoneSteps30(): Int? = phone.steps30
+                override fun phoneSteps60(): Int? = phone.steps60
+                override fun phoneSteps180(): Int? = phone.steps180
                 override fun heartRatesCached(now: Long): List<HR> = emptyList()
                 override fun logHeartRates(samples: List<HR>) = Unit
                 override fun setAverageBpm(value: Double) = Unit
@@ -195,7 +224,7 @@ class DeclaredMealUnknownStepsTest {
                 override fun scaleVariableSensitivity(factor: Float) = Unit
             },
         )
-        return checkNotNull(stored) { "the step loading did not store any steps" }
+        return checkNotNull(stored) { "the step loading did not store any steps" } to mlStored
     }
 
     private fun hr(timestamp: Long, bpm: Double) = HR(

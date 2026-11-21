@@ -58,6 +58,8 @@ class SmbFeatureSchemaV1Test {
             FeatureUnit.UNITS_PER_HOUR to 4, FeatureUnit.PROBABILITY to 5, FeatureUnit.RATIO to 6,
             FeatureUnit.MINUTES to 7, FeatureUnit.CYCLIC to 8, FeatureUnit.GRAMS to 9, FeatureUnit.HOURS to 10,
             FeatureUnit.MGDL_PER_UNIT to 11, FeatureUnit.GRAMS_PER_UNIT to 12,
+            // Added by spec 7 section 4.
+            FeatureUnit.STEPS to 13,
         )
         assertEquals(expected, FeatureUnit.entries.associateWith { it.code })
     }

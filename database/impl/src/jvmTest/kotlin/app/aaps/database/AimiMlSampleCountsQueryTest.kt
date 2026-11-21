@@ -86,6 +86,40 @@ class AimiMlSampleCountsQueryTest {
     }
 
     @Test
+    fun `outside a meal uses the meal signal age when it is known, else the old context rule`() = runTest {
+        val database = JvmAppDatabaseBuilder().provideAppDatabase("$directory/aaps.db")
+        try {
+            val dao = database.aimiMlSampleDao
+            dao.insertAll(
+                listOf(
+                    // Known signal age 120: no meal signal in the window, outside a meal, whatever the context says.
+                    sample(T0 + 1 * MIN, usable = true, delivered = 0.3, context = AimiMlSample.ContextCode.MEAL_ANNOUNCED, mealSignalAgeMin = 120),
+                    // Known signal 40 minutes old: inside a meal, even with a context that is not a meal.
+                    sample(T0 + 6 * MIN, usable = true, delivered = 0.3, context = AimiMlSample.ContextCode.UNANNOUNCED_RISE, mealSignalAgeMin = 40, mealSignal = AimiMlSample.MealSignal.UAM_DETECTED),
+                    // Known signal 119 minutes old: still inside the window.
+                    sample(T0 + 11 * MIN, usable = true, delivered = 0.3, context = AimiMlSample.ContextCode.OTHER, mealSignalAgeMin = 119, mealSignal = AimiMlSample.MealSignal.CARBS),
+                    // Known "no signal" and no context at all: outside a meal.
+                    sample(T0 + 16 * MIN, usable = true, delivered = 0.3, context = null, mealSignalAgeMin = 120),
+                    // Unknown signal (row from before version 38): old rule, a known context that is not a meal.
+                    sample(T0 + 21 * MIN, usable = true, delivered = 0.3, context = AimiMlSample.ContextCode.NIGHT),
+                    // Unknown signal and no context: never outside a meal.
+                    sample(T0 + 26 * MIN, usable = true, delivered = 0.3, context = null),
+                    // Unknown signal and a declared meal: inside.
+                    sample(T0 + 31 * MIN, usable = true, delivered = 0.3, context = AimiMlSample.ContextCode.MEAL_ANNOUNCED),
+                    // Outside a meal but no dose: not counted.
+                    sample(T0 + 36 * MIN, usable = true, delivered = 0.0, context = null, mealSignalAgeMin = 120),
+                )
+            )
+
+            val counts = dao.countsForAlgorithm(HOST, 0L)
+            assertThat(counts.usableDosedSamples).isEqualTo(7)
+            assertThat(counts.usableDosedOutsideMealSamples).isEqualTo(3)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun `a day is the local calendar day`() = runTest {
         val database = JvmAppDatabaseBuilder().provideAppDatabase("$directory/aaps.db")
         try {
@@ -138,6 +172,8 @@ class AimiMlSampleCountsQueryTest {
         host: String = HOST,
         provenance: AimiMlSample.Provenance = AimiMlSample.Provenance.NATIVE,
         utcOffset: Long = 0L,
+        mealSignalAgeMin: Int? = null,
+        mealSignal: AimiMlSample.MealSignal? = null,
     ) = AimiMlSample(
         timestamp = timestamp,
         utcOffset = utcOffset,
@@ -154,6 +190,8 @@ class AimiMlSampleCountsQueryTest {
         labelKind = AimiMlSample.LabelKind.PRE_CAP,
         deliveredSmbU = delivered,
         inResidualCorpus = if (usable) 1 else 0,
+        mealSignalKind = mealSignal,
+        mealSignalAgeMin = mealSignalAgeMin,
     )
 
     private companion object {

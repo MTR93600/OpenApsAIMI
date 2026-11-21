@@ -19,3 +19,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 [dependencies]
 aimi-ml-core = { workspace = true }
 aimi-ml-train = { workspace = true }
+
+[dev-dependencies]
+# The run hold of `aimi_ml_train::runner::test_hooks`, for tests/train_abi.rs only.
+aimi-ml-train = { workspace = true, features = ["test-hooks"] }

@@ -25,8 +25,10 @@ interface MlSampleStore {
  *
  * "Usable" means in the residual corpus (`inResidualCorpus = 1`): the sample passed every filter.
  * "Dosed" means a usable sample where the host really gave an SMB (`deliveredSmbU > 0`).
- * "Outside a declared meal" means a dosed sample with a known context that is not
- * [MlSample.ContextCode.MEAL_ANNOUNCED]. A sample with no context is never counted as outside a meal.
+ * "Outside a meal" (spec 7 section 5) means a dosed sample with no meal signal in the 120 minutes
+ * before the tick: [MlSample.mealSignalAgeMin] is 120 or more. A sample whose meal signal is unknown
+ * (null, for example a row written before database 38) keeps the old rule: a known context that is
+ * not [MlSample.ContextCode.MEAL_ANNOUNCED]. A sample with neither is never counted as outside a meal.
  * [collectionDays] is the number of different local calendar days (`timestamp + utcOffset`) that
  * have at least one sample. [firstSampleMs] and [lastSampleMs] are null when there is no sample.
  */
@@ -121,6 +123,22 @@ data class MlSample(
     val regimeFlags: Int = 0,
     val exclusionFlags: Int = 0,
     val inResidualCorpus: Int = 0,
+    // Spec 7 section 6 (database 38).
+    val headMode: MlHeadMode = MlHeadMode.RESIDUAL,
+    /** Full SMB proposed by a VALUE model on this tick (shadow or active), in U. null = no answer. */
+    val pluginValueU: Double? = null,
+    val steps5m: Int? = null,
+    val steps10m: Int? = null,
+    val steps15m: Int? = null,
+    val steps30m: Int? = null,
+    val steps60m: Int? = null,
+    val steps180m: Int? = null,
+    /** 1 when a source of steps really gave the values above, else 0. */
+    val stepsAvailable: Int = 0,
+    val mealSignalKind: MlMealSignal? = null,
+    val mealSignalTag: String? = null,
+    /** Same meaning as [MlSmbRequest.mealSignalAgeMin]: 0 to 119, 120 = none in the window, null = unknown. */
+    val mealSignalAgeMin: Int? = null,
 ) {
 
     enum class Provenance { NATIVE, RECONSTRUCTED_BDD, RECONSTRUCTED_TREATMENTS }

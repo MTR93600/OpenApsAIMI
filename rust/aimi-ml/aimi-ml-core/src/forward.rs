@@ -15,7 +15,7 @@
 
 use crate::bytes::f32_index;
 use crate::error::{FormatError, KernelError};
-use crate::format::{self, ACTIVATION_LINEAR, ACTIVATION_PRELU, ACTIVATION_RELU};
+use crate::format::{self, HeadMode, ACTIVATION_LINEAR, ACTIVATION_PRELU, ACTIVATION_RELU};
 use crate::reader::TeacherModel;
 
 /// Data that should be there after validation. If it is not, the artifact is treated as
@@ -25,12 +25,33 @@ fn at(bytes: &[u8], base: usize, index: usize) -> Result<f32, KernelError> {
 }
 
 impl TeacherModel<'_> {
-    /// The residual predicted by the model, in insulin units, before any cap.
+    /// The residual predicted by a RESIDUAL model, in insulin units, before any cap.
+    /// A VALUE model is refused (`E_HEAD_MODE_MISMATCH`, spec 7 section 3).
     ///
     /// `features` are the raw (not normalized) values, in the positions of the model's
     /// feature schema, all finite. The caller (the plugin, then the host) applies the
     /// caps; the kernel never caps.
     pub fn predict_residual(&self, features: &[f32]) -> Result<f32, KernelError> {
+        self.predict(HeadMode::Residual, features)
+    }
+
+    /// The SMB dose predicted by a VALUE model, in insulin units, before any cap
+    /// (spec 7 section 2). A RESIDUAL model is refused (`E_HEAD_MODE_MISMATCH`).
+    pub fn predict_value(&self, features: &[f32]) -> Result<f32, KernelError> {
+        self.predict(HeadMode::Value, features)
+    }
+
+    /// The output of the model in the head mode the caller expects, before any cap. A model of
+    /// the other mode is refused (`E_HEAD_MODE_MISMATCH`, spec 7 section 3). The training uses
+    /// it for its f32 check, with the mode of the run.
+    pub fn predict(&self, mode: HeadMode, features: &[f32]) -> Result<f32, KernelError> {
+        self.check_head_mode(mode)?;
+        self.forward(features)
+    }
+
+    /// The raw output of the network, with no head mode check. Private to this crate: every
+    /// public call checks the mode first.
+    pub(crate) fn forward(&self, features: &[f32]) -> Result<f32, KernelError> {
         if features.len() != self.feature_count {
             return Err(KernelError::InputLength { expected: self.feature_count, actual: features.len() });
         }
@@ -97,9 +118,17 @@ fn relu(x: f32) -> f32 {
     }
 }
 
-/// Validates the artifact (spec 3 (c), full), checks the host (spec 6 section 5.3) and runs
-/// the forward pass. This is the one call of the tick path.
+/// Validates the artifact (spec 3 (c), full), checks the host (spec 6 section 5.3) and the
+/// RESIDUAL head mode (spec 7 section 3), and runs the forward pass. The tick call of the
+/// OpenAPS SMB host.
 pub fn predict_residual(artifact: &[u8], expected_host: &[u8], features: &[f32]) -> Result<f32, KernelError> {
-    let model = crate::reader::validate_teacher(artifact, expected_host)?;
-    model.predict_residual(features)
+    let model = crate::reader::validate_teacher(artifact, expected_host, HeadMode::Residual)?;
+    model.forward(features)
+}
+
+/// Same checks with the VALUE head mode (spec 7 section 2): the tick call of the AIMI host.
+/// The result is a dose in insulin units before any cap; the host caps it.
+pub fn predict_value(artifact: &[u8], expected_host: &[u8], features: &[f32]) -> Result<f32, KernelError> {
+    let model = crate::reader::validate_teacher(artifact, expected_host, HeadMode::Value)?;
+    model.forward(features)
 }

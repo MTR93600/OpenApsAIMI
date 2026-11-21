@@ -35,7 +35,8 @@ pub mod schema;
 pub mod writer;
 
 pub use error::{FormatError, KernelError};
-pub use forward::predict_residual;
+pub use format::HeadMode;
+pub use forward::{predict_residual, predict_value};
 pub use reader::{read_teacher, validate_teacher, TeacherModel};
 
 /// Version of this crate, packed as spec 3 B.6 asks: `major << 16 | minor << 8 | patch`.

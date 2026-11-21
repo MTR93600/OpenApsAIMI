@@ -26,13 +26,22 @@ internal interface AimiMlSampleDao {
      * Counters of the native samples of [algorithm] taken at or after [since], for the status screen.
      * Always one row: with no sample the counts are 0 and the times are null.
      * A day is a local calendar day: (timestamp + utcOffset) divided by one day, in whole numbers.
+     *
+     * "Outside a meal" (spec 7 section 5): no meal signal in the 120 minutes before the tick. A row
+     * that knows its meal signal (`mealSignalAgeMin` not null) is outside a meal when the age is 120
+     * or more. A row that does not know it (written before version 38, or by a host that does not
+     * send the signal yet) keeps the old rule: a known context that is not MEAL_ANNOUNCED. A null age
+     * is never read as "no meal", because then every old row would count as outside a meal.
      */
     @Query(
         """
         SELECT COUNT(*) AS samples,
             COALESCE(SUM(CASE WHEN inResidualCorpus = 1 THEN 1 ELSE 0 END), 0) AS usableSamples,
             COALESCE(SUM(CASE WHEN inResidualCorpus = 1 AND deliveredSmbU > 0 THEN 1 ELSE 0 END), 0) AS usableDosedSamples,
-            COALESCE(SUM(CASE WHEN inResidualCorpus = 1 AND deliveredSmbU > 0 AND contextCode IS NOT NULL AND contextCode != 'MEAL_ANNOUNCED' THEN 1 ELSE 0 END), 0) AS usableDosedOutsideMealSamples,
+            COALESCE(SUM(CASE WHEN inResidualCorpus = 1 AND deliveredSmbU > 0 AND (
+                CASE WHEN mealSignalAgeMin IS NOT NULL THEN mealSignalAgeMin >= 120
+                ELSE contextCode IS NOT NULL AND contextCode != 'MEAL_ANNOUNCED' END
+            ) THEN 1 ELSE 0 END), 0) AS usableDosedOutsideMealSamples,
             COUNT(DISTINCT (timestamp + utcOffset) / 86400000) AS collectionDays,
             MIN(timestamp) AS firstSampleMs,
             MAX(timestamp) AS lastSampleMs

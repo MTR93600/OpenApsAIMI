@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use aimi_ml_core::schema::{group, SMB_FEATURE_SCHEMA_V1};
+use aimi_ml_core::schema::{group, unit, SMB_FEATURE_SCHEMA_V1};
 
 fn kotlin_file() -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -37,6 +37,8 @@ struct KotlinFeature {
     id: u16,
     name: String,
     unit: String,
+    min: f64,
+    max: f64,
     neutral: f64,
     required: bool,
 }
@@ -55,6 +57,8 @@ fn features(src: &str) -> Vec<KotlinFeature> {
                 id: parts[0].parse().expect("id"),
                 name: parts[1].trim_matches('"').to_string(),
                 unit: parts[2].strip_prefix("FeatureUnit.").expect("unit").to_string(),
+                min: named("min").expect("min").parse().expect("min value"),
+                max: named("max").expect("max").parse().expect("max value"),
                 neutral: named("neutral").expect("neutral").parse().expect("neutral value"),
                 required: named("required").map(|v| v == "true").unwrap_or(true),
             }
@@ -66,7 +70,29 @@ fn features(src: &str) -> Vec<KotlinFeature> {
 fn rust_registry_matches_kotlin_schema() {
     let src = kotlin_file();
     let units = unit_codes(&src);
-    assert_eq!(units.len(), 13, "unit codes 0 to 12");
+    // Codes 0 to 12 must be there. Code 13 (STEPS, spec 7) may be added on the Kotlin side
+    // later; when it is, it must be 13.
+    assert!(units.len() >= 13, "unit codes 0 to 12");
+    if let Some(&steps) = units.get("STEPS") {
+        assert_eq!(steps, unit::STEPS);
+    }
+    for (name, code) in [
+        ("NONE", unit::NONE),
+        ("MGDL", unit::MGDL),
+        ("MGDL_PER_5MIN", unit::MGDL_PER_5MIN),
+        ("UNITS", unit::UNITS),
+        ("UNITS_PER_HOUR", unit::UNITS_PER_HOUR),
+        ("PROBABILITY", unit::PROBABILITY),
+        ("RATIO", unit::RATIO),
+        ("MINUTES", unit::MINUTES),
+        ("CYCLIC", unit::CYCLIC),
+        ("GRAMS", unit::GRAMS),
+        ("HOURS", unit::HOURS),
+        ("MGDL_PER_UNIT", unit::MGDL_PER_UNIT),
+        ("GRAMS_PER_UNIT", unit::GRAMS_PER_UNIT),
+    ] {
+        assert_eq!(units[name], code, "unit code of {name}");
+    }
     let kt = features(&src);
     assert!(src.contains("const val FEATURE_COUNT = 20"));
     assert!(src.contains("const val SCHEMA_VERSION = 1"));
@@ -78,6 +104,8 @@ fn rust_registry_matches_kotlin_schema() {
         assert_eq!(k.name, r.name, "name of id {}", k.id);
         assert_eq!(units[&k.unit], r.unit_code, "unit of {}", k.name);
         assert_eq!(k.required, r.required, "required flag of {}", k.name);
+        assert_eq!(k.min, r.min, "min of {}", k.name);
+        assert_eq!(k.max, r.max, "max of {}", k.name);
         // The model file stores the neutral value as f32.
         assert_eq!((k.neutral as f32).to_bits(), r.neutral.to_bits(), "neutral of {}", k.name);
         assert_eq!(r.group, group::CORE_V1);

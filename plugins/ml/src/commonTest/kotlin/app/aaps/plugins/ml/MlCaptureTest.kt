@@ -1,13 +1,16 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.ml
 
+import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
+import app.aaps.core.interfaces.aps.ml.MlMealSignal
 import app.aaps.core.interfaces.aps.ml.MlPredCurve
 import app.aaps.core.interfaces.aps.ml.MlSample
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.core.interfaces.aps.ml.MlSmbRequest
 import app.aaps.plugins.aimilearning.history.HistoryWindow
 import app.aaps.plugins.aimilearning.history.TreatmentHistory
+import app.aaps.plugins.aimilearning.label.ValueLabel
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -15,6 +18,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -274,6 +279,161 @@ class MlCaptureTest {
         runCurrent()
         assertEquals(pendingBefore, capture.pendingCount("OPENAPS_SMB"))
         assertEquals(3, store.calls)
+    }
+
+    // --- spec 7: one sample per tick, steps and meal signal -------------------------------------------
+
+    /** Records [first] at [t0], then two plain ticks that close it and send it to the store. */
+    private fun TestScope.writeOne(capture: MlCapture, first: MlSmbRequest) {
+        clock = t0
+        capture.record(first)
+        // The later ticks use the same host: each host has its own buffer.
+        clock = t0 + 50 * minute
+        capture.record(request(clock, 110.0, host = first.hostId))
+        clock = t0 + 110 * minute
+        capture.record(request(clock, 120.0, host = first.hostId))
+        runCurrent()
+    }
+
+    private fun TestScope.storedFirst(first: MlSmbRequest): MlSample {
+        val store = FakeStore()
+        writeOne(capture(store), first)
+        return store.written.single { it.timestamp == t0 }
+    }
+
+    @Test
+    fun a_tick_recorded_twice_gives_one_sample_and_the_first_call_wins() = runTest {
+        val store = FakeStore()
+        val capture = capture(store)
+
+        clock = t0
+        assertTrue(capture.record(request(t0, 100.0, host = "AIMI").copy(headMode = MlHeadMode.VALUE)))
+        // Same host, same tick: for example adjust and predictValue on one AIMI tick.
+        assertFalse(capture.record(request(t0, 100.0, host = "AIMI", baseline = 0.9)))
+        assertEquals(1, capture.pendingCount("AIMI"))
+        // Another host on the same tick is a different sample.
+        assertTrue(capture.record(request(t0, 100.0, host = "OPENAPS_SMB")))
+        assertEquals(1, capture.pendingCount("OPENAPS_SMB"))
+
+        clock = t0 + 50 * minute
+        capture.record(request(clock, 110.0, host = "AIMI"))
+        clock = t0 + 110 * minute
+        capture.record(request(clock, 120.0, host = "AIMI"))
+        runCurrent()
+
+        val sample = store.written.single { it.hostId == "AIMI" && it.timestamp == t0 }
+        assertEquals(MlHeadMode.VALUE, sample.headMode)
+        assertEquals(0.4, sample.baselineSmbU)
+    }
+
+    @Test
+    fun a_live_aimi_row_has_its_max_smb_and_gets_a_value_label() = runTest {
+        val store = FakeStore()
+        val capture = capture(store)
+
+        // An AIMI VALUE tick with the cap of the tick (maxSMB 1.0 U), 0.3 U delivered.
+        clock = t0
+        capture.record(request(t0, 120.0, host = "AIMI").copy(hostBaselineVersion = 3, headMode = MlHeadMode.VALUE, maxSmbU = 1.0))
+        capture.recordFinal("AIMI", t0, 0.3)
+        // The reading at +30 min is the outcome, the next ticks close the window and send the batch.
+        clock = t0 + 30 * minute
+        capture.record(request(clock, 140.0, host = "AIMI"))
+        clock = t0 + 50 * minute
+        capture.record(request(clock, 150.0, host = "AIMI"))
+        clock = t0 + 110 * minute
+        capture.record(request(clock, 160.0, host = "AIMI"))
+        runCurrent()
+
+        val s = store.written.single { it.hostId == "AIMI" && it.timestamp == t0 }
+        assertEquals(1.0, s.maxSmbU)
+        assertEquals(0.3, s.deliveredSmbU)
+        assertEquals(140.0, s.outcomeBg30Mgdl)
+        // D7-3: 0.3 + (140 - 130) / 45, inside [0, 1.0].
+        val label = ValueLabel.compute(s.deliveredSmbU, s.outcomeBg30Mgdl, s.predBg30Mgdl, s.sensUsedMgdlPerU, s.maxSmbU)
+        assertNotNull(label)
+        assertEquals(0.3 + 10.0 / 45.0, label, 1e-9)
+    }
+
+    @Test
+    fun a_request_without_spec_7_data_is_stored_as_unknown() = runTest {
+        val s = storedFirst(request(t0, 100.0))
+
+        assertEquals(MlHeadMode.RESIDUAL, s.headMode)
+        assertNull(s.maxSmbU)
+        assertNull(s.pluginValueU)
+        assertEquals(0, s.stepsAvailable)
+        assertNull(s.steps5m)
+        assertNull(s.mealSignalKind)
+        assertNull(s.mealSignalTag)
+        assertNull(s.mealSignalAgeMin)
+    }
+
+    @Test
+    fun measured_steps_are_kept_and_a_real_zero_stays_zero() = runTest {
+        val s = storedFirst(
+            request(t0, 100.0).copy(
+                steps5m = 0, steps10m = 12, steps15m = 30, steps30m = 80, steps60m = 400, steps180m = -1, stepsAvailable = true,
+            )
+        )
+
+        assertEquals(1, s.stepsAvailable)
+        assertEquals(0, s.steps5m)
+        assertEquals(12, s.steps10m)
+        assertEquals(400, s.steps60m)
+        assertNull(s.steps180m) // a negative count is unknown
+    }
+
+    @Test
+    fun steps_without_a_source_are_dropped() = runTest {
+        val s = storedFirst(request(t0, 100.0).copy(steps5m = 0, steps30m = 0, stepsAvailable = false))
+
+        assertEquals(0, s.stepsAvailable)
+        assertNull(s.steps5m)
+        assertNull(s.steps30m)
+    }
+
+    @Test
+    fun a_source_with_no_value_is_not_available() = runTest {
+        assertEquals(0, storedFirst(request(t0, 100.0).copy(stepsAvailable = true)).stepsAvailable)
+    }
+
+    @Test
+    fun a_meal_mode_signal_is_stored_with_its_tag_and_age() = runTest {
+        val s = storedFirst(request(t0, 100.0, host = "AIMI").copy(mealSignal = MlMealSignal.MEAL_MODE, mealSignalTag = "lunch", mealSignalAgeMin = 25))
+
+        assertEquals(MlMealSignal.MEAL_MODE, s.mealSignalKind)
+        assertEquals("lunch", s.mealSignalTag)
+        assertEquals(25, s.mealSignalAgeMin)
+    }
+
+    @Test
+    fun a_tag_is_kept_only_for_a_meal_mode() = runTest {
+        val s = storedFirst(request(t0, 100.0).copy(mealSignal = MlMealSignal.CARBS, mealSignalTag = "lunch", mealSignalAgeMin = 10))
+
+        assertEquals(MlMealSignal.CARBS, s.mealSignalKind)
+        assertNull(s.mealSignalTag)
+    }
+
+    @Test
+    fun a_signal_of_120_minutes_or_more_is_stored_as_no_signal() = runTest {
+        val s = storedFirst(request(t0, 100.0).copy(mealSignal = MlMealSignal.CARBS, mealSignalAgeMin = 150))
+
+        assertNull(s.mealSignalKind)
+        assertEquals(120, s.mealSignalAgeMin)
+    }
+
+    @Test
+    fun an_unknown_age_makes_the_signal_unknown() = runTest {
+        val noAge = storedFirst(request(t0, 100.0).copy(mealSignal = MlMealSignal.CARBS, mealSignalAgeMin = null))
+        assertNull(noAge.mealSignalKind)
+        assertNull(noAge.mealSignalAgeMin)
+    }
+
+    @Test
+    fun a_negative_age_makes_the_signal_unknown() = runTest {
+        val negative = storedFirst(request(t0, 100.0).copy(mealSignal = MlMealSignal.CARBS, mealSignalAgeMin = -5))
+        assertNull(negative.mealSignalKind)
+        assertNull(negative.mealSignalAgeMin)
     }
 
     @Test

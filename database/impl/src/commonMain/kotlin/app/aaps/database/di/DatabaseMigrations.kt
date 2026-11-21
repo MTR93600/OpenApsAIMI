@@ -414,6 +414,37 @@ private val migration36to37 = object : Migration(36, 37) {
     }
 }
 
+/**
+ * The columns that version 38 adds to the AIMI ML sample table (docs/aimi-ml-plugin, spec 7 section 6),
+ * in the order of `AimiMlSample`. Purely additive: no other table is touched, no row is rewritten.
+ * Existing rows get `headMode` = RESIDUAL and `stepsAvailable` = 0 (the column defaults), and null for
+ * everything else: their steps and meal signal are unknown, never "0 steps" or "no meal".
+ * Each ALTER TABLE appends its column at the end, so the order here must stay the order of the entity.
+ */
+internal val MIGRATION_37_TO_38_COLUMNS: List<String> = listOf(
+    "`headMode` TEXT NOT NULL DEFAULT 'RESIDUAL'",
+    "`pluginValueU` REAL",
+    "`steps5m` INTEGER",
+    "`steps10m` INTEGER",
+    "`steps15m` INTEGER",
+    "`steps30m` INTEGER",
+    "`steps60m` INTEGER",
+    "`steps180m` INTEGER",
+    "`stepsAvailable` INTEGER NOT NULL DEFAULT 0",
+    "`mealSignalKind` TEXT",
+    "`mealSignalTag` TEXT",
+    "`mealSignalAgeMin` INTEGER",
+)
+
+private val migration37to38 = object : Migration(37, 38) {
+    override fun migrate(connection: SQLiteConnection) {
+        MIGRATION_37_TO_38_COLUMNS.forEach { column ->
+            connection.execSQL("ALTER TABLE `$TABLE_AIMI_ML_SAMPLES` ADD COLUMN $column")
+        }
+        dropCustomIndexes(connection)
+    }
+}
+
 /** Every migration, in order. Passed to the Room builder by each platform. */
 internal val databaseMigrations: Array<Migration> = arrayOf(
     migration22to23,
@@ -431,4 +462,5 @@ internal val databaseMigrations: Array<Migration> = arrayOf(
     migration34to35,
     migration35to36,
     migration36to37,
+    migration37to38,
 )

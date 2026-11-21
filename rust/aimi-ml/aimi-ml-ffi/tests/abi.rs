@@ -3,10 +3,7 @@
 
 use std::ptr;
 
-use aimi_kernel::{
-    aimi_ml_abi_version, aimi_ml_last_error, aimi_ml_predict_residual, aimi_ml_simulate_int8, aimi_ml_train_cancel,
-    aimi_ml_train_collect, aimi_ml_train_start, aimi_ml_train_status, code,
-};
+use aimi_kernel::{aimi_ml_abi_version, aimi_ml_last_error, aimi_ml_predict_residual, aimi_ml_simulate_int8, code};
 use aimi_ml_core::writer::sample_teacher_v1;
 
 const HOST: &[u8] = b"OPENAPS_SMB";
@@ -137,16 +134,8 @@ fn non_finite_output_is_numeric_failure() {
 }
 
 #[test]
-fn not_implemented_entry_points() {
+fn simulate_int8_is_not_implemented() {
     unsafe {
-        let mut id = [0u8; 16];
-        assert_eq!(aimi_ml_train_start(ptr::null(), 0, ptr::null(), 0, id.as_mut_ptr()), code::NOT_IMPLEMENTED);
-        assert_eq!(aimi_ml_train_status(id.as_ptr(), ptr::null_mut(), 0), code::NOT_IMPLEMENTED);
-        assert_eq!(
-            aimi_ml_train_collect(id.as_ptr(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()),
-            code::NOT_IMPLEMENTED
-        );
-        assert_eq!(aimi_ml_train_cancel(id.as_ptr()), code::NOT_IMPLEMENTED);
         assert_eq!(
             aimi_ml_simulate_int8(ptr::null(), 0, ptr::null(), 0, ptr::null(), 0, ptr::null_mut(), 0),
             code::NOT_IMPLEMENTED

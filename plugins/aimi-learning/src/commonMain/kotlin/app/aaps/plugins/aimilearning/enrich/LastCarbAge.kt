@@ -12,12 +12,17 @@ object LastCarbAge {
     /**
      * Whole minutes (cut, not rounded) from the last carbs entry at or before [tickMs] to the tick.
      * Null when there is no entry in [tick - 6 h, tick]: no carbs is not "0 minutes".
+     * An entry of 0 g (or less) is not a meal and is skipped (spec 7 section 5).
      */
     fun minutes(history: TreatmentHistory, tickMs: Long): Int? {
-        val i = history.carbs.lastIndexAtOrBefore(tickMs) { it.timestamp }
-        if (i < 0) return null
-        val ageMs = tickMs - history.carbs[i].timestamp
-        if (ageMs > MAX_AGE_MS) return null
-        return (ageMs / 60_000L).toInt()
+        var i = history.carbs.lastIndexAtOrBefore(tickMs) { it.timestamp }
+        while (i >= 0) {
+            val entry = history.carbs[i]
+            val ageMs = tickMs - entry.timestamp
+            if (ageMs > MAX_AGE_MS) return null
+            if (entry.amountG > 0.0) return (ageMs / 60_000L).toInt()
+            i--
+        }
+        return null
     }
 }

@@ -2,7 +2,7 @@
 //! Shared helpers of the conformance tests.
 #![allow(dead_code)]
 
-use aimi_ml_core::format;
+use aimi_ml_core::format::{self, HeadMode};
 use aimi_ml_core::writer::{
     encode_host_id, registry_features, sample_teacher_v1, HeaderOut, LayerOut, TeacherOut, TrainingMetaOut,
 };
@@ -52,8 +52,10 @@ pub fn tiny(activation: u8, alphas: Vec<f32>) -> TeacherOut {
     }
 }
 
+/// The format checks run before the head mode check, so a format error is the same whatever
+/// mode is asked; RESIDUAL is used here.
 pub fn assert_rejected(bytes: &[u8], expected: FormatError) {
-    match read_teacher(bytes) {
+    match read_teacher(bytes, HeadMode::Residual) {
         Ok(_) => panic!("artifact accepted, expected {expected}"),
         Err(e) => assert_eq!(e, expected, "wrong rejection code"),
     }

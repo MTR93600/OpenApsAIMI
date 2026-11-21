@@ -87,9 +87,10 @@ impl FeatureOut {
     }
 }
 
-/// The first `count` features of the V1 registry, as descriptors.
+/// The first `count` features of the registry (`aimi-uam-v1`, whose first 20 features are
+/// `aimi-smb-core-v1`), as descriptors.
 pub fn registry_features(count: usize) -> Vec<FeatureOut> {
-    schema::SMB_FEATURE_SCHEMA_V1
+    schema::AIMI_UAM_SCHEMA_V1
         .iter()
         .take(count)
         .enumerate()
@@ -126,6 +127,9 @@ pub struct TrainingMetaOut {
     pub rust_engine_build: u32,
     pub created_at_ms: i64,
     pub host_id: [u8; format::HOST_ID_LEN],
+    /// Spec 7 section 3: the [crate::format::HeadMode] code (0 RESIDUAL, 1 VALUE). Tests may
+    /// write another value on purpose.
+    pub head_mode: u8,
     pub teacher_model_version_override: Option<u64>,
 }
 
@@ -266,6 +270,8 @@ pub fn training_meta_payload(m: &TrainingMetaOut, header_teacher_model_version: 
     // Here p.len() == meta::HOST_ID (108): host_id goes in the reserved tail (spec 6 5.3).
     p.resize(meta::HOST_ID, 0);
     p.extend_from_slice(&m.host_id);
+    // Here p.len() == meta::HEAD_MODE (124): the head mode of spec 7 section 3.
+    p.push(m.head_mode);
     p.resize(format::TRAINING_META_LEN, 0);
     p
 }
@@ -357,10 +363,18 @@ pub fn find_section(bytes: &[u8], kind: u16) -> Option<(usize, usize)> {
 /// value of each feature and std = 10. It is NOT a trained model and must never be used to
 /// dose.
 pub fn sample_teacher_v1(host: &str, seed: u64) -> TeacherOut {
+    sample_teacher(host, seed, schema::KnownSchema::SmbCoreV1, crate::format::HeadMode::Residual)
+}
+
+/// Test support: like [sample_teacher_v1], for any known schema and head mode
+/// (`N -> 16 -> 8 -> 1`). It is NOT a trained model and must never be used to dose.
+pub fn sample_teacher(host: &str, seed: u64, known: schema::KnownSchema, mode: crate::format::HeadMode) -> TeacherOut {
+    let registry = known.features();
+    let n = registry.len() as u16;
     let mut rng = crate::rng::SplitMix64::new(seed);
     let mut draw = |n: usize| -> Vec<f32> { (0..n).map(|_| (rng.next_f64() - 0.5) as f32).collect() };
     let dims: [(u16, u16, u8); 3] = [
-        (20, 16, format::ACTIVATION_PRELU),
+        (n, 16, format::ACTIVATION_PRELU),
         (16, 8, format::ACTIVATION_PRELU),
         (8, 1, format::ACTIVATION_LINEAR),
     ];
@@ -375,8 +389,8 @@ pub fn sample_teacher_v1(host: &str, seed: u64) -> TeacherOut {
             alphas: if act == format::ACTIVATION_PRELU { alloc::vec![0.01] } else { Vec::new() },
         })
         .collect();
-    let features = registry_features(schema::SMB_FEATURE_SCHEMA_V1.len());
-    let normalization = schema::SMB_FEATURE_SCHEMA_V1.iter().map(|r| (r.neutral, 10.0)).collect();
+    let features = registry_features(registry.len());
+    let normalization = registry.iter().map(|r| (r.neutral, 10.0)).collect();
     TeacherOut {
         header: HeaderOut::teacher_v1(7, 0x1234_5678_9ABC_DEF0),
         features,
@@ -391,6 +405,7 @@ pub fn sample_teacher_v1(host: &str, seed: u64) -> TeacherOut {
             rust_engine_version: crate::ENGINE_VERSION_PACKED,
             created_at_ms: 1_700_700_000_000,
             host_id: encode_host_id(host).unwrap_or([0u8; format::HOST_ID_LEN]),
+            head_mode: mode.code(),
             ..TrainingMetaOut::default()
         },
         extra_sections: Vec::new(),

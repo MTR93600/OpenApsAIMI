@@ -86,8 +86,48 @@ pub mod meta {
     /// Spec 6 section 5.3: 16 ASCII bytes padded with 0x00, in the reserved tail.
     /// The first reserved byte after the last field of B.6 (see SPEC_NOTES.md, point 3).
     pub const HOST_ID: usize = 108;
+    /// Spec 7 section 3: head mode, one byte in the reserved tail, after `host_id`
+    /// (see SPEC_NOTES.md, point 16). Bytes 125 to 127 stay reserved.
+    pub const HEAD_MODE: usize = 124;
 }
 pub const HOST_ID_LEN: usize = 16;
+
+/// What the model output means (spec 7 section 2). Written in TRAINING_META at
+/// [meta::HEAD_MODE]. Files written before spec 7 have 0 there, which is [HeadMode::Residual]:
+/// that is what they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum HeadMode {
+    /// A bounded adjustment of the host dose (spec 6), OpenAPS SMB host.
+    Residual = 0,
+    /// A full SMB dose in insulin units, in place of the `modelUAM.tflite` output (spec 7),
+    /// AIMI host.
+    Value = 1,
+}
+
+impl HeadMode {
+    /// The byte written in the file.
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// The mode of a file byte, or `None` for an unknown value.
+    pub const fn from_code(code: u8) -> Option<HeadMode> {
+        match code {
+            0 => Some(HeadMode::Residual),
+            1 => Some(HeadMode::Value),
+            _ => None,
+        }
+    }
+
+    /// The name used in spec 7 and in the training journal.
+    pub const fn name(self) -> &'static str {
+        match self {
+            HeadMode::Residual => "RESIDUAL",
+            HeadMode::Value => "VALUE",
+        }
+    }
+}
 
 /// STUDENT_LINK (B.7).
 pub const STUDENT_LINK_LEN: usize = 64;

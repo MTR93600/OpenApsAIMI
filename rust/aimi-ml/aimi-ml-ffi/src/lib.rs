@@ -1,7 +1,8 @@
 // Plugin ML AIMI - MTRDIAB
 //! The C ABI of the AIMI ML kernel (spec 2, section 2 (b), "Interface FFI").
 //!
-//! - The Kotlin shell calls; Rust never calls back. No callback, no Rust thread.
+//! - The Kotlin shell calls; Rust never calls back. No callback. The only Rust thread is the
+//!   training run started by [aimi_ml_train_start]; the shell polls it.
 //! - Every export returns an `i32` code (see [code]); no exception and no panic crosses the
 //!   border. Each export runs its body inside `catch_unwind`; a panic becomes
 //!   [code::INTERNAL] and a short message (at most 256 bytes, never patient data) is kept
@@ -15,9 +16,14 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use aimi_ml_core::error::KernelError;
 use aimi_ml_core::format::{HOST_ID_LEN, MAX_FEATURES, MAX_TEACHER_FILE_LEN};
+use aimi_ml_train::config::CONFIG_LEN;
+use aimi_ml_train::runner::STATUS_LEN;
+use aimi_ml_train::{Outcome, RunError, Runner, StartError};
 
 /// ABI version. The shell refuses to go on if it differs from the one it expects.
-pub const ABI_VERSION: u32 = 1;
+/// Lot L8 adds `aimi_ml_predict_value` and fills the training exports but keeps version 1:
+/// the ABI is not approved yet (SPEC_NOTES.md, point 17).
+pub const ABI_VERSION: u32 = aimi_ml_train::FFI_ABI_VERSION;
 
 /// Return codes, exactly as spec 2 lists them.
 pub mod code {
@@ -110,45 +116,30 @@ pub unsafe extern "C" fn aimi_ml_last_error(buf: *mut u8, len: usize) -> i32 {
     .unwrap_or(0)
 }
 
-/// Inference of the SMB residual, for one tick.
-///
-/// - `model_ptr`/`model_len`: the bytes of a teacher artifact (spec 3). The whole artifact
-///   is validated at each call (spec 3 (c)); the kernel keeps nothing between calls.
-/// - `host_ptr`/`host_len`: the ASCII host id of the caller (`"OPENAPS_SMB"`, `"AIMI"`).
-///   The artifact must carry the same host id (spec 6 section 5.3, `E_HOST_MISMATCH`).
-/// - `features_ptr`/`features_len`: the raw feature values, `features_len` f32 in the order
-///   of the model's schema; they must all be finite and their number must be the model's
-///   feature count.
-/// - `out_residual`: receives the residual in insulin units, before any cap. On any failure
-///   it receives NaN, so a caller that forgets to check the return code still cannot use it.
-///
-/// Returns OK, INVALID_ARGUMENT (bad pointer or length, artifact rejected, host mismatch,
-/// bad feature), NUMERIC_FAILURE (non-finite output) or INTERNAL (panic). When the artifact
-/// is rejected, [aimi_ml_last_error] gives the spec 3 code, for example
-/// `model rejected: E_CRC_MISMATCH (0x0E)`.
-///
-/// No heap allocation, no I/O.
+type PredictFn = fn(&[u8], &[u8], &[f32]) -> Result<f32, KernelError>;
+
+/// Shared body of the two inference exports.
 ///
 /// # Safety
-/// Each pointer must be null or valid for its length; `features_ptr` and `out_residual`
-/// must be aligned for f32. The memory must not change during the call.
-#[no_mangle]
-pub unsafe extern "C" fn aimi_ml_predict_residual(
+/// Same contract as [aimi_ml_predict_residual].
+#[allow(clippy::too_many_arguments)] // the C arguments, passed through as they are
+unsafe fn predict_with(
+    predict: PredictFn,
     model_ptr: *const u8,
     model_len: usize,
     host_ptr: *const u8,
     host_len: usize,
     features_ptr: *const f32,
     features_len: usize,
-    out_residual: *mut f32,
+    out: *mut f32,
 ) -> i32 {
     guarded(|| {
-        if out_residual.is_null() || !out_residual.is_aligned() {
-            set_error("out_residual is null or not aligned");
+        if out.is_null() || !out.is_aligned() {
+            set_error("output pointer is null or not aligned");
             return code::INVALID_ARGUMENT;
         }
         // SAFETY: checked non-null and aligned; the caller gives a writable f32.
-        unsafe { out_residual.write(f32::NAN) };
+        unsafe { out.write(f32::NAN) };
 
         if model_ptr.is_null() || model_len == 0 || model_len > MAX_TEACHER_FILE_LEN {
             set_error("model buffer is null, empty or too large");
@@ -168,10 +159,10 @@ pub unsafe extern "C" fn aimi_ml_predict_residual(
         let host = unsafe { std::slice::from_raw_parts(host_ptr, host_len) };
         let features = unsafe { std::slice::from_raw_parts(features_ptr, features_len) };
 
-        match aimi_ml_core::predict_residual(model, host, features) {
+        match predict(model, host, features) {
             Ok(y) => {
                 // SAFETY: checked above.
-                unsafe { out_residual.write(y) };
+                unsafe { out.write(y) };
                 code::OK
             }
             Err(e) => {
@@ -185,6 +176,79 @@ pub unsafe extern "C" fn aimi_ml_predict_residual(
             }
         }
     })
+}
+
+/// Inference of the SMB residual, for one tick (RESIDUAL head, OpenAPS SMB host).
+///
+/// - `model_ptr`/`model_len`: the bytes of a teacher artifact (spec 3). The whole artifact
+///   is validated at each call (spec 3 (c)); the kernel keeps nothing between calls.
+/// - `host_ptr`/`host_len`: the ASCII host id of the caller (`"OPENAPS_SMB"`, `"AIMI"`).
+///   The artifact must carry the same host id (spec 6 section 5.3, `E_HOST_MISMATCH`).
+/// - `features_ptr`/`features_len`: the raw feature values, `features_len` f32 in the order
+///   of the model's schema; they must all be finite and their number must be the model's
+///   feature count.
+/// - `out_residual`: receives the residual in insulin units, before any cap. On any failure
+///   it receives NaN, so a caller that forgets to check the return code still cannot use it.
+///
+/// A VALUE model (spec 7) is refused with `E_HEAD_MODE_MISMATCH`.
+///
+/// Returns OK, INVALID_ARGUMENT (bad pointer or length, artifact rejected, host or head mode
+/// mismatch, bad feature), NUMERIC_FAILURE (non-finite output) or INTERNAL (panic). When the
+/// artifact is rejected, [aimi_ml_last_error] gives the spec 3 code, for example
+/// `model rejected: E_CRC_MISMATCH (0x0E)`.
+///
+/// No heap allocation, no I/O.
+///
+/// # Safety
+/// Each pointer must be null or valid for its length; `features_ptr` and `out_residual`
+/// must be aligned for f32. The memory must not change during the call.
+#[no_mangle]
+pub unsafe extern "C" fn aimi_ml_predict_residual(
+    model_ptr: *const u8,
+    model_len: usize,
+    host_ptr: *const u8,
+    host_len: usize,
+    features_ptr: *const f32,
+    features_len: usize,
+    out_residual: *mut f32,
+) -> i32 {
+    // SAFETY: same contract, passed through.
+    unsafe {
+        predict_with(
+            aimi_ml_core::predict_residual,
+            model_ptr,
+            model_len,
+            host_ptr,
+            host_len,
+            features_ptr,
+            features_len,
+            out_residual,
+        )
+    }
+}
+
+/// Inference of the full SMB dose for one tick (VALUE head of spec 7, AIMI host), in insulin
+/// units before any cap. The host uses it in place of the `modelUAM.tflite` output and caps
+/// it (spec 7 section 2.1). Same arguments, checks and codes as [aimi_ml_predict_residual];
+/// a RESIDUAL model is refused with `E_HEAD_MODE_MISMATCH`. **New in lot L8, not in the
+/// spec 2 export list: to be approved (SPEC_NOTES.md, point 17).**
+///
+/// # Safety
+/// Same as [aimi_ml_predict_residual].
+#[no_mangle]
+pub unsafe extern "C" fn aimi_ml_predict_value(
+    model_ptr: *const u8,
+    model_len: usize,
+    host_ptr: *const u8,
+    host_len: usize,
+    features_ptr: *const f32,
+    features_len: usize,
+    out_value: *mut f32,
+) -> i32 {
+    // SAFETY: same contract, passed through.
+    unsafe {
+        predict_with(aimi_ml_core::predict_value, model_ptr, model_len, host_ptr, host_len, features_ptr, features_len, out_value)
+    }
 }
 
 /// int8 student simulator (spec 2 section 5). Signed in V1 so that the ABI never has to be
@@ -209,60 +273,237 @@ pub unsafe extern "C" fn aimi_ml_simulate_int8(
     })
 }
 
-fn training_not_implemented() -> i32 {
-    set_error("training is not implemented yet (lot L8)");
-    code::NOT_IMPLEMENTED
+/// Largest corpus buffer accepted by [aimi_ml_train_start]. 90 days of 1-minute ticks with
+/// the 28 features of `aimi-uam-v1` is about 19.5 MB.
+pub const MAX_CORPUS_LEN: usize = 64 * 1024 * 1024;
+
+/// The single run slot of the process (spec 2: one run at a time).
+static RUNNER: Runner = Runner::new();
+
+/// The return code of a finished run, from its outcome (spec 2 section 4).
+pub fn outcome_code(outcome: Outcome) -> i32 {
+    match outcome {
+        Outcome::CandidateProduced => code::OK,
+        Outcome::InsufficientData => code::INSUFFICIENT_DATA,
+        Outcome::UnreadableCorpus => code::INVALID_ARGUMENT,
+        Outcome::NonConvergence | Outcome::NanTraining => code::NUMERIC_FAILURE,
+        Outcome::BudgetAborted => code::BUDGET_EXCEEDED,
+        Outcome::InternalError => code::INTERNAL,
+    }
 }
 
-/// Starts a training run (spec 2). NOT_IMPLEMENTED until lot L8.
+/// Reads the 16-byte run id.
 ///
 /// # Safety
-/// Nothing is read or written.
+/// `run_id` must be null or point to 16 readable bytes.
+unsafe fn read_run_id(run_id: *const u8) -> Option<[u8; 16]> {
+    if run_id.is_null() {
+        return None;
+    }
+    let mut id = [0u8; 16];
+    // SAFETY: non-null; the caller gives 16 readable bytes.
+    id.copy_from_slice(unsafe { std::slice::from_raw_parts(run_id, 16) });
+    Some(id)
+}
+
+fn run_error(e: RunError) -> i32 {
+    match e {
+        RunError::UnknownRun => {
+            set_error("unknown training run id");
+            code::INVALID_ARGUMENT
+        }
+        RunError::NotFinished => {
+            set_error("the training run is still running");
+            code::BUSY
+        }
+    }
+}
+
+/// Starts a training run (spec 2, lot L8) on its own thread and returns at once.
+///
+/// - `corpus_ptr`/`corpus_len`: the corpus buffer (SPEC_NOTES.md, point 18). It is copied:
+///   the caller may free it as soon as the call returns.
+/// - `config_ptr`/`config_len`: the 128-byte configuration (SPEC_NOTES.md, point 19). Only
+///   the spec 2 constants are accepted.
+/// - `out_run_id`: receives the 16-byte run id.
+///
+/// Returns OK, BUSY (a run is still running), INVALID_ARGUMENT (bad pointer, length or
+/// configuration) or INTERNAL. A corpus that cannot be read is not refused here: the run ends
+/// with the outcome `CORPUS_ILLISIBLE` and a journal, as spec 2 section 4 asks.
+///
+/// # Safety
+/// Each pointer must be null or valid for its length; `out_run_id` must have 16 writable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn aimi_ml_train_start(
-    _corpus_ptr: *const u8,
-    _corpus_len: usize,
-    _config_ptr: *const u8,
-    _config_len: usize,
-    _out_run_id: *mut u8,
+    corpus_ptr: *const u8,
+    corpus_len: usize,
+    config_ptr: *const u8,
+    config_len: usize,
+    out_run_id: *mut u8,
 ) -> i32 {
-    guarded(|| match aimi_ml_train::start_run(&[], &[]) {
-        Ok(_) | Err(aimi_ml_train::TrainError::NotImplemented) => training_not_implemented(),
+    guarded(|| {
+        if out_run_id.is_null() {
+            set_error("out_run_id is null");
+            return code::INVALID_ARGUMENT;
+        }
+        if corpus_ptr.is_null() || corpus_len == 0 || corpus_len > MAX_CORPUS_LEN {
+            set_error("corpus buffer is null, empty or too large");
+            return code::INVALID_ARGUMENT;
+        }
+        if config_ptr.is_null() || config_len != CONFIG_LEN {
+            set_error("configuration buffer is null or not 128 bytes");
+            return code::INVALID_ARGUMENT;
+        }
+        // SAFETY: non-null, bounded lengths; validity is the caller's contract.
+        let corpus = unsafe { std::slice::from_raw_parts(corpus_ptr, corpus_len) }.to_vec();
+        let config = unsafe { std::slice::from_raw_parts(config_ptr, config_len) };
+        match RUNNER.start(corpus, config) {
+            Ok(id) => {
+                // SAFETY: non-null; the caller gives 16 writable bytes.
+                unsafe { std::slice::from_raw_parts_mut(out_run_id, 16) }.copy_from_slice(&id);
+                code::OK
+            }
+            Err(StartError::Busy) => {
+                set_error("a training run is already running");
+                code::BUSY
+            }
+            Err(StartError::InvalidConfig(why)) => {
+                set_error(why);
+                code::INVALID_ARGUMENT
+            }
+            Err(StartError::Spawn) => {
+                set_error("cannot start the training thread");
+                code::INTERNAL
+            }
+        }
     })
 }
 
-/// Status of a training run. NOT_IMPLEMENTED until lot L8.
+/// Writes the 16-byte status record of a run (SPEC_NOTES.md, point 22): state, current
+/// step, outcome code, epochs done, best epoch, maximum epochs.
+///
+/// Returns OK, or INVALID_ARGUMENT (null pointer, `out_status_len < 16`, unknown run).
 ///
 /// # Safety
-/// Nothing is read or written.
+/// `run_id` must point to 16 readable bytes; `out_status_ptr` to `out_status_len` writable bytes.
 #[no_mangle]
-pub unsafe extern "C" fn aimi_ml_train_status(_run_id: *const u8, _out_status_ptr: *mut u8, _out_status_len: usize) -> i32 {
-    guarded(training_not_implemented)
+pub unsafe extern "C" fn aimi_ml_train_status(run_id: *const u8, out_status_ptr: *mut u8, out_status_len: usize) -> i32 {
+    guarded(|| {
+        // SAFETY: the caller's contract.
+        let Some(id) = (unsafe { read_run_id(run_id) }) else {
+            set_error("run_id is null");
+            return code::INVALID_ARGUMENT;
+        };
+        if out_status_ptr.is_null() || out_status_len < STATUS_LEN {
+            set_error("status buffer is null or shorter than 16 bytes");
+            return code::INVALID_ARGUMENT;
+        }
+        match RUNNER.status(&id) {
+            Ok(status) => {
+                // SAFETY: non-null, at least 16 writable bytes.
+                unsafe { std::slice::from_raw_parts_mut(out_status_ptr, STATUS_LEN) }.copy_from_slice(&status);
+                code::OK
+            }
+            Err(e) => run_error(e),
+        }
+    })
 }
 
-/// Collects the candidate model and the journal of a finished run. NOT_IMPLEMENTED until
-/// lot L8. The lengths are in/out: called with zero lengths, it will give the sizes.
+/// Collects the candidate model and the journal of a finished run, then frees the run.
+///
+/// `out_model_len` and `out_journal_len` are in/out: on input the capacity of each buffer,
+/// on output always the size needed (the model size is 0 when the run made no candidate).
+///
+/// - Size query: both capacities 0. The sizes are written, the run is kept, the result is OK.
+/// - Copy: both capacities big enough. The model (if any) and the journal are copied, the run
+///   is freed, and the result is the code of the outcome: OK for `CANDIDAT_PRODUIT`,
+///   INSUFFICIENT_DATA, INVALID_ARGUMENT (`CORPUS_ILLISIBLE`), NUMERIC_FAILURE
+///   (`NON_CONVERGENCE`, `NAN_ENTRAINEMENT`), BUDGET_EXCEEDED (`AVORTE_BUDGET`) or INTERNAL.
+///   The journal is copied for every outcome.
+/// - A capacity too small (not 0): INVALID_ARGUMENT, sizes written, the run is kept.
+/// - The run is still running: BUSY. Unknown run id: INVALID_ARGUMENT.
 ///
 /// # Safety
-/// Nothing is read or written.
+/// `run_id` must point to 16 readable bytes; each length pointer must be valid; each buffer
+/// must be null or valid for the capacity given.
 #[no_mangle]
 pub unsafe extern "C" fn aimi_ml_train_collect(
-    _run_id: *const u8,
-    _out_model_ptr: *mut u8,
-    _out_model_len: *mut usize,
-    _out_journal_ptr: *mut u8,
-    _out_journal_len: *mut usize,
+    run_id: *const u8,
+    out_model_ptr: *mut u8,
+    out_model_len: *mut usize,
+    out_journal_ptr: *mut u8,
+    out_journal_len: *mut usize,
 ) -> i32 {
-    guarded(training_not_implemented)
+    guarded(|| {
+        // SAFETY: the caller's contract.
+        let Some(id) = (unsafe { read_run_id(run_id) }) else {
+            set_error("run_id is null");
+            return code::INVALID_ARGUMENT;
+        };
+        if out_model_len.is_null() || out_journal_len.is_null() || !out_model_len.is_aligned() || !out_journal_len.is_aligned() {
+            set_error("a length pointer is null or not aligned");
+            return code::INVALID_ARGUMENT;
+        }
+        let (model_size, journal_size) = match RUNNER.sizes(&id) {
+            Ok(s) => s,
+            Err(e) => return run_error(e),
+        };
+        // SAFETY: checked non-null and aligned.
+        let (model_cap, journal_cap) = unsafe { (out_model_len.read(), out_journal_len.read()) };
+        unsafe {
+            out_model_len.write(model_size);
+            out_journal_len.write(journal_size);
+        }
+        if model_cap == 0 && journal_cap == 0 {
+            return code::OK;
+        }
+        let model_ok = model_cap >= model_size && (model_size == 0 || !out_model_ptr.is_null());
+        let journal_ok = journal_cap >= journal_size && (journal_size == 0 || !out_journal_ptr.is_null());
+        if !model_ok || !journal_ok {
+            set_error("a collect buffer is null or too small");
+            return code::INVALID_ARGUMENT;
+        }
+        let result = match RUNNER.take(&id) {
+            Ok(r) => r,
+            Err(e) => return run_error(e),
+        };
+        if let Some(model) = &result.model {
+            // SAFETY: non-null, capacity >= model size checked above.
+            unsafe { std::slice::from_raw_parts_mut(out_model_ptr, model.len()) }.copy_from_slice(model);
+        }
+        let journal = result.journal.as_bytes();
+        if !journal.is_empty() {
+            // SAFETY: non-null, capacity >= journal size checked above.
+            unsafe { std::slice::from_raw_parts_mut(out_journal_ptr, journal.len()) }.copy_from_slice(journal);
+        }
+        let rc = outcome_code(result.outcome);
+        if rc != code::OK {
+            set_error(&format!("training run ended: {}", result.outcome.name()));
+        }
+        rc
+    })
 }
 
-/// Asks a training run to stop. NOT_IMPLEMENTED until lot L8.
+/// Asks a run to stop at its next epoch. The run then ends with the outcome `AVORTE_BUDGET`
+/// (unless it had already finished) and must still be collected.
+///
+/// Returns OK, or INVALID_ARGUMENT (null pointer, unknown run).
 ///
 /// # Safety
-/// Nothing is read or written.
+/// `run_id` must point to 16 readable bytes.
 #[no_mangle]
-pub unsafe extern "C" fn aimi_ml_train_cancel(_run_id: *const u8) -> i32 {
-    guarded(training_not_implemented)
+pub unsafe extern "C" fn aimi_ml_train_cancel(run_id: *const u8) -> i32 {
+    guarded(|| {
+        // SAFETY: the caller's contract.
+        let Some(id) = (unsafe { read_run_id(run_id) }) else {
+            set_error("run_id is null");
+            return code::INVALID_ARGUMENT;
+        };
+        match RUNNER.cancel(&id) {
+            Ok(()) => code::OK,
+            Err(e) => run_error(e),
+        }
+    })
 }
 
 #[cfg(test)]

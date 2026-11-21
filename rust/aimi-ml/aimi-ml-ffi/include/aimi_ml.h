@@ -7,7 +7,10 @@
  *   0 OK, 1 INVALID_ARGUMENT, 2 BUSY, 3 INSUFFICIENT_DATA, 4 IO_ERROR,
  *   5 NUMERIC_FAILURE, 6 BUDGET_EXCEEDED, 7 NOT_IMPLEMENTED, 8 INTERNAL.
  * No function calls back into the caller. No function keeps state between calls,
- * except the last error message of the calling thread.
+ * except the last error message of the calling thread and the single training run slot.
+ *
+ * Lot L8 (not approved yet, see rust/aimi-ml/SPEC_NOTES.md points 17 to 22):
+ * aimi_ml_predict_value is new, and the four training functions are implemented.
  */
 #ifndef AIMI_ML_H
 #define AIMI_ML_H
@@ -41,11 +44,20 @@ int32_t aimi_ml_last_error(uint8_t *buf, size_t len);
  * model: bytes of a teacher artifact (spec 3), validated in full at each call.
  * host: ASCII host id of the caller, e.g. "OPENAPS_SMB" (1 to 16 bytes, no zero byte).
  * features: features_len raw f32 values in the model's schema order, all finite.
- * out_residual: the result; NaN when the call fails. */
+ * out_residual: the result; NaN when the call fails.
+ * A VALUE model (spec 7) is refused: E_HEAD_MODE_MISMATCH in aimi_ml_last_error. */
 int32_t aimi_ml_predict_residual(const uint8_t *model_ptr, size_t model_len,
                                  const uint8_t *host_ptr, size_t host_len,
                                  const float *features_ptr, size_t features_len,
                                  float *out_residual);
+
+/* Full SMB dose of the VALUE head (spec 7, AIMI host) for one tick, in insulin units,
+ * before any cap. Same arguments, checks and codes as aimi_ml_predict_residual.
+ * A RESIDUAL model is refused (E_HEAD_MODE_MISMATCH). out_value is NaN on failure. */
+int32_t aimi_ml_predict_value(const uint8_t *model_ptr, size_t model_len,
+                              const uint8_t *host_ptr, size_t host_len,
+                              const float *features_ptr, size_t features_len,
+                              float *out_value);
 
 /* int8 student simulator: NOT_IMPLEMENTED in V1 (lot L9). */
 int32_t aimi_ml_simulate_int8(const uint8_t *teacher_ptr, size_t teacher_len,
@@ -53,7 +65,20 @@ int32_t aimi_ml_simulate_int8(const uint8_t *teacher_ptr, size_t teacher_len,
                               const uint8_t *ticks_ptr, size_t ticks_len,
                               uint8_t *out_metrics_ptr, size_t out_metrics_len);
 
-/* Training (spec 2): NOT_IMPLEMENTED until lot L8. run_id is 16 bytes. */
+/* Training (spec 2, lot L8). run_id is 16 bytes.
+ *
+ * train_start: corpus (SPEC_NOTES.md point 18, copied) and the 128-byte configuration
+ *   (point 19). Starts the run on its own thread and returns at once. BUSY while a run is
+ *   still running; INVALID_ARGUMENT for a bad pointer or configuration. A corpus that cannot
+ *   be read is not refused here: the run ends with CORPUS_ILLISIBLE and a journal.
+ * train_status: writes 16 bytes (point 22): state (1 running, 2 finished), step, outcome
+ *   code (0 none yet), reserved, epochs done u32, best epoch u32, max epochs u32.
+ * train_collect: lengths are in/out. Both capacities 0 = size query (OK, run kept).
+ *   Capacities big enough = copy, run freed, return code of the outcome (OK only for
+ *   CANDIDAT_PRODUIT); the journal is copied for every outcome. Too small = INVALID_ARGUMENT,
+ *   run kept. Still running = BUSY.
+ * train_cancel: the run stops at its next epoch and ends with AVORTE_BUDGET (BUDGET_EXCEEDED
+ *   at collect). */
 int32_t aimi_ml_train_start(const uint8_t *corpus_ptr, size_t corpus_len,
                             const uint8_t *config_ptr, size_t config_len,
                             uint8_t *out_run_id);

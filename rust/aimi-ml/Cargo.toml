@@ -27,6 +27,15 @@ libm = { version = "0.2", default-features = false }
 [profile.dev]
 panic = "unwind"
 
+# Lot L8: the tests train real (small) networks on synthetic corpora. Without optimisation a
+# run takes minutes in a debug build. This changes speed only, not results: no fast-math, and
+# Rust never fuses a multiply and an add by itself, so the f64 maths is the same.
+[profile.dev.package.aimi-ml-train]
+opt-level = 3
+
+[profile.dev.package.aimi-ml-core]
+opt-level = 3
+
 [profile.release]
 panic = "unwind"
 opt-level = 3

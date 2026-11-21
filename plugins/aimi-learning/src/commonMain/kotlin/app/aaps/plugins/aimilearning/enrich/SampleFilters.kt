@@ -31,6 +31,12 @@ data class SampleFacts(
     val sensUsedMgdlPerU: Double?,
     /** True for the degraded bootstrap mode (`RECONSTRUCTED_TREATMENTS`): such a row never enters the corpus. */
     val fromTreatmentsOnly: Boolean = false,
+    /**
+     * True for a row of the VALUE head (spec 7, `headMode = VALUE`, AIMI). Its baseline is the
+     * output of `modelUAM.tflite`, not a residual baseline, so it never enters the residual corpus.
+     * The filter of the VALUE corpus is the job of lot L8 (spec 7 section 7).
+     */
+    val valueHead: Boolean = false,
 )
 
 /** Bits of `exclusionFlags`: filter Fi sets bit i - 1 (spec 1 section 4), F11 from spec 6 section 4.4. */
@@ -200,12 +206,16 @@ object SampleFilters {
     }
 }
 
-/** Spec 1 section 4.11, amended by spec 6 section 5.1. */
+/**
+ * Spec 1 section 4.11, amended by spec 6 section 5.1. A VALUE row (spec 7) is never in the residual
+ * corpus, so it is never counted as "usable" for the residual mode either.
+ */
 object ResidualCorpus {
 
     fun contains(facts: SampleFacts, labelSmbU: Double?, exclusionFlags: Int): Boolean {
         val sens = facts.sensUsedMgdlPerU
         return !facts.fromTreatmentsOnly &&
+            !facts.valueHead &&
             labelSmbU != null &&
             facts.baselineSmbU != null &&
             facts.outcomeBg30Mgdl != null &&

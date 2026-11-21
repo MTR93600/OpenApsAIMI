@@ -4,6 +4,7 @@ package app.aaps.plugins.ml
 import app.aaps.core.data.model.RM
 import app.aaps.core.data.model.TB
 import app.aaps.core.data.model.TE
+import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
 import app.aaps.core.interfaces.aps.ml.MlPredCurve
 import app.aaps.core.interfaces.aps.ml.MlSample
@@ -94,10 +95,10 @@ class MlSampleEnrichmentTest {
      * 22 ticks every 5 min from t0: tick 10 closes the outcome window of the first, and tick 21
      * resolves the 12th sample, which sends the batch (ticks t0 to t0 + 55 min) to the writer.
      */
-    private fun TestScope.runTicks(capture: MlCapture) {
+    private fun TestScope.runTicks(capture: MlCapture, change: (MlSmbRequest) -> MlSmbRequest = { it }) {
         repeat(22) { i ->
             clock = t0 + i * 5 * minute
-            capture.record(request(clock, 100.0 + i))
+            capture.record(change(request(clock, 100.0 + i)))
             runCurrent()
         }
     }
@@ -118,6 +119,21 @@ class MlSampleEnrichmentTest {
         assertEquals(0, s.regimeFlags)
         assertEquals(0.4, s.labelSmbU)
         assertEquals(1, s.inResidualCorpus)
+    }
+
+    @Test
+    fun a_clean_value_row_is_written_but_kept_out_of_the_residual_corpus() = runTest {
+        val store = FakeStore()
+        // The same clean ticks as above, from the AIMI VALUE host (spec 7: baseline = TFLite output).
+        runTicks(capture(store, FakeHistory(cleanHistory()))) {
+            it.copy(hostId = "AIMI", hostBaselineVersion = 3, headMode = MlHeadMode.VALUE, maxSmbU = 1.0)
+        }
+
+        val s = store.written.first { it.timestamp == t0 }
+        assertEquals(MlHeadMode.VALUE, s.headMode)
+        assertEquals(0, s.exclusionFlags)
+        // Not "usable" for the residual mode: the VALUE corpus filter is lot L8's job.
+        assertEquals(0, s.inResidualCorpus)
     }
 
     @Test

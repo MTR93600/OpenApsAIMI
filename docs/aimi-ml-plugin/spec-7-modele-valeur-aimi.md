@@ -127,6 +127,12 @@ reçoivent `headMode = RESIDUAL`, et null ou 0 pour le reste (`stepsAvailable = 
   implémentation de la formule.
 - Une ligne sans glycémie réelle à +30, sans prédiction à +30, sans ISF ou sans dose délivrée n'a
   pas de label et n'entre pas dans le corpus.
+- Le maxSMB du tick (borne du label D7-3) vient de la requête (`MlSmbRequest.maxSmbU`) et est
+  stocké dans `maxSmbU`. AIMI envoie le plafond lu au premier appel du modèle, le même que celui
+  du `min(valeur, maxSMB)` ; ce plafond est gardé pour tout le tick. OpenAPS SMB envoie null.
+- Une ligne `headMode = VALUE` n'entre jamais dans le corpus résiduel (`inResidualCorpus = 0`) et
+  n'est donc pas comptée comme « utilisable » par les compteurs du mode résiduel. **Le filtre du
+  corpus VALUE est le travail du lot L8.**
 - Conséquence connue : la plupart des lignes AIMI reconstruites depuis l'historique (L7) n'ont
   pas de prédiction à +30 (H6-1). Le corpus AIMI viendra donc surtout de la capture en direct.
 - La sortie est un fichier `.aimi` (§3), écrit par l'écrivain du noyau, et relu par le lecteur
@@ -140,3 +146,7 @@ reçoivent `headMode = RESIDUAL`, et null ou 0 pour le reste (`stepsAvailable = 
 2. Repère de temps du +30 min : l'heure du tick (capture actuelle) ou l'heure de la mesure
    (SPEC 6 §3.2) ?
 3. Vecteurs de conformité : synthétiques seulement, ou synthétiques plus un jeu privé ?
+4. Glucides négatifs : AAPS remplit `MealData.lastCarbTime` avec toute saisie dont la quantité
+   n'est pas 0 (`IobCobCalculatorPlugin`). Une saisie **négative** (correction d'une saisie
+   précédente) donne donc un signal `CARBS`, pour les deux hôtes. Le calcul d'AAPS n'est pas
+   changé pour le plugin. Faut-il ignorer ces saisies (et comment, sans toucher au calcul d'AAPS) ?

@@ -13,9 +13,15 @@ Where a spec was not clear, the choice made is written in [SPEC_NOTES.md](SPEC_N
 
 | Crate | Kind | What it holds |
 |---|---|---|
-| `aimi-ml-core` | `no_std` + `alloc` library | Model format reader and validator (SPEC 3), f32 forward pass, z-score, SplitMix64, CRC-32C, the V1 feature registry, a model writer. No I/O, no clock, no threads. |
-| `aimi-ml-train` | `std` library | Training pipeline (SPEC 2 section 1). **Only a stub for now** (lot L8). |
+| `aimi-ml-core` | `no_std` + `alloc` library | Model format reader and validator (SPEC 3), f32 forward pass, z-score, SplitMix64, CRC-32C, the feature registry (`aimi-smb-core-v1` and `aimi-uam-v1` of SPEC 7), the head mode (RESIDUAL / VALUE), a model writer. No I/O, no clock, no threads. |
+| `aimi-ml-train` | `std` library | Training pipeline (SPEC 2 section 1, lot L8) for both head modes: corpus and configuration buffers, f64 training, journal, one asynchronous run at a time. Its output is a `.aimi` teacher, read back before it is returned. |
 | `aimi-ml-ffi` | `cdylib` + `staticlib` | The C ABI used by the Kotlin shell. The library file is `libaimi_kernel` (SPEC 5 section 1.3.1). C header: `aimi-ml-ffi/include/aimi_ml.h`. |
+
+The model file has the extension **`.aimi`** (SPEC 3 format, SPEC 7 section 3). Training
+writes it; at each tick the host calls `aimi_ml_predict_residual` (OpenAPS SMB, RESIDUAL
+model) or `aimi_ml_predict_value` (AIMI, VALUE model) with its bytes. Neither call decides a
+dose by itself: the host caps the result, and without an active model the host keeps its own
+baseline (for AIMI, the `modelUAM.tflite` output).
 
 Dependency rule: `core <- train <- ffi`. The only outside crate is `libm` (approved maths:
 `sqrt` and `exp`), pinned in `Cargo.lock`.

@@ -72,7 +72,8 @@ data class HostProgress(
  * Progress of the slow path, for a user who starts from zero (spec 4 section 3, "voie lente 0 -> 1",
  * and spec 6 section 5 bis.2): at least [NEEDED_COLLECTION_DAYS] days of collection,
  * [NEEDED_USABLE_SAMPLES] usable samples and [NEEDED_DOSED_SAMPLES] dosed samples, of which
- * [NEEDED_DOSED_OUTSIDE_MEAL_SAMPLES] outside a declared meal.
+ * [NEEDED_DOSED_OUTSIDE_MEAL_SAMPLES] outside a meal: no meal signal in the 120 minutes before the
+ * tick (spec 7 section 5; the database query decides, see `MlSampleCounts`).
  *
  * Reaching these targets does not start anything in this version: the training and the shadow
  * evaluation are not built yet.

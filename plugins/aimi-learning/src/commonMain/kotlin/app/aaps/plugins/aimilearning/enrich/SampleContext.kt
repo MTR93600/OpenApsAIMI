@@ -40,7 +40,8 @@ object ContextClassifier {
         // C2: carbs > 0 entered in [tick - 30 min, tick]. COB alone is not an announced meal.
         if (history.carbs.between(tickMs - MEAL_LOOKBACK_MS, tickMs) { it.timestamp }.any { it.amountG > 0.0 }) return SampleContext.MEAL_ANNOUNCED
 
-        val noRecentCarbs = history.carbs.between(tickMs - NO_CARBS_LOOKBACK_MS, tickMs) { it.timestamp }.isEmpty()
+        // An entry of 0 g is not a meal (spec 7 section 5), so it does not count as recent carbs.
+        val noRecentCarbs = history.carbs.between(tickMs - NO_CARBS_LOOKBACK_MS, tickMs) { it.timestamp }.none { it.amountG > 0.0 }
 
         // C3: high BG, no carbs for 2 h, (almost) no COB.
         if (bgMgdl >= HYPER_MGDL && noRecentCarbs && (cobG == null || cobG <= MAX_COB_FOR_CORRECTION_G)) return SampleContext.HYPER_CORRECTION

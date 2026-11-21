@@ -1,6 +1,7 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.ml
 
+import app.aaps.core.interfaces.aps.ml.MlMealSignal
 import app.aaps.core.interfaces.aps.ml.MlSample
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.core.interfaces.aps.ml.MlSmbRequest
@@ -56,6 +57,9 @@ class MlCapture(
     private val lock = AapsLock()
     private val buffers = mutableMapOf<String, PendingSampleBuffer<MlSmbRequest>>()
 
+    /** Time of the last tick taken per host, so a tick gives one sample even when it is recorded twice. */
+    private val lastTickByHost = mutableMapOf<String, Long>()
+
     /** Resolved samples not yet sent to the writer, oldest first. */
     private val held = ArrayDeque<MlSample>()
 
@@ -89,11 +93,18 @@ class MlCapture(
     /** Resolved samples in memory that the writer has not taken yet (held and queued). */
     fun samplesInMemory(): Int = lock.withLock { samplesInMemoryLocked() }
 
-    fun record(request: MlSmbRequest) {
+    /**
+     * Records the tick of [request]. One sample per tick and host: a second call with the same host
+     * and [MlSmbRequest.timestamp] is ignored, so a host that calls both `adjust` and `predictValue`
+     * on one tick still gives one sample (the first call wins). Returns true when the tick was taken.
+     */
+    fun record(request: MlSmbRequest): Boolean =
         runCatching {
-            if (!acceptsCapture(request.hostId)) return
+            if (!acceptsCapture(request.hostId)) return false
             val nowMs = now()
             val ready = lock.withLock {
+                if (lastTickByHost[request.hostId] == request.timestamp) return false
+                lastTickByHost[request.hostId] = request.timestamp
                 val buffer = buffers.getOrPut(request.hostId) { PendingSampleBuffer() }
                 // The outcome is matched on the time of the reading, not on the time of the run:
                 // a run can reuse a reading a few minutes old.
@@ -104,8 +115,11 @@ class MlCapture(
             val samples = ready.map { it.toSample(nowMs) }
             val flushed = lock.withLock { holdAndMaybeFlush(samples, nowMs) }
             if (flushed) wakeUp.trySend(Unit)
-        }.onFailure { logError("AIMI_ML capture failed: ${it.message}") }
-    }
+            true
+        }.getOrElse {
+            logError("AIMI_ML capture failed: ${it.message}")
+            false
+        }
 
     fun recordFinal(hostId: String, timestamp: Long, finalSmbU: Double?) {
         runCatching {
@@ -181,6 +195,8 @@ class MlCapture(
 
     private fun PendingSampleBuffer.Resolved<MlSmbRequest>.toSample(writtenAt: Long): MlSample {
         val r = payload
+        val steps = r.storedSteps()
+        val meal = r.storedMealSignal()
         val local = Instant.fromEpochMilliseconds(r.timestamp).toLocalDateTime(timeZone())
         val baseline = r.baselineSmbU.finiteOrNull()
         return MlSample(
@@ -215,6 +231,8 @@ class MlCapture(
             baselineFormulaVersion = r.hostBaselineVersion,
             adjustmentCapU = baseline?.let { AdjustmentCap.stage0(it) },
             maxIobU = r.maxIobU.finiteOrNull(),
+            // Spec 7, D7-3: the VALUE label is bounded by maxSMB of the tick. null = unknown.
+            maxSmbU = r.maxSmbU.finiteOrNull(),
             smbIntervalMin = r.smbIntervalMin,
             // Pre-cap composition: baseline + a(t), and a(t) is 0 while no model is active.
             labelSmbU = baseline,
@@ -224,10 +242,56 @@ class MlCapture(
             outcomeTimestampMs = outcomeTimestampMs,
             // TDD (F10-F13), last carb age (F16), context, flags and the corpus flag are added
             // by the writer (enrich), off the tick.
+            // Spec 7 section 6. No VALUE model exists yet, so there is never a plugin value.
+            headMode = r.headMode,
+            pluginValueU = null,
+            steps5m = steps.values[0],
+            steps10m = steps.values[1],
+            steps15m = steps.values[2],
+            steps30m = steps.values[3],
+            steps60m = steps.values[4],
+            steps180m = steps.values[5],
+            stepsAvailable = if (steps.available) 1 else 0,
+            mealSignalKind = meal.kind,
+            mealSignalTag = meal.tag,
+            mealSignalAgeMin = meal.ageMin,
         )
     }
 
     private fun Double?.finiteOrNull(): Double? = this?.takeIf { it.isFinite() }
+
+    private class StoredSteps(val values: List<Int?>, val available: Boolean)
+
+    /**
+     * The steps as stored (spec 7 section 4). Values are kept only when the host says a source gave
+     * them: numbers sent with `stepsAvailable` = false are dropped, because a 0 with no source is not
+     * "0 steps". A negative value is unknown. With no value left, the steps are not available.
+     */
+    private fun MlSmbRequest.storedSteps(): StoredSteps {
+        val values = if (stepsAvailable) {
+            listOf(steps5m, steps10m, steps15m, steps30m, steps60m, steps180m).map { v -> v?.takeIf { it >= 0 } }
+        } else {
+            List(6) { null }
+        }
+        return StoredSteps(values, values.any { it != null })
+    }
+
+    private class StoredMealSignal(val kind: MlMealSignal?, val tag: String?, val ageMin: Int?)
+
+    /**
+     * The meal signal as stored (spec 7 section 5):
+     * - unknown age (null) or a negative age: everything null, the signal is unknown;
+     * - an age of 120 minutes or more: no signal in the window, stored as age 120 with no kind;
+     * - else the kind and the age as sent. The tag is kept only for a meal mode, and only as short
+     *   printable ASCII (it is written in the table, never shown as is).
+     */
+    private fun MlSmbRequest.storedMealSignal(): StoredMealSignal {
+        val age = mealSignalAgeMin ?: return StoredMealSignal(null, null, null)
+        if (age < 0) return StoredMealSignal(null, null, null)
+        if (age >= MlSmbRequest.MEAL_SIGNAL_WINDOW_MIN) return StoredMealSignal(null, null, MlSmbRequest.MEAL_SIGNAL_WINDOW_MIN)
+        val tag = mealSignalTag?.takeIf { mealSignal == MlMealSignal.MEAL_MODE && it.length <= MAX_TAG_LENGTH && it.all { c -> c.code in 0x21..0x7E } }
+        return StoredMealSignal(mealSignal, tag, age)
+    }
 
     companion object {
 
@@ -243,6 +307,9 @@ class MlCapture(
         /** ... or when the oldest held sample has waited this long. */
         const val FLUSH_AFTER_MS = 60 * 60_000L
         const val MAX_CONSECUTIVE_FAILURES = 3
+
+        /** Longest meal mode name kept in the table (spec 7 section 5). A longer one is dropped. */
+        const val MAX_TAG_LENGTH = 16
         const val SUSPEND_MS = 6 * 60 * 60 * 1000L
     }
 }

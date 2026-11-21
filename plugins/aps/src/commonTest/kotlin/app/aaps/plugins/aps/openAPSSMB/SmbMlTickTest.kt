@@ -2,12 +2,15 @@ package app.aaps.plugins.aps.openAPSSMB
 
 import app.aaps.core.interfaces.aps.Predictions
 import app.aaps.core.interfaces.aps.RT
+import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlPredCurve
 import app.aaps.core.interfaces.aps.ml.MlSmbAdjuster
 import app.aaps.core.interfaces.aps.ml.MlSmbAdjustment
 import app.aaps.core.interfaces.aps.ml.MlSmbRequest
+import app.aaps.core.interfaces.aps.ml.MlSmbValue
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -145,6 +148,8 @@ class SmbMlTickTest {
             return answer
         }
 
+        override fun predictValue(request: MlSmbRequest): MlSmbValue? = null
+
         override fun reportFinal(hostId: String, timestamp: Long, finalSmbU: Double?) = Unit
     }
 
@@ -211,5 +216,49 @@ class SmbMlTickTest {
 
         assertEquals(1_000L, adjuster.requests.single().bgTimestamp)
         assertEquals(1_000L, adjuster.requests.single().timestamp)
+    }
+
+    // --- meal signal and head mode (spec 7) ------------------------------------------------------------
+
+    @Test
+    fun withoutMealDataTheMealSignalIsUnknownNotNoMeal() {
+        val adjuster = FixedAdjuster(null)
+
+        SmbMlTick(adjuster, insulinEndHours = 5.0).refineSmb(0.10, 1.0, rt())
+
+        val request = adjuster.requests.single()
+        assertNull(request.mealSignal)
+        assertNull(request.mealSignalAgeMin)
+        assertEquals(MlHeadMode.RESIDUAL, request.headMode)
+        assertFalse(request.stepsAvailable)
+    }
+
+    @Test
+    fun noCarbsEntryGivesTheWindowValue() {
+        assertEquals(MlSmbRequest.MEAL_SIGNAL_WINDOW_MIN, SmbMlTick.carbsMealSignalAgeMin(lastCarbTime = 0L, tickMs = TICK))
+    }
+
+    @Test
+    fun theCarbsAgeIsCutToWholeMinutes() {
+        assertEquals(0, SmbMlTick.carbsMealSignalAgeMin(lastCarbTime = TICK, tickMs = TICK))
+        assertEquals(44, SmbMlTick.carbsMealSignalAgeMin(lastCarbTime = TICK - 45 * MINUTE + 1, tickMs = TICK))
+        assertEquals(119, SmbMlTick.carbsMealSignalAgeMin(lastCarbTime = TICK - 119 * MINUTE - 59_000L, tickMs = TICK))
+    }
+
+    @Test
+    fun carbsOf120MinutesOrMoreAreNoMealSignal() {
+        assertEquals(MlSmbRequest.MEAL_SIGNAL_WINDOW_MIN, SmbMlTick.carbsMealSignalAgeMin(lastCarbTime = TICK - 120 * MINUTE, tickMs = TICK))
+        assertEquals(MlSmbRequest.MEAL_SIGNAL_WINDOW_MIN, SmbMlTick.carbsMealSignalAgeMin(lastCarbTime = TICK - 5 * 60 * MINUTE, tickMs = TICK))
+    }
+
+    @Test
+    fun carbsJustAfterTheTickAreZeroMinutesOld() {
+        assertEquals(0, SmbMlTick.carbsMealSignalAgeMin(lastCarbTime = TICK + 5_000L, tickMs = TICK))
+    }
+
+    private companion object {
+
+        const val MINUTE = 60_000L
+        const val TICK = 1_700_000_000_000L
     }
 }

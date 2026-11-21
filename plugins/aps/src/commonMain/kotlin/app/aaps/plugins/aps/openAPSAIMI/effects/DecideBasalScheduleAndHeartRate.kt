@@ -251,6 +251,10 @@ internal data class AimiRecentSteps(
     val steps180: Int?,
 ) {
 
+    /** True when at least one window is known. */
+    val anyKnown: Boolean
+        get() = steps5 != null || steps10 != null || steps15 != null || steps30 != null || steps60 != null || steps180 != null
+
     /**
      * Rule: a declared meal never gets less insulin than before ("sur un repas déclaré on ne dégrade
      * pas", maintainer, 2026-10-28).
@@ -281,6 +285,13 @@ internal interface AimiHeartRateIsfCalls {
     fun stepsCached(now: Long): List<SC>
     fun logSteps(samples: List<SC>)
     fun setRecentSteps(steps5: Int?, steps10: Int?, steps15: Int?, steps30: Int?, steps60: Int?, steps180: Int?)
+
+    /**
+     * The steps for the AIMI ML plugin only (spec 7 section 4): unknown stays null, even during a
+     * declared meal, and in watch mode the phone counter is used when the watch gave nothing. It
+     * never feeds a dose. Callers that do not feed the ML plugin keep the default, which does nothing.
+     */
+    fun setMlSteps(steps: AimiRecentSteps) = Unit
 
     /**
      * True while a meal is declared: the same rule as `DynamicBasalStackCap.declaredMealActive`,
@@ -318,6 +329,30 @@ internal interface AimiHeartRateIsfCalls {
     fun delta(): Float
     fun scaleVariableSensitivity(factor: Float)
 }
+
+/** The live step counter of the phone (Android step sensor, iOS HealthKit cache). null = unknown. */
+private fun phoneSteps(calls: AimiHeartRateIsfCalls): AimiRecentSteps =
+    AimiRecentSteps(
+        steps5 = calls.phoneSteps5(),
+        steps10 = calls.phoneSteps10(),
+        steps15 = calls.phoneSteps15(),
+        steps30 = calls.phoneSteps30(),
+        steps60 = calls.phoneSteps60(),
+        steps180 = calls.phoneSteps180(),
+    )
+
+/**
+ * The steps for the AIMI ML plugin (spec 7, decision D7-4). Never used for a dose.
+ *
+ * - Phone mode ([watchMode] false): [loaded] already comes from the phone.
+ * - Watch mode: [loaded] when the watch rows gave at least one window; when they gave nothing at
+ *   all, the phone counter from [phone] instead. Sources are never mixed window by window.
+ *
+ * Unknown stays null: the "unknown reads as 0 during a declared meal" rule of the dose path is not
+ * applied here.
+ */
+internal fun mlSteps(watchMode: Boolean, loaded: AimiRecentSteps, phone: () -> AimiRecentSteps): AimiRecentSteps =
+    if (watchMode && !loaded.anyKnown) phone() else loaded
 
 /**
  * `runPostBasalBootstrapIobTickStepsAndHeartRate`.
@@ -358,7 +393,8 @@ internal fun decideHeartRateIsf(
     val timeMillis60 = now - 60 * 60 * 1000
     val timeMillis180 = now - 180 * 60 * 1000
 
-    val loadedSteps = if (preferences.get(BooleanKey.OApsAIMIEnableStepsFromWatch)) {
+    val watchMode = preferences.get(BooleanKey.OApsAIMIEnableStepsFromWatch)
+    val loadedSteps = if (watchMode) {
         val allStepsCounts = calls.stepsCached(now)
         calls.logSteps(allStepsCounts)
 
@@ -376,15 +412,11 @@ internal fun decideHeartRateIsf(
             steps180 = allStepsCounts.filter { it.timestamp >= timeMillis180 }.maxByOrNull { it.timestamp }?.steps180min,
         )
     } else {
-        AimiRecentSteps(
-            steps5 = calls.phoneSteps5(),
-            steps10 = calls.phoneSteps10(),
-            steps15 = calls.phoneSteps15(),
-            steps30 = calls.phoneSteps30(),
-            steps60 = calls.phoneSteps60(),
-            steps180 = calls.phoneSteps180(),
-        )
+        phoneSteps(calls)
     }
+    // AIMI ML plugin only (spec 7 section 4), before the declared meal rule below turns unknown into 0.
+    // The dose steps above are not changed.
+    calls.setMlSteps(mlSteps(watchMode, loadedSteps) { phoneSteps(calls) })
     // The therapy flags of this tick are already known here: hydrateClocks runs earlier in the tick.
     val steps = loadedSteps.unknownAsZeroDuringDeclaredMeal(calls.declaredMealWindowActive())
     calls.setRecentSteps(

@@ -3,7 +3,7 @@
 
 mod common;
 
-use aimi_ml_core::format::{self, header};
+use aimi_ml_core::format::{self, header, HeadMode};
 use aimi_ml_core::writer::{assemble, find_section, reseal, RawSection};
 use aimi_ml_core::{read_teacher, validate_teacher, FormatError};
 use common::{assert_rejected, put_u16, put_u32, tiny, v1, HOST};
@@ -14,7 +14,7 @@ use common::{assert_rejected, put_u16, put_u32, tiny, v1, HOST};
 fn v1_teacher_round_trip() {
     let out = v1();
     let bytes = out.encode();
-    let model = read_teacher(&bytes).expect("valid artifact");
+    let model = read_teacher(&bytes, HeadMode::Residual).expect("valid artifact");
     assert_eq!(model.feature_count(), 20);
     assert_eq!(model.layer_count(), 3);
     let dims: Vec<(usize, usize, u8, usize)> =
@@ -54,11 +54,11 @@ fn optional_unknown_section_after_meta_is_skipped() {
     let mut out = v1();
     out.extra_sections.push(RawSection { kind: 0x0042, flags: format::SECTION_FLAG_OPTIONAL, payload: vec![1, 2, 3] });
     let bytes = out.encode();
-    let model = read_teacher(&bytes).expect("optional extension accepted");
+    let model = read_teacher(&bytes, HeadMode::Residual).expect("optional extension accepted");
     let plain = v1().encode();
     let features: Vec<f32> = aimi_ml_core::schema::SMB_FEATURE_SCHEMA_V1.iter().map(|f| f.neutral + 1.0).collect();
     let a = model.predict_residual(&features).unwrap();
-    let b = read_teacher(&plain).unwrap().predict_residual(&features).unwrap();
+    let b = read_teacher(&plain, HeadMode::Residual).unwrap().predict_residual(&features).unwrap();
     assert_eq!(a.to_bits(), b.to_bits());
 }
 
@@ -66,7 +66,7 @@ fn optional_unknown_section_after_meta_is_skipped() {
 fn prefix_of_the_registry_is_accepted() {
     // A schema with only the first 2 features is a prefix of the reader's registry.
     let bytes = tiny(format::ACTIVATION_RELU, vec![]).encode();
-    assert_eq!(read_teacher(&bytes).unwrap().feature_count(), 2);
+    assert_eq!(read_teacher(&bytes, HeadMode::Residual).unwrap().feature_count(), 2);
 }
 
 // ---------------------------------------------------------------- header
@@ -492,15 +492,15 @@ fn meta_inconsistent() {
 #[test]
 fn host_mismatch() {
     let bytes = v1().encode();
-    assert!(validate_teacher(&bytes, HOST.as_bytes()).is_ok());
-    assert_eq!(validate_teacher(&bytes, b"AIMI").unwrap_err(), FormatError::HostMismatch);
-    assert_eq!(validate_teacher(&bytes, b"").unwrap_err(), FormatError::HostMismatch);
-    assert_eq!(validate_teacher(&bytes, b"OPENAPS_SMB2").unwrap_err(), FormatError::HostMismatch);
+    assert!(validate_teacher(&bytes, HOST.as_bytes(), HeadMode::Residual).is_ok());
+    assert_eq!(validate_teacher(&bytes, b"AIMI", HeadMode::Residual).unwrap_err(), FormatError::HostMismatch);
+    assert_eq!(validate_teacher(&bytes, b"", HeadMode::Residual).unwrap_err(), FormatError::HostMismatch);
+    assert_eq!(validate_teacher(&bytes, b"OPENAPS_SMB2", HeadMode::Residual).unwrap_err(), FormatError::HostMismatch);
 
     let mut out = v1();
     out.meta.host_id = [0; 16]; // a model that does not say its host is never used
     let bytes = out.encode();
-    assert_eq!(validate_teacher(&bytes, HOST.as_bytes()).unwrap_err(), FormatError::HostMismatch);
+    assert_eq!(validate_teacher(&bytes, HOST.as_bytes(), HeadMode::Residual).unwrap_err(), FormatError::HostMismatch);
 }
 
 // ---------------------------------------------------------------- no panic
@@ -510,7 +510,7 @@ fn no_input_makes_the_reader_panic() {
     let bytes = v1().encode();
     // Every prefix.
     for n in 0..bytes.len() {
-        assert!(read_teacher(&bytes[..n]).is_err());
+        assert!(read_teacher(&bytes[..n], HeadMode::Residual).is_err());
     }
     // Every single byte changed, with and without a fresh CRC.
     let features = vec![1.0f32; 20];
@@ -532,7 +532,7 @@ fn no_input_makes_the_reader_panic() {
             if len >= 8 {
                 b[..8].copy_from_slice(&format::MAGIC);
             }
-            let _ = read_teacher(&b);
+            let _ = read_teacher(&b, HeadMode::Residual);
         }
     }
 }

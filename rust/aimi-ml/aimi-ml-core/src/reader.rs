@@ -13,8 +13,8 @@
 use crate::bytes::{align4, f32_at, f32_index, slice, u16_at, u32_at, u64_at, u8_at};
 use crate::crc32c::crc32c;
 use crate::error::FormatError;
-use crate::format::{self, header, meta};
-use crate::schema::{self, feature_flag, FEATURE_SCHEMA_VERSION, SMB_FEATURE_SCHEMA_V1};
+use crate::format::{self, header, meta, HeadMode};
+use crate::schema::{self, feature_flag, KnownSchema, AIMI_UAM_SCHEMA_V1, FEATURE_SCHEMA_VERSION};
 
 type R<T> = Result<T, FormatError>;
 
@@ -45,6 +45,8 @@ pub struct TeacherModel<'a> {
     host_id: [u8; format::HOST_ID_LEN],
     crc: u32,
     gate_passed: bool,
+    schema: KnownSchema,
+    head_mode: HeadMode,
 }
 
 impl<'a> TeacherModel<'a> {
@@ -69,6 +71,22 @@ impl<'a> TeacherModel<'a> {
     pub fn gate_passed(&self) -> bool {
         self.gate_passed
     }
+    /// The known feature schema of the artifact (spec 7 section 4).
+    pub fn schema(&self) -> KnownSchema {
+        self.schema
+    }
+    /// The head mode of TRAINING_META (spec 7 section 3).
+    pub fn head_mode(&self) -> HeadMode {
+        self.head_mode
+    }
+
+    /// Spec 7 section 3: a model is only run in its own head mode.
+    pub fn check_head_mode(&self, expected: HeadMode) -> R<()> {
+        if self.head_mode != expected {
+            return Err(FormatError::HeadModeMismatch);
+        }
+        Ok(())
+    }
     /// The host id of TRAINING_META, without the 0x00 padding.
     pub fn host_id(&self) -> &[u8] {
         let n = self.host_id.iter().position(|&b| b == 0).unwrap_or(format::HOST_ID_LEN);
@@ -86,11 +104,13 @@ impl<'a> TeacherModel<'a> {
     }
 }
 
-/// Full validation of a teacher artifact, then the host check of spec 6 section 5.3.
-/// This is the call to use on the dose path.
-pub fn validate_teacher<'a>(bytes: &'a [u8], expected_host: &[u8]) -> R<TeacherModel<'a>> {
-    let model = read_teacher(bytes)?;
+/// Full validation of a teacher artifact, the host check of spec 6 section 5.3, then the head
+/// mode check of spec 7 section 3. This is the call to use on the dose path. The host is
+/// checked before the mode.
+pub fn validate_teacher<'a>(bytes: &'a [u8], expected_host: &[u8], mode: HeadMode) -> R<TeacherModel<'a>> {
+    let model = read_artifact(bytes)?;
     model.check_host(expected_host)?;
+    model.check_head_mode(mode)?;
     Ok(model)
 }
 
@@ -173,9 +193,17 @@ fn order_index(kind: u16) -> Option<usize> {
 const IDX_TRAINING_META: usize = 4;
 const IDX_STUDENT_LINK: usize = 5;
 
-/// Full validation of a teacher artifact, without the host check. Use [validate_teacher]
-/// on the dose path; this one is for diagnostics only.
-pub fn read_teacher(bytes: &[u8]) -> R<TeacherModel<'_>> {
+/// Full validation of a teacher artifact and the head mode check (spec 7 section 3), without
+/// the host check. Use [validate_teacher] on the dose path; this one is for diagnostics only.
+pub fn read_teacher(bytes: &[u8], mode: HeadMode) -> R<TeacherModel<'_>> {
+    let model = read_artifact(bytes)?;
+    model.check_head_mode(mode)?;
+    Ok(model)
+}
+
+/// Full validation of a teacher artifact (spec 3 (c)), with no host and no head mode check.
+/// Private: every public call checks the head mode, so a model is never run in the wrong mode.
+fn read_artifact(bytes: &[u8]) -> R<TeacherModel<'_>> {
     // 1. Magic and fixed header.
     let magic = slice(bytes, header::MAGIC, format::MAGIC.len()).ok_or(FormatError::Truncated)?;
     if magic != format::MAGIC {
@@ -286,12 +314,12 @@ pub fn read_teacher(bytes: &[u8]) -> R<TeacherModel<'_>> {
     };
 
     // 8. Content of each section.
-    let feature_count = check_feature_schema(bytes, fs, schema_version)?;
+    let (feature_count, schema) = check_feature_schema(bytes, fs, schema_version)?;
     let (layers, layer_count) = check_architecture(bytes, arch, feature_count)?;
     let norm_offset = check_normalization(bytes, norm, feature_count)?;
     let mut layers = layers;
     check_weights(bytes, weights, &mut layers, layer_count)?;
-    let (host_id, gate_passed) = check_training_meta(bytes, meta_sec, teacher_model_version)?;
+    let (host_id, gate_passed, head_mode) = check_training_meta(bytes, meta_sec, teacher_model_version)?;
 
     Ok(TeacherModel {
         bytes,
@@ -304,6 +332,8 @@ pub fn read_teacher(bytes: &[u8]) -> R<TeacherModel<'_>> {
         host_id,
         crc,
         gate_passed,
+        schema,
+        head_mode,
     })
 }
 
@@ -326,7 +356,7 @@ fn add(a: usize, b: usize) -> R<usize> {
     a.checked_add(b).ok_or(FormatError::SizeLimit)
 }
 
-fn check_feature_schema(bytes: &[u8], s: Section, header_schema_version: u16) -> R<usize> {
+fn check_feature_schema(bytes: &[u8], s: Section, header_schema_version: u16) -> R<(usize, KnownSchema)> {
     if s.payload_len < format::FEATURE_SCHEMA_HEADER_LEN {
         return Err(FormatError::Truncated);
     }
@@ -374,11 +404,12 @@ fn check_feature_schema(bytes: &[u8], s: Section, header_schema_version: u16) ->
             }
         }
         // Prefix rule (spec 3 (c)): descriptor i must be entry i of this reader's registry.
-        let Some(reg) = SMB_FEATURE_SCHEMA_V1.get(i) else {
+        // The registry is aimi-uam-v1, whose first 20 entries are aimi-smb-core-v1.
+        let Some(reg) = AIMI_UAM_SCHEMA_V1.get(i) else {
             return Err(FormatError::FeatureUnknownId);
         };
         if reg.id != id {
-            return if SMB_FEATURE_SCHEMA_V1.iter().any(|r| r.id == id) {
+            return if AIMI_UAM_SCHEMA_V1.iter().any(|r| r.id == id) {
                 Err(FormatError::FeatureOrder)
             } else {
                 Err(FormatError::FeatureUnknownId)
@@ -395,7 +426,9 @@ fn check_feature_schema(bytes: &[u8], s: Section, header_schema_version: u16) ->
             return Err(FormatError::FeatureNeutralInvalid);
         }
     }
-    Ok(count)
+    // Spec 7: the artifact must use one known schema, not any cut of the registry.
+    let known = KnownSchema::for_feature_count(count).ok_or(FormatError::FeatureUnknownId)?;
+    Ok((count, known))
 }
 
 fn check_architecture(bytes: &[u8], s: Section, feature_count: usize) -> R<([LayerInfo; format::MAX_LAYERS], usize)> {
@@ -544,7 +577,7 @@ fn check_weights(bytes: &[u8], s: Section, layers: &mut [LayerInfo; format::MAX_
     Ok(())
 }
 
-fn check_training_meta(bytes: &[u8], s: Section, header_version: u64) -> R<([u8; format::HOST_ID_LEN], bool)> {
+fn check_training_meta(bytes: &[u8], s: Section, header_version: u64) -> R<([u8; format::HOST_ID_LEN], bool, HeadMode)> {
     exact_len(s, format::TRAINING_META_LEN, FormatError::MetaInconsistent)?;
     let p = s.payload_offset;
     let version = u64_at(bytes, add(p, meta::TEACHER_MODEL_VERSION)?).ok_or(FormatError::Truncated)?;
@@ -564,5 +597,8 @@ fn check_training_meta(bytes: &[u8], s: Section, header_version: u64) -> R<([u8;
     if !text.iter().all(|&b| (0x21..=0x7E).contains(&b)) || padding.iter().any(|&b| b != 0) {
         return Err(FormatError::MetaInconsistent);
     }
-    Ok((host, gate_passed == 1))
+    // Spec 7 section 3: 0 = RESIDUAL, 1 = VALUE; any other value is refused.
+    let mode_byte = u8_at(bytes, add(p, meta::HEAD_MODE)?).ok_or(FormatError::Truncated)?;
+    let head_mode = HeadMode::from_code(mode_byte).ok_or(FormatError::MetaInconsistent)?;
+    Ok((host, gate_passed == 1, head_mode))
 }

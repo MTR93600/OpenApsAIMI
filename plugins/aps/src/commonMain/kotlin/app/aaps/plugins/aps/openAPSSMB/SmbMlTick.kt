@@ -5,6 +5,8 @@ import app.aaps.core.interfaces.aps.MealData
 import app.aaps.core.interfaces.aps.OapsProfile
 import app.aaps.core.interfaces.aps.Predictions
 import app.aaps.core.interfaces.aps.RT
+import app.aaps.core.interfaces.aps.ml.MlHeadMode
+import app.aaps.core.interfaces.aps.ml.MlMealSignal
 import app.aaps.core.interfaces.aps.ml.MlPredCurve
 import app.aaps.core.interfaces.aps.ml.MlSmbAdjuster
 import app.aaps.core.interfaces.aps.ml.MlSmbAdjustment
@@ -149,6 +151,10 @@ class SmbMlTick(
         val profile = inputs?.profile
         val iobTerm = iobTermEventualBg
         val predCurve = iobTerm?.let { selectPredCurve(it, rT.predBGs?.COB?.lastOrNull(), rT.predBGs?.UAM?.lastOrNull()) }
+        // Meal signal (spec 7 section 5): this host only sees carbs. Without meal data it did not
+        // look, so the age stays null (unknown), never "no meal".
+        val mealSignalAgeMin = inputs?.let { carbsMealSignalAgeMin(it.mealData.lastCarbTime, it.timestamp) }
+        val hasMealSignal = mealSignalAgeMin != null && mealSignalAgeMin < MlSmbRequest.MEAL_SIGNAL_WINDOW_MIN
         return MlSmbRequest(
             hostId = HOST_ID,
             hostBaselineVersion = HOST_BASELINE_VERSION,
@@ -176,6 +182,16 @@ class SmbMlTick(
             maxIobU = profile?.max_iob.finiteOrNull(),
             // The same bounds DetermineBasalSMB puts on the SMB interval.
             smbIntervalMin = profile?.let { min(10, max(1, it.SMBInterval)) },
+            // No steps on this host: no source, so the steps stay unknown (spec 7 section 4).
+            stepsAvailable = false,
+            mealSignal = if (hasMealSignal) MlMealSignal.CARBS else null,
+            mealSignalTag = null,
+            mealSignalAgeMin = mealSignalAgeMin,
+            // Decision D7-5: this host keeps the residual mode of spec 6.
+            headMode = MlHeadMode.RESIDUAL,
+            // The SMB cap of this host (maxBolus) is computed later inside determine_basal and is not
+            // known here. The VALUE label does not apply to the residual mode: unknown.
+            maxSmbU = null,
         )
     }
 
@@ -245,6 +261,26 @@ class SmbMlTick(
             abs(answer.adjustmentU) > answer.capU                     -> "above its cap ${answer.capU} U"
             abs(answer.adjustmentU) > MAX_RELATIVE_ADJUSTMENT * baselineU -> "above ${MAX_RELATIVE_ADJUSTMENT * 100} % of the baseline $baselineU U"
             else                                                      -> null
+        }
+
+        /**
+         * Age in whole minutes of the carbs meal signal (spec 7 section 5), from `MealData.lastCarbTime`.
+         * AAPS fills that time with the newest carbs entry that is not 0 g, inside the absorption window
+         * (at least 4 hours, so the whole 120 minute window is covered). 0 means no such entry.
+         *
+         * Known gap (spec 7 section 8, open question): AAPS counts every entry with an amount that is
+         * not 0, so a NEGATIVE carbs entry (a correction of an earlier entry) also sets
+         * `lastCarbTime` and gives a CARBS signal here. This is the same for both hosts (AIMI uses this
+         * function too). `IobCobCalculatorPlugin` is not changed for the plugin.
+         *
+         * Returns [MlSmbRequest.MEAL_SIGNAL_WINDOW_MIN] when there is no entry or the entry is 120 minutes
+         * old or more, so "no meal signal" is a known value. An entry a few seconds after the tick (the
+         * meal data is read just before the run) counts as 0 minutes old.
+         */
+        internal fun carbsMealSignalAgeMin(lastCarbTime: Long, tickMs: Long): Int {
+            if (lastCarbTime <= 0L) return MlSmbRequest.MEAL_SIGNAL_WINDOW_MIN
+            val ageMin = max(0L, tickMs - lastCarbTime) / 60_000L
+            return if (ageMin >= MlSmbRequest.MEAL_SIGNAL_WINDOW_MIN) MlSmbRequest.MEAL_SIGNAL_WINDOW_MIN else ageMin.toInt()
         }
 
         private fun Double?.finiteOrNull(): Double? = this?.takeIf { it.isFinite() }

@@ -1,6 +1,7 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.ml
 
+import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlSample
 import app.aaps.plugins.aimilearning.enrich.SampleContext
 import app.aaps.plugins.aimilearning.enrich.SampleEnrichment
@@ -25,6 +26,7 @@ internal fun MlSample.toFacts() = SampleFacts(
     predBg30Mgdl = predBg30Mgdl,
     sensUsedMgdlPerU = sensUsedMgdlPerU,
     fromTreatmentsOnly = provenance == MlSample.Provenance.RECONSTRUCTED_TREATMENTS,
+    valueHead = headMode == MlHeadMode.VALUE,
 )
 
 /** The sample with the fields computed by the plugin (TDD, last carb age, context, flags, corpus). */

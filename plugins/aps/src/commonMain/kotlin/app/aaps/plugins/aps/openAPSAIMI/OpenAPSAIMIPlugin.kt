@@ -606,6 +606,9 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
     override fun usingDynamicIsf(): Boolean = preferences.get(BooleanKey.ApsUseDynamicSensitivity)
     override fun offersDynamicSensitivity(): Boolean = true
     private val pkpdIntegration = PkPdIntegration(preferences, pkPdLearnedState, behaviorProfileSource)
+
+    /** Last unannounced meal AIMI detected, for the meal signal of the ML plugin only (spec 7 section 5). */
+    private val mlUamMemory = AimiMlUamMemory()
     private var lastPkpdScale: Double = 1.0
     // Dans votre classe principale (ou plugin), vous pouvez d?clarer :
     private val kalmanISFCalculator = KalmanISFCalculator(tddCalculator, preferences, aapsLogger)
@@ -1844,11 +1847,13 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
             aapsLogger.debug(LTag.APS, "flatBGsDetected:    $flatBGsDetected")
             aapsLogger.debug(LTag.APS, "DynIsfMode:         $dynIsfMode")
 
-            // AIMI ML plugin (spec 6, section 3): this tick calls the plugin once and reports its final SMB.
-            // The end of insulin action comes from the effective profile, not from OapsProfileAimi.dia.
+            // AIMI ML plugin (spec 7, section 2.1, VALUE mode): this tick calls the plugin once and reports
+            // its final SMB. The end of insulin action comes from the effective profile, not from
+            // OapsProfileAimi.dia.
             val mlTick = AimiMlTick(
                 adjuster = mlSmbAdjuster,
                 insulinEndHours = eff.iCfg.takeIf { it.isUsable }?.let { it.insulinEndTime / 3_600_000.0 },
+                uamMemory = mlUamMemory,
             )
 
             determineBasalaimiSMB2.determine_basal(

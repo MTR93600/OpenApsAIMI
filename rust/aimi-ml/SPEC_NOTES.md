@@ -182,3 +182,299 @@ The producer guard (`std <= 1e-6 -> 1.0`, `norm::guard_normalization`) must be a
 the f64 to f32 conversion: a f64 `std` just above 1e-6 can round to a f32 at or below 1e-6, and
 the reader would then reject the artifact. The producer must also run `read_teacher` on the
 bytes it wrote before saving them, because the writer does not validate.
+
+Both are done by `aimi-ml-train` (lot L8): the guard runs on the f32 values, training uses the
+guarded f32 constants (converted back to f64), and the artifact is read back with
+`validate_teacher` (host and head mode of the run) before it leaves the run.
+
+---
+
+# Lot L8 and SPEC 7 (written 21 November 2026)
+
+## 15. Two known feature schemas, one registry
+
+The reader now knows `aimi-smb-core-v1` (F01 to F20) and `aimi-uam-v1` (F01 to F28, SPEC 7
+section 4). The first is an exact prefix of the second, so the registry of the reader is
+`AIMI_UAM_SCHEMA_V1` and the prefix rule of point 9 is kept. After the descriptors pass, the
+feature count must name a known schema:
+
+| Features in the artifact | Schema | Result |
+|---|---|---|
+| 1 to 20 | `aimi-smb-core-v1` (or a prefix, accepted before SPEC 7) | accepted |
+| 21 to 27 | none: a cut inside `aimi-uam-v1` | `E_FEATURE_UNKNOWN_ID` |
+| 28 | `aimi-uam-v1` | accepted |
+| 29 or more | none | `E_FEATURE_UNKNOWN_ID` (no registry entry) |
+
+`STEPS = 13` is a new unit code (SPEC 7, amendment of SPEC 3). The registry now also holds the
+domain `[min, max]` of each feature (used by the training, step 4; never written in a file).
+The domains of F01 to F20 come from `SmbFeatureSchemaV1.kt`; the parity test now compares them.
+The parity test also accepts a Kotlin `FeatureUnit` list with a 14th entry, as long as it is
+`STEPS(13)`.
+
+**Questions:**
+- `feature_schema_version` stays **1** for both schemas, and the 8 new features are group
+  `CORE_V1`, as SPEC 7 writes. SPEC 3 (f) says the version goes up at each append-only
+  addition. Keep 1, or write `aimi-uam-v1` as version 2? (An old reader rejects a 28-feature
+  file either way: `E_FEATURE_UNKNOWN_ID` with version 1, `E_FEATURE_SCHEMA_VERSION` with 2.)
+- Is the 21-to-27 rejection right? A strict prefix reading would accept them; no producer
+  writes them.
+
+## 16. Head mode in TRAINING_META
+
+SPEC 7 section 3: one byte in the reserved tail. It is at **byte 124** of the 128-byte payload,
+right after `host_id` (bytes 108 to 123); bytes 125 to 127 stay reserved. `0 = RESIDUAL`,
+`1 = VALUE`, any other value is `E_META_INCONSISTENT`. Files written before SPEC 7 have 0
+there, which is what they are (residual). No `format_version` bump.
+
+`TeacherModel::head_mode()` exposes it. Every public call that validates a model or gives its
+output takes the expected mode and checks it:
+
+- `predict_residual` (core and FFI) refuses a VALUE model;
+- `predict_value` (core and the new FFI export) refuses a RESIDUAL model;
+- `validate_teacher(bytes, host, mode)` (the dose-path validation) and
+  `read_teacher(bytes, mode)` (diagnostics, no host check) refuse a model of the other mode;
+- `TeacherModel::predict(mode, features)`, `predict_residual` and `predict_value` on a model
+  that was already read check the mode again;
+- the code is a **new** one, `E_HEAD_MODE_MISMATCH = 0x1D`, like `E_HOST_MISMATCH = 0x1C` of
+  SPEC 6. The host is checked before the mode. The format checks come first, so a broken file
+  gives its format code whatever mode is asked.
+
+The raw network output with no mode check (`TeacherModel::forward`) is `pub(crate)`: no other
+crate can run a model without naming its mode. The training f32 check uses
+`TeacherModel::predict` with the mode of the run. (Before this change, `validate_teacher`,
+`read_teacher` and a public `forward` gave the raw output of a model of any mode.)
+
+**Questions:**
+- A new code 0x1D, or reuse `E_META_INCONSISTENT`? The new code tells the status screen the
+  real reason; the Kotlin read-only reader will need it in its list.
+- The reader does not tie a schema to a mode (a RESIDUAL model with `aimi-uam-v1` is read).
+  SPEC 7 pairs VALUE with AIMI and `aimi-uam-v1`, but does not forbid other pairs. Should the
+  reader refuse them?
+
+## 17. ABI changes of lot L8 (to be approved; the ABI is not approved yet)
+
+1. **New export `aimi_ml_predict_value`**, same signature as `aimi_ml_predict_residual`
+   (including the `host` and `features_len` arguments of point 4). SPEC 2 does not list it.
+   The alternative is one export with a mode argument; two exports keep each call honest about
+   what its number means.
+2. `ABI_VERSION` stays **1** (the ABI was never released). It now comes from
+   `aimi_ml_train::FFI_ABI_VERSION` so the journal and the FFI use one value. If the ABI V1 is
+   considered frozen, this must become 2.
+3. The four training exports are implemented with the signatures of the L2 stub (point 4:
+   `train_collect` takes its lengths by pointer). Semantics chosen where SPEC 2 says nothing:
+   - `train_start` copies the corpus (the caller may free it at once); largest corpus 64 MB
+     (`MAX_CORPUS_LEN`); the configuration must be exactly 128 bytes.
+   - a corpus that cannot be read is **not** refused by `train_start`: the run ends with
+     `CORPUS_ILLISIBLE` and a journal (SPEC 2 section 4 wants a journal for that outcome). A
+     bad configuration **is** refused (`INVALID_ARGUMENT`), and no run starts.
+   - `train_collect`: both capacities 0 = size query (OK, run kept); capacities big enough =
+     copy, run freed, return code of the outcome (table in point 22); a capacity not 0 but too
+     small = `INVALID_ARGUMENT`, run kept; still running = `BUSY`.
+   - a finished run that was never collected is dropped by the next `train_start` (otherwise
+     a shell that crashed before collect would block training until the process restarts).
+4. The C header `include/aimi_ml.h` is updated by hand.
+
+## 18. Corpus buffer (Kotlin writes it, `aimi_ml_train_start` reads it)
+
+Little-endian, no alignment needed. `N` = 20 (`aimi-smb-core-v1`) or 28 (`aimi-uam-v1`).
+Reference writer: `aimi_ml_train::corpus::encode` (tests use it).
+
+Header, 64 bytes:
+
+| Offset | Type | Field | Value |
+|---|---|---|---|
+| 0 | 8 bytes | magic | `AIMICRP1` |
+| 8 | u16 | corpus format version | 1 |
+| 10 | u16 | header length | 64 |
+| 12 | u16 | feature schema version | 1 |
+| 14 | u8 | schema code | 1 = `aimi-smb-core-v1`, 2 = `aimi-uam-v1` |
+| 15 | u8 | head mode | 0 = RESIDUAL, 1 = VALUE |
+| 16 | u16 | feature count `N` | must be the count of the schema |
+| 18 | u16 | row length | `40 + 4 N` (120 or 152) |
+| 20 | u32 | row count | |
+| 24 | 16 bytes | host id | ASCII, 0x00 padded, not empty (`AIMI`, `OPENAPS_SMB`) |
+| 40 | u32 | `rows_in_table` | journal counter of step 1 (rows of the table, before the shell's own filter) |
+| 44 | 20 bytes | reserved | 0x00, not checked |
+
+Then `row count` rows of `40 + 4 N` bytes, in any order (the pipeline sorts by
+`(timestamp, rowId)`):
+
+| Offset in row | Type | Field |
+|---|---|---|
+| 0 | i64 | tick timestamp, ms since epoch |
+| 8 | i64 | row id of the table (second sort key) |
+| 16 | `N` x f32 | raw features in schema order. A missing optional feature is already its neutral value (for the steps: neutral and `stepsAvailable = 0`) |
+| 16 + 4N | f32 | **label, computed by the shell** (SPEC 7 section 7). VALUE: the D7-3 value, bounded to `[0, maxSMB]`. RESIDUAL: the SPEC 6 section 4.3 label |
+| 20 + 4N | f32 | host baseline, U (VALUE: the `modelUAM.tflite` output; RESIDUAL: `baselineSmbU`) |
+| 24 + 4N | u32 | presence bits: 1 = label present, 2 = baseline present, 4 = every required feature had a real value |
+| 28 + 4N | u32 | regime id (a change of id between two rows in time order is a regime event) |
+| 32 + 4N | u32 | markers: 1 = interval shadow, 2 = ML influenced (`decisionOrigin = ML` and `|a(t)| > 0.005 U`) |
+| 36 + 4N | u16 | `baselineFormulaVersion` (`hostBaselineVersion`) |
+| 38 + 4N | u8 | provenance: 0 = NATIVE, 1 = RECONSTRUCTED_BDD, 2 = RECONSTRUCTED_TREATMENTS |
+| 39 + 4N | u8 | reserved, 0x00 |
+
+The whole buffer is unreadable (`CORPUS_ILLISIBLE`) if the magic, a version, a length, the
+schema code, the head mode, the host id or a provenance byte is wrong. NaN or out-of-domain
+values are **not** a structural error: each such row is excluded and counted (SPEC 2 step 4),
+the rest of the corpus is used.
+
+The corpus hash of the journal and of `TRAINING_META.dataset_fingerprint` is the SHA-256 of
+this buffer exactly as given, so the Kotlin side must write the rows in a stable order (by
+`timestamp`, then `rowId`) for a re-run to give the same hash.
+
+## 19. Run configuration buffer, 128 bytes
+
+Reference writer: `aimi_ml_train::config::RunConfig::encode`.
+
+| Offset | Type | Field | V1 value |
+|---|---|---|---|
+| 0 | u16 | config version | 1 |
+| 2 | u16 | config length | 128 |
+| 4 | u16 | `baselineFormulaVersion` of the run (homogeneity, step 5) | 3 for AIMI (SPEC 7 2.1), 1 for OpenAPS SMB |
+| 6 | u16 | reserved | 0 |
+| 8 | u64 | master seed (SPEC 2 step 11; never written in the journal) | |
+| 16 | i64 | `t_end`, ms since epoch, > 0 | |
+| 24 | u64 | `teacher_model_version` written in the artifact header | registry counter |
+| 32 | i64 | `created_at_ms` written in TRAINING_META | given by the shell, so the artifact does not depend on the clock |
+| 40 | 32 bytes | parent model id, ASCII, 0x00 padded (all 0 at bootstrap) | |
+| 72 | u16 | window, days | **90** |
+| 74 | u16 | washout, hours | **6** |
+| 76 | u16 | reconstructed cap, percent | **50** |
+| 78 | u16 | held-out, days | **7** |
+| 80 | u16 | purge, rows | **12** |
+| 82 | u16 | block, rows | **12** |
+| 84 | u16 | validation block modulo | **5** |
+| 86 | u16 | reserved | 0 |
+| 88 | u32 | min labelled rows | **2000** |
+| 92 | u32 | min train rows | **1500** |
+| 96 | u32 | min validation rows | **400** |
+| 100 | u32 | label outlier, 1/1000 U (RESIDUAL only) | **1000** |
+| 104 | u32 | native rows from which validation is native only | **500** |
+| 108 | 20 bytes | reserved | 0 |
+
+Any constant that is not the bold value makes `train_start` return `INVALID_ARGUMENT`. The
+hyperparameters of SPEC 2 step 10 are not in the buffer: they are constants of the code and are
+written in the journal.
+
+## 20. Pipeline choices (lot L8)
+
+- **Label from the shell, for both modes.** SPEC 7 section 7 says this for VALUE. For RESIDUAL,
+  SPEC 6 section 5.2 says SPEC 2 computes the label from `outcomeBg30`, `predBg30` and
+  `sensUsed`. One buffer layout for both modes was simpler, and it keeps one implementation of
+  each formula (Kotlin). **Question:** confirm for RESIDUAL too.
+- **Label checks in Rust:** RESIDUAL: `|y| > 1.0 U` is an outlier (excluded, counted).
+  VALUE: no outlier rule; `y < 0` is excluded as `label_out_of_range_excluded` (the shell bounds
+  to `[0, maxSMB]`). Rust cannot check the upper bound: `maxSMB` of the tick is not in the
+  corpus. **Question:** add a `maxSmbU` column so the Rust side can check it too?
+- **Zero balancing (SPEC 2 step 7) is for RESIDUAL only.** For RESIDUAL: zeros are
+  `|y| < 0.005 U`, they are sub-sampled down to 60 % of the train set, and
+  `w_NZ = min(Z kept / NZ, 3)`; when the train set has no zero row at all, `w_NZ = 1` (the
+  formula would give 0 and remove the whole loss).
+  For VALUE: **no sub-sampling and weight 1 for every row.** SPEC 2 wrote step 7 for a
+  residual, a correction around the host that is often near zero. A VALUE label is an absolute
+  dose, and most AIMI ticks give no SMB, so zero is a true and frequent answer. Dropping zeros
+  and weighting the other rows up to 3 teaches the model that doses are given more often and
+  bigger than in the history: an upward bias on the insulin dose. The test
+  `value_head_is_not_balanced_and_keeps_the_mean_dose` trains on a synthetic VALUE corpus with
+  about 80 % zeros and checks that the mean prediction on fresh rows stays within 0.02 U of the
+  mean label (measured 0.178 against 0.190; with the RESIDUAL balancing it was 0.257). The
+  journal fields `balance_*` are still written for VALUE (0 dropped, weight 1).
+  **Question:** confirm that SPEC 2 step 7 does not apply to the VALUE head.
+- **Learning rate:** cosine from 0.001 to 0.0001 over the **maximum** number of epochs (300).
+  "Over the epochs actually run" (SPEC 2) cannot be known before early stopping ends the run.
+  The cosine is computed with a fixed Taylor series in plain arithmetic (`net::cos_pi`):
+  SPEC 2 approves only `sqrt` and `exp` from `libm`. **Question:** accept this, or approve
+  `cos`?
+- **Inter-decile spread:** `sorted[floor(q (n - 1))]` for q = 0.9 and 0.1, no interpolation.
+- **Non-convergence:** the best validation loss must be strictly below the loss of the constant
+  predictor "mean of the train labels"; otherwise `NON_CONVERGENCE`.
+- **f32 check:** every validation row goes through the written artifact (core f32 forward) and
+  the f64 network; the largest gap is `inference_f32_max_abs_diff_U`, and above 0.001 U
+  `f32_check_failed = true` (the candidate is still produced, as SPEC 2 says).
+- **VALUE extra metric:** `val_mae_host_baseline_U`, the error of the host baseline (TFLite)
+  on the same validation rows, for the SPEC 7 promotion comparison. It is a journal field only.
+- **TRAINING_META of a candidate:** `dataset_fingerprint` = corpus hash; window = the 90-day
+  window; `training_journal_id` = run id; `training_seed` = `seed_trainer`; gate fields 0 and
+  `gate_passed = 0` (they belong to a student, and promotion is SPEC 4); `artifact_id` = the
+  first 8 bytes of the run id, little-endian.
+- **Run id** = `SHA-256("aimi-ml-v1/run/" || corpus_hash || SHA-256(config))[0..16]`: the same
+  inputs always give the same id.
+
+## 21. Provenance and validation composition
+
+- Step 3 (reconstructed rows at most 50 %) is applied after step 5, before the volume guard of
+  step 6, which then counts the rows left after the cap. The oldest reconstructed rows go first.
+- **With no native row at all, the cap is not applied.** Read literally it would remove 100 % of
+  a bootstrap corpus, and SPEC 6 section 4.5 wants the first model built from the database copy.
+  **Question:** confirm.
+- `RECONSTRUCTED_TREATMENTS` rows are removed before cleaning (they have neither label nor
+  baseline), counter `rows_reconstructed_treatments_excluded`.
+- Validation stays made of whole blocks (step 8). When there are 500 native labelled rows or
+  more, the reconstructed rows that fall in a validation block are dropped (not moved to train,
+  which would put two neighbour rows on both sides), counter `validation_reconstructed_dropped`.
+
+## 22. Run slot, status record and return codes
+
+One run at a time per process (`Runner`, one static in the FFI). Status record, 16 bytes:
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | u8 | state: 1 = running, 2 = finished |
+| 1 | u8 | current step of SPEC 2 section 1 (1 to 12) |
+| 2 | u8 | outcome code, 0 while running |
+| 3 | u8 | reserved |
+| 4 | u32 | epochs done |
+| 8 | u32 | best epoch so far |
+| 12 | u32 | maximum epochs (300) |
+
+| Outcome (journal) | Status code | `train_collect` return |
+|---|---|---|
+| `CANDIDAT_PRODUIT` | 1 | OK (model and journal) |
+| `DONNEES_INSUFFISANTES` | 2 | INSUFFICIENT_DATA |
+| `CORPUS_ILLISIBLE` | 3 | INVALID_ARGUMENT |
+| `NON_CONVERGENCE` | 4 | NUMERIC_FAILURE |
+| `NAN_ENTRAINEMENT` | 5 | NUMERIC_FAILURE |
+| `AVORTE_BUDGET` (cancel) | 6 | BUDGET_EXCEEDED |
+| `ERREUR_INTERNE` (also a panic in the run) | 7 | INTERNAL |
+
+The journal is copied for every outcome. A panic inside the run thread is caught there and
+becomes `ERREUR_INTERNE` with a short journal.
+
+Test hook: the cargo feature `test-hooks` of `aimi-ml-train` adds
+`runner::test_hooks::HOLD_NEW_RUNS`. While it is set, a new run waits before step 1 until it
+is cancelled. Only `aimi-ml-ffi` turns it on, as a dev-dependency, so the C ABI tests can check
+`BUSY` and the cancel outcome without a race. Cargo resolver 2 does not add a dev-dependency
+feature to a normal build: the shipped library does not contain the hook.
+
+**CPU time is not measured** (`cpu_ms` is `null`): a thread CPU clock needs a platform call
+(`unsafe`, or the `libc` crate), and this workspace allows neither in `aimi-ml-train`. The wall
+time is in the journal (`wall_ms`). **Question:** the SPEC 2 budget of 240 s CPU must then be
+enforced by the shell (wall clock 10 min, `aimi_ml_train_cancel`), or a small `unsafe` CPU-clock
+call must be allowed in `aimi-ml-ffi`.
+
+Journal details: canonical JSON, keys sorted, Rust float printing (never an exponent). The three
+seeds are written as **decimal strings** (a JSON number above 2^53 would lose digits in the
+shell's parser). The master seed is never written, only `master_seed_fingerprint`.
+
+## 23. Determinism of the training
+
+Same corpus buffer + same configuration buffer = byte-identical artifact (test
+`same_corpus_and_seed_give_byte_identical_artifacts`). The artifact holds no clock value
+(`created_at_ms` comes from the configuration). The journal is not byte-identical (it holds
+`wall_ms`).
+
+All training maths is f64, sequential, in a fixed order.
+
+The same artifact (same SHA-256) was produced on aarch64-apple-darwin (debug and release) and
+on x86_64-apple-darwin; the test `trained_artifact_is_the_same_on_every_target` freezes it. The
+Android targets are not checked yet (no device run in this lot).
+
+One SplitMix64 stream from
+`seed_trainer` is used, in this order, for the He initialisation, then per epoch the Fisher-Yates
+shuffle and the dropout masks of each sample (16 draws, then 8). `seed_balance` drives only the
+zero sub-sampling, so it is not used by a VALUE run (point 20). `seed_split` is derived and
+journalled but not used (SPEC 2).
+
+The workspace `Cargo.toml` builds `aimi-ml-core` and `aimi-ml-train` with `opt-level = 3` in the
+dev profile, so that the training tests run in about a second. Speed only: no fast-math flag,
+and Rust does not fuse multiply and add by itself.

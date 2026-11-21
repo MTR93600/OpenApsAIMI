@@ -1,6 +1,8 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.database.persistence.converters
 
+import app.aaps.core.interfaces.aps.ml.MlHeadMode
+import app.aaps.core.interfaces.aps.ml.MlMealSignal
 import app.aaps.core.interfaces.aps.ml.MlPredCurve
 import app.aaps.core.interfaces.aps.ml.MlSample
 import app.aaps.database.entities.AimiMlSample
@@ -18,6 +20,48 @@ class AimiMlSampleExtensionTest {
         assertEquals(MlSample.LabelKind.entries.map { it.name }, AimiMlSample.LabelKind.entries.map { it.name })
         assertEquals(MlSample.ContextCode.entries.map { it.name }, AimiMlSample.ContextCode.entries.map { it.name })
         assertEquals(MlPredCurve.entries.map { it.name }, AimiMlSample.PredCurve.entries.map { it.name })
+        assertEquals(MlHeadMode.entries.map { it.name }, AimiMlSample.HeadMode.entries.map { it.name })
+        assertEquals(MlMealSignal.entries.map { it.name }, AimiMlSample.MealSignal.entries.map { it.name })
+    }
+
+    @Test
+    fun spec_7_fields_reach_the_entity() {
+        val sample = MlSample(
+            timestamp = 1_000L, utcOffset = 0L, hostId = "AIMI",
+            provenance = MlSample.Provenance.NATIVE, phase = MlSample.Phase.BASELINE,
+            decisionOrigin = MlSample.DecisionOrigin.BASELINE, createdAtMs = 2_000L, bgMgdl = 140.0,
+            hourOfDay = 3, isWeekend = 0, baselineFormulaVersion = 3, labelKind = MlSample.LabelKind.PRE_CAP,
+            headMode = MlHeadMode.VALUE, pluginValueU = 0.7,
+            steps5m = 0, steps10m = 10, steps15m = 20, steps30m = 30, steps60m = 60, steps180m = 180,
+            stepsAvailable = 1, mealSignalKind = MlMealSignal.MEAL_MODE, mealSignalTag = "lunch", mealSignalAgeMin = 25,
+        )
+
+        val entity = sample.toDb()
+
+        assertEquals(AimiMlSample.HeadMode.VALUE, entity.headMode)
+        assertEquals(0.7, entity.pluginValueU)
+        assertEquals(listOf(0, 10, 20, 30, 60, 180), listOf(entity.steps5m, entity.steps10m, entity.steps15m, entity.steps30m, entity.steps60m, entity.steps180m))
+        assertEquals(1, entity.stepsAvailable)
+        assertEquals(AimiMlSample.MealSignal.MEAL_MODE, entity.mealSignalKind)
+        assertEquals("lunch", entity.mealSignalTag)
+        assertEquals(25, entity.mealSignalAgeMin)
+    }
+
+    @Test
+    fun a_sample_without_spec_7_data_stays_unknown() {
+        val entity = MlSample(
+            timestamp = 1_000L, utcOffset = 0L, hostId = "OPENAPS_SMB",
+            provenance = MlSample.Provenance.NATIVE, phase = MlSample.Phase.BASELINE,
+            decisionOrigin = MlSample.DecisionOrigin.BASELINE, createdAtMs = 2_000L, bgMgdl = 140.0,
+            hourOfDay = 3, isWeekend = 0, baselineFormulaVersion = 1, labelKind = MlSample.LabelKind.PRE_CAP,
+        ).toDb()
+
+        assertEquals(AimiMlSample.HeadMode.RESIDUAL, entity.headMode)
+        assertEquals(0, entity.stepsAvailable)
+        assertEquals(null, entity.steps5m)
+        assertEquals(null, entity.mealSignalKind)
+        assertEquals(null, entity.mealSignalAgeMin)
+        assertEquals(null, entity.pluginValueU)
     }
 
     @Test

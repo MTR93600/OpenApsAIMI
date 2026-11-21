@@ -44,4 +44,20 @@ class LastCarbAgeTest {
     fun no_carbs_is_null_not_zero() {
         assertNull(age())
     }
+
+    /** Spec 7 section 5: an entry of 0 g is not a meal. */
+    @Test
+    fun a_zero_gram_entry_is_skipped() {
+        assertEquals(60, age(CarbsEntry(TICK - HOUR, 20.0), CarbsEntry(TICK - 5 * MINUTE, 0.0)))
+    }
+
+    @Test
+    fun only_zero_gram_entries_is_null() {
+        assertNull(age(CarbsEntry(TICK - HOUR, 0.0), CarbsEntry(TICK - 5 * MINUTE, 0.0)))
+    }
+
+    @Test
+    fun a_zero_gram_entry_does_not_hide_the_six_hour_limit() {
+        assertNull(age(CarbsEntry(TICK - 7 * HOUR, 20.0), CarbsEntry(TICK - 5 * MINUTE, 0.0)))
+    }
 }

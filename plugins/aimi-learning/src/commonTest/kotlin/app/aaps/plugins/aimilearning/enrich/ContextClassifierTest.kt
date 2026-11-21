@@ -49,8 +49,14 @@ class ContextClassifierTest {
 
     @Test
     fun c2_needs_carbs_above_zero() {
-        // A 0 g entry is no meal, but it is still a carbs entry for the 2 hour rules of C3 and C4.
-        assertEquals(SampleContext.OTHER, classify(bg = 250.0, carbs = listOf(CarbsEntry(TICK - 10 * MINUTE, 0.0))))
+        // Spec 7 section 5: a 0 g entry is no meal, also not for the 2 hour rules of C3 and C4.
+        // (Spec 1 counted it as a carbs entry there; spec 7 wins.)
+        assertEquals(SampleContext.HYPER_CORRECTION, classify(bg = 250.0, carbs = listOf(CarbsEntry(TICK - 10 * MINUTE, 0.0))))
+    }
+
+    @Test
+    fun a_zero_gram_entry_does_not_block_an_unannounced_rise() {
+        assertEquals(SampleContext.UNANNOUNCED_RISE, classify(shortAvgDelta = 5.0, carbs = listOf(CarbsEntry(TICK - 100 * MINUTE, 0.0))))
     }
 
     @Test

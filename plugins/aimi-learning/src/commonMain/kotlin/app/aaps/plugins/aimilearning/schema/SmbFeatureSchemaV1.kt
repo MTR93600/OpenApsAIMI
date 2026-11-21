@@ -21,6 +21,9 @@ enum class FeatureUnit(val code: Int) {
     HOURS(10),
     MGDL_PER_UNIT(11),
     GRAMS_PER_UNIT(12),
+
+    // Code 13 was added by spec 7 section 4 for the steps of the AIMI value head: AimiUamFeatureSchemaV1.
+    STEPS(13),
 }
 
 /** Feature groups (spec 3, B.2). Version 1 of the schema only uses [CORE_V1]. */

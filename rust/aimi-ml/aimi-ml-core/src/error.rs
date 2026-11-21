@@ -40,6 +40,9 @@ pub enum FormatError {
     PrecisionNotSupported = 0x1B,
     /// Added by spec 6, section 5.3: the artifact was trained for another host.
     HostMismatch = 0x1C,
+    /// Added by spec 7 section 3: the artifact has the other head mode (a VALUE model called
+    /// for a residual, or the other way). See SPEC_NOTES.md, point 16.
+    HeadModeMismatch = 0x1D,
 }
 
 impl FormatError {
@@ -79,6 +82,7 @@ impl FormatError {
             FormatError::TeacherTripleMismatch => "E_TEACHER_TRIPLE_MISMATCH",
             FormatError::PrecisionNotSupported => "E_PRECISION_NOT_SUPPORTED",
             FormatError::HostMismatch => "E_HOST_MISMATCH",
+            FormatError::HeadModeMismatch => "E_HEAD_MODE_MISMATCH",
         }
     }
 }

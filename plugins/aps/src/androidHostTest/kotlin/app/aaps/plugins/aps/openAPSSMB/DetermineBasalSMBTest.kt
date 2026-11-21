@@ -9,10 +9,13 @@ import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.MealData
 import app.aaps.core.interfaces.aps.OapsProfile
 import app.aaps.core.interfaces.aps.RT
+import app.aaps.core.interfaces.aps.ml.MlHeadMode
+import app.aaps.core.interfaces.aps.ml.MlMealSignal
 import app.aaps.core.interfaces.aps.ml.MlPredCurve
 import app.aaps.core.interfaces.aps.ml.MlSmbAdjuster
 import app.aaps.core.interfaces.aps.ml.MlSmbAdjustment
 import app.aaps.core.interfaces.aps.ml.MlSmbRequest
+import app.aaps.core.interfaces.aps.ml.MlSmbValue
 import app.aaps.shared.tests.TestBaseWithProfile
 import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -387,10 +390,18 @@ class DetermineBasalSMBTest : TestBaseWithProfile() {
         val requests = mutableListOf<MlSmbRequest>()
         val finals = mutableListOf<Triple<String, Long, Double?>>()
 
+        /** Calls of the VALUE mode. This host is RESIDUAL only (spec 7, D7-5), so it must stay 0. */
+        var valueCalls = 0
+
         override fun adjust(request: MlSmbRequest): MlSmbAdjustment? {
             requests.add(request)
             if (fail) throw IllegalStateException("test failure")
             return answer
+        }
+
+        override fun predictValue(request: MlSmbRequest): MlSmbValue? {
+            valueCalls++
+            return null
         }
 
         override fun reportFinal(hostId: String, timestamp: Long, finalSmbU: Double?) {
@@ -468,6 +479,55 @@ class DetermineBasalSMBTest : TestBaseWithProfile() {
         assertThat(request.eventualBgMgdl).isEqualTo(rT.eventualBG)
         assertThat(request.maxIobU).isEqualTo(7.0)
         assertThat(request.smbIntervalMin).isEqualTo(3)
+    }
+
+    @Test
+    fun `the host asks for the residual mode and never calls the value mode`() {
+        val adjuster = FakeMlSmbAdjuster()
+
+        runSmbWithMl(adjuster)
+
+        val request = adjuster.requests.single()
+        assertThat(request.headMode).isEqualTo(MlHeadMode.RESIDUAL)
+        assertThat(request.stepsAvailable).isFalse()
+        assertThat(request.steps5m).isNull()
+        assertThat(adjuster.valueCalls).isEqualTo(0)
+    }
+
+    @Test
+    fun `carbs older than 120 minutes are no meal signal, and the age says so`() {
+        val adjuster = FakeMlSmbAdjuster()
+
+        // noMeal(): the last carbs are 4 hours old.
+        runSmbWithMl(adjuster)
+
+        val request = adjuster.requests.single()
+        assertThat(request.mealSignal).isNull()
+        assertThat(request.mealSignalTag).isNull()
+        assertThat(request.mealSignalAgeMin).isEqualTo(MlSmbRequest.MEAL_SIGNAL_WINDOW_MIN)
+    }
+
+    @Test
+    fun `recent carbs are a CARBS meal signal with their age`() {
+        val adjuster = FakeMlSmbAdjuster()
+
+        runSmbWithMl(adjuster, mealData = noMeal().copy(carbs = 20.0, lastCarbTime = currentTime - 45 * 60_000L - 30_000L))
+
+        val request = adjuster.requests.single()
+        assertThat(request.mealSignal).isEqualTo(MlMealSignal.CARBS)
+        assertThat(request.mealSignalTag).isNull()
+        assertThat(request.mealSignalAgeMin).isEqualTo(45)
+    }
+
+    @Test
+    fun `the meal signal does not change the dose`() {
+        val meal = noMeal().copy(carbs = 20.0, lastCarbTime = currentTime - 45 * 60_000L)
+
+        val withPlugin = runSmbWithMl(FakeMlSmbAdjuster(), mealData = meal)
+        val withoutPlugin = runSmbWithMl(null, mealData = meal)
+
+        assertThat(withPlugin.units).isEqualTo(withoutPlugin.units)
+        assertThat(withPlugin.rate).isEqualTo(withoutPlugin.rate)
     }
 
     @Test

@@ -186,4 +186,16 @@ class Converters {
 
     @TypeConverter
     fun toAimiMlPredCurve(value: String?) = value?.let { AimiMlSample.PredCurve.valueOf(it) }
+
+    @TypeConverter
+    fun fromAimiMlHeadMode(value: AimiMlSample.HeadMode?) = value?.name
+
+    @TypeConverter
+    fun toAimiMlHeadMode(value: String?) = value?.let { AimiMlSample.HeadMode.valueOf(it) }
+
+    @TypeConverter
+    fun fromAimiMlMealSignal(value: AimiMlSample.MealSignal?) = value?.name
+
+    @TypeConverter
+    fun toAimiMlMealSignal(value: String?) = value?.let { AimiMlSample.MealSignal.valueOf(it) }
 }

@@ -4,7 +4,7 @@
 
 mod common;
 
-use aimi_ml_core::format;
+use aimi_ml_core::format::{self, HeadMode};
 use aimi_ml_core::writer::{registry_features, HeaderOut, LayerOut, TeacherOut, TrainingMetaOut, encode_host_id};
 use aimi_ml_core::{predict_residual, read_teacher, KernelError};
 use common::{tiny, v1, HOST};
@@ -86,7 +86,7 @@ fn no_fma_contraction() {
 #[test]
 fn v1_forward_is_deterministic() {
     let bytes = v1().encode();
-    let model = read_teacher(&bytes).unwrap();
+    let model = read_teacher(&bytes, HeadMode::Residual).unwrap();
     let mut rng = aimi_ml_core::rng::SplitMix64::new(99);
     for _ in 0..200 {
         let features: Vec<f32> = aimi_ml_core::schema::SMB_FEATURE_SCHEMA_V1
@@ -167,6 +167,101 @@ fn v1_frozen_output_bits_are_the_same_on_every_target() {
     let y = run(&v1(), &features);
     // -0.44418678 (sample model only, not a trained model).
     assert_eq!(y.to_bits(), 0xBEE3_6C73, "value {y}");
+}
+
+/// Second implementation of the whole forward of spec 3 (e), written from the spec only and
+/// working on the writer's values (not on the file bytes): z = (x - mean) / std in f32, then
+/// each layer by hand, multiplication and addition rounded one after the other.
+fn reference_forward(m: &TeacherOut, features: &[f32]) -> f32 {
+    let mut x: Vec<f32> = features
+        .iter()
+        .zip(m.normalization.iter())
+        .map(|(&v, &(mean, std))| (v - mean) / std)
+        .collect();
+    for l in &m.layers {
+        let (n_in, n_out) = (l.in_dim as usize, l.out_dim as usize);
+        let mut y = vec![0f32; n_out];
+        for (o, out) in y.iter_mut().enumerate() {
+            let mut acc: f32 = l.bias[o];
+            for (i, &z) in x.iter().enumerate().take(n_in) {
+                let product: f32 = l.weights[o * n_in + i] * z;
+                acc += product;
+            }
+            *out = match l.activation {
+                format::ACTIVATION_LINEAR => acc,
+                format::ACTIVATION_RELU => {
+                    if acc < 0.0 {
+                        0.0
+                    } else {
+                        acc
+                    }
+                }
+                _ => {
+                    let alpha = if l.alphas.len() == 1 { l.alphas[0] } else { l.alphas[o] };
+                    if acc >= 0.0 {
+                        acc
+                    } else {
+                        alpha * acc
+                    }
+                }
+            };
+        }
+        x = y;
+    }
+    x[0]
+}
+
+#[test]
+fn v1_forward_matches_an_independent_reference_on_non_zero_inputs() {
+    // Review gap of L2: the earlier cross-check used z = 0 only, so it never tested the
+    // z-score or the weights. Here the inputs are far from the means, on both sides, and the
+    // normalisation is not the same for every feature.
+    let mut m = v1();
+    m.normalization = aimi_ml_core::schema::SMB_FEATURE_SCHEMA_V1
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.neutral + 0.25 * i as f32, 1.5 + 0.75 * i as f32))
+        .collect();
+    let bytes = m.encode();
+    let model = read_teacher(&bytes, HeadMode::Residual).unwrap();
+    let mut rng = aimi_ml_core::rng::SplitMix64::new(4242);
+    let mut negatives = 0;
+    for _ in 0..500 {
+        let features: Vec<f32> = aimi_ml_core::schema::SMB_FEATURE_SCHEMA_V1
+            .iter()
+            .map(|f| f.neutral + ((rng.next_f64() - 0.5) * 60.0) as f32)
+            .collect();
+        assert!(features.iter().all(|&v| v != 0.0));
+        let kernel = model.predict_residual(&features).unwrap();
+        let reference = reference_forward(&m, &features);
+        assert_eq!(kernel.to_bits(), reference.to_bits(), "kernel {kernel}, reference {reference}");
+        if kernel < 0.0 {
+            negatives += 1;
+        }
+    }
+    // Self-check: the vectors reach both signs of the output.
+    assert!(negatives > 0 && negatives < 500, "negatives = {negatives}");
+}
+
+#[test]
+fn uam_forward_matches_the_reference_too() {
+    let m = aimi_ml_core::writer::sample_teacher(
+        HOST,
+        77,
+        aimi_ml_core::schema::KnownSchema::AimiUamV1,
+        HeadMode::Value,
+    );
+    let bytes = m.encode();
+    let model = read_teacher(&bytes, HeadMode::Value).unwrap();
+    let mut rng = aimi_ml_core::rng::SplitMix64::new(5);
+    for _ in 0..200 {
+        let features: Vec<f32> = aimi_ml_core::schema::AIMI_UAM_SCHEMA_V1
+            .iter()
+            .map(|f| f.neutral + ((rng.next_f64() - 0.25) * 30.0) as f32)
+            .collect();
+        let kernel = model.predict_value(&features).unwrap();
+        assert_eq!(kernel.to_bits(), reference_forward(&m, &features).to_bits());
+    }
 }
 
 #[test]

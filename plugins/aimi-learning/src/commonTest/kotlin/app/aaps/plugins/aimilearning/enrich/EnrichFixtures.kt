@@ -52,12 +52,13 @@ internal object EnrichFixtures {
         predBg30Mgdl: Double? = 130.0,
         sensUsedMgdlPerU: Double? = 45.0,
         fromTreatmentsOnly: Boolean = false,
+        valueHead: Boolean = false,
     ) = SampleFacts(
         timestampMs = timestampMs, localHour = localHour, bgMgdl = bgMgdl, deltaMgdl5m = deltaMgdl5m,
         shortAvgDeltaMgdl5m = shortAvgDeltaMgdl5m, longAvgDeltaMgdl5m = longAvgDeltaMgdl5m, iobU = iobU, cobG = cobG,
         maxIobU = maxIobU, smbIntervalMin = smbIntervalMin, baselineSmbU = baselineSmbU, adjustmentCapU = adjustmentCapU,
         labelSmbU = labelSmbU, outcomeBg30Mgdl = outcomeBg30Mgdl, predBg30Mgdl = predBg30Mgdl,
-        sensUsedMgdlPerU = sensUsedMgdlPerU, fromTreatmentsOnly = fromTreatmentsOnly,
+        sensUsedMgdlPerU = sensUsedMgdlPerU, fromTreatmentsOnly = fromTreatmentsOnly, valueHead = valueHead,
     )
 
     fun history(

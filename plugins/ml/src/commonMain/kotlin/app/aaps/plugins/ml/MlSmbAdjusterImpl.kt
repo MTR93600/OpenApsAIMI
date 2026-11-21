@@ -6,6 +6,7 @@ import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.core.interfaces.aps.ml.MlSmbAdjuster
 import app.aaps.core.interfaces.aps.ml.MlSmbAdjustment
 import app.aaps.core.interfaces.aps.ml.MlSmbRequest
+import app.aaps.core.interfaces.aps.ml.MlSmbValue
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
@@ -45,6 +46,16 @@ class MlSmbAdjusterImpl(
     )
 
     override fun adjust(request: MlSmbRequest): MlSmbAdjustment? {
+        capture.record(request)
+        return null
+    }
+
+    /**
+     * VALUE mode (spec 7 section 2.1). Records the tick exactly like [adjust] and answers null:
+     * there is no VALUE model yet, so the host keeps its own value. [MlCapture.record] keeps one
+     * sample per tick and host, so a host that calls both functions on one tick gives one sample.
+     */
+    override fun predictValue(request: MlSmbRequest): MlSmbValue? {
         capture.record(request)
         return null
     }

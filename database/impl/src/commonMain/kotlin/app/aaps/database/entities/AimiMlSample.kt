@@ -86,7 +86,31 @@ data class AimiMlSample(
     // Regime, filters, corpus
     var regimeFlags: Int = 0,
     var exclusionFlags: Int = 0,
-    var inResidualCorpus: Int = 0
+    var inResidualCorpus: Int = 0,
+    // Added in version 38 (spec 7 section 6). Keep them last and in this order: the migration adds
+    // them with ALTER TABLE, which appends each column at the end of the table.
+    /** Head the host asked for. Rows from before version 38 are RESIDUAL. */
+    var headMode: HeadMode = HeadMode.RESIDUAL,
+    /** Full SMB proposed by a VALUE model on this tick, in U (spec 7 section 2.2). Null = no answer, never 0. */
+    var pluginValueU: Double? = null,
+    /** Steps over the last 5 ... 180 minutes. Null = unknown, never 0 steps. */
+    var steps5m: Int? = null,
+    var steps10m: Int? = null,
+    var steps15m: Int? = null,
+    var steps30m: Int? = null,
+    var steps60m: Int? = null,
+    var steps180m: Int? = null,
+    /** 1 when a source of steps really gave the values above, else 0. */
+    var stepsAvailable: Int = 0,
+    /** Kind of the last meal signal of the last 120 minutes, null when there was none or it is unknown. */
+    var mealSignalKind: MealSignal? = null,
+    /** Name of the AIMI meal mode for [MealSignal.MEAL_MODE], else null. */
+    var mealSignalTag: String? = null,
+    /**
+     * Minutes from the last meal signal to the tick: 0 to 119 for a signal, 120 when the host looked
+     * and found none, null when unknown (rows from before version 38, or a host that does not look).
+     */
+    var mealSignalAgeMin: Int? = null
 ) : DBEntry, DBEntryWithTime {
 
     // The names below are stored as text: never rename a value.
@@ -96,4 +120,6 @@ data class AimiMlSample(
     enum class LabelKind { DECIDED, PRE_CAP }
     enum class ContextCode { POST_HYPO, MEAL_ANNOUNCED, HYPER_CORRECTION, UNANNOUNCED_RISE, NIGHT, OTHER }
     enum class PredCurve { IOB, COB, UAM, ZT, HOST_DEFINED }
+    enum class HeadMode { RESIDUAL, VALUE }
+    enum class MealSignal { CARBS, MEAL_MODE, UAM_DETECTED }
 }
