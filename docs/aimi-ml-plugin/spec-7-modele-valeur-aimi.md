@@ -25,6 +25,10 @@ brouillon, à relire par l'auteur.
 | D7-9 | **Pas de nouvelle règle « pas » après le modèle.** La valeur du plugin traverse déjà `EffortActivityBelief` et toute la chaîne d'AIMI (§2.1 point 4). | 21 nov. |
 | D7-10 | **Plus de pas ne fait jamais monter la dose** du modèle : pénalité à l'entraînement et porte de promotion obligatoire (§7.1). | 21 nov. |
 | D7-11 | **Le modèle s'adapte aux données présentes** (§4.1). **Dormir, c'est 0 pas mesuré, un cas normal** : ce n'est pas une donnée manquante. | 21 nov. |
+| D7-12 | **But final : supprimer `modelUAM.tflite`.** Le TFLite n'est qu'un repli provisoire. Une nouvelle règle ne doit pas ajouter de repli vers le TFLite quand le modèle peut répondre. | 21 nov. |
+| D7-13 | **Âge du repas inconnu** : le modèle répond, avec la valeur neutre 120 (même valeur qu'à l'entraînement). Pas de repli TFLite. | 21 nov. |
+| D7-14 | **On essaie de garder un modèle actif.** Sur une alerte (veto hypo en direct, empreinte fausse, sortie non finie), le modèle actif est arrêté et le registre **remet automatiquement le modèle précédent** de l'anneau, s'il en existe un valide. Le TFLite ne sert que s'il n'y en a aucun. Un modèle remis ainsi doit avoir déjà été activé par l'utilisateur et ne jamais avoir été arrêté par une action de sécurité. | 21 nov. |
+| D7-15 | Choix validés le 21 nov. : marge de pénalité 0,0075 U ; durée d'entraînement acceptée en attendant une mesure sur 90 jours ; filtres SPEC 1 du corpus (trous CGM, BG hors 40–400, fenêtre perturbée) ; MAE strictement plus petite que le TFLite pour promouvoir ; veto hypo valeur = `min(valeur ; maxSMB) − TFLite` > 0,02 U sur un tick suivi d'une BG < 70 dans l'heure ; un nouveau modèle remplace un modèle « prêt ». | 21 nov. |
 
 ## 2. Deux modes dans un seul contrat
 
@@ -210,6 +214,12 @@ Ne s'applique que si le bloc `STEPS` est gardé (§4.1).
   d'apprendre combien.
 
 ## 8. Questions encore ouvertes
+
+0. **Repli après le TFLite (D7-12).** Aujourd'hui le modèle rend la main au TFLite dans quelques
+   cas : glycémie hors 40–400, feature requise manquante, pas manquants alors que l'entraînement
+   ne les a presque jamais vus manquants, aucun modèle valide. Quand le TFLite sera supprimé, que
+   doit faire AIMI dans ces cas ? (Par exemple : `predictedSMB = 0` et la chaîne d'AIMI sans
+   modèle.) À décider avant de retirer le TFLite.
 
 1. Interface d'appel Rust (SPEC_NOTES.md §4) : les 4 changements de signature, le noyau sans état,
    et l'emplacement des `.so` (`:plugins:ml` recommandé). La liaison Kotlin (JNI, cinterop)
