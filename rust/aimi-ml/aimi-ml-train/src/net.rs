@@ -185,6 +185,43 @@ impl Net {
         (y, t)
     }
 
+    /// Forward with no dropout that keeps the trace (masks are 1), for the step penalty of
+    /// spec 7 section 7.1. It draws nothing from the stream, so the dropout draws of the
+    /// normal training are the same with or without the penalty.
+    fn forward_trace(&self, z: &[f64]) -> (f64, Trace) {
+        let [l1, l2, l3] = layers(self.n);
+        let p = &self.params;
+        let mut t = Trace {
+            pre1: [0.0; HIDDEN_1],
+            out1: [0.0; HIDDEN_1],
+            mask1: [1.0; HIDDEN_1],
+            pre2: [0.0; HIDDEN_2],
+            out2: [0.0; HIDDEN_2],
+            mask2: [1.0; HIDDEN_2],
+        };
+        for o in 0..HIDDEN_1 {
+            let mut acc = p[l1.b + o];
+            for i in 0..l1.in_dim {
+                acc += p[l1.w + o * l1.in_dim + i] * z[i];
+            }
+            t.pre1[o] = acc;
+            t.out1[o] = leaky(acc);
+        }
+        for o in 0..HIDDEN_2 {
+            let mut acc = p[l2.b + o];
+            for i in 0..HIDDEN_1 {
+                acc += p[l2.w + o * HIDDEN_1 + i] * t.out1[i];
+            }
+            t.pre2[o] = acc;
+            t.out2[o] = leaky(acc);
+        }
+        let mut y = p[l3.b];
+        for i in 0..HIDDEN_2 {
+            y += p[l3.w + i] * t.out2[i];
+        }
+        (y, t)
+    }
+
     /// Adds `dy * d(output)/d(params)` to `grad`.
     fn backward(&self, z: &[f64], t: &Trace, dy: f64, grad: &mut [f64]) {
         let [l1, l2, l3] = layers(self.n);
@@ -283,6 +320,39 @@ pub fn train_batch(
     lr: f64,
     rng: &mut SplitMix64,
 ) -> (f64, f64) {
+    let (loss, weight, _) = train_batch_penalised(net, opt, inputs, labels, weights, &[], 0.0, 0.0, lr, rng);
+    (loss, weight)
+}
+
+/// One probe of the step penalty (spec 7 section 7.1): `raised` is the normalised input of
+/// batch row `base` with more steps (raised in raw units, then normalised by the run).
+pub struct Probe<'a> {
+    pub base: usize,
+    pub raised: &'a [f64],
+}
+
+/// [train_batch] plus the step penalty of spec 7 section 7.1: for every probe,
+/// `lambda x w x max(0, f(raised) - f(base) + margin)` is added to the loss, divided by the
+/// sum of the batch weights like the hybrid loss. `f` is the forward with no dropout, so the
+/// penalty judges the model that will be written. When the hinge is active, its gradient
+/// `lambda w (df(raised) - df(base)) / sum w` goes through the same manual backward.
+///
+/// With no probe, the result and every number are exactly those of [train_batch] before the
+/// penalty existed (the penalty loop runs after the loss loop, and draws nothing).
+/// Returns `(sum of weighted losses, sum of weights, sum of weighted penalties)`.
+#[allow(clippy::too_many_arguments)]
+pub fn train_batch_penalised(
+    net: &mut Net,
+    opt: &mut AdamW,
+    inputs: &[&[f64]],
+    labels: &[f64],
+    weights: &[f64],
+    probes: &[Probe],
+    lambda: f64,
+    margin: f64,
+    lr: f64,
+    rng: &mut SplitMix64,
+) -> (f64, f64, f64) {
     let mut grad = vec![0.0; net.params.len()];
     let weight_sum: f64 = weights.iter().sum();
     let mut loss_sum = 0.0;
@@ -291,6 +361,26 @@ pub fn train_batch(
         loss_sum += weights[k] * hybrid_loss(y, labels[k]);
         let dy = weights[k] * hybrid_grad(y, labels[k]) / weight_sum;
         net.backward(inputs[k], &trace, dy, &mut grad);
+    }
+    let mut penalty_sum = 0.0;
+    let mut base_cache: Vec<Option<(f64, Trace)>> = Vec::new();
+    if !probes.is_empty() {
+        base_cache.resize_with(inputs.len(), || None);
+    }
+    for probe in probes {
+        let k = probe.base;
+        if base_cache[k].is_none() {
+            base_cache[k] = Some(net.forward_trace(inputs[k]));
+        }
+        let Some((y_base, t_base)) = &base_cache[k] else { continue };
+        let (y_raised, t_raised) = net.forward_trace(probe.raised);
+        let rise = y_raised - y_base + margin;
+        if rise > 0.0 {
+            penalty_sum += lambda * weights[k] * rise;
+            let d = lambda * weights[k] / weight_sum;
+            net.backward(probe.raised, &t_raised, d, &mut grad);
+            net.backward(inputs[k], t_base, -d, &mut grad);
+        }
     }
     // Global norm clipping at 1.0.
     let norm = sqrt(grad.iter().map(|g| g * g).sum::<f64>());
@@ -301,7 +391,7 @@ pub fn train_batch(
         }
     }
     opt.step(&mut net.params, &grad, lr);
-    (loss_sum, weight_sum)
+    (loss_sum, weight_sum, penalty_sum)
 }
 
 /// `cos(pi * t)` for `t` in [0, 1], with `+ - * /` only.
@@ -414,6 +504,54 @@ mod tests {
             let numeric = (plus.forward(&z) - minus.forward(&z)) / (2.0 * h);
             assert!((numeric - grad[k]).abs() < 1e-6, "param {k}: {numeric} vs {}", grad[k]);
         }
+    }
+
+    #[test]
+    fn penalty_gradient_matches_finite_differences() {
+        // The gradient of f(raised) - f(base) built from two no-dropout traces must be the
+        // numeric derivative of the plain forward difference.
+        let n = 5;
+        let mut rng = SplitMix64::new(9);
+        let net = Net::init(n, &mut rng, 0.2);
+        let base = [0.3, -1.2, 0.7, 2.0, -0.4];
+        let raised = [0.3, -1.2, 1.9, 2.8, -0.4];
+        let (_, tb) = net.forward_trace(&base);
+        let (_, tr) = net.forward_trace(&raised);
+        let mut grad = vec![0.0; net.params.len()];
+        net.backward(&raised, &tr, 1.0, &mut grad);
+        net.backward(&base, &tb, -1.0, &mut grad);
+        let h = 1e-6;
+        for k in 0..net.params.len() {
+            let mut plus = net.clone();
+            plus.params[k] += h;
+            let mut minus = net.clone();
+            minus.params[k] -= h;
+            let diff = |m: &Net| m.forward(&raised) - m.forward(&base);
+            let numeric = (diff(&plus) - diff(&minus)) / (2.0 * h);
+            assert!((numeric - grad[k]).abs() < 1e-6, "param {k}: {numeric} vs {}", grad[k]);
+        }
+        // forward_trace gives the plain forward value and draws nothing.
+        assert_eq!(net.forward_trace(&base).0, net.forward(&base));
+    }
+
+    #[test]
+    fn no_probe_gives_exactly_the_plain_batch() {
+        let n = 4;
+        let mut rng = SplitMix64::new(5);
+        let start = Net::init(n, &mut rng, 0.1);
+        let xs: Vec<Vec<f64>> = (0..8).map(|k| (0..n).map(|i| ((k * 7 + i * 3) % 11) as f64 / 5.0 - 1.0).collect()).collect();
+        let inputs: Vec<&[f64]> = xs.iter().map(|x| x.as_slice()).collect();
+        let labels: Vec<f64> = (0..8).map(|k| k as f64 / 10.0).collect();
+        let weights = vec![1.0; 8];
+        let (mut a, mut b) = (start.clone(), start);
+        let (mut oa, mut ob) = (AdamW::new(n), AdamW::new(n));
+        let (mut ra, mut rb) = (SplitMix64::new(77), SplitMix64::new(77));
+        let la = train_batch(&mut a, &mut oa, &inputs, &labels, &weights, 0.001, &mut ra);
+        let lb = train_batch_penalised(&mut b, &mut ob, &inputs, &labels, &weights, &[], 20.0, 0.0075, 0.001, &mut rb);
+        assert_eq!(a, b);
+        assert_eq!(la, (lb.0, lb.1));
+        assert_eq!(lb.2, 0.0);
+        assert_eq!(ra.next_u64(), rb.next_u64());
     }
 
     #[test]

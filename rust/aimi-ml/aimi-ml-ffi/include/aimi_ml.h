@@ -5,7 +5,8 @@
  *
  * Every function returns an int32_t code:
  *   0 OK, 1 INVALID_ARGUMENT, 2 BUSY, 3 INSUFFICIENT_DATA, 4 IO_ERROR,
- *   5 NUMERIC_FAILURE, 6 BUDGET_EXCEEDED, 7 NOT_IMPLEMENTED, 8 INTERNAL.
+ *   5 NUMERIC_FAILURE, 6 BUDGET_EXCEEDED, 7 NOT_IMPLEMENTED, 8 INTERNAL,
+ *   9 MODEL_REFUSED (spec 7 section 7.1, aimi_ml_train_collect only; not approved yet).
  * No function calls back into the caller. No function keeps state between calls,
  * except the last error message of the calling thread and the single training run slot.
  *
@@ -31,6 +32,20 @@ extern "C" {
 #define AIMI_ML_BUDGET_EXCEEDED 6
 #define AIMI_ML_NOT_IMPLEMENTED 7
 #define AIMI_ML_INTERNAL 8
+/* Spec 7 section 7.1: a mandatory gate refused the trained model (more steps raised the
+ * dose by more than 0.01 U). No model is copied; the journal is. */
+#define AIMI_ML_MODEL_REFUSED 9
+
+/* Outcome code of the training status record (byte 2), SPEC_NOTES.md point 22. */
+#define AIMI_ML_OUTCOME_NONE 0
+#define AIMI_ML_OUTCOME_CANDIDAT_PRODUIT 1
+#define AIMI_ML_OUTCOME_DONNEES_INSUFFISANTES 2
+#define AIMI_ML_OUTCOME_CORPUS_ILLISIBLE 3
+#define AIMI_ML_OUTCOME_NON_CONVERGENCE 4
+#define AIMI_ML_OUTCOME_NAN_ENTRAINEMENT 5
+#define AIMI_ML_OUTCOME_AVORTE_BUDGET 6
+#define AIMI_ML_OUTCOME_ERREUR_INTERNE 7
+#define AIMI_ML_OUTCOME_MONOTONIC_STEPS_VIOLATION 8
 
 /* ABI version (1). The shell stops if it is not the one it expects. */
 uint32_t aimi_ml_abi_version(void);
@@ -75,7 +90,8 @@ int32_t aimi_ml_simulate_int8(const uint8_t *teacher_ptr, size_t teacher_len,
  *   code (0 none yet), reserved, epochs done u32, best epoch u32, max epochs u32.
  * train_collect: lengths are in/out. Both capacities 0 = size query (OK, run kept).
  *   Capacities big enough = copy, run freed, return code of the outcome (OK only for
- *   CANDIDAT_PRODUIT); the journal is copied for every outcome. Too small = INVALID_ARGUMENT,
+ *   CANDIDAT_PRODUIT; MODEL_REFUSED for MONOTONIC_STEPS_VIOLATION, with no model); the
+ *   journal is copied for every outcome. Too small = INVALID_ARGUMENT,
  *   run kept. Still running = BUSY.
  * train_cancel: the run stops at its next epoch and ends with AVORTE_BUDGET (BUDGET_EXCEEDED
  *   at collect). */

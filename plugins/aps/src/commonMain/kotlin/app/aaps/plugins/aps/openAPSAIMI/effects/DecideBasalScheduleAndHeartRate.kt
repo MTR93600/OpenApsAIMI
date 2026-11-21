@@ -251,9 +251,13 @@ internal data class AimiRecentSteps(
     val steps180: Int?,
 ) {
 
-    /** True when at least one window is known. */
-    val anyKnown: Boolean
-        get() = steps5 != null || steps10 != null || steps15 != null || steps30 != null || steps60 != null || steps180 != null
+    /**
+     * True when all six windows are known: a value of 0 or more. A measured 0 (night) is known.
+     * This is the one rule of the AIMI ML plugin (spec 7 section 4.1): steps are "available" only
+     * when this is true. A partial answer counts as missing.
+     */
+    val allKnown: Boolean
+        get() = listOf(steps5, steps10, steps15, steps30, steps60, steps180).all { it != null && it >= 0 }
 
     /**
      * Rule: a declared meal never gets less insulin than before ("sur un repas déclaré on ne dégrade
@@ -345,14 +349,20 @@ private fun phoneSteps(calls: AimiHeartRateIsfCalls): AimiRecentSteps =
  * The steps for the AIMI ML plugin (spec 7, decision D7-4). Never used for a dose.
  *
  * - Phone mode ([watchMode] false): [loaded] already comes from the phone.
- * - Watch mode: [loaded] when the watch rows gave at least one window; when they gave nothing at
- *   all, the phone counter from [phone] instead. Sources are never mixed window by window.
+ * - Watch mode: when the watch answer is not complete ([AimiRecentSteps.allKnown] false) and the
+ *   phone answer from [phone] is complete, the phone answer is used entirely. Otherwise [loaded]
+ *   (the watch) is kept, even when it is partial. Sources are never mixed window by window.
  *
  * Unknown stays null: the "unknown reads as 0 during a declared meal" rule of the dose path is not
  * applied here.
  */
 internal fun mlSteps(watchMode: Boolean, loaded: AimiRecentSteps, phone: () -> AimiRecentSteps): AimiRecentSteps =
-    if (watchMode && !loaded.anyKnown) phone() else loaded
+    if (!watchMode || loaded.allKnown) {
+        loaded
+    } else {
+        val fromPhone = phone()
+        if (fromPhone.allKnown) fromPhone else loaded
+    }
 
 /**
  * `runPostBasalBootstrapIobTickStepsAndHeartRate`.

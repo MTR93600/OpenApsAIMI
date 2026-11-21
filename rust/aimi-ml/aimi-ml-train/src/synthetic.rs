@@ -13,6 +13,10 @@ use aimi_ml_core::writer::encode_host_id;
 use crate::config::{Constants, RunConfig, PARENT_MODEL_ID_LEN};
 use crate::corpus::{presence, Corpus, Provenance, Row};
 
+/// Position of `steps5m` and of `stepsAvailable` in `aimi-uam-v1` (spec 7 section 4).
+const FIRST_STEP_WINDOW: usize = 20;
+const STEPS_AVAILABLE: usize = 26;
+
 /// 5 minutes.
 pub const TICK_MS: i64 = 300_000;
 /// End of the window of the synthetic corpora (a fixed date, 2027-01-15).
@@ -107,7 +111,7 @@ fn corpus_with_labels(
     let mut out = Vec::with_capacity(rows);
     for k in 0..rows {
         let ts_ms = T_END_MS - (rows - 1 - k) as i64 * TICK_MS;
-        let features: Vec<f32> = registry
+        let mut features: Vec<f32> = registry
             .iter()
             .map(|f| match f.id {
                 14 => ((ts_ms / 3_600_000) % 24) as f32,
@@ -119,6 +123,16 @@ fn corpus_with_labels(
                 }
             })
             .collect();
+        // Like the shell (spec 7 section 4): no step source means the step windows take their
+        // neutral value (0), never random counts. The values are drawn first anyway, so the
+        // random stream of every other feature stays the same.
+        if let Some(&available) = features.get(STEPS_AVAILABLE) {
+            if available < 0.5 {
+                for v in features.iter_mut().take(STEPS_AVAILABLE).skip(FIRST_STEP_WINDOW) {
+                    *v = 0.0;
+                }
+            }
+        }
         let label = label_of(&features, &mut rng);
         let baseline = label + 0.2 * (rng.next_f64() - 0.5);
         out.push(Row {

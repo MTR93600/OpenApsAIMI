@@ -17,6 +17,7 @@ use crate::bytes::f32_index;
 use crate::error::{FormatError, KernelError};
 use crate::format::{self, HeadMode, ACTIVATION_LINEAR, ACTIVATION_PRELU, ACTIVATION_RELU};
 use crate::reader::TeacherModel;
+use crate::schema::{KnownSchema, AIMI_UAM_SCHEMA_V1, AIMI_UAM_STEPS_BLOCK};
 
 /// Data that should be there after validation. If it is not, the artifact is treated as
 /// broken, never read "as well as possible".
@@ -64,7 +65,19 @@ impl TeacherModel<'_> {
         let mut current: &mut [f32; format::MAX_LAYER_WIDTH] = &mut buf_a;
         let mut next: &mut [f32; format::MAX_LAYER_WIDTH] = &mut buf_b;
 
+        // Spec 7 section 4.1, defence in depth: a VALUE model of `aimi-uam-v1` trained with
+        // the STEPS block masked never saw a step value. Features 21 to 27 are set to their
+        // neutral value here, whatever the caller gives (the shell should already do it). A
+        // non-finite value is still refused above: it means the caller is broken.
+        let neutral_steps =
+            self.head_mode() == HeadMode::Value && self.schema() == KnownSchema::AimiUamV1 && self.steps_block_masked();
+
         for (i, (&x, z)) in features.iter().zip(current.iter_mut()).enumerate() {
+            let x = if neutral_steps && AIMI_UAM_STEPS_BLOCK.contains(&i) {
+                AIMI_UAM_SCHEMA_V1.get(i).map_or(x, |f| f.neutral)
+            } else {
+                x
+            };
             let mean = at(self.bytes, self.norm_offset, i.wrapping_mul(2))?;
             let std = at(self.bytes, self.norm_offset, i.wrapping_mul(2).wrapping_add(1))?;
             *z = (x - mean) / std;

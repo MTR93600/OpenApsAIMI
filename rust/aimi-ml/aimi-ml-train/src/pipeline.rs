@@ -30,6 +30,7 @@ use crate::journal::{Json, Journal};
 use crate::net::{self, hp, hybrid_loss, AdamW, Net};
 use crate::seeds::{self, Seeds};
 use crate::sha256::{hex, sha256};
+use crate::steps::{self, BlockDecision, GateReport};
 
 const MS_PER_HOUR: i64 = 3_600_000;
 const MS_PER_DAY: i64 = 24 * MS_PER_HOUR;
@@ -58,6 +59,9 @@ pub enum Outcome {
     /// `BUDGET_DEPASSE`, written `AVORTE_BUDGET` in the journal: budget reached or cancelled.
     BudgetAborted,
     InternalError,
+    /// Spec 7 section 7.1: with more steps, the dose of the trained model rose by more than
+    /// 0.01 U on at least one validation or held-out row. No model is given back.
+    MonotonicStepsViolation,
 }
 
 impl Outcome {
@@ -71,6 +75,7 @@ impl Outcome {
             Outcome::NanTraining => "NAN_ENTRAINEMENT",
             Outcome::BudgetAborted => "AVORTE_BUDGET",
             Outcome::InternalError => "ERREUR_INTERNE",
+            Outcome::MonotonicStepsViolation => "MONOTONIC_STEPS_VIOLATION",
         }
     }
 
@@ -84,6 +89,7 @@ impl Outcome {
             Outcome::NanTraining => 5,
             Outcome::BudgetAborted => 6,
             Outcome::InternalError => 7,
+            Outcome::MonotonicStepsViolation => 8,
         }
     }
 }
@@ -197,6 +203,11 @@ const JOURNAL_FIELDS: &[&str] = &[
     "label_shadow_excluded",
     "label_zero_share",
     "layers",
+    "monotonic_steps_gate",
+    "monotonic_steps_probes",
+    "monotonic_steps_rows_checked",
+    "monotonic_steps_violations",
+    "monotonic_steps_worst_rise_U",
     "norm_features_degenerate",
     "param_count",
     "parent_corpus_hash",
@@ -224,6 +235,11 @@ const JOURNAL_FIELDS: &[&str] = &[
     "seed_balance",
     "seed_split",
     "seed_trainer",
+    "steps_block_masked",
+    "steps_block_presence",
+    "steps_missing_permille",
+    "steps_penalty_last_epoch",
+    "steps_rows_inconsistent_neutralised",
     "stopped_early",
     "train_loss_best",
     "val_host_baseline_rows",
@@ -233,6 +249,7 @@ const JOURNAL_FIELDS: &[&str] = &[
     "val_rmse_U",
     "val_rmse_ratio_vs_mean",
     "val_spread_heldout",
+    "val_steps_penalty_best",
     "validation_native_lines",
     "validation_reconstructed_dropped",
     "validation_reconstructed_lines",
@@ -308,6 +325,8 @@ fn write_fixed_fields(j: &mut Journal, config: &RunConfig, corpus_hash: &[u8; 32
     hyper.insert("leaky_relu_alpha".to_string(), Json::from(net::LEAKY_ALPHA));
     hyper.insert("init".to_string(), Json::from("he_uniform"));
     hyper.insert("initial_bias".to_string(), Json::from(net::INITIAL_BIAS));
+    hyper.insert("steps_penalty_lambda".to_string(), Json::from(steps::PENALTY_LAMBDA));
+    hyper.insert("steps_penalty_margin_U".to_string(), Json::from(steps::PENALTY_MARGIN_U));
     j.set("hyperparameters", Json::Obj(hyper));
     j.set("window_days", u32::from(c.window_days));
     j.set("washout_hours", u32::from(c.washout_hours));
@@ -318,6 +337,10 @@ fn write_fixed_fields(j: &mut Journal, config: &RunConfig, corpus_hash: &[u8; 32
     j.set("min_labelled_rows", c.min_labelled_rows);
     j.set("min_train_rows", c.min_train_rows);
     j.set("min_validation_rows", c.min_validation_rows);
+    // Spec 7 sections 4.1 and 7.1 (VALUE head, aimi-uam-v1 only).
+    j.set("steps_presence_min_percent", (steps::PRESENCE_MIN_NUM * 100 / steps::PRESENCE_MIN_DEN) as u64);
+    j.set("monotonic_steps_max_rise_U", steps::GATE_MAX_RISE_U);
+    j.set("monotonic_steps_cadences_per_min", steps::GATE_CADENCES_PER_MIN.to_vec());
     let version = env!("CARGO_PKG_VERSION");
     let mut crates = std::collections::BTreeMap::new();
     // The three crates share the workspace version.
@@ -516,6 +539,48 @@ fn pipeline(
     j.set("rows_reconstructed_capped_excluded", capped);
     j.set("rows_provenance_kept", labelled.len());
 
+    // ---------------------------------------------------------------- spec 7 section 4.1
+    // The adaptive STEPS block, on the rows left after the filters. Sleeping (0 steps with
+    // stepsAvailable = 1) is a present row; only stepsAvailable = 0 is missing.
+    let step_rules = steps::rules_apply(mode == HeadMode::Value, schema);
+    // A row with no step source (stepsAvailable < 0.5) but a STEPS block not at its neutral
+    // value is inconsistent: the shell should never write it. Its block is set to neutral
+    // (a missing row, like the shell means it) and the row is counted. Done before the
+    // presence count, which it does not change (presence reads stepsAvailable only).
+    let inconsistent: Vec<(usize, Vec<f32>)> = if step_rules {
+        labelled
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| steps::is_inconsistent_missing(l.features))
+            .map(|(k, l)| (k, steps::neutralise(l.features)))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    j.set("steps_rows_inconsistent_neutralised", step_rules.then_some(inconsistent.len()));
+    let mut labelled: Vec<Lab> = labelled;
+    for (k, f) in &inconsistent {
+        labelled[*k].features = f.as_slice();
+    }
+    let steps_block = if step_rules {
+        let present = labelled.iter().filter(|l| steps::is_present(l.features)).count();
+        steps::decide(present, labelled.len())
+    } else {
+        BlockDecision::NOT_APPLICABLE
+    };
+    j.set("steps_block_presence", steps_block.presence);
+    j.set("steps_block_masked", steps_block.presence.map(|_| steps_block.masked));
+    j.set("steps_missing_permille", steps_block.presence.map(|_| u64::from(steps_block.missing_permille)));
+    // A masked block: features 21 to 27 at their neutral value on every row (train,
+    // validation and held-out alike), so the model never sees a step value.
+    let masked_rows: Vec<Vec<f32>> =
+        if steps_block.masked { labelled.iter().map(|l| steps::neutralise(l.features)).collect() } else { Vec::new() };
+    let labelled: Vec<Lab> = if steps_block.masked {
+        labelled.iter().zip(masked_rows.iter()).map(|(l, f)| Lab { features: f.as_slice(), ..*l }).collect()
+    } else {
+        labelled
+    };
+
     // ---------------------------------------------------------------- step 6: volume guard
     control.at_step(6);
     if labelled.len() < c.min_labelled_rows as usize {
@@ -630,9 +695,10 @@ fn pipeline(
     j.set("input_mean", norm.iter().map(|p| p.0).collect::<Vec<f64>>());
     j.set("input_std", norm.iter().map(|p| p.1).collect::<Vec<f64>>());
     j.set("norm_features_degenerate", degenerate);
-    let normalise = |l: &Lab| -> Vec<f64> {
-        l.features.iter().zip(norm.iter()).map(|(&x, &(m, s))| (f64::from(x) - m) / s).collect()
+    let normalise_raw = |x: &[f32]| -> Vec<f64> {
+        x.iter().zip(norm.iter()).map(|(&x, &(m, s))| (f64::from(x) - m) / s).collect()
     };
+    let normalise = |l: &Lab| -> Vec<f64> { normalise_raw(l.features) };
     let train_z: Vec<Vec<f64>> = train.iter().map(normalise).collect();
     let val_z: Vec<Vec<f64>> = val.iter().map(normalise).collect();
     let train_y: Vec<f64> = train.iter().map(|l| l.y).collect();
@@ -648,11 +714,32 @@ fn pipeline(
     let mut rng = SplitMix64::new(seeds.trainer);
     let mut model = Net::init(n, &mut rng, train_mean);
     let mut opt = AdamW::new(n);
-    let mut best: Option<(u32, f64, f64, Net)> = None;
+    let mut best: Option<(u32, f64, f64, Net, f64)> = None;
     let mut since_best = 0u32;
     let mut epochs_run = 0u32;
     let mut stopped_early = false;
     let mut order: Vec<usize> = (0..train.len()).collect();
+    // Spec 7 section 7.1: the step penalty, only when the STEPS block is kept.
+    let penalise = steps_block.monotonic_rules_apply();
+    let mut penalty_epoch = 0.0f64;
+    // The same probes as the gate, on the validation rows (raw units, then normalised). The
+    // epoch kept is the one with the lowest `val loss + lambda x val step penalty`, so early
+    // stopping does not keep an epoch that the gate would refuse when a close one is fine.
+    let val_probes: Vec<(usize, Vec<f64>)> = if penalise {
+        let mut out = Vec::new();
+        for (k, l) in val.iter().enumerate() {
+            if !steps::is_present(l.features) {
+                continue;
+            }
+            for x in steps::gate_probes(l.features) {
+                out.push((k, normalise_raw(&x)));
+            }
+        }
+        out
+    } else {
+        Vec::new()
+    };
+    let mut best_val_penalty = 0.0f64;
     for epoch in 0..hp::MAX_EPOCHS {
         if control.cancelled() {
             j.set("epochs_run", epochs_run);
@@ -661,25 +748,62 @@ fn pipeline(
         net::shuffle(&mut order, &mut rng);
         let lr = net::learning_rate(epoch);
         let (mut loss_sum, mut weight_sum) = (0.0, 0.0);
+        penalty_epoch = 0.0;
         for batch in order.chunks(hp::BATCH_SIZE) {
             let inputs: Vec<&[f64]> = batch.iter().map(|&k| train_z[k].as_slice()).collect();
             let labels: Vec<f64> = batch.iter().map(|&k| train_y[k]).collect();
             let weights: Vec<f64> = batch.iter().map(|&k| train_w[k]).collect();
-            let (l, w) = net::train_batch(&mut model, &mut opt, &inputs, &labels, &weights, lr, &mut rng);
+            // Steps raised in raw units, then normalised with the run's normaliser.
+            let mut raised: Vec<(usize, Vec<f64>)> = Vec::new();
+            if penalise {
+                for (pos, &k) in batch.iter().enumerate() {
+                    if steps::is_present(train[k].features) {
+                        for x in steps::gate_probes(train[k].features) {
+                            raised.push((pos, normalise_raw(&x)));
+                        }
+                    }
+                }
+            }
+            let probes: Vec<net::Probe> = raised.iter().map(|(pos, z)| net::Probe { base: *pos, raised: z }).collect();
+            let (l, w, pen) = net::train_batch_penalised(
+                &mut model,
+                &mut opt,
+                &inputs,
+                &labels,
+                &weights,
+                &probes,
+                steps::PENALTY_LAMBDA,
+                steps::PENALTY_MARGIN_U,
+                lr,
+                &mut rng,
+            );
             loss_sum += l;
             weight_sum += w;
+            penalty_epoch += pen;
         }
         let train_loss = loss_sum / weight_sum;
-        let val_loss = val_z.iter().zip(val.iter()).map(|(z, l)| hybrid_loss(model.forward(z), l.y)).sum::<f64>()
+        let val_out: Vec<f64> = val_z.iter().map(|z| model.forward(z)).collect();
+        let val_loss = val_out.iter().zip(val.iter()).map(|(&y, l)| hybrid_loss(y, l.y)).sum::<f64>() / val.len() as f64;
+        let val_penalty = val_probes
+            .iter()
+            .map(|(k, z)| (model.forward(z) - val_out[*k] + steps::PENALTY_MARGIN_U).max(0.0))
+            .sum::<f64>()
             / val.len() as f64;
+        // With no probe (RESIDUAL, masked block) the score is the validation loss, as before.
+        let score = if penalise { val_loss + steps::PENALTY_LAMBDA * val_penalty } else { val_loss };
         epochs_run = epoch + 1;
         control.epochs_done.store(epochs_run, Ordering::Relaxed);
         if !train_loss.is_finite() || !val_loss.is_finite() || !model.all_finite() {
             j.set("epochs_run", epochs_run);
             return Err(stop(Outcome::NanTraining, "non-finite loss or weight"));
         }
-        if best.as_ref().is_none_or(|b| val_loss < b.1) {
-            best = Some((epochs_run, val_loss, train_loss, model.clone()));
+        if !score.is_finite() {
+            j.set("epochs_run", epochs_run);
+            return Err(stop(Outcome::NanTraining, "non-finite validation score"));
+        }
+        if best.as_ref().is_none_or(|b| score < b.4) {
+            best = Some((epochs_run, val_loss, train_loss, model.clone(), score));
+            best_val_penalty = val_penalty;
             control.epochs_best.store(epochs_run, Ordering::Relaxed);
             since_best = 0;
         } else {
@@ -692,7 +816,11 @@ fn pipeline(
     }
     j.set("epochs_run", epochs_run);
     j.set("stopped_early", stopped_early);
-    let Some((epochs_best, val_loss_best, train_loss_best, model)) = best else {
+    if penalise {
+        j.set("steps_penalty_last_epoch", penalty_epoch / train.len() as f64);
+        j.set("val_steps_penalty_best", best_val_penalty);
+    }
+    let Some((epochs_best, val_loss_best, train_loss_best, model, _)) = best else {
         return Err(stop(Outcome::NonConvergence, "no epoch was measured"));
     };
     j.set("epochs_best", epochs_best);
@@ -722,7 +850,7 @@ fn pipeline(
         }
     }
 
-    let artifact = build_artifact(&model, &norm32, schema, mode, config, corpus_hash, id, seeds, corpus.host_id);
+    let artifact = build_artifact(&model, &norm32, schema, mode, config, corpus_hash, id, seeds, corpus.host_id, &steps_block);
     // The writer does not validate: read the bytes back before they leave (SPEC_NOTES.md, 14).
     let teacher = match validate_teacher(&artifact, corpus.host().as_bytes(), mode) {
         Ok(t) => t,
@@ -740,6 +868,36 @@ fn pipeline(
     }
     j.set("inference_f32_max_abs_diff_U", max_diff);
     j.set("f32_check_failed", max_diff > F32_CHECK_MAX_U);
+
+    // ---------------------------------------------------------------- spec 7 section 7.1
+    // Mandatory gate: more steps never give more dose. It runs on the written artifact (the
+    // f32 forward that the phone runs), on validation and held-out rows. The steps are raised
+    // in raw units; the artifact normalises them with the constants of this run.
+    if steps_block.presence.is_none() {
+        j.set("monotonic_steps_gate", "NOT_APPLICABLE");
+    } else if steps_block.masked {
+        j.set("monotonic_steps_gate", "SKIPPED_BLOCK_MASKED");
+    } else {
+        let rows = val.iter().chain(heldout.iter()).map(|l| l.features);
+        // A non-finite output counts as a violation inside `gate_artifact` (the run then ends
+        // with MONOTONIC_STEPS_VIOLATION). Only another kernel error (a bug) is internal.
+        let report: GateReport = steps::gate_artifact(&teacher, mode, rows)
+            .map_err(|_| stop(Outcome::InternalError, "the f32 forward failed in the monotonic steps gate"))?;
+        j.set("monotonic_steps_rows_checked", report.rows_checked);
+        j.set("monotonic_steps_probes", report.probes);
+        j.set("monotonic_steps_violations", report.violations);
+        j.set("monotonic_steps_worst_rise_U", report.worst_rise_u);
+        if !report.passed() {
+            j.set("monotonic_steps_gate", "FAILED");
+            let detail = if report.rows_checked == 0 {
+                "no validation or held-out row with steps to check"
+            } else {
+                "more steps raised the dose by more than 0.01 U"
+            };
+            return Err(stop(Outcome::MonotonicStepsViolation, detail));
+        }
+        j.set("monotonic_steps_gate", "PASSED");
+    }
     Ok(artifact)
 }
 
@@ -765,6 +923,7 @@ fn build_artifact(
     id: &[u8; 16],
     seeds: &Seeds,
     host_id: [u8; format::HOST_ID_LEN],
+    block: &BlockDecision,
 ) -> Vec<u8> {
     let n = schema.features().len();
     let p = &model.params;
@@ -803,6 +962,10 @@ fn build_artifact(
             created_at_ms: config.created_at_ms,
             host_id,
             head_mode: mode.code(),
+            // Spec 7 section 4.1. Both 0 when the rule does not apply (RESIDUAL head or a
+            // schema without steps): the same bytes as before.
+            block_mask: block.mask_byte(),
+            steps_missing_permille: block.missing_permille,
             teacher_model_version_override: None,
         },
         extra_sections: Vec::new(),

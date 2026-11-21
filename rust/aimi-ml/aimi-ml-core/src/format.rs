@@ -87,10 +87,48 @@ pub mod meta {
     /// The first reserved byte after the last field of B.6 (see SPEC_NOTES.md, point 3).
     pub const HOST_ID: usize = 108;
     /// Spec 7 section 3: head mode, one byte in the reserved tail, after `host_id`
-    /// (see SPEC_NOTES.md, point 16). Bytes 125 to 127 stay reserved.
+    /// (see SPEC_NOTES.md, point 16).
     pub const HEAD_MODE: usize = 124;
+    /// Spec 7 section 4.1: one byte, what the training did with each feature block (masked,
+    /// or kept behind the monotonic gate). Bits in [super::block_mask].
+    /// See SPEC_NOTES.md, point 24.
+    pub const BLOCK_MASK: usize = 125;
+    /// Spec 7 section 4.1: u16, the share of training rows with `stepsAvailable = 0`, in
+    /// 1/1000 (0 to 1000, rounded down), when the STEPS block is kept. Bytes 126 and 127: this
+    /// field uses the last bytes of the payload. See SPEC_NOTES.md, point 24.
+    pub const STEPS_MISSING_PERMILLE: usize = 126;
 }
 pub const HOST_ID_LEN: usize = 16;
+
+/// Bits of the block mask byte of TRAINING_META ([meta::BLOCK_MASK], spec 7 section 4.1).
+///
+/// For a VALUE head on `aimi-uam-v1`, **exactly one** of [STEPS_BLOCK_MASKED] and
+/// [STEPS_BLOCK_KEPT_GATED] must be set, or the reader refuses the file
+/// (`E_META_INCONSISTENT`). The training writes one of them on every such file, so a VALUE
+/// file with 0 in this byte was never made by this trainer: it is refused, never read with a
+/// guessed default. No such file can be on a phone (the VALUE head has no binding yet when
+/// this field is added).
+///
+/// For a RESIDUAL head, and for `aimi-smb-core-v1`, the byte and the missing rate must both
+/// be 0 (the same bytes as before spec 7 section 4.1).
+///
+/// The shell rule for a kept block (spec 7 section 4.1): if the missing rate is below 5 %
+/// (50 ‰), a tick with `stepsAvailable = 0` goes back to the TFLite model.
+pub mod block_mask {
+    /// The STEPS block (features 21 to 27 of `aimi-uam-v1`) was masked: set to its neutral
+    /// value on every training row. The missing rate is then 0. The kernel also forces these
+    /// features to neutral at every call.
+    pub const STEPS_BLOCK_MASKED: u8 = 1 << 0;
+    /// The STEPS block was kept. The file is only given back by the training if the
+    /// "more steps, never more dose" gate of spec 7 section 7.1 passed on it.
+    pub const STEPS_BLOCK_KEPT_GATED: u8 = 1 << 1;
+    /// Every bit this reader knows. Any other bit is refused (`E_META_INCONSISTENT`): the
+    /// reader cannot tell the shell what to do with a block it does not know.
+    pub const KNOWN: u8 = STEPS_BLOCK_MASKED | STEPS_BLOCK_KEPT_GATED;
+}
+
+/// Largest value of [meta::STEPS_MISSING_PERMILLE].
+pub const MAX_MISSING_PERMILLE: u16 = 1000;
 
 /// What the model output means (spec 7 section 2). Written in TRAINING_META at
 /// [meta::HEAD_MODE]. Files written before spec 7 have 0 there, which is [HeadMode::Residual]:

@@ -54,6 +54,10 @@ class MlSmbAdjusterImpl(
      * VALUE mode (spec 7 section 2.1). Records the tick exactly like [adjust] and answers null:
      * there is no VALUE model yet, so the host keeps its own value. [MlCapture.record] keeps one
      * sample per tick and host, so a host that calls both functions on one tick gives one sample.
+     *
+     * When a model is loaded (lot L2b), its input comes from
+     * [app.aaps.plugins.aimilearning.inference.AimiUamFeatureVector.prepare], which also applies the
+     * steps call rule of spec 7 section 4.1.
      */
     override fun predictValue(request: MlSmbRequest): MlSmbValue? {
         capture.record(request)

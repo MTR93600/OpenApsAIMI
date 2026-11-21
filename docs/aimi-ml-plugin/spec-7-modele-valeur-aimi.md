@@ -125,8 +125,21 @@ après filtres) :
    valeur neutre sur toutes les lignes (`stepsAvailable` = 0). Le réseau garde ses 28 entrées : le
    format SPEC 3 ne change pas.
 3. Sinon le bloc est gardé, et on note le **taux de lignes manquantes** = 1 − présence.
-4. `TRAINING_META` porte le masque des blocs (octet) et le taux de lignes manquantes (en ‰,
-   u16), dans les octets réservés en queue de payload.
+4. `TRAINING_META` porte, dans les octets réservés en queue de payload :
+   - octet 125, masque des blocs : bit 0 = bloc `STEPS` masqué, bit 1 = bloc gardé et porte §7.1
+     passée. Un modèle `VALUE` sur `aimi-uam-v1` a **exactement un** de ces deux bits, sinon le
+     lecteur le refuse (un octet à 0 n'est donc jamais lu comme « gardé et contrôlé ») ;
+   - octets 126–127, taux de lignes manquantes en ‰ (u16 LE), **arrondi vers le bas**, pour que
+     « < 50 ‰ » veuille dire exactement « < 5 % ». Bloc masqué : 0.
+5. Une ligne avec `stepsAvailable = 0` dont une fenêtre n'est pas neutre est incohérente : ses
+   features 21 à 27 sont remises au neutre et comptées dans le journal.
+6. **Une seule règle de disponibilité**, partout (hôte, capture, entraînement, appel) : les pas
+   sont disponibles seulement si **les 6 fenêtres** sont connues (≥ 0). Six zéros mesurés la nuit
+   = disponible. En mode montre, si la montre donne une réponse incomplète et le téléphone une
+   réponse complète, on prend **toute** la réponse du téléphone. On ne mélange jamais les sources
+   fenêtre par fenêtre.
+7. Défense en profondeur : pour un modèle masqué, le noyau Rust met lui-même les features 21 à 27
+   au neutre, quoi que lui passe l'appelant.
 
 **Règle à l'appel** (côté Kotlin, fonction pure dans `aimi-learning`) :
 

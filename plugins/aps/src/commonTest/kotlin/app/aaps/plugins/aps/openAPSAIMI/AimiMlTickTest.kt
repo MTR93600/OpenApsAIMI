@@ -399,12 +399,41 @@ class AimiMlTickTest {
     }
 
     @Test
-    fun aMeasuredZeroIsAvailableAndAPartlyKnownWindowStaysNull() {
-        val request = requestFor(liveState(steps = AimiRecentSteps(0, 0, null, 0, 0, 0)))
+    fun sixMeasuredZerosAtNightAreAvailableAndStayZero() {
+        val request = requestFor(liveState(steps = AimiRecentSteps(0, 0, 0, 0, 0, 0)))
 
         assertTrue(request.stepsAvailable)
         assertEquals(0, request.steps5m)
-        assertNull(request.steps15m)
+        assertEquals(0, request.steps10m)
+        assertEquals(0, request.steps15m)
+        assertEquals(0, request.steps30m)
+        assertEquals(0, request.steps60m)
+        assertEquals(0, request.steps180m)
+    }
+
+    @Test
+    fun aPartialAnswerIsNotAvailableAndEveryWindowIsNull() {
+        for (steps in listOf(AimiRecentSteps(0, 0, null, 0, 0, 0), AimiRecentSteps(-1, 20, 30, 40, 50, 60))) {
+            val request = requestFor(liveState(steps = steps))
+
+            assertFalse(request.stepsAvailable)
+            assertNull(request.steps5m)
+            assertNull(request.steps10m)
+            assertNull(request.steps15m)
+            assertNull(request.steps30m)
+            assertNull(request.steps60m)
+            assertNull(request.steps180m)
+        }
+    }
+
+    @Test
+    fun allKnownNeedsSixWindowsOfZeroOrMore() {
+        assertTrue(AimiRecentSteps(0, 0, 0, 0, 0, 0).allKnown)
+        assertTrue(AimiRecentSteps(1, 2, 3, 4, 5, 6).allKnown)
+        assertFalse(AimiRecentSteps(1, 2, 3, 4, 5, null).allKnown)
+        assertFalse(AimiRecentSteps(null, 2, 3, 4, 5, 6).allKnown)
+        assertFalse(AimiRecentSteps(1, 2, -3, 4, 5, 6).allKnown)
+        assertFalse(AimiRecentSteps(null, null, null, null, null, null).allKnown)
     }
 
     @Test
@@ -423,17 +452,26 @@ class AimiMlTickTest {
     }
 
     @Test
-    fun theMlStepsUseThePhoneOnlyWhenTheWatchGaveNothing() {
-        val watch = AimiRecentSteps(steps5 = 50, steps10 = null, steps15 = null, steps30 = null, steps60 = null, steps180 = null)
+    fun theMlStepsUseThePhoneOnlyWhenTheWatchIsNotCompleteAndThePhoneIs() {
+        val watchFull = AimiRecentSteps(10, 20, 30, 40, 50, 60)
+        val watchPartial = AimiRecentSteps(steps5 = 50, steps10 = null, steps15 = null, steps30 = null, steps60 = null, steps180 = null)
         val none = AimiRecentSteps(null, null, null, null, null, null)
         val phone = AimiRecentSteps(1, 2, 3, 4, 5, 6)
+        val phoneNight = AimiRecentSteps(0, 0, 0, 0, 0, 0)
+        val phonePartial = AimiRecentSteps(1, 2, 3, null, 5, 6)
 
-        // Phone mode: the loaded steps already are the phone.
+        // Phone mode: the loaded steps already are the phone, never read twice.
         assertEquals(none, mlSteps(watchMode = false, loaded = none) { fail("phone read twice") })
-        // Watch mode with at least one window: the watch, never mixed with the phone.
-        assertEquals(watch, mlSteps(watchMode = true, loaded = watch) { fail("phone read with watch data") })
-        // Watch mode with nothing from the watch: the phone counter.
+        assertEquals(phonePartial, mlSteps(watchMode = false, loaded = phonePartial) { fail("phone read twice") })
+        // Watch mode with a complete watch answer: the watch, the phone is not read.
+        assertEquals(watchFull, mlSteps(watchMode = true, loaded = watchFull) { fail("phone read with complete watch data") })
+        // Watch not complete and phone complete: the phone answer, entirely.
         assertEquals(phone, mlSteps(watchMode = true, loaded = none) { phone })
+        assertEquals(phone, mlSteps(watchMode = true, loaded = watchPartial) { phone })
+        assertEquals(phoneNight, mlSteps(watchMode = true, loaded = watchPartial) { phoneNight })
+        // Watch not complete and phone not complete: the watch answer is kept, never mixed window by window.
+        assertEquals(watchPartial, mlSteps(watchMode = true, loaded = watchPartial) { phonePartial })
+        assertEquals(none, mlSteps(watchMode = true, loaded = none) { none })
     }
 
     // --- meal signal (spec 7 section 5) --------------------------------------------------------------

@@ -372,15 +372,56 @@ class MlCaptureTest {
     fun measured_steps_are_kept_and_a_real_zero_stays_zero() = runTest {
         val s = storedFirst(
             request(t0, 100.0).copy(
-                steps5m = 0, steps10m = 12, steps15m = 30, steps30m = 80, steps60m = 400, steps180m = -1, stepsAvailable = true,
+                steps5m = 0, steps10m = 12, steps15m = 30, steps30m = 80, steps60m = 400, steps180m = 900, stepsAvailable = true,
             )
         )
 
         assertEquals(1, s.stepsAvailable)
         assertEquals(0, s.steps5m)
         assertEquals(12, s.steps10m)
+        assertEquals(30, s.steps15m)
+        assertEquals(80, s.steps30m)
         assertEquals(400, s.steps60m)
-        assertNull(s.steps180m) // a negative count is unknown
+        assertEquals(900, s.steps180m)
+    }
+
+    @Test
+    fun six_measured_zeros_at_night_are_available() = runTest {
+        val s = storedFirst(
+            request(t0, 100.0).copy(
+                steps5m = 0, steps10m = 0, steps15m = 0, steps30m = 0, steps60m = 0, steps180m = 0, stepsAvailable = true,
+            )
+        )
+
+        assertEquals(1, s.stepsAvailable)
+        assertEquals(0, s.steps5m)
+        assertEquals(0, s.steps180m)
+    }
+
+    @Test
+    fun a_partial_answer_is_not_available_and_no_window_is_kept() = runTest {
+        val partial = storedFirst(
+            request(t0, 100.0).copy(
+                steps5m = 0, steps10m = 12, steps15m = 30, steps30m = 80, steps60m = 400, steps180m = null, stepsAvailable = true,
+            )
+        )
+        assertEquals(0, partial.stepsAvailable)
+        assertNull(partial.steps5m)
+        assertNull(partial.steps10m)
+        assertNull(partial.steps15m)
+        assertNull(partial.steps30m)
+        assertNull(partial.steps60m)
+        assertNull(partial.steps180m)
+
+        // A negative count is unknown, so the answer is partial too.
+        val negative = storedFirst(
+            request(t0, 100.0).copy(
+                steps5m = 0, steps10m = 12, steps15m = 30, steps30m = 80, steps60m = 400, steps180m = -1, stepsAvailable = true,
+            )
+        )
+        assertEquals(0, negative.stepsAvailable)
+        assertNull(negative.steps5m)
+        assertNull(negative.steps180m)
     }
 
     @Test

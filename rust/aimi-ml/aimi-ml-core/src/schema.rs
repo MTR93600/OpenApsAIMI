@@ -115,6 +115,10 @@ pub const AIMI_UAM_SCHEMA_V1: [RegistryFeature; AIMI_UAM_V1_FEATURE_COUNT] = [
     core(28, "mealSignalAgeMin", unit::MINUTES, 0.0, 120.0, 120.0, false),
 ];
 
+/// Spec 7 section 4.1: the STEPS block of `aimi-uam-v1`, features 21 to 27, as positions
+/// (0-based) in [AIMI_UAM_SCHEMA_V1]: `steps5m` to `steps180m`, then `stepsAvailable`.
+pub const AIMI_UAM_STEPS_BLOCK: core::ops::RangeInclusive<usize> = 20..=26;
+
 /// `aimi-smb-core-v1`, F01 to F20: the first 20 entries of [AIMI_UAM_SCHEMA_V1].
 pub const SMB_FEATURE_SCHEMA_V1: [RegistryFeature; SMB_CORE_V1_FEATURE_COUNT] = smb_prefix();
 

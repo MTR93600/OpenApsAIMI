@@ -263,17 +263,15 @@ class MlCapture(
     private class StoredSteps(val values: List<Int?>, val available: Boolean)
 
     /**
-     * The steps as stored (spec 7 section 4). Values are kept only when the host says a source gave
-     * them: numbers sent with `stepsAvailable` = false are dropped, because a 0 with no source is not
-     * "0 steps". A negative value is unknown. With no value left, the steps are not available.
+     * The steps as stored (spec 7 section 4.1). One rule everywhere: the steps are available only
+     * when the host says a source gave them AND all six windows have a value of 0 or more. A measured
+     * 0 (night) is a value. Otherwise nothing is kept: `stepsAvailable` = 0 and every window null.
+     * A partial answer is never stored, so a missing window is never read as 0 steps later.
      */
     private fun MlSmbRequest.storedSteps(): StoredSteps {
-        val values = if (stepsAvailable) {
-            listOf(steps5m, steps10m, steps15m, steps30m, steps60m, steps180m).map { v -> v?.takeIf { it >= 0 } }
-        } else {
-            List(6) { null }
-        }
-        return StoredSteps(values, values.any { it != null })
+        val values = listOf(steps5m, steps10m, steps15m, steps30m, steps60m, steps180m)
+        val available = stepsAvailable && values.all { it != null && it >= 0 }
+        return if (available) StoredSteps(values, true) else StoredSteps(List(6) { null }, false)
     }
 
     private class StoredMealSignal(val kind: MlMealSignal?, val tag: String?, val ageMin: Int?)

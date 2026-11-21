@@ -223,3 +223,28 @@ fn bad_arguments_are_refused() {
     assert_eq!(rc, code::BUDGET_EXCEEDED);
     assert_eq!(unsafe { aimi_ml_train_collect(id.as_ptr(), ptr::null_mut(), &mut m, ptr::null_mut(), &mut j) }, code::INVALID_ARGUMENT);
 }
+
+#[test]
+fn a_model_refused_by_the_monotonic_steps_gate_gives_model_refused_and_no_model() {
+    // Spec 7 section 7.1. Labels that rise strongly with steps60m on rows with a step source
+    // (up to 20 U): the trained model rises with steps, the gate refuses it.
+    let _guard = serial();
+    let mut c = synthetic::corpus(KnownSchema::AimiUamV1, HeadMode::Value, 15 * 288, 49, "AIMI");
+    for r in &mut c.rows {
+        let lift = if r.features[26] >= 0.5 { 0.004 * f64::from(r.features[24]) } else { 0.0 };
+        r.label = (synthetic::value_label(&r.features) + lift) as f32;
+    }
+    let config = synthetic::config(HeadMode::Value, TEST_MASTER_SEED).encode();
+    let (rc, id) = start(&corpus::encode(&c), &config);
+    assert_eq!(rc, code::OK);
+    let s = wait_finished(&id);
+    assert_eq!(s[2], aimi_ml_train::Outcome::MonotonicStepsViolation.code());
+    assert_eq!(s[2], 8);
+    let (rc, model, journal) = collect(&id);
+    assert_eq!(rc, code::MODEL_REFUSED);
+    assert_eq!(code::MODEL_REFUSED, 9);
+    assert!(model.is_empty(), "no model file for a refused run");
+    assert!(journal.contains("\"outcome\":\"MONOTONIC_STEPS_VIOLATION\""));
+    assert!(journal.contains("\"monotonic_steps_gate\":\"FAILED\""));
+    assert_eq!(last_error(), "training run ended: MONOTONIC_STEPS_VIOLATION");
+}

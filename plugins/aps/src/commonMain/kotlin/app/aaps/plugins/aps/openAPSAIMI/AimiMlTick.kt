@@ -287,7 +287,8 @@ class AimiMlTick(
         val glucoseStatus = inputs?.glucoseStatus
         val profile = inputs?.profile
         val steps = state?.steps
-        val stepsAvailable = steps != null && steps.anyKnown
+        // Spec 7 section 4.1: available only when all six windows are known (a measured 0 is known).
+        val stepsAvailable = steps != null && steps.allKnown
         val meal = if (state != null && state.mealFieldsRead && inputs != null) mealSignalOf(state, inputs) else null
         return MlSmbRequest(
             hostId = HOST_ID,
@@ -317,7 +318,7 @@ class AimiMlTick(
             // AIMI computes its SMB interval with a function that logs and reads preferences. It is
             // not called here, so that the plugin call changes nothing in the tick.
             smbIntervalMin = null,
-            // Spec 7 section 4: no source means null and not available, never 0 steps.
+            // Spec 7 section 4: no source, or a partial answer, means null and not available, never 0 steps.
             steps5m = if (stepsAvailable) steps?.steps5 else null,
             steps10m = if (stepsAvailable) steps?.steps10 else null,
             steps15m = if (stepsAvailable) steps?.steps15 else null,

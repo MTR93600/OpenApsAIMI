@@ -24,6 +24,7 @@ pub mod pipeline;
 pub mod runner;
 pub mod seeds;
 pub mod sha256;
+pub mod steps;
 /// Synthetic corpora for the tests of this crate and of `aimi-ml-ffi`. Never patient data.
 pub mod synthetic;
 

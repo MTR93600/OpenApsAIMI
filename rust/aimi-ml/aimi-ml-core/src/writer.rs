@@ -130,6 +130,12 @@ pub struct TrainingMetaOut {
     /// Spec 7 section 3: the [crate::format::HeadMode] code (0 RESIDUAL, 1 VALUE). Tests may
     /// write another value on purpose.
     pub head_mode: u8,
+    /// Spec 7 section 4.1: the [crate::format::block_mask] bits. A VALUE head on
+    /// `aimi-uam-v1` needs exactly one STEPS bit; every other file needs 0.
+    pub block_mask: u8,
+    /// Spec 7 section 4.1: rows with `stepsAvailable = 0`, in 1/1000 rounded down (0 when
+    /// masked, and 0 for every file that is not a VALUE head on `aimi-uam-v1`).
+    pub steps_missing_permille: u16,
     pub teacher_model_version_override: Option<u64>,
 }
 
@@ -272,6 +278,10 @@ pub fn training_meta_payload(m: &TrainingMetaOut, header_teacher_model_version: 
     p.extend_from_slice(&m.host_id);
     // Here p.len() == meta::HEAD_MODE (124): the head mode of spec 7 section 3.
     p.push(m.head_mode);
+    // Here p.len() == meta::BLOCK_MASK (125), then the u16 at meta::STEPS_MISSING_PERMILLE
+    // (126): spec 7 section 4.1. The payload is then exactly 128 bytes.
+    p.push(m.block_mask);
+    put_u16(&mut p, m.steps_missing_permille);
     p.resize(format::TRAINING_META_LEN, 0);
     p
 }
@@ -406,6 +416,13 @@ pub fn sample_teacher(host: &str, seed: u64, known: schema::KnownSchema, mode: c
             created_at_ms: 1_700_700_000_000,
             host_id: encode_host_id(host).unwrap_or([0u8; format::HOST_ID_LEN]),
             head_mode: mode.code(),
+            // A VALUE head on aimi-uam-v1 needs one STEPS bit (spec 7 section 4.1): the
+            // sample says "kept", as most trained files will.
+            block_mask: if known == schema::KnownSchema::AimiUamV1 && mode == crate::format::HeadMode::Value {
+                format::block_mask::STEPS_BLOCK_KEPT_GATED
+            } else {
+                0
+            },
             ..TrainingMetaOut::default()
         },
         extra_sections: Vec::new(),

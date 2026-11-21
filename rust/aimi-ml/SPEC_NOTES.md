@@ -141,7 +141,8 @@ the Rust registry, including the unit codes 10 to 12 of SPEC 6.
 
 Reserved bytes and padding bytes are not checked to be zero. The CRC covers them, and SPEC 3
 allows reserved tails to be given a meaning later without a version bump: an old reader that
-required zeros would then reject new files. `gate_passed = 0` does not make the reader reject a
+required zeros would then reject new files. (Since SPEC 7, bytes 124 to 127 of TRAINING_META
+have a meaning and are checked: points 16 and 24. No reserved byte is left in that payload.) `gate_passed = 0` does not make the reader reject a
 teacher: promotion is decided by the registry (SPEC 4), not by the file reader.
 
 ## 11. Determinism flags
@@ -222,7 +223,7 @@ The parity test also accepts a Kotlin `FeatureUnit` list with a 14th entry, as l
 ## 16. Head mode in TRAINING_META
 
 SPEC 7 section 3: one byte in the reserved tail. It is at **byte 124** of the 128-byte payload,
-right after `host_id` (bytes 108 to 123); bytes 125 to 127 stay reserved. `0 = RESIDUAL`,
+right after `host_id` (bytes 108 to 123); bytes 125 to 127 are used by point 24. `0 = RESIDUAL`,
 `1 = VALUE`, any other value is `E_META_INCONSISTENT`. Files written before SPEC 7 have 0
 there, which is what they are (residual). No `format_version` bump.
 
@@ -436,6 +437,7 @@ One run at a time per process (`Runner`, one static in the FFI). Status record, 
 | `NAN_ENTRAINEMENT` | 5 | NUMERIC_FAILURE |
 | `AVORTE_BUDGET` (cancel) | 6 | BUDGET_EXCEEDED |
 | `ERREUR_INTERNE` (also a panic in the run) | 7 | INTERNAL |
+| `MONOTONIC_STEPS_VIOLATION` (SPEC 7 section 7.1, point 26) | 8 | MODEL_REFUSED (9, new, point 25) |
 
 The journal is copied for every outcome. A panic inside the run thread is caught there and
 becomes `ERREUR_INTERNE` with a short journal.
@@ -478,3 +480,160 @@ journalled but not used (SPEC 2).
 The workspace `Cargo.toml` builds `aimi-ml-core` and `aimi-ml-train` with `opt-level = 3` in the
 dev profile, so that the training tests run in about a second. Speed only: no fast-math flag,
 and Rust does not fuse multiply and add by itself.
+
+---
+
+# SPEC 7 sections 4.1 and 7.1: steps (written 21 November 2026)
+
+Rule of the author: **sleeping is 0 measured steps** (`stepsAvailable = 1`), a normal row. Only
+`stepsAvailable = 0` (no step source at all) is "missing". Everything below follows this rule.
+
+## 24. Block mask and missing rate in TRAINING_META
+
+Two fields in the reserved tail, the same "extensibility without bump" rule as the head mode
+(point 16). After them the 128-byte payload has no reserved byte left.
+
+| Offset in the payload | Type | Field | Values |
+|---|---|---|---|
+| 124 | u8 | head mode (point 16) | 0 RESIDUAL, 1 VALUE |
+| **125** | u8 | block mask | bit 0 `STEPS_BLOCK_MASKED`, bit 1 `STEPS_BLOCK_KEPT_GATED`; other bits must be 0 |
+| **126** | u16 LE | `stepsMissingPermille` | share of training rows with `stepsAvailable = 0`, in 1/1000 rounded down, 0 to 1000 |
+
+Bit 0: the STEPS block (features 21 to 27) was masked. Bit 1: the block was kept, and the
+training only gives the file back if the monotonic gate of point 26 passed on it (the bit is
+written before the gate runs; a refused file is never given back). The missing rate is rounded
+**down** (`missing x 1000 / rows`), so that the shell rule "below 5 % (50 per mille)" is exact:
+99 missing rows of 2 000 (4.95 %) give 49, 100 of 2 000 (5 %) give 50.
+
+`TeacherModel::block_mask()`, `steps_block_masked()`, `steps_block_kept_gated()` and
+`steps_missing_permille()` expose them. The reader refuses, with `E_META_INCONSISTENT`:
+
+- a mask bit it does not know (it cannot tell the shell what to do with a block it does not
+  know);
+- a missing rate above 1000;
+- for a **VALUE head on `aimi-uam-v1`**: anything but exactly one of bit 0 and bit 1. So a zero
+  byte is refused, and both bits are refused;
+- a masked block with a missing rate other than 0 (a masked model never saw steps);
+- for a **RESIDUAL head** (any schema) and for **`aimi-smb-core-v1`**: a mask or a missing rate
+  other than 0.
+
+**No old VALUE file is accepted.** A VALUE file of `aimi-uam-v1` written before this point has 0
+in the byte and is refused. No such file can be on a phone: the VALUE head has no binding yet.
+Refusing it is safer than reading 0 as a default, because such a file never went through the
+monotonic gate. Old RESIDUAL files (0 in both fields) read as before.
+
+**Defence in depth in the kernel.** For a VALUE artifact of `aimi-uam-v1` with bit 0 set, the
+f32 forward sets features 21 to 27 to their neutral value before the normalisation, whatever
+the caller gives (the shell rule of SPEC 7 section 4.1 says the same; the kernel does not trust
+it). A non-finite input is still refused first, also inside the block. Tests:
+`a_masked_value_model_ignores_the_step_inputs` (core) and
+`a_masked_artifact_ignores_wild_steps_at_the_kernel` (training).
+
+RESIDUAL heads, and any run on `aimi-smb-core-v1`, write 0 in both fields: same bytes as before.
+
+## 25. New return code `MODEL_REFUSED = 9` (ABI, to be approved)
+
+SPEC 2 lists the return codes 0 to 8. None of them says "the run trained a model but a
+mandatory gate refused it", and reusing one would mislead the shell (`INSUFFICIENT_DATA`
+would make it wait for more data; `NUMERIC_FAILURE` would look like a bug). So
+`aimi_ml_train_collect` returns a new code `9 MODEL_REFUSED` for `MONOTONIC_STEPS_VIOLATION`,
+with no model (size 0) and the journal. No function signature changes; the C header has the
+new code and, for the status record, the list of outcome codes (`AIMI_ML_OUTCOME_*`).
+`catch_unwind` is unchanged. **Question:** accept code 9 (and then the ABI list of SPEC 2 grows
+by one), or map the refusal to an existing code?
+
+## 26. The step rules in the training (`aimi-ml-train/src/steps.rs`)
+
+They apply only to a VALUE head on `aimi-uam-v1`. A RESIDUAL head, or `aimi-smb-core-v1`, is
+unchanged (journal `monotonic_steps_gate = NOT_APPLICABLE`, artifact bytes as before).
+
+**Adaptive block (section 4.1).** On the labelled rows left after every filter (after the
+provenance cap of step 3, before the volume guard of step 6): presence = rows with
+`stepsAvailable = 1` / rows. A night row (0 steps, `stepsAvailable = 1`) is present. "Below
+30 %" is tested in integers (`present x 10 < rows x 3`), so 30 % exactly keeps the block.
+Before the count, a row with no step source (`stepsAvailable < 0.5`) whose STEPS block is not
+exactly neutral (a step window other than 0, or `stepsAvailable` not exactly 0) is
+**inconsistent**: the shell should never write it. Its block is set to neutral and the row is
+counted in the journal (`steps_rows_inconsistent_neutralised`; `null` when the rules do not
+apply). This does not change the presence, which reads `stepsAvailable` only. Test:
+`inconsistent_missing_rows_are_neutralised_and_counted`. The synthetic test corpus used to write
+random step counts on rows with no source; it now writes neutral windows there, like the shell.
+Masked: features 21 to 27 take their neutral value (all 0, `stepsAvailable = 0`) on every row,
+train, validation and held-out alike, before the normalisation. These columns are then
+constant: the producer guard gives them mean 0, scale 1 (finite, no division by zero; test
+`a_constant_column_gets_a_safe_scale`). Kept: `missingPermille = floor(1000 x missing / rows)`,
+in integers (point 24 says why it is rounded down). A value `>= 0.5` in `stepsAvailable` counts as present (the shell writes
+0 or 1).
+
+**Raising steps.** Always in RAW steps, then normalised with the constants of the run. A window
+`w` gets `cadence x minutes(w)` more steps, bounded by its domain maximum, and never lowered.
+Cadences: **10, 50, 100 and 200 steps per minute** (slow stroll to fast walk). 200 x 180 =
+36 000 stays inside the 40 000 domain of `steps180m`, and so on for every window. One "probe"
+is one raise: for each cadence, the six windows together, then each window alone, so **28
+probes per row**. `stepsAvailable` is not changed.
+
+**Penalty (section 7.1 a).** For every train row with `stepsAvailable = 1` and each of its 28
+probes: `lambda x max(0, f(x') - f(x) + margin)`, added to the batch loss and divided by the
+batch weight like the hybrid loss. **lambda = 20**, **margin = 0.0075 U**. `f` is the forward
+with no dropout (the model that will be written); its gradient goes through the existing
+manual backward (`net::train_batch_penalised`, test `penalty_gradient_matches_finite_differences`).
+It draws nothing from the trainer stream. With no probe the numbers are exactly those of
+before (RESIDUAL artifacts are byte-identical).
+
+Why these values, measured on 22 synthetic runs where steps carry no signal (the hardest case:
+any rise is learned noise):
+
+| lambda | margin U | probes per row | runs refused by the gate |
+|---|---|---|---|
+| 5 | 0 | 2 or 7 | 2 of 2 |
+| 20 | 0.005 | 28 | 1 of 22 |
+| 50 | 0.005 | 28 | 1 of 22 |
+| **20** | **0.0075** | **28** | **0 of 22** |
+
+The margin makes the training aim at "more steps, at least 0.0075 U less", so a model fit to
+the train rows still passes the 0.01 U gate on rows it has not seen. It can only push the dose
+down when steps go up. Cost on these corpora: the sum of the validation MAE went from 2.00 U
+to 2.28 U against margin 0.005 (about +0.013 U per run).
+
+**Early stopping.** With the penalty on, the epoch kept is the one with the lowest
+`val loss + lambda x val penalty` (the same 28 probes on the validation rows), not the lowest
+validation loss alone. `val_loss_best` in the journal is still the plain validation loss of the
+epoch kept, and the non-convergence test still uses it.
+
+**Gate (section 7.1 b), mandatory.** After the artifact is written and read back, every
+validation and held-out row with `stepsAvailable = 1` is run through the **written artifact**
+(the f32 forward of the phone) for the 28 probes. A rise above **0.01 U** on one probe, or a
+non-finite answer, refuses the run: outcome `MONOTONIC_STEPS_VIOLATION`, no model. A non-finite
+output of the kernel (`KernelError::OutputNonFinite`) is counted as a violation by
+`steps::gate_artifact` (the rise is NaN), not turned into `ERREUR_INTERNE`; only another kernel
+error (wrong input length, broken artifact: a bug) is internal. Test:
+`a_non_finite_output_in_the_gate_is_a_violation_not_an_internal_error`, on the gate function
+(a whole run that gives a non-finite output was not built). A gate that
+found no such row at all (block kept, but no step source in the validation and held-out rows)
+proves nothing and also refuses the run (`outcome_detail` says which case it was). Masked block:
+the gate is skipped, journal `monotonic_steps_gate = SKIPPED_BLOCK_MASKED`.
+
+**Journal fields.** `steps_block_presence`, `steps_block_masked`, `steps_missing_permille`,
+`steps_penalty_last_epoch`, `val_steps_penalty_best`, `monotonic_steps_gate` (`PASSED`,
+`FAILED`, `SKIPPED_BLOCK_MASKED`, `NOT_APPLICABLE`), `monotonic_steps_rows_checked`,
+`monotonic_steps_probes`, `monotonic_steps_violations`, `monotonic_steps_worst_rise_U`,
+`steps_rows_inconsistent_neutralised`; fixed: `steps_presence_min_percent` (30),
+`monotonic_steps_max_rise_U` (0.01), `monotonic_steps_cadences_per_min`,
+`hyperparameters.steps_penalty_lambda` (20) and `hyperparameters.steps_penalty_margin_U`
+(0.0075). The top-level fields are in the "never absent" list of the journal; the
+`hyperparameters` object is written whole on every run. A worst rise that is not finite is
+written `null`.
+
+**Cost.** Each present train row now runs 1 + 28 forwards and up to 57 backward passes per
+epoch instead of 1 and 1. Measured on the 15-day synthetic corpus (debug build, opt-level 3,
+this Mac): 11.6 ms per epoch with the penalty (70 % present rows, 101 epochs, 1.17 s) against
+4.4 ms per epoch for the same corpus with the block masked (66 epochs, 0.29 s): about 2.6 times
+the time per epoch, and early stopping may run more epochs. For 90 days of 1-minute ticks this
+may not fit the 240 s CPU budget of SPEC 2 on a phone; it was not measured on a phone. **Question:** if it does not, the cheaper choice is to cycle the probes
+(one cadence per row and epoch, 7 probes); measured: 3 of 8 mostly-zero runs were then refused
+by the gate.
+
+**Questions:**
+- The margin is a choice of this lot, not written in SPEC 7: confirm it.
+- `MONOTONIC_STEPS_VIOLATION` is written in English like the task asked; the other outcome
+  names are French. Rename it (`REFUS_MONOTONIE_PAS`?) before the Kotlin side reads it?

@@ -124,9 +124,22 @@ fn trained_artifact_is_the_same_on_every_target() {
     // Frozen on aarch64-apple-darwin (debug and release) and checked on x86_64-apple-darwin.
     // It changes when the pipeline, the synthetic corpus or the format changes: regenerate it
     // only on purpose, and check it again on both targets.
+    // Regenerated on 21 November 2026 for spec 7 sections 4.1 and 7.1 (step penalty, block
+    // fields of TRAINING_META), checked on aarch64-apple-darwin debug and release and on
+    // x86_64-apple-darwin. Regenerated again the same day, for two reasons: the block mask
+    // byte of a kept block is now STEPS_BLOCK_KEPT_GATED (2) instead of 0, and the synthetic
+    // corpus now writes neutral step windows on rows with no step source (it used to write
+    // random counts there, which the run now neutralises as inconsistent rows). Checked again
+    // on aarch64-apple-darwin debug and release and on x86_64-apple-darwin.
     let r = train(&value_corpus());
-    let digest = aimi_ml_train::sha256::hex(&aimi_ml_train::sha256::sha256(&r.model.unwrap()));
-    assert_eq!(digest, "bf75453a1ac94def2d1ff46de795c190f37848e0065e3b28e87a980c125827d2");
+    let model = r.model.unwrap();
+    let digest = aimi_ml_train::sha256::hex(&aimi_ml_train::sha256::sha256(&model));
+    assert_eq!(digest, "55505b87db1b4af5cd82d069fdf50972d476cfd24cf634ee269d660ab09b0198");
+    // About 70 % of the synthetic rows have a step source: the block is kept (289 per mille
+    // of the rows left after the filters are missing).
+    let t = read_teacher(&model, HeadMode::Value).unwrap();
+    assert!(!t.steps_block_masked());
+    assert_eq!(t.steps_missing_permille(), 289);
 }
 
 #[test]

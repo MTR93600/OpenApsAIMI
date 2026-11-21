@@ -25,7 +25,8 @@ use aimi_ml_train::{Outcome, RunError, Runner, StartError};
 /// the ABI is not approved yet (SPEC_NOTES.md, point 17).
 pub const ABI_VERSION: u32 = aimi_ml_train::FFI_ABI_VERSION;
 
-/// Return codes, exactly as spec 2 lists them.
+/// Return codes: 0 to 8 exactly as spec 2 lists them, then 9 added by spec 7 section 7.1
+/// (SPEC_NOTES.md, point 25; the ABI is not approved yet).
 pub mod code {
     pub const OK: i32 = 0;
     pub const INVALID_ARGUMENT: i32 = 1;
@@ -36,6 +37,9 @@ pub mod code {
     pub const BUDGET_EXCEEDED: i32 = 6;
     pub const NOT_IMPLEMENTED: i32 = 7;
     pub const INTERNAL: i32 = 8;
+    /// Spec 7 section 7.1: the run trained a model, but a mandatory gate refused it (more
+    /// steps raised the dose). No model is given back. Only `aimi_ml_train_collect` returns it.
+    pub const MODEL_REFUSED: i32 = 9;
 }
 
 /// Longest error message kept, in bytes of UTF-8.
@@ -289,6 +293,7 @@ pub fn outcome_code(outcome: Outcome) -> i32 {
         Outcome::NonConvergence | Outcome::NanTraining => code::NUMERIC_FAILURE,
         Outcome::BudgetAborted => code::BUDGET_EXCEEDED,
         Outcome::InternalError => code::INTERNAL,
+        Outcome::MonotonicStepsViolation => code::MODEL_REFUSED,
     }
 }
 
@@ -418,7 +423,8 @@ pub unsafe extern "C" fn aimi_ml_train_status(run_id: *const u8, out_status_ptr:
 /// - Copy: both capacities big enough. The model (if any) and the journal are copied, the run
 ///   is freed, and the result is the code of the outcome: OK for `CANDIDAT_PRODUIT`,
 ///   INSUFFICIENT_DATA, INVALID_ARGUMENT (`CORPUS_ILLISIBLE`), NUMERIC_FAILURE
-///   (`NON_CONVERGENCE`, `NAN_ENTRAINEMENT`), BUDGET_EXCEEDED (`AVORTE_BUDGET`) or INTERNAL.
+///   (`NON_CONVERGENCE`, `NAN_ENTRAINEMENT`), BUDGET_EXCEEDED (`AVORTE_BUDGET`), INTERNAL,
+///   or MODEL_REFUSED (`MONOTONIC_STEPS_VIOLATION`, spec 7 section 7.1).
 ///   The journal is copied for every outcome.
 /// - A capacity too small (not 0): INVALID_ARGUMENT, sizes written, the run is kept.
 /// - The run is still running: BUSY. Unknown run id: INVALID_ARGUMENT.

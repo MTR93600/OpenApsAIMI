@@ -47,6 +47,14 @@ pub struct TeacherModel<'a> {
     gate_passed: bool,
     schema: KnownSchema,
     head_mode: HeadMode,
+    meta_blocks: MetaBlocks,
+}
+
+/// The block fields of TRAINING_META (spec 7 section 4.1), already checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct MetaBlocks {
+    mask: u8,
+    steps_missing_permille: u16,
 }
 
 impl<'a> TeacherModel<'a> {
@@ -78,6 +86,33 @@ impl<'a> TeacherModel<'a> {
     /// The head mode of TRAINING_META (spec 7 section 3).
     pub fn head_mode(&self) -> HeadMode {
         self.head_mode
+    }
+
+    /// The block mask byte of TRAINING_META (spec 7 section 4.1), bits of
+    /// [format::block_mask]. For a VALUE head on `aimi-uam-v1` exactly one of the two STEPS
+    /// bits is set (the reader refuses anything else); 0 for every other file.
+    pub fn block_mask(&self) -> u8 {
+        self.meta_blocks.mask
+    }
+
+    /// True when the STEPS block (features 21 to 27) was masked for the training. The shell
+    /// must then set these features to their neutral value whatever the tick says; the kernel
+    /// also does it itself at every call (defence in depth).
+    pub fn steps_block_masked(&self) -> bool {
+        self.meta_blocks.mask & format::block_mask::STEPS_BLOCK_MASKED != 0
+    }
+
+    /// True when the STEPS block was kept for the training. Such a file is only given back by
+    /// the training after the monotonic steps gate of spec 7 section 7.1 passed on it.
+    pub fn steps_block_kept_gated(&self) -> bool {
+        self.meta_blocks.mask & format::block_mask::STEPS_BLOCK_KEPT_GATED != 0
+    }
+
+    /// Share of training rows with `stepsAvailable = 0`, in 1/1000 rounded down, when the
+    /// STEPS block was kept (spec 7 section 4.1). 0 when the block was masked, and for every
+    /// file that is not a VALUE head on `aimi-uam-v1`.
+    pub fn steps_missing_permille(&self) -> u16 {
+        self.meta_blocks.steps_missing_permille
     }
 
     /// Spec 7 section 3: a model is only run in its own head mode.
@@ -319,7 +354,8 @@ fn read_artifact(bytes: &[u8]) -> R<TeacherModel<'_>> {
     let norm_offset = check_normalization(bytes, norm, feature_count)?;
     let mut layers = layers;
     check_weights(bytes, weights, &mut layers, layer_count)?;
-    let (host_id, gate_passed, head_mode) = check_training_meta(bytes, meta_sec, teacher_model_version)?;
+    let (host_id, gate_passed, head_mode, meta_blocks) =
+        check_training_meta(bytes, meta_sec, teacher_model_version, schema)?;
 
     Ok(TeacherModel {
         bytes,
@@ -334,6 +370,7 @@ fn read_artifact(bytes: &[u8]) -> R<TeacherModel<'_>> {
         gate_passed,
         schema,
         head_mode,
+        meta_blocks,
     })
 }
 
@@ -577,7 +614,12 @@ fn check_weights(bytes: &[u8], s: Section, layers: &mut [LayerInfo; format::MAX_
     Ok(())
 }
 
-fn check_training_meta(bytes: &[u8], s: Section, header_version: u64) -> R<([u8; format::HOST_ID_LEN], bool, HeadMode)> {
+fn check_training_meta(
+    bytes: &[u8],
+    s: Section,
+    header_version: u64,
+    schema: KnownSchema,
+) -> R<([u8; format::HOST_ID_LEN], bool, HeadMode, MetaBlocks)> {
     exact_len(s, format::TRAINING_META_LEN, FormatError::MetaInconsistent)?;
     let p = s.payload_offset;
     let version = u64_at(bytes, add(p, meta::TEACHER_MODEL_VERSION)?).ok_or(FormatError::Truncated)?;
@@ -600,5 +642,33 @@ fn check_training_meta(bytes: &[u8], s: Section, header_version: u64) -> R<([u8;
     // Spec 7 section 3: 0 = RESIDUAL, 1 = VALUE; any other value is refused.
     let mode_byte = u8_at(bytes, add(p, meta::HEAD_MODE)?).ok_or(FormatError::Truncated)?;
     let head_mode = HeadMode::from_code(mode_byte).ok_or(FormatError::MetaInconsistent)?;
-    Ok((host, gate_passed == 1, head_mode))
+    // Spec 7 section 4.1: block mask and missing rate (SPEC_NOTES.md, point 24).
+    let mask = u8_at(bytes, add(p, meta::BLOCK_MASK)?).ok_or(FormatError::Truncated)?;
+    let permille = u16_at(bytes, add(p, meta::STEPS_MISSING_PERMILLE)?).ok_or(FormatError::Truncated)?;
+    check_block_fields(mask, permille, schema, head_mode)?;
+    Ok((host, gate_passed == 1, head_mode, MetaBlocks { mask, steps_missing_permille: permille }))
+}
+
+/// The block fields of spec 7 section 4.1 (SPEC_NOTES.md, point 24).
+fn check_block_fields(mask: u8, permille: u16, schema: KnownSchema, head_mode: HeadMode) -> R<()> {
+    use format::block_mask::{KNOWN, STEPS_BLOCK_KEPT_GATED, STEPS_BLOCK_MASKED};
+    if mask & !KNOWN != 0 || permille > format::MAX_MISSING_PERMILLE {
+        return Err(FormatError::MetaInconsistent);
+    }
+    if schema != KnownSchema::AimiUamV1 || head_mode != HeadMode::Value {
+        // Only a VALUE head on `aimi-uam-v1` has the step rules: the same bytes as before.
+        return if mask == 0 && permille == 0 { Ok(()) } else { Err(FormatError::MetaInconsistent) };
+    }
+    // Exactly one of "masked" and "kept behind the gate". A zero byte (a file this trainer
+    // never writes) and both bits are refused.
+    let masked = mask & STEPS_BLOCK_MASKED != 0;
+    let kept = mask & STEPS_BLOCK_KEPT_GATED != 0;
+    if masked == kept {
+        return Err(FormatError::MetaInconsistent);
+    }
+    // A masked block has no missing rate: the model never saw steps at all.
+    if masked && permille != 0 {
+        return Err(FormatError::MetaInconsistent);
+    }
+    Ok(())
 }
