@@ -21,6 +21,8 @@ import app.aaps.plugins.aimilearning.registry.RegistryMachine
 import app.aaps.plugins.aimilearning.registry.RegistryOutcome
 import app.aaps.plugins.aimilearning.registry.Sha256
 import app.aaps.plugins.aimilearning.registry.StoreRead
+import app.aaps.plugins.aimilearning.registry.TickAnswer
+import app.aaps.plugins.aimilearning.registry.TickModelSelector
 import app.aaps.plugins.aimilearning.registry.VetoTick
 import app.aaps.plugins.ml.MlHistorySource
 import app.aaps.plugins.ml.kernel.AimiMlKernel
@@ -79,6 +81,24 @@ class ValueModelSnapshot(
         const val BLOCK_NOT_BOUND = "not_bound"
         const val BLOCK_STALE = "stale"
     }
+}
+
+/** The registry for the status screen ([MlValueModelHolder.readForStatus]). */
+sealed interface RegistryStatus {
+
+    /**
+     * The registry was read. An empty [ModelRegistry.models] means "no model yet".
+     * - [activeBound]: the ACTIVE model of [registry] is the one turned on on this phone.
+     * - [activeServed]: the holder would give the ACTIVE model to the tick now. True only when the
+     *   worker loaded the registry less than [MlValueModelHolder.ACTIVE_MAX_AGE_MS] ago while serving
+     *   (switch and plugin on), the ACTIVE model is bound, its checked bytes are in memory and it was
+     *   not stopped for safety. Read from the file, it is always false: the file alone cannot say that
+     *   the model is served.
+     */
+    data class Known(val registry: ModelRegistry, val activeBound: Boolean, val activeServed: Boolean) : RegistryStatus
+
+    /** The registry file could not be read or decoded. Then no model is served. */
+    data object NotReadable : RegistryStatus
 }
 
 /**
@@ -227,6 +247,40 @@ class MlValueModelHolder(
 
     /** The models the tick may use. Memory read only. */
     fun snapshot(): ValueModelSnapshot = lock.withLock { current }
+
+    /**
+     * For the status screen: true when the native kernel of this build is loaded. The first call
+     * makes the kernel (on Android it loads the native library): call it off the main thread and
+     * never from the tick.
+     */
+    fun kernelAvailable(): Boolean = kernel.isAvailable
+
+    /**
+     * For the status screen: the registry as the holder sees it. Read only: it changes nothing in
+     * the holder and writes nothing.
+     *
+     * When the worker read the registry with success less than [ACTIVE_MAX_AGE_MS] ago, the answer
+     * comes from memory, and [RegistryStatus.Known.activeServed] uses the same rules as the tick
+     * ([TickModelSelector.choose] and [ValueModelSnapshot.activeBlock]). Otherwise (switch off, no
+     * load yet, or a stale load) the registry file is read with the same store and the same
+     * [RegistryFiles.loadWithHash] as a load, and the ACTIVE model is never said to be served. This
+     * may touch the disk: call it off the main thread and never from the tick.
+     */
+    fun readForStatus(nowMs: Long): RegistryStatus {
+        val fresh = lock.withLock {
+            val s = current
+            val age = nowMs - s.checkedAtMs
+            if (serving && s.registry != null && s.checkedAtMs != Long.MIN_VALUE && age >= 0 && age < ACTIVE_MAX_AGE_MS) s else null
+        }
+        if (fresh != null) {
+            val registry = fresh.registry ?: return RegistryStatus.NotReadable
+            val served = fresh.activeBlock(nowMs) == null &&
+                TickModelSelector.choose(registry, HOST, HeadMode.VALUE, fresh.loadedFingerprints).answer == TickAnswer.ACTIVE
+            return RegistryStatus.Known(registry, activeBound = fresh.activeBound, activeServed = served)
+        }
+        val registry = runCatching { RegistryFiles.loadWithHash(store, HOST) }.getOrNull()?.registry ?: return RegistryStatus.NotReadable
+        return RegistryStatus.Known(registry, activeBound = isBound(registry, binding.read()), activeServed = false)
+    }
 
     /** Someone changed the registry (training, a gesture of the user): load it again at the next tick. */
     fun registryChanged() {

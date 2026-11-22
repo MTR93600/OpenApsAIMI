@@ -72,7 +72,7 @@ class MlValuePath(
         try {
             compute(request, nowMs)
         } catch (e: Exception) {
-            outcome("error:${e::class.simpleName}")
+            outcome("$OUTCOME_ERROR${e::class.simpleName}")
             Answer(null, MlTickDecision.BASELINE)
         }
 
@@ -86,8 +86,8 @@ class MlValuePath(
         context.onTick(nowMs)
         val snapshot = holder.snapshot()
         val models = TickModelSelector.choose(snapshot.registry, HOST, HeadMode.VALUE, snapshot.loadedFingerprints)
-        if (models.answer == TickAnswer.NONE) return none("no_model:${models.noModelReason}")
-        val answering = models.answering?.let { snapshot.models[it.modelId] } ?: return none("no_model:NOT_LOADED")
+        if (models.answer == TickAnswer.NONE) return none("$OUTCOME_NO_MODEL${models.noModelReason}")
+        val answering = models.answering?.let { snapshot.models[it.modelId] } ?: return none("${OUTCOME_NO_MODEL}NOT_LOADED")
         val active = models.answer == TickAnswer.ACTIVE
         val values = tickValues(request)
         val maxSmb = request.maxSmbU?.takeIf { it.isFinite() && it >= 0.0 }
@@ -165,7 +165,7 @@ class MlValuePath(
         val plan = ValueModelInputPlan.fromModelFile(model.info.blockMask, model.info.stepsMissingPermille)
             ?: return Run.Skipped(OUTCOME_PLAN_NOT_VALID)
         val features = when (val input = AimiUamFeatureVector.prepare(values, plan)) {
-            is AimiUamInput.FallBackTflite -> return Run.Skipped("fallback:${input.reason}" + (input.featureId?.let { ":$it" } ?: ""))
+            is AimiUamInput.FallBackTflite -> return Run.Skipped("$OUTCOME_FALLBACK${input.reason}" + (input.featureId?.let { ":$it" } ?: ""))
             is AimiUamInput.UseModel -> input.features
         }
         val floats = FloatArray(features.size) { features[it].toFloat() }
@@ -174,7 +174,7 @@ class MlValuePath(
                 if (r.value.isFinite()) Run.Value(r.value.toDouble()) else Run.NonFinite("model ${model.modelId} gave ${r.value}")
             is KernelResult.Failed ->
                 if (r.failure == KernelFailure.NUMERIC_FAILURE) Run.NonFinite("model ${model.modelId}: ${r.message}")
-                else Run.Skipped("kernel:${r.failure}")
+                else Run.Skipped("$OUTCOME_KERNEL${r.failure}")
         }
     }
 
@@ -243,5 +243,17 @@ class MlValuePath(
 
         /** Followed by [ValueModelSnapshot.BLOCK_NOT_BOUND] or [ValueModelSnapshot.BLOCK_STALE]. */
         const val OUTCOME_ACTIVE_BLOCKED = "active_blocked:"
+
+        /** Followed by the `NoModelReason` of the tick, or `NOT_LOADED`. */
+        const val OUTCOME_NO_MODEL = "no_model:"
+
+        /** Followed by the reason of `AimiUamInput.FallBackTflite`, and the feature id when there is one. */
+        const val OUTCOME_FALLBACK = "fallback:"
+
+        /** Followed by the [KernelFailure] of a kernel call that failed (not a numeric failure). */
+        const val OUTCOME_KERNEL = "kernel:"
+
+        /** Followed by the class name of an unexpected exception. */
+        const val OUTCOME_ERROR = "error:"
     }
 }

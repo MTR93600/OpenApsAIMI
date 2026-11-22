@@ -793,4 +793,92 @@ class MlValuePathTest {
         assertEquals(ModelState.SHADOW, registry.byId("c3")!!.state)
         assertFalse(s.store.writes > 1)
     }
+
+    // ---- status screen ---------------------------------------------------------------------------
+
+    @Test
+    fun status_read_with_switch_off_reads_the_file_and_changes_nothing() = runTest {
+        val s = setup(switchOn = { false })
+        twoActivated(s)
+        val writesBefore = s.store.writes
+        val status = assertIs<RegistryStatus.Known>(s.holder.readForStatus(clock))
+        assertTrue(status.activeBound)
+        // Read from the file: bound, but never said to be served.
+        assertFalse(status.activeServed)
+        assertEquals("m2", status.registry.active?.modelId)
+        assertEquals(writesBefore, s.store.writes)
+        // The tick still sees no model: the status read did not fill the holder.
+        assertNull(s.holder.snapshot().registry)
+        assertTrue(s.holder.kernelAvailable())
+    }
+
+    @Test
+    fun status_read_after_a_fresh_load_comes_from_memory() = runTest {
+        val s = setup()
+        shadowOnly(s)
+        s.kernel.outputs["s1"] = KernelResult.Ok(0.1f)
+        loadThenAnswer(s)
+        val readsBefore = s.store.reads
+        val status = assertIs<RegistryStatus.Known>(s.holder.readForStatus(clock))
+        assertFalse(status.activeBound)
+        assertFalse(status.activeServed)
+        assertEquals(ModelState.SHADOW, status.registry.byId("s1")?.state)
+        assertEquals(readsBefore, s.store.reads)
+    }
+
+    @Test
+    fun status_read_says_served_when_the_tick_would_use_the_active_model() = runTest {
+        val s = setup()
+        twoActivated(s)
+        s.kernel.outputs["m2"] = KernelResult.Ok(0.6f)
+        val answer = loadThenAnswer(s, request(clock, maxSmb = 1.0))
+        assertEquals(MlValueState.ACTIVE, assertNotNull(answer.value).state)
+        val status = assertIs<RegistryStatus.Known>(s.holder.readForStatus(clock))
+        assertTrue(status.activeBound)
+        assertTrue(status.activeServed)
+        // Ten minutes later the read is stale: the tick would block the model, so the screen must not say served.
+        val stale = assertIs<RegistryStatus.Known>(s.holder.readForStatus(clock + MlValueModelHolder.ACTIVE_MAX_AGE_MS))
+        assertFalse(stale.activeServed)
+    }
+
+    @Test
+    fun status_read_does_not_say_served_for_an_active_model_not_turned_on_here() = runTest {
+        val s = setup()
+        twoActivated(s, bind = false)
+        s.kernel.outputs["m2"] = KernelResult.Ok(0.6f)
+        loadThenAnswer(s, request(clock, maxSmb = 1.0))
+        val status = assertIs<RegistryStatus.Known>(s.holder.readForStatus(clock))
+        assertFalse(status.activeBound)
+        assertFalse(status.activeServed)
+    }
+
+    @Test
+    fun status_read_after_a_stale_load_reads_the_file_again() = runTest {
+        val s = setup()
+        shadowOnly(s)
+        loadThenAnswer(s)
+        val readsBefore = s.store.reads
+        val status = assertIs<RegistryStatus.Known>(s.holder.readForStatus(clock + MlValueModelHolder.ACTIVE_MAX_AGE_MS))
+        assertTrue(s.store.reads > readsBefore)
+        assertFalse(status.activeServed)
+    }
+
+    @Test
+    fun status_read_of_a_missing_registry_is_an_empty_list() = runTest {
+        val s = setup(switchOn = { false })
+        val status = assertIs<RegistryStatus.Known>(s.holder.readForStatus(clock))
+        assertTrue(status.registry.models.isEmpty())
+        assertFalse(status.activeBound)
+    }
+
+    @Test
+    fun status_read_of_an_unreadable_registry_says_so() = runTest {
+        val s = setup(switchOn = { false })
+        twoActivated(s)
+        s.store.failReads = true
+        assertEquals(RegistryStatus.NotReadable, s.holder.readForStatus(clock))
+        s.store.failReads = false
+        s.store.files["AIMI/model_registry.json"] = "not json".encodeToByteArray()
+        assertEquals(RegistryStatus.NotReadable, s.holder.readForStatus(clock))
+    }
 }

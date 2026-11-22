@@ -43,8 +43,6 @@ class IosMlModelFolder : MlModelFolder {
     }
 
     override fun location(): MlModelLocation = location
-
-    override fun chosenFolder(): String? = location.shownPath
 }
 
 /** [ModelFileOps] over Foundation. Never throws. */

@@ -4,7 +4,7 @@
     <string name="ml_plugin_description">Learns from your own loop data. For now it only records data: it does not change any dose.</string>
 
     <!-- Status screen (spec 6 section 5 bis). These texts are reviewed by the author. -->
-    <string name="ml_status_plugin_on">The plugin is on. It records data from your loop. In this version it never changes a dose: there is no model yet.</string>
+    <string name="ml_status_plugin_on">The plugin is on. It records data from your loop. It can change a dose only through a model that passed the checks and that you turned on yourself. The card about the AIMI model, below, shows if a model is in use now.</string>
     <string name="ml_status_plugin_off">The plugin is off. It records nothing and changes nothing.</string>
     <string name="ml_status_load_failed">The counters could not be read. Close this screen and open it again.</string>
 
@@ -56,11 +56,70 @@
     <string name="ml_help_text">Keep the loop closed and your sensor running. Enter your carbs. During the collection, avoid profile changes that are not needed. There is no other way to make the learning faster.</string>
 
     <string name="ml_about_title">About this plugin</string>
-    <string name="ml_about_does">What it does: later, when a model is ready and you turn it on, it can add or remove a small amount of insulin to the SMB that the algorithm has already decided. At the start, at most 0.05 U per dose.</string>
-    <string name="ml_about_never">What it never does: it does not give insulin when the algorithm gives none. It never goes above any limit (max IOB, max SMB, stop at low glucose). It does not change the basal.</string>
+    <string name="ml_about_does">What it does: later, when a model is ready and you turn it on, it can change the SMB. With OpenAPS SMB, it adds or removes a small amount of insulin to the SMB that the algorithm has already decided (at the start, at most 0.05 U per dose). With AIMI, the value of the model can replace the usual AIMI value, always within every AIMI limit.</string>
+    <string name="ml_about_never">What it never does: with OpenAPS SMB, it does not give insulin when the algorithm gives none. With AIMI, the value of the model goes through every AIMI safety step, the same as the usual value. It never goes above any limit (max IOB, max SMB, stop at low glucose). It does not change the basal.</string>
     <string name="ml_about_consent">Nothing changes without you: collecting data and the silent evaluation never change a dose. Turning the adjustment on needs your own action, one algorithm at a time.</string>
     <string name="ml_about_stop">How to stop it: turn it off with its switch. This takes effect at the next loop run.</string>
     <string name="ml_about_disclaimer">This plugin is a software tool, not medical advice. Talk with your care team before you turn the adjustment on. Keep checking your glucose as usual.</string>
+
+    <!-- Model section of the AIMI host (spec 7). Only real state. -->
+    <string name="ml_refresh">Refresh</string>
+    <string name="ml_model_title">AIMI model</string>
+    <string name="ml_model_usual_value">AIMI\'s usual value: the SMB that AIMI computes today with its own built-in model (the TFLite file). A model of this plugin can take its place only when you turned that model on yourself.</string>
+    <string name="ml_model_load_failed">The state of the AIMI model could not be read. Tap Refresh to try again.</string>
+
+    <string name="ml_model_engine_title">Model engine</string>
+    <string name="ml_model_engine_native">The model engine is part of this app build and works on this phone.</string>
+    <string name="ml_model_engine_unavailable">The model engine is not part of this app build, or it did not start on this phone. No model can be asked here. AIMI uses its usual value.</string>
+
+    <string name="ml_model_switch_title">Switch \"Use the AIMI model\"</string>
+    <string name="ml_model_switch_off">Off. The model is never asked. AIMI uses its usual value.</string>
+    <string name="ml_model_switch_on">On. On each AIMI loop run the model is asked. A model in silent evaluation is only recorded and AIMI keeps its usual value. Only a model that passed the checks and that you turned on yourself can replace the usual value, always within every AIMI limit. The list below shows which case applies now.</string>
+    <string name="ml_model_switch_on_plugin_off">On, but the plugin is off. The model is never asked. AIMI uses its usual value.</string>
+
+    <string name="ml_model_list_title">Models on this phone</string>
+    <string name="ml_model_list_not_readable">The list of models could not be read, so this screen cannot tell which models exist. While the list cannot be read, no model is used and AIMI uses its usual value.</string>
+    <string name="ml_model_list_empty">No model yet. In this version the phone does not train models yet, so this list stays empty and AIMI uses its usual value.</string>
+    <string name="ml_model_row" comment="%1$s = short model id, %2$s = state of the model in plain words. Example: aimi-20261122…: being watched, its value is not used">%1$s: %2$s</string>
+    <string name="ml_model_state_shadow">silent evaluation, being watched, its value is not used</string>
+    <string name="ml_model_state_ready">ready, it passed the checks and waits for you to turn it on. Its value is not used yet</string>
+    <string name="ml_model_state_active">active, chosen to replace the usual value (the line above says if it is used now)</string>
+    <string name="ml_model_state_retired">retired, no longer in use</string>
+    <string name="ml_model_state_rejected">rejected, it did not pass the checks and is never used</string>
+    <string name="ml_model_state_quarantined">stopped for safety, never used</string>
+    <string name="ml_model_in_use" comment="%1$s = short model id. Example: Model in use: aimi-20261122…">Model in use: %1$s. Its value can replace the usual AIMI value, always within every AIMI limit.</string>
+    <string name="ml_model_in_use_not_bound" comment="%1$s = short model id">The list names %1$s as active, but it was not turned on on this phone. It is not used. AIMI uses its usual value.</string>
+    <string name="ml_model_active_switch_off" comment="%1$s = short model id. Example: aimi-20261122…">%1$s is marked active, but it is not used now because the switch is off. AIMI uses its usual value.</string>
+    <string name="ml_model_active_plugin_off" comment="%1$s = short model id">%1$s is marked active, but it is not used now because the plugin is off. AIMI uses its usual value.</string>
+    <string name="ml_model_active_no_engine" comment="%1$s = short model id">%1$s is marked active, but it is not used now because the model engine is not available on this phone. AIMI uses its usual value.</string>
+    <string name="ml_model_active_not_served" comment="%1$s = short model id">%1$s is marked active, but it is not used now. Its file may not be loaded and checked yet, it may have been stopped for safety, or the list of models was not checked in the last 10 minutes. AIMI uses its usual value.</string>
+    <string name="ml_model_none_in_use">No model is in use. AIMI uses its usual value.</string>
+
+    <string name="ml_model_runs_title">AIMI loop runs since the app started</string>
+    <string name="ml_model_runs_reset">These counts are kept in memory only. They start again from zero when the app restarts.</string>
+    <string name="ml_model_runs_none">No AIMI loop run asked the plugin since the app started.</string>
+    <string name="ml_model_last_run" comment="%1$s = what happened on the last loop run, in plain words">Last loop run: %1$s</string>
+    <string name="ml_model_run_row" comment="%1$s = what happened, in plain words, %2$d = number of loop runs. Example: The switch was off, the model was not asked: 120">%1$s: %2$d</string>
+    <string name="ml_model_run_code" comment="Shown in small text for support. %1$s = raw technical code, do not translate it, %2$d = number of loop runs. Example: no_model:NO_MODEL (120)">%1$s (%2$d)</string>
+    <string name="ml_outcome_answered_active">The model you turned on gave the value</string>
+    <string name="ml_outcome_answered_shadow">A model in silent evaluation answered, its value was only recorded</string>
+    <string name="ml_outcome_switch_off">The switch was off, the model was not asked</string>
+    <string name="ml_outcome_no_model">No model could be used</string>
+    <string name="ml_outcome_active_not_bound">The active model was not turned on on this phone, so it was not used</string>
+    <string name="ml_outcome_active_stale">The list of models was not checked recently, so the active model was not used</string>
+    <string name="ml_outcome_missing_input">A value the model needs was missing, so it was not used</string>
+    <string name="ml_outcome_plan_not_valid">The model file asks for inputs this version cannot give, so it was not used</string>
+    <string name="ml_outcome_kernel_failed">The model engine could not answer</string>
+    <string name="ml_outcome_non_finite">The model gave a value that is not valid. It was not used, and an active model is stopped for safety</string>
+    <string name="ml_outcome_max_smb_unknown">The max SMB limit was not known, so the model value was not used</string>
+    <string name="ml_outcome_not_value_host">The loop run was not an AIMI run, the model was not asked</string>
+    <string name="ml_outcome_other">Other result (code below, for support)</string>
+    <string name="ml_model_runs_usual">AIMI used its usual value on every run, except the runs where the model you turned on gave the value.</string>
+
+    <string name="ml_model_folder_title">Model folder</string>
+    <string name="ml_model_folder_path" comment="%1$s = full folder path, do not translate it. Example: /storage/emulated/0/Documents/AAPS/ml/aimi">The model files are in: %1$s</string>
+    <string name="ml_model_folder_fallback">This is the own folder of the app. It is used because this install cannot read or write the Documents folder.</string>
+    <string name="ml_model_folder_none">This device has no model folder, so no model can be used here.</string>
 
     <!-- Settings (spec 7 section 2.2). -->
     <string name="ml_settings_title">AIMI ML settings</string>

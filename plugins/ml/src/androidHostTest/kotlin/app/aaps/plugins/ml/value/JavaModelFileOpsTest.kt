@@ -73,12 +73,12 @@ class JavaModelFileOpsTest {
         val seen = mutableListOf<String>()
         val choice = MlModelFolderRule.choose(documents = "/docs", appExternal = "/app", usable = { seen += it; false })
         assertEquals(listOf("/docs/AAPS/ml/aimi"), seen)
-        assertEquals(MlModelLocation("/app", "ml/aimi"), choice.location)
+        assertEquals(MlModelLocation("/app", "ml/aimi", isFallback = true), choice.location)
         assertEquals("/app/ml/aimi", choice.location.shownPath)
         assertNotNull(choice.reason)
         // A probe that throws is "not usable", never a crash.
         val thrown = MlModelFolderRule.choose(documents = "/docs", appExternal = "/app", usable = { error("storage gone") })
-        assertEquals(MlModelLocation("/app", "ml/aimi"), thrown.location)
+        assertEquals(MlModelLocation("/app", "ml/aimi", isFallback = true), thrown.location)
     }
 
     @Test
@@ -87,7 +87,7 @@ class JavaModelFileOpsTest {
         assertEquals(MlModelLocation("/docs", "AAPS/ml/aimi"), choice.location)
         assertNotNull(choice.reason)
         val none = MlModelFolderRule.choose(documents = null, appExternal = "/app", usable = { true })
-        assertEquals(MlModelLocation("/app", "ml/aimi"), none.location)
+        assertEquals(MlModelLocation("/app", "ml/aimi", isFallback = true), none.location)
     }
 
     @Test

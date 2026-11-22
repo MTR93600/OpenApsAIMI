@@ -13,9 +13,11 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.ml.kernel.platformAimiMlKernel
+import app.aaps.plugins.ml.keys.MlBooleanKey
 import app.aaps.plugins.ml.value.MlModelFolder
 import app.aaps.plugins.ml.value.MlValueModelHolder
 import app.aaps.plugins.ml.value.MlValuePath
+import app.aaps.plugins.ml.value.MlValueStatus
 import app.aaps.plugins.ml.value.MlValueTickContext
 import app.aaps.plugins.ml.value.PreferenceActiveModelBinding
 import app.aaps.plugins.ml.value.platformModelFileStore
@@ -37,13 +39,13 @@ import kotlinx.datetime.TimeZone
 @SingleIn(AppScope::class)
 @Inject
 class MlSmbAdjusterImpl(
-    plugin: MlPlugin,
+    private val plugin: MlPlugin,
     store: MlSampleStore,
     historySource: MlHistorySource,
     private val dateUtil: DateUtil,
     aapsLogger: AAPSLogger,
-    preferences: Preferences,
-    modelFolder: MlModelFolder,
+    private val preferences: Preferences,
+    private val modelFolder: MlModelFolder,
 ) : MlSmbAdjuster {
 
     private val scope = CoroutineScope(SupervisorJob() + aapsIoDispatcher)
@@ -64,17 +66,19 @@ class MlSmbAdjusterImpl(
      * types live in `:plugins:aimi-learning` and in this module, which the app graph does not see.
      * Both are made on the worker, at the first load ([modelFolder] may touch the disk).
      */
+    private val holder = MlValueModelHolder(
+        store = { platformModelFileStore(modelFolder.location()) },
+        kernel = { platformAimiMlKernel() },
+        binding = PreferenceActiveModelBinding(preferences),
+        history = historySource,
+        scope = scope,
+        now = { dateUtil.now() },
+        log = { aapsLogger.debug(LTag.APS, it) },
+        logError = { aapsLogger.error(LTag.APS, it) },
+    )
+
     private val valuePath = MlValuePath(
-        holder = MlValueModelHolder(
-            store = { platformModelFileStore(modelFolder.location()) },
-            kernel = { platformAimiMlKernel() },
-            binding = PreferenceActiveModelBinding(preferences),
-            history = historySource,
-            scope = scope,
-            now = { dateUtil.now() },
-            log = { aapsLogger.debug(LTag.APS, it) },
-            logError = { aapsLogger.error(LTag.APS, it) },
-        ),
+        holder = holder,
         context = MlValueTickContext(
             historySource = historySource,
             scope = scope,
@@ -101,6 +105,21 @@ class MlSmbAdjusterImpl(
         capture.record(request, answer?.decision ?: MlTickDecision.BASELINE)
         return answer?.value
     }
+
+    /**
+     * The state of the AIMI VALUE path for the status screen. Read only. It may touch the disk (the
+     * model folder, the registry file) and load the native library: call it off the main thread,
+     * never from the tick.
+     */
+    internal fun readValueStatus(): MlValueStatus = MlValueStatus(
+        kernelAvailable = holder.kernelAvailable(),
+        pluginOn = plugin.isEnabled(),
+        switchOn = preferences.get(MlBooleanKey.AimiInference),
+        registry = holder.readForStatus(dateUtil.now()),
+        outcomeCounts = valuePath.outcomeCounts(),
+        lastOutcome = valuePath.lastOutcome(),
+        folder = modelFolder.location(),
+    )
 
     override fun reportFinal(hostId: String, timestamp: Long, finalSmbU: Double?) =
         capture.recordFinal(hostId, timestamp, finalSmbU)

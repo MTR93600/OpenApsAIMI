@@ -15,6 +15,4 @@ internal actual fun platformModelFileStore(location: MlModelLocation): ModelFile
 class DesktopMlModelFolder : MlModelFolder {
 
     override fun location(): MlModelLocation = MlModelLocation(anchor = null, rootRelative = RootedModelFileStore.ML_ROOT)
-
-    override fun chosenFolder(): String? = null
 }

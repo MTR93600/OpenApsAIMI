@@ -19,6 +19,11 @@ data class MlStatusUiState(
     val loadFailed: Boolean = false,
     val pluginEnabled: Boolean = false,
     val hosts: List<MlHostCard> = emptyList(),
+    /** The "Model" section of the AIMI host. Null while it is read, or when the read failed ([modelLoadFailed]). */
+    val aimiModel: MlModelSection? = null,
+    val modelLoadFailed: Boolean = false,
+    /** A refresh runs; the screen keeps what it shows until it ends. */
+    val refreshing: Boolean = false,
 )
 
 /** One card per host. */

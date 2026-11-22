@@ -60,8 +60,6 @@ class AndroidMlModelFolder(
         else aapsLogger.warn(LTag.APS, "AIMI_ML model folder: ${choice.location.shownPath} (${choice.reason})")
         return choice.location
     }
-
-    override fun chosenFolder(): String? = chosen?.shownPath
 }
 
 /** The folder rule of [AndroidMlModelFolder], without Android, so a host test can check it. */
@@ -85,7 +83,7 @@ internal object MlModelFolderRule {
             runCatching { usable(preferredPath) }.getOrDefault(false) -> return Choice(preferred, null)
             else -> "Documents/AAPS/ml/aimi cannot be read or written by this install"
         }
-        if (appExternal != null) return Choice(MlModelLocation(appExternal, APP_ROOT), why)
+        if (appExternal != null) return Choice(MlModelLocation(appExternal, APP_ROOT, isFallback = true), why)
         return Choice(preferred, "$why, and no app folder")
     }
 

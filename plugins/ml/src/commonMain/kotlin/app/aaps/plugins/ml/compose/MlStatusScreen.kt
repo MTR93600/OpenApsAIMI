@@ -13,9 +13,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +36,7 @@ import app.aaps.plugins.aimilearning.enrich.SampleContext
 import app.aaps.plugins.aimilearning.progress.CoverageLevel
 import app.aaps.plugins.aimilearning.progress.LearningStage
 import app.aaps.plugins.aimilearning.progress.ProgressCounter
+import app.aaps.plugins.aimilearning.registry.ModelState
 import app.aaps.plugins.ml.MlStrings
 
 @Composable
@@ -45,6 +48,7 @@ internal fun MlStatusScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val title = stringResource(MlStrings.ml_plugin_name)
     val backDesc = stringResource(CoreUiStrings.back)
+    val refreshDesc = stringResource(MlStrings.ml_refresh)
 
     LaunchedEffect(Unit) {
         setToolbarConfig(
@@ -55,7 +59,11 @@ internal fun MlStatusScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = backDesc)
                     }
                 },
-                actions = {}
+                actions = {
+                    IconButton(onClick = viewModel::refresh) {
+                        Icon(Icons.Default.Refresh, contentDescription = refreshDesc)
+                    }
+                }
             )
         )
     }
@@ -86,6 +94,8 @@ internal fun MlStatusScreenContent(
             .padding(AapsSpacing.medium),
         verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
     ) {
+        // A refresh runs: the old content stays visible, this bar shows that new values are coming.
+        if (state.refreshing) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         TextCard(
             texts = listOf(if (state.pluginEnabled) MlStrings.ml_status_plugin_on else MlStrings.ml_status_plugin_off)
         )
@@ -100,6 +110,10 @@ internal fun MlStatusScreenContent(
         state.hosts.forEach { host ->
             HostCard(host = host, formatDateTime = formatDateTime, formatDate = formatDate)
         }
+        // The model section of the AIMI host. The "not medical advice" note is in the About card below.
+        val model = state.aimiModel
+        if (model != null) ModelCard(model)
+        else if (state.modelLoadFailed) TextCard(texts = listOf(MlStrings.ml_model_load_failed), isError = true)
         TitledCard(
             title = MlStrings.ml_restart_title,
             texts = listOf(MlStrings.ml_restart_text, MlStrings.ml_restart_not_yet)
@@ -199,6 +213,94 @@ private fun HostDetails(
 }
 
 @Composable
+private fun ModelCard(model: MlModelSection) {
+    AapsCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(AapsSpacing.extraLarge),
+            verticalArrangement = Arrangement.spacedBy(AapsSpacing.small)
+        ) {
+            Text(text = stringResource(MlStrings.ml_model_title), style = MaterialTheme.typography.titleMedium)
+            SmallText(stringResource(MlStrings.ml_model_usual_value))
+
+            SubTitle(MlStrings.ml_model_engine_title)
+            BodyText(stringResource(if (model.kernelAvailable) MlStrings.ml_model_engine_native else MlStrings.ml_model_engine_unavailable))
+
+            SubTitle(MlStrings.ml_model_switch_title)
+            BodyText(stringResource(model.switch.label()))
+
+            SubTitle(MlStrings.ml_model_list_title)
+            ModelList(model.registry)
+
+            SubTitle(MlStrings.ml_model_runs_title)
+            ModelRuns(model)
+
+            SubTitle(MlStrings.ml_model_folder_title)
+            val path = model.folderPath
+            if (path == null) BodyText(stringResource(MlStrings.ml_model_folder_none))
+            else {
+                BodyText(stringResource(MlStrings.ml_model_folder_path, path))
+                if (model.folderIsFallback) SmallText(stringResource(MlStrings.ml_model_folder_fallback))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelList(registry: MlRegistryView) {
+    when (registry) {
+        MlRegistryView.NotReadable -> Text(
+            text = stringResource(MlStrings.ml_model_list_not_readable),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error
+        )
+        MlRegistryView.NoModel     -> BodyText(stringResource(MlStrings.ml_model_list_empty))
+        is MlRegistryView.Models   -> {
+            val active = registry.activeModelId
+            BodyText(
+                if (active == null) stringResource(MlStrings.ml_model_none_in_use)
+                else when (registry.activeUse) {
+                    MlActiveUse.NONE       -> stringResource(MlStrings.ml_model_none_in_use)
+                    MlActiveUse.NOT_BOUND  -> stringResource(MlStrings.ml_model_in_use_not_bound, active)
+                    MlActiveUse.SWITCH_OFF -> stringResource(MlStrings.ml_model_active_switch_off, active)
+                    MlActiveUse.PLUGIN_OFF -> stringResource(MlStrings.ml_model_active_plugin_off, active)
+                    MlActiveUse.NO_ENGINE  -> stringResource(MlStrings.ml_model_active_no_engine, active)
+                    MlActiveUse.NOT_SERVED -> stringResource(MlStrings.ml_model_active_not_served, active)
+                    MlActiveUse.IN_USE     -> stringResource(MlStrings.ml_model_in_use, active)
+                }
+            )
+            registry.rows.forEach { row ->
+                BodyText(stringResource(MlStrings.ml_model_row, row.shortId, stringResource(row.state.label())))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelRuns(model: MlModelSection) {
+    val last = model.lastOutcome
+    if (last == null) BodyText(stringResource(MlStrings.ml_model_runs_none))
+    else {
+        BodyText(stringResource(MlStrings.ml_model_last_run, stringResource(last.kind.label())))
+        if (last.kind.groupsCodes) last.codes.forEach { SmallText(it.code) }
+    }
+    model.outcomes.forEach { row ->
+        BodyText(stringResource(MlStrings.ml_model_run_row, stringResource(row.kind.label()), row.count))
+        if (row.kind.groupsCodes) row.codes.forEach { SmallText(stringResource(MlStrings.ml_model_run_code, it.code, it.count)) }
+    }
+    if (model.outcomes.isNotEmpty()) SmallText(stringResource(MlStrings.ml_model_runs_usual))
+    SmallText(stringResource(MlStrings.ml_model_runs_reset))
+}
+
+@Composable
+private fun SubTitle(text: TextRef) {
+    Text(
+        text = stringResource(text),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = AapsSpacing.medium)
+    )
+}
+
+@Composable
 private fun CounterRow(text: TextRef, counter: ProgressCounter) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -280,6 +382,37 @@ private fun SampleContext.label(): TextRef = when (this) {
     SampleContext.UNANNOUNCED_RISE -> MlStrings.ml_context_rise
     SampleContext.NIGHT            -> MlStrings.ml_context_night
     SampleContext.OTHER            -> MlStrings.ml_context_other
+}
+
+private fun MlSwitchState.label(): TextRef = when (this) {
+    MlSwitchState.OFF           -> MlStrings.ml_model_switch_off
+    MlSwitchState.ON            -> MlStrings.ml_model_switch_on
+    MlSwitchState.ON_PLUGIN_OFF -> MlStrings.ml_model_switch_on_plugin_off
+}
+
+private fun ModelState.label(): TextRef = when (this) {
+    ModelState.SHADOW      -> MlStrings.ml_model_state_shadow
+    ModelState.READY       -> MlStrings.ml_model_state_ready
+    ModelState.ACTIVE      -> MlStrings.ml_model_state_active
+    ModelState.RETIRED     -> MlStrings.ml_model_state_retired
+    ModelState.REJECTED    -> MlStrings.ml_model_state_rejected
+    ModelState.QUARANTINED -> MlStrings.ml_model_state_quarantined
+}
+
+private fun MlOutcomeKind.label(): TextRef = when (this) {
+    MlOutcomeKind.ANSWERED_ACTIVE  -> MlStrings.ml_outcome_answered_active
+    MlOutcomeKind.ANSWERED_SHADOW  -> MlStrings.ml_outcome_answered_shadow
+    MlOutcomeKind.SWITCH_OFF       -> MlStrings.ml_outcome_switch_off
+    MlOutcomeKind.NO_MODEL         -> MlStrings.ml_outcome_no_model
+    MlOutcomeKind.ACTIVE_NOT_BOUND -> MlStrings.ml_outcome_active_not_bound
+    MlOutcomeKind.ACTIVE_STALE     -> MlStrings.ml_outcome_active_stale
+    MlOutcomeKind.MISSING_INPUT    -> MlStrings.ml_outcome_missing_input
+    MlOutcomeKind.PLAN_NOT_VALID   -> MlStrings.ml_outcome_plan_not_valid
+    MlOutcomeKind.KERNEL_FAILED    -> MlStrings.ml_outcome_kernel_failed
+    MlOutcomeKind.NON_FINITE       -> MlStrings.ml_outcome_non_finite
+    MlOutcomeKind.MAX_SMB_UNKNOWN  -> MlStrings.ml_outcome_max_smb_unknown
+    MlOutcomeKind.NOT_VALUE_HOST   -> MlStrings.ml_outcome_not_value_host
+    MlOutcomeKind.OTHER            -> MlStrings.ml_outcome_other
 }
 
 private fun CoverageLevel.label(): TextRef = when (this) {
