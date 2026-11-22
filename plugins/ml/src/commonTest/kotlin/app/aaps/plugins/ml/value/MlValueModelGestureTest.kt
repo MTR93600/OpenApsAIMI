@@ -431,7 +431,7 @@ class MlValueModelGestureTest {
         assertEquals(ModelGestureResult.OFF_LIST_NOT_SAVED, holder.turnOffByUser())
 
         assertFalse(holder.snapshot().activeBound)
-        assertEquals(ValueModelSnapshot.BLOCK_NOT_BOUND, holder.snapshot().activeBlock(clock))
+        assertEquals(ModelSnapshot.BLOCK_NOT_BOUND, holder.snapshot().activeBlock(clock))
         assertNull(binding.record)
         assertEquals("m1", registry().active?.modelId)
     }

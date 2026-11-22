@@ -120,18 +120,24 @@ class MlBootstrapRunner(
         cancelRequested = true
     }
 
-    suspend fun run(onProgress: (BootstrapProgress) -> Unit = {}): BootstrapReport {
+    /**
+     * Imports the runs of the V1 hosts in [hosts] only. The runs of another V1 host are not read into
+     * rows and are not counted; the window starts at the first run of a host in [hosts], and the
+     * report has one entry per host in [hosts]. The status screen passes OpenAPS SMB only: the AIMI
+     * model learns from the live loop only.
+     */
+    suspend fun run(hosts: Set<String> = BootstrapHosts.ALL.toSet(), onProgress: (BootstrapProgress) -> Unit = {}): BootstrapReport {
         if (!running.tryLock()) return BootstrapReport(BootstrapStatus.ALREADY_RUNNING, null, null, 0, 0, 0, emptyList())
         try {
             cancelRequested = false
-            return withContext(dispatcher) { importAll(onProgress) }
+            return withContext(dispatcher) { importAll(hosts, onProgress) }
         } finally {
             running.unlock()
         }
     }
 
-    private suspend fun importAll(onProgress: (BootstrapProgress) -> Unit): BootstrapReport {
-        val histories = BootstrapPlan.hostHistories(source.spans())
+    private suspend fun importAll(hosts: Set<String>, onProgress: (BootstrapProgress) -> Unit): BootstrapReport {
+        val histories = BootstrapPlan.hostHistories(source.spans()).filter { it.hostId in hosts }
         val tallies = BootstrapHosts.ALL.associateWith { HostTally(it) }
         val window = BootstrapPlan.window(histories, now())
             ?: return report(BootstrapStatus.NOTHING_TO_IMPORT, null, 0, 0, histories, tallies)
@@ -146,7 +152,11 @@ class MlBootstrapRunner(
                 val byHost = mutableMapOf<String, MutableList<StoredApsRun>>()
                 for (run in runs) {
                     val hostId = BootstrapHosts.hostIdFor(run.algorithm)
-                    if (hostId == null) skippedOther++ else byHost.getOrPut(hostId) { mutableListOf() } += run
+                    when {
+                        hostId == null   -> skippedOther++
+                        hostId !in hosts -> Unit // a V1 host that was not asked for: left alone
+                        else             -> byHost.getOrPut(hostId) { mutableListOf() } += run
+                    }
                 }
                 for ((hostId, hostRuns) in byHost) importHostBatch(hostId, hostRuns, tallies.getValue(hostId), zone)
             } catch (e: CancellationException) {
@@ -294,11 +304,10 @@ internal fun RebuiltPredCurve.toMlPredCurve(): MlPredCurve = when (this) {
 }
 
 /**
- * The app instance of [MlBootstrapRunner]. Not called by the status screen yet (decision of
- * 2026-11-22, spec 7 section 7): it rebuilds RESIDUAL rows, which only an OpenAPS SMB model can
- * use, and that model is not trained yet. AIMI rows cannot be rebuilt for the VALUE model: the
- * prediction at +30 min it needs is never stored (H6-1). The import screen comes with the
- * RESIDUAL training.
+ * The app instance of [MlBootstrapRunner]. The status screen uses it for OpenAPS SMB only
+ * (`MlImportController`): it rebuilds RESIDUAL rows, which only an OpenAPS SMB model can use. AIMI
+ * rows are not imported (decision of 2026-11-22, spec 7 section 7): the prediction at +30 min the
+ * VALUE model needs is never stored (H6-1).
  */
 @SingleIn(AppScope::class)
 @Inject

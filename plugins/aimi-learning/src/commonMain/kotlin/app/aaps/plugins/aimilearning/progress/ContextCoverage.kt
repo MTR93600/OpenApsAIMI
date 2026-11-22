@@ -19,8 +19,9 @@ enum class CoverageLevel {
 /**
  * Spec 1 section 6.3, thresholds of declaration. [usableSamples] is `corpusRows` and
  * [usableLabelNonZero] is `corpusLabelNonZero`. POST_HYPO has lower thresholds because it is rare
- * and critical for safety. A context that is not [CoverageLevel.COVERED] gets a coverage factor of 0
- * later: in it, the plugin will not change the dose.
+ * and critical for safety. The level gives the context factor of the live cap
+ * ([app.aaps.plugins.aimilearning.cap.AdjustmentCap.contextFactor]): full for COVERED, half for
+ * POOR, and 0 for ABSENT, where the plugin does not change the dose.
  */
 object ContextCoverage {
 

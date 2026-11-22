@@ -14,7 +14,7 @@ enum class MlModelAction {
     /** On a READY row: turn this model on. */
     TURN_ON,
 
-    /** On the ACTIVE row: turn the model off. AIMI then uses its usual value. */
+    /** On the ACTIVE row: turn the model off. The host then uses its usual value. */
     TURN_OFF,
 }
 
@@ -36,11 +36,26 @@ internal fun actionEnabled(action: MlModelAction, kernelAvailable: Boolean, work
     else                            -> true
 }
 
-/** One paragraph of the turn on dialog. The screen gives each one its own string. */
+/** One paragraph of the turn on dialog. The screen gives each one its own string, per host. */
 enum class MlTurnOnLine {
 
-    /** What changes: the model value can replace the usual AIMI value, within every AIMI safety step. */
+    /**
+     * What changes. AIMI: the model value can replace the usual AIMI value, within every AIMI safety
+     * step. OpenAPS SMB: the model can add or remove a little insulin to the SMB.
+     */
     WHAT_CHANGES,
+
+    /**
+     * OpenAPS SMB only: how much, at most 0.05 U per SMB and at most a quarter of the SMB of
+     * OpenAPS SMB, half of that or nothing in a situation with little data.
+     */
+    SMB_LIMITS,
+
+    /** OpenAPS SMB only: it never gives an SMB when OpenAPS SMB gives none. */
+    SMB_NEVER_CREATES,
+
+    /** OpenAPS SMB only: max IOB, max SMB and the stop at low glucose still apply after it. */
+    SMB_HOST_LIMITS,
 
     /** Another model is active now and will be turned off. Needs the short id of that model. */
     REPLACES_ACTIVE,
@@ -55,8 +70,9 @@ enum class MlTurnOnLine {
     HOW_TO_UNDO,
 
     /**
-     * A safety check that stops the model brings back by itself an earlier model the user turned on
-     * and did not turn off, or else the usual value.
+     * A safety check that stops the model (for example a low after the model added insulin) brings
+     * back by itself an earlier model the user turned on and did not turn off, or else the usual
+     * value.
      */
     AUTO_ROLLBACK,
 
@@ -65,12 +81,18 @@ enum class MlTurnOnLine {
 }
 
 /**
- * The paragraphs of the turn on dialog, in order. [switch] is the state of the switch
- * `aimi_ml_aimi_inference`; [activeShortId] is the short id of the model ACTIVE now, or null.
- * Every dialog says what changes, how to undo it, the automatic rollback and the medical note.
+ * The paragraphs of the turn on dialog, in order. [switch] is the state of the switch of [host];
+ * [activeShortId] is the short id of the model ACTIVE now, or null. Every dialog says what changes,
+ * how to undo it, the automatic rollback and the medical note. The OpenAPS SMB dialog also says how
+ * much the model can change, that it never gives an SMB alone, and that every limit still applies.
  */
-internal fun turnOnDialogLines(switch: MlSwitchState, activeShortId: String?): List<MlTurnOnLine> = buildList {
+internal fun turnOnDialogLines(switch: MlSwitchState, activeShortId: String?, host: MlModelHost = MlModelHost.AIMI): List<MlTurnOnLine> = buildList {
     add(MlTurnOnLine.WHAT_CHANGES)
+    if (host == MlModelHost.OPENAPS_SMB) {
+        add(MlTurnOnLine.SMB_LIMITS)
+        add(MlTurnOnLine.SMB_NEVER_CREATES)
+        add(MlTurnOnLine.SMB_HOST_LIMITS)
+    }
     if (activeShortId != null) add(MlTurnOnLine.REPLACES_ACTIVE)
     when (switch) {
         MlSwitchState.OFF           -> add(MlTurnOnLine.SWITCH_OFF)
@@ -85,16 +107,20 @@ internal fun turnOnDialogLines(switch: MlSwitchState, activeShortId: String?): L
 /** The confirmation dialog shown before a gesture. */
 sealed interface MlModelDialog {
 
+    /** The host of the model: the gesture goes to the holder of this host. */
+    val host: MlModelHost
+
     /** Turn on [modelId] (shown as [shortId]). [activeShortId] is the model active now, or null. */
     data class TurnOn(
         val modelId: String,
         val shortId: String,
         val activeShortId: String?,
         val lines: List<MlTurnOnLine>,
+        override val host: MlModelHost = MlModelHost.AIMI,
     ) : MlModelDialog
 
     /** Turn off the active model [shortId]. */
-    data class TurnOff(val shortId: String) : MlModelDialog
+    data class TurnOff(val shortId: String, override val host: MlModelHost = MlModelHost.AIMI) : MlModelDialog
 }
 
 /** The dialog for [action] on [row], or null when the row has no such gesture. */
@@ -103,15 +129,15 @@ internal fun dialogFor(action: MlModelAction, row: MlModelRow, model: MlModelSec
     return when (action) {
         MlModelAction.TURN_ON  -> {
             val active = (model.registry as? MlRegistryView.Models)?.activeModelId
-            MlModelDialog.TurnOn(row.modelId, row.shortId, active, turnOnDialogLines(model.switch, active))
+            MlModelDialog.TurnOn(row.modelId, row.shortId, active, turnOnDialogLines(model.switch, active, model.host), model.host)
         }
-        MlModelAction.TURN_OFF -> MlModelDialog.TurnOff(row.shortId)
+        MlModelAction.TURN_OFF -> MlModelDialog.TurnOff(row.shortId, model.host)
     }
 }
 
-/** The message shown after a gesture: what was asked and what happened. */
+/** The message shown after a gesture: what was asked, on which host, and what happened. */
 @Immutable
-data class MlGestureNotice(val action: MlModelAction, val result: ModelGestureResult) {
+data class MlGestureNotice(val action: MlModelAction, val result: ModelGestureResult, val host: MlModelHost = MlModelHost.AIMI) {
 
     /** Shown in the error color: the change was not done as asked. */
     val isError: Boolean get() = result != ModelGestureResult.DONE

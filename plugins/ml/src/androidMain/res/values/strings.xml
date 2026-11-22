@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ml_plugin_name">AIMI ML</string>
-    <string name="ml_plugin_description">Learns from your own loop data. For now it only records data: it does not change any dose.</string>
+    <string name="ml_plugin_description">Learns from your own loop data. A model can change a dose only after it passed the checks and you turned it on yourself.</string>
 
     <!-- Status screen (spec 6 section 5 bis). These texts are reviewed by the author. -->
-    <string name="ml_status_plugin_on">The plugin is on. It records data from your loop. It can change a dose only through a model that passed the checks and that you turned on yourself. The card about the AIMI model, below, shows if a model is in use now.</string>
+    <string name="ml_status_plugin_on">The plugin is on. It records data from your loop. It can change a dose only through a model that passed the checks and that you turned on yourself. The model cards below show if a model is in use now.</string>
     <string name="ml_status_plugin_off">The plugin is off. It records nothing and changes nothing.</string>
     <string name="ml_status_load_failed">The counters could not be read. Close this screen and open it again.</string>
 
@@ -39,7 +39,7 @@
     <string name="ml_estimate_none">No estimated date yet: there is not enough recent data to measure the pace.</string>
 
     <string name="ml_coverage_title">Data per situation</string>
-    <string name="ml_coverage_explain">In a situation without enough data, the plugin will never change the dose.</string>
+    <string name="ml_coverage_explain">In a situation that shows \"not enough data yet\", the plugin never changes the dose. In a situation that shows \"some data, not enough yet\", the change can be at most half as large.</string>
     <string name="ml_context_post_hypo">After a low</string>
     <string name="ml_context_meal">Declared meal</string>
     <string name="ml_context_hyper">High glucose without a meal</string>
@@ -56,10 +56,44 @@
     <string name="ml_restart_not_yet">The counters on this screen do not start again from zero. The training does: it uses only the loop runs recorded after the last of these changes, and it leaves out the first 6 hours after it.</string>
 
     <string name="ml_help_title">What you can do to help</string>
-    <string name="ml_help_text">Keep the loop closed and your sensor running. Enter your carbs. During the collection, avoid profile changes that are not needed. There is no other way to make the learning faster.</string>
+    <string name="ml_help_text">Keep the loop closed and your sensor running. The learning does not ask you to change how you handle meals: keep doing what you and your care team decided. If you enter carbs, enter them at the time you eat. During the collection, avoid profile changes that are not needed. There is no other way to make the learning faster.</string>
+
+    <!-- History import of OpenAPS SMB (spec 5 section 2.3, spec 6 section 5 bis.1). -->
+    <string name="ml_import_title">Import your OpenAPS SMB history</string>
+    <string name="ml_import_intro">At each loop run, OpenAPS SMB stores what it decided (a loop result). The plugin can turn the loop results already on this phone into learning rows, so the training of the OpenAPS SMB model starts with more data.</string>
+    <string name="ml_import_reading">Looking for stored loop results…</string>
+    <string name="ml_import_not_readable">The stored loop results could not be read. Close this screen and open it again.</string>
+    <string name="ml_import_found_enough" comment="%1$d = number of days, %2$d = number of stored loop results. Example: 45 days of OpenAPS SMB loop results are stored on this phone (12000 loop results).">%1$d days of OpenAPS SMB loop results are stored on this phone (%2$d loop results). That is 30 days or more of history.</string>
+    <string name="ml_import_found_short" comment="%1$d = number of days, %2$d = number of stored loop results. Example: 12 days of OpenAPS SMB loop results are stored on this phone (3400 loop results).">%1$d days of OpenAPS SMB loop results are stored on this phone (%2$d loop results). That is less than 30 days. The import still adds what there is, and the plugin goes on collecting from your live loop.</string>
+    <string name="ml_import_found_none">No OpenAPS SMB loop results are stored on this phone, so there is nothing to import. The collection starts now: the plugin records data while OpenAPS SMB runs your loop and the plugin is on.</string>
+    <string name="ml_import_button">Import my OpenAPS SMB history</string>
+    <string name="ml_import_needs_plugin">Turn the plugin on to import your history.</string>
+    <string name="ml_import_dialog_title">Import your OpenAPS SMB history?</string>
+    <string name="ml_import_dialog_what">The plugin reads the loop results that OpenAPS SMB stored on this phone, from the last 90 days at most, and writes learning rows from them.</string>
+    <string name="ml_import_dialog_no_dose">It changes no dose and no setting.</string>
+    <string name="ml_import_dialog_train_only">Imported rows are only used to train the model. They are never used to judge if a model is good: only live data from your loop does that.</string>
+    <string name="ml_import_dialog_time">It can take some minutes. You can stop it at any time. If you leave this screen, the import stops too. The rows written up to then are kept.</string>
+    <string name="ml_import_dialog_twice">If you run it again later, it never writes the same row twice. It only adds loop results that were not imported yet.</string>
+    <string name="ml_import_confirm">Import</string>
+    <string name="ml_import_running">The import is running. You can stop it at any time. If you leave this screen, it stops too.</string>
+    <string name="ml_import_progress" comment="%1$d = days done, %2$d = days planned. Example: Day 12 of 90 done">Day %1$d of %2$d done</string>
+    <string name="ml_import_stop">Stop</string>
+    <string name="ml_import_stopping">Stopping after the current day…</string>
+    <string name="ml_import_report_title">Last import</string>
+    <string name="ml_import_status_completed">The import is finished.</string>
+    <string name="ml_import_status_cancelled">The import was stopped. The rows written before the stop are kept. You can start it again later: it only adds what is missing.</string>
+    <string name="ml_import_status_failed">The import stopped because of an error. The rows written before the error are kept. You can try again later.</string>
+    <string name="ml_import_status_already_running">An import is already running. Wait a moment and try again.</string>
+    <string name="ml_import_status_nothing">No stored OpenAPS SMB loop results were found. Nothing was imported. The plugin collects data from your live loop.</string>
+    <string name="ml_import_rows_written" comment="%1$d = number of rows. Example: New learning rows written: 8200.">New learning rows written: %1$d. The quality checks of the training may still leave some of them out.</string>
+    <string name="ml_import_rows_present" comment="%1$d = number of rows. Example: Rows already there from an earlier import: 300">Rows already there from an earlier import: %1$d</string>
+    <string name="ml_import_rejected_row" comment="%1$d = number of loop results, %2$s = the reason, one of the ml_import_reject_ texts. Example: 40 loop results not used: no glucose value was found for that moment">%1$d loop results not used: %2$s</string>
+    <string name="ml_import_reject_no_result">the stored result could not be read</string>
+    <string name="ml_import_reject_no_bg">no glucose value was found for that moment</string>
+    <string name="ml_import_reject_no_baseline">the stored result does not say exactly what OpenAPS SMB decided</string>
 
     <string name="ml_about_title">About this plugin</string>
-    <string name="ml_about_does">What it does: later, when a model is ready and you turn it on, it can change the SMB. With OpenAPS SMB, it adds or removes a small amount of insulin to the SMB that the algorithm has already decided (at the start, at most 0.05 U per dose). With AIMI, the value of the model can replace the usual AIMI value, always within every AIMI limit.</string>
+    <string name="ml_about_does">What it does: when a model is ready and you turn it on, it can change the SMB. With OpenAPS SMB, it adds or removes a small amount of insulin to the SMB that the algorithm has already decided: at most 0.05 U per SMB and at most a quarter of that SMB, less or nothing in situations with little data. With AIMI, the value of the model can replace the usual AIMI value, always within every AIMI limit.</string>
     <string name="ml_about_never">What it never does: with OpenAPS SMB, it does not give insulin when the algorithm gives none. With AIMI, the value of the model goes through every AIMI safety step, the same as the usual value. It never goes above any limit (max IOB, max SMB, stop at low glucose). It never sets the basal itself. Like any SMB, the insulin it gives counts in your IOB, and the AIMI basal decision and the AIMI basal learning take your IOB into account.</string>
     <string name="ml_about_consent">Nothing changes without you: collecting data and the silent evaluation never change a dose. Turning the adjustment on needs your own action, one algorithm at a time.</string>
     <string name="ml_about_stop">How to stop it: turn it off with its switch. This takes effect at the next loop run.</string>
@@ -155,10 +189,8 @@
     <string name="ml_training_next_list_not_readable">The list of models cannot be read now, so a training started now would stop at once.</string>
     <string name="ml_training_next_now">A training can start now. The phone checks every few minutes while AIMI runs your loop, and it trains only when there is enough data.</string>
     <string name="ml_training_after">After a training, the new model is only watched and changes no dose. After at least 14 days, the phone compares it with the usual AIMI value. It is offered to you only if it did better than the usual AIMI value and did not ask for more insulin than the usual AIMI value in the hour before a low. Even then, it is used only if you turn it on yourself.</string>
-    <string name="ml_smb_training_silent">The phone also trains a model for OpenAPS SMB. This model is only evaluated silently: in this version it is never used for a dose, and it cannot be turned on.</string>
-    <string name="ml_smb_training_next_held" comment="%1$s = local date and time. Example: ... at the latest until 06/12/2026 03:10: ...">The newest model is being checked silently. A new training waits until it is judged, at the latest until %1$s: at least 14 days of silent evaluation, and up to 28 days when there is not enough data yet.</string>
     <string name="ml_smb_training_next_now">A training can start now. The phone checks every few minutes while OpenAPS SMB runs your loop, and it trains only when there is enough data.</string>
-    <string name="ml_smb_training_after">After a training, the new model is only watched: every few hours the phone compares what it would have changed with what really happened. In this version it never changes a dose and it is never offered to you.</string>
+    <string name="ml_smb_training_after">After a training, the new model is only watched and changes no dose: every few hours the phone compares what it would have changed with what really happened. After at least 14 days, it is offered to you only if its changes matched what really happened clearly better than one fixed change learned from your data, and if it never added more than 0.02 U in the hour before a low. Even then, it is used only if you turn it on yourself.</string>
 
     <string name="ml_model_runs_title">AIMI loop runs since the app started</string>
     <string name="ml_model_runs_reset">These counts are kept in memory only. They start again from zero when the app restarts.</string>
@@ -181,6 +213,42 @@
     <string name="ml_outcome_other">Other result (code below, for support)</string>
     <string name="ml_model_runs_usual">AIMI used its usual value on every run, except the runs where the model you turned on gave the value.</string>
 
+    <!-- Model section of the OpenAPS SMB host (spec 6). Only real state. -->
+    <string name="ml_smb_model_title">OpenAPS SMB model</string>
+    <string name="ml_smb_model_usual_value">The usual SMB of OpenAPS SMB: the SMB (a small automatic bolus) that OpenAPS SMB computes by itself, without this plugin. A model of this plugin can change it a little only when you turned that model on yourself.</string>
+    <string name="ml_smb_model_load_failed">The state of the OpenAPS SMB model could not be read. Tap Refresh to try again.</string>
+    <string name="ml_smb_model_engine_unavailable">The model engine is not part of this app build, or it did not start on this phone. No model can be asked here. OpenAPS SMB uses its usual SMB.</string>
+    <string name="ml_smb_model_switch_title">Switch \"Let the OpenAPS SMB model adjust the SMB\"</string>
+    <string name="ml_smb_model_switch_off">Off. The model is never asked. OpenAPS SMB uses its usual SMB.</string>
+    <string name="ml_smb_model_switch_on">On. On each OpenAPS SMB loop run, the model you turned on is asked. A model in silent evaluation is never asked here and changes nothing. The list below shows which case applies now.</string>
+    <string name="ml_smb_model_switch_on_plugin_off">On, but the plugin is off. The model is never asked. OpenAPS SMB uses its usual SMB.</string>
+    <string name="ml_smb_model_list_not_readable">The list of models could not be read, so this screen cannot tell which models exist. While the list cannot be read, no model is used and OpenAPS SMB uses its usual SMB.</string>
+    <string name="ml_smb_model_list_empty">No model yet. The phone trains one when it has collected enough data, at most once a day. A new model is only watched and changes no dose, so OpenAPS SMB uses its usual SMB.</string>
+    <string name="ml_smb_model_state_active">active, chosen to adjust the SMB (the line above says if it is used now)</string>
+    <string name="ml_smb_model_in_use" comment="%1$s = short model id. Example: Model in use: aimi-v3-1a2b…">Model in use: %1$s. It can add or remove a small amount of insulin to the SMB of OpenAPS SMB. Every OpenAPS SMB limit still applies after it.</string>
+    <string name="ml_smb_model_in_use_not_bound" comment="%1$s = short model id">The list names %1$s as active, but it was not turned on on this phone. It is not used. OpenAPS SMB uses its usual SMB.</string>
+    <string name="ml_smb_model_active_switch_off" comment="%1$s = short model id">%1$s is marked active, but it is not used now because the switch is off. OpenAPS SMB uses its usual SMB.</string>
+    <string name="ml_smb_model_active_plugin_off" comment="%1$s = short model id">%1$s is marked active, but it is not used now because the plugin is off. OpenAPS SMB uses its usual SMB.</string>
+    <string name="ml_smb_model_active_no_engine" comment="%1$s = short model id">%1$s is marked active, but it is not used now because the model engine is not available on this phone. OpenAPS SMB uses its usual SMB.</string>
+    <string name="ml_smb_model_active_not_served" comment="%1$s = short model id">%1$s is marked active, but it is not used now. Its file may not be loaded and checked yet, it may have been stopped for safety, or the list of models was not checked in the last 10 minutes. OpenAPS SMB uses its usual SMB.</string>
+    <string name="ml_smb_model_none_in_use">No model is in use. OpenAPS SMB uses its usual SMB.</string>
+    <string name="ml_smb_model_turn_on_what">What changes: on each OpenAPS SMB loop run where OpenAPS SMB gives an SMB (a small automatic bolus), this model can add a little insulin to it or remove a little from it.</string>
+    <string name="ml_smb_model_turn_on_limits">How much: at most 0.05 U per SMB, and at most a quarter of the SMB that OpenAPS SMB decided. In a situation with only some data (see \"Data per situation\"), at most half of that. In a situation without enough data, nothing.</string>
+    <string name="ml_smb_model_turn_on_never_creates">It never gives an SMB when OpenAPS SMB does not give one.</string>
+    <string name="ml_smb_model_turn_on_host_limits">Every OpenAPS SMB limit still applies after it: max IOB (the most insulin on board that is allowed), max SMB, and the stop at low glucose.</string>
+    <string name="ml_smb_model_turn_on_switch_off">The switch \"Let the OpenAPS SMB model adjust the SMB\" is off. The model will be used only once you turn the switch on.</string>
+    <string name="ml_smb_model_turn_on_undo">You can turn it off at any time: tap Turn off on this screen, or turn off the switch \"Let the OpenAPS SMB model adjust the SMB\". This takes effect at the next loop run.</string>
+    <string name="ml_smb_model_turn_on_rollback">It is stopped for safety after a low: if your glucose goes under 70 mg/dL (3.9 mmol/L) in the hour after the model added more than 0.02 U, the model is stopped and not used again. The plugin can only check this once that hour has passed, so during that hour the model can still adjust the SMB. After the stop, the plugin goes back by itself to an earlier model you turned on, if that model is still valid and you did not turn it off yourself. If there is none, OpenAPS SMB uses its usual SMB.</string>
+    <string name="ml_smb_model_turn_off_what">OpenAPS SMB goes back to its usual SMB at the next loop run.</string>
+    <string name="ml_smb_model_notice_off_done">The model is turned off. OpenAPS SMB uses its usual SMB.</string>
+    <string name="ml_smb_model_notice_off_list_not_saved">The model is no longer used on this phone, and OpenAPS SMB uses its usual SMB. But the list of models could not be saved, so it may still show the model as active. Tap Turn off again later.</string>
+    <string name="ml_smb_model_runs_title">OpenAPS SMB loop runs since the app started</string>
+    <string name="ml_smb_model_runs_none">No OpenAPS SMB loop run asked the plugin since the app started.</string>
+    <string name="ml_smb_model_runs_usual">OpenAPS SMB used its usual SMB on every run, except the runs where the model you turned on adjusted it.</string>
+    <string name="ml_smb_outcome_answered_active">The model you turned on adjusted the SMB</string>
+    <string name="ml_outcome_no_host_smb">OpenAPS SMB gave no SMB, so the model was not asked</string>
+    <string name="ml_outcome_context_off">Not enough data for this situation, or the situation was not known, so the model was not asked</string>
+
     <string name="ml_model_folder_title">Model folder</string>
     <string name="ml_model_folder_path" comment="%1$s = full folder path, do not translate it. Example: /storage/emulated/0/Documents/AAPS/ml/aimi">The model files are in: %1$s</string>
     <string name="ml_model_folder_fallback">This is the own folder of the app. It is used because this install cannot read or write the Documents folder.</string>
@@ -189,5 +257,7 @@
     <!-- Settings (spec 7 section 2.2). -->
     <string name="ml_settings_title">AIMI ML settings</string>
     <string name="aimi_ml_aimi_inference_title">Use the AIMI model</string>
+    <string name="aimi_ml_smb_adjustment_title">Let the OpenAPS SMB model adjust the SMB</string>
+    <string name="aimi_ml_smb_adjustment_summary">Lets the OpenAPS SMB model that you turned on yourself add or remove a small amount of insulin to each SMB of OpenAPS SMB: at most 0.05 U, and at most a quarter of that SMB. It never gives an SMB when OpenAPS SMB gives none, and every OpenAPS SMB limit still applies after it. Off: no model is used.</string>
     <string name="aimi_ml_aimi_inference_summary">Lets a model of this plugin answer on each AIMI loop run. A model in silent evaluation is only recorded and never changes a dose. Only a model that you turned on yourself can change the SMB, always within every AIMI limit. Off: no model is used.</string>
 </resources>

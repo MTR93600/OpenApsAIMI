@@ -109,7 +109,7 @@ class ResidualRegistryTest {
     }
 
     @Test
-    fun residual_evidence_is_stored_and_never_makes_the_model_ready() {
+    fun residual_evidence_is_stored_without_changing_the_state() {
         val r = smbWithChallenger()
         val evidence = residualEvidence(T0)
         val stored = applied(RegistryMachine.recordResidualShadowEvidence(r, "s1", evidence, T0 + 15 * DAY)).registry
@@ -117,9 +117,102 @@ class ResidualRegistryTest {
         assertEquals(ModelState.SHADOW, entry.state)
         assertEquals(evidence, entry.residualEvidence)
         assertNull(entry.shadowEvidence)
-        // The evidence passes the residual rule, and still the registry refuses to promote.
-        assertTrue(ResidualPromotionRule.blocks(evidence, null, T0 + 15 * DAY).isEmpty())
-        assertEquals(RefusalReason.PROMOTION_RULE_NOT_BUILT, refused(RegistryMachine.promoteToReady(stored, "s1", T0 + 15 * DAY)).reason)
+    }
+
+    // ---- promotion and activation -----------------------------------------------------------
+
+    private fun readyRegistry(): ModelRegistry {
+        val stored = applied(RegistryMachine.recordResidualShadowEvidence(smbWithChallenger(), "s1", residualEvidence(T0), T0 + 15 * DAY)).registry
+        return applied(RegistryMachine.promoteToReady(stored, "s1", T0 + 15 * DAY)).registry
+    }
+
+    @Test
+    fun residual_evidence_that_passes_the_rule_makes_the_model_ready() {
+        val entry = assertNotNull(readyRegistry().byId("s1"))
+        assertEquals(ModelState.READY, entry.state)
+        assertEquals(DecisionCode.PROMOTED, entry.decisionCode)
+        assertEquals(DecisionBy.AUTO, entry.decisionBy)
+        assertEquals(T0 + 15 * DAY, entry.readyAtMs)
+    }
+
+    @Test
+    fun a_residual_model_without_residual_evidence_is_not_promoted() {
+        val out = refused(RegistryMachine.promoteToReady(smbWithChallenger(), "s1", T0 + 15 * DAY))
+        assertEquals(RefusalReason.PROMOTION_BLOCKED, out.reason)
+        assertEquals(listOf(PromotionBlock.SHADOW_TOO_SHORT), out.promotionBlocks)
+    }
+
+    @Test
+    fun a_residual_model_one_day_short_or_with_too_few_predictions_is_not_promoted() {
+        val short = applied(RegistryMachine.recordResidualShadowEvidence(smbWithChallenger(), "s1", residualEvidence(T0, days = 13), T0 + 15 * DAY)).registry
+        assertEquals(listOf(PromotionBlock.SHADOW_TOO_SHORT), refused(RegistryMachine.promoteToReady(short, "s1", T0 + 15 * DAY)).promotionBlocks)
+        val few = residualEvidence(T0).copy(predictions = 3_999)
+        val fewStored = applied(RegistryMachine.recordResidualShadowEvidence(smbWithChallenger(), "s1", few, T0 + 15 * DAY)).registry
+        assertEquals(listOf(PromotionBlock.TOO_FEW_PREDICTIONS), refused(RegistryMachine.promoteToReady(fewStored, "s1", T0 + 15 * DAY)).promotionBlocks)
+    }
+
+    @Test
+    fun a_residual_model_at_the_mae_ratio_limit_is_promoted_and_just_above_it_is_not() {
+        // 0.19 / 0.20 = 0.95 passes; 0.191 / 0.20 = 0.955 does not.
+        val atLimit = applied(RegistryMachine.recordResidualShadowEvidence(smbWithChallenger(), "s1", residualEvidence(T0, modelMae = 0.19), T0 + 15 * DAY)).registry
+        applied(RegistryMachine.promoteToReady(atLimit, "s1", T0 + 15 * DAY))
+        val above = applied(RegistryMachine.recordResidualShadowEvidence(smbWithChallenger(), "s1", residualEvidence(T0, modelMae = 0.191), T0 + 15 * DAY)).registry
+        assertEquals(listOf(PromotionBlock.MAE_RATIO_TOO_HIGH), refused(RegistryMachine.promoteToReady(above, "s1", T0 + 15 * DAY)).promotionBlocks)
+    }
+
+    @Test
+    fun a_residual_model_with_a_bad_rmse_ratio_is_not_promoted() {
+        val bad = residualEvidence(T0).copy(modelRmseU = 0.25)
+        val stored = applied(RegistryMachine.recordResidualShadowEvidence(smbWithChallenger(), "s1", bad, T0 + 15 * DAY)).registry
+        assertEquals(listOf(PromotionBlock.RMSE_RATIO_TOO_HIGH), refused(RegistryMachine.promoteToReady(stored, "s1", T0 + 15 * DAY)).promotionBlocks)
+    }
+
+    @Test
+    fun a_ready_residual_model_whose_new_evidence_fails_goes_back_to_shadow() {
+        val worse = residualEvidence(T0, days = 15, modelMae = 0.20)
+        val back = applied(RegistryMachine.recordResidualShadowEvidence(readyRegistry(), "s1", worse, T0 + 16 * DAY)).registry
+        val entry = assertNotNull(back.byId("s1"))
+        assertEquals(ModelState.SHADOW, entry.state)
+        assertNull(entry.readyAtMs)
+        assertEquals(T0, entry.shadowStartedAtMs)
+    }
+
+    @Test
+    fun a_ready_residual_model_whose_new_evidence_still_passes_stays_ready() {
+        val still = applied(RegistryMachine.recordResidualShadowEvidence(readyRegistry(), "s1", residualEvidence(T0, days = 15), T0 + 16 * DAY)).registry
+        assertEquals(ModelState.READY, still.byId("s1")?.state)
+    }
+
+    @Test
+    fun a_ready_residual_model_is_turned_on_only_by_the_user_with_matching_bytes() {
+        val r = readyRegistry()
+        val bytes = RegistryFixtures.bytesOf("s1")
+        assertEquals(
+            RefusalReason.INTEGRITY_MISMATCH,
+            refused(RegistryMachine.activateByUser(r, "s1", Sha256.fingerprint("other".encodeToByteArray()), bytes.size.toLong(), T0 + 16 * DAY)).reason,
+        )
+        val on = applied(RegistryMachine.activateByUser(r, "s1", Sha256.fingerprint(bytes), bytes.size.toLong(), T0 + 16 * DAY)).registry
+        val entry = assertNotNull(on.active)
+        assertEquals("s1", entry.modelId)
+        assertEquals(DecisionBy.USER, entry.decisionBy)
+    }
+
+    @Test
+    fun a_ready_residual_model_whose_stored_evidence_no_longer_passes_is_not_turned_on() {
+        val r = readyRegistry()
+        val worse = residualEvidence(T0, modelMae = 0.20)
+        val stale = r.copy(models = r.models.map { if (it.modelId == "s1") it.copy(residualEvidence = worse) else it })
+        val bytes = RegistryFixtures.bytesOf("s1")
+        val out = refused(RegistryMachine.activateByUser(stale, "s1", Sha256.fingerprint(bytes), bytes.size.toLong(), T0 + 16 * DAY))
+        assertEquals(RefusalReason.PROMOTION_BLOCKED, out.reason)
+        assertEquals(listOf(PromotionBlock.MAE_RATIO_TOO_HIGH), out.promotionBlocks)
+    }
+
+    @Test
+    fun a_ready_residual_challenger_keeps_its_place_for_the_ready_grace() {
+        val r = readyRegistry()
+        assertTrue(TrainingRules.challengerKeepsItsPlace(r, T0 + 15 * DAY + TrainingRules.READY_GRACE_MS - 1))
+        assertFalse(TrainingRules.challengerKeepsItsPlace(r, T0 + 15 * DAY + TrainingRules.READY_GRACE_MS))
     }
 
     @Test

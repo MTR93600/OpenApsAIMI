@@ -1,6 +1,8 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.ml.training
 
+import app.aaps.core.interfaces.aps.ml.MlSample
+import app.aaps.core.interfaces.aps.ml.MlSampleRegimeRow
 import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.plugins.aimilearning.corpus.CorpusEncoder
@@ -41,7 +43,8 @@ internal suspend fun readValueCorpus(
     toMs: Long,
     pageRows: Int = CORPUS_PAGE_ROWS,
 ): EncodedCorpus {
-    val pages = readCorpusPages(samples, regimeEvents, hostId, fromMs, toMs, pageRows) { page, regimes ->
+    // The AIMI host has no imported rows (live loop only), so the first native row is not needed here.
+    val pages = readCorpusPages(samples, regimeEvents, hostId, fromMs, toMs, pageRows) { page, regimes, _ ->
         val corpusSamples = page.mapNotNull { row -> regimes.regimeOf(row.rowId)?.let { row.toValueCorpusSample(it) } }
         val built = ValueCorpusBuilder.build(corpusSamples)
         PagePart(labelledRows = built.rows.size, bytes = CorpusEncoder.encodeRows(CorpusSchema.AIMI_UAM_V1, built.rows))
@@ -59,6 +62,11 @@ internal suspend fun readValueCorpus(
  * It also keeps the label of each row that counts for the training reference
  * ([ResidualTrainingReference.countsRow]): 8 bytes per row, about 1 MB for 90 days of a 1-minute
  * CGM. Their median and mean are [EncodedCorpus.residualReference].
+ *
+ * Each tick counts once: an imported row (`RECONSTRUCTED_BDD`) at or after the first native row of
+ * the host in the window is left out ([isImportedTwin]). The table is unique on (timestamp,
+ * provenance), so the import can store a second row for a tick the phone already recorded live.
+ * The live row wins.
  */
 internal suspend fun readResidualCorpus(
     samples: MlSampleStore,
@@ -69,8 +77,10 @@ internal suspend fun readResidualCorpus(
     pageRows: Int = CORPUS_PAGE_ROWS,
 ): EncodedCorpus {
     val labels = LabelList()
-    val pages = readCorpusPages(samples, regimeEvents, hostId, fromMs, toMs, pageRows) { page, regimes ->
-        val corpusSamples = page.mapNotNull { row -> regimes.regimeOf(row.rowId)?.let { row.toResidualCorpusSample(it) } }
+    val pages = readCorpusPages(samples, regimeEvents, hostId, fromMs, toMs, pageRows) { page, regimes, firstNativeMs ->
+        val corpusSamples = page.mapNotNull { row ->
+            if (row.isImportedTwin(firstNativeMs)) null else regimes.regimeOf(row.rowId)?.let { row.toResidualCorpusSample(it) }
+        }
         val built = ResidualCorpusBuilder.build(corpusSamples)
         built.rows.forEach { if (ResidualTrainingReference.countsRow(it)) labels.add(it.label) }
         PagePart(labelledRows = built.rows.size, bytes = CorpusEncoder.encodeRows(CorpusSchema.SMB_CORE_V1, built.rows))
@@ -81,6 +91,19 @@ internal suspend fun readResidualCorpus(
         residualReference = ResidualTrainingReference.fromLabels(labels.values, labels.size),
     )
 }
+
+/**
+ * True for an imported row (`RECONSTRUCTED_BDD`) with a timestamp at or after [firstNativeMs], the
+ * first native row of the host in the window. From that moment the phone records the ticks live, so
+ * an imported row there would count a tick twice. Null [firstNativeMs] (no native row): every
+ * imported row is kept.
+ */
+internal fun MlSampleRow.isImportedTwin(firstNativeMs: Long?): Boolean =
+    firstNativeMs != null && sample.provenance == MlSample.Provenance.RECONSTRUCTED_BDD && sample.timestamp >= firstNativeMs
+
+/** The timestamp of the first native row of [hostId] in [rows] (sorted by timestamp), or null. */
+internal fun firstNativeMs(rows: List<MlSampleRegimeRow>, hostId: String): Long? =
+    rows.firstOrNull { it.hostId == hostId && it.provenance == MlSample.Provenance.NATIVE }?.timestamp
 
 /** A growing list of doubles in one primitive array (no boxing). */
 private class LabelList {
@@ -113,9 +136,11 @@ internal class CorpusPages(val labelledRows: Int, val rowsInTable: Int, val part
  * 1. The regime timeline needs the rows of every host, but only five small columns of them
  *    ([MlSampleStore.loadRegimeRows]). Only the regime ids of the rows of [hostId] are kept
  *    ([HostRegimeIds], about 12 bytes per row); the small rows are dropped before step 2.
+ *    The same small rows give the time of the first native row of [hostId] ([firstNativeMs]).
  * 2. The full samples of [hostId] only are read [pageRows] at a time
  *    ([MlSampleStore.loadHostSamples]). [encodePage] maps, filters and encodes each page to bytes
- *    ([CorpusEncoder.encodeRows]); its objects are dropped before the next page.
+ *    ([CorpusEncoder.encodeRows]); its objects are dropped before the next page. It also gets the
+ *    time of the first native row, null when there is none.
  * 3. The caller joins the parts with the header ([CorpusEncoder.assemble]). Pages come in
  *    (timestamp, row id) order, so the buffer is byte for byte the one of a corpus built at once.
  *
@@ -138,7 +163,7 @@ internal suspend fun readCorpusPages(
     fromMs: Long,
     toMs: Long,
     pageRows: Int,
-    encodePage: (page: List<MlSampleRow>, regimes: HostRegimeIds) -> PagePart,
+    encodePage: (page: List<MlSampleRow>, regimes: HostRegimeIds, firstNativeMs: Long?) -> PagePart,
 ): CorpusPages {
     require(pageRows > 0) { "pageRows must be positive" }
     val timeline = readTimeline(samples, regimeEvents, hostId, fromMs, toMs)
@@ -149,7 +174,7 @@ internal suspend fun readCorpusPages(
         val page = samples.loadHostSamples(hostId, fromMs, toMs, after, pageRows)
         checkOrder(page, after)
         if (page.isEmpty()) break
-        val part = encodePage(page, timeline.regimes)
+        val part = encodePage(page, timeline.regimes, timeline.firstNativeMs)
         labelled += part.labelledRows
         parts += part.bytes
         if (page.size < pageRows) break
@@ -158,14 +183,17 @@ internal suspend fun readCorpusPages(
     return CorpusPages(labelledRows = labelled, rowsInTable = timeline.rowsInTable, parts = parts)
 }
 
-/** The regime ids of the host, and the rows of every host in the window (journal `rows_in_table`). */
-private class Timeline(val regimes: HostRegimeIds, val rowsInTable: Int)
+/**
+ * The regime ids of the host, the rows of every host in the window (journal `rows_in_table`), and
+ * the time of the first native row of the host ([firstNativeMs]).
+ */
+private class Timeline(val regimes: HostRegimeIds, val rowsInTable: Int, val firstNativeMs: Long?)
 
 /** Step 1, in its own function so the small rows are no longer referenced once it returns. */
 private suspend fun readTimeline(samples: MlSampleStore, regimeEvents: MlRegimeEventSource, hostId: String, fromMs: Long, toMs: Long): Timeline {
     val rows = samples.loadRegimeRows(fromMs, toMs)
     val events = regimeEvents.load(fromMs, toMs)
-    return Timeline(regimes = hostRegimeIds(rows, events, hostId), rowsInTable = rows.size)
+    return Timeline(regimes = hostRegimeIds(rows, events, hostId), rowsInTable = rows.size, firstNativeMs = firstNativeMs(rows, hostId))
 }
 
 /** Every row must come after the one before it in (timestamp, row id) order, the first after [after]. */

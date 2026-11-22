@@ -3,8 +3,8 @@ package app.aaps.plugins.ml.value
 
 /**
  * What [MlValueModelHolder.recordShadowEvidence] (AIMI) or
- * [app.aaps.plugins.ml.residual.MlResidualModelHolder.recordResidualEvidence] (OpenAPS SMB, which
- * never gives [PROMOTED] or [BACK_TO_SHADOW]) did with the evidence of a challenger.
+ * [app.aaps.plugins.ml.residual.MlResidualModelHolder.recordResidualEvidence] (OpenAPS SMB) did with
+ * the evidence of a challenger.
  */
 enum class ShadowEvidenceWrite {
 

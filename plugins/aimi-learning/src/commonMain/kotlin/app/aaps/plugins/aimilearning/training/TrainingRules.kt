@@ -92,9 +92,9 @@ object TrainingRules {
      *   evidence is stored yet, up to [MAX_SHADOW_HOLD_MS] after its shadow start. When the evidence
      *   shows that it is not better than its reference (TFLite for a VALUE model, the training
      *   constants for a RESIDUAL model, read with [ResidualPromotionRule]), or its errors are not
-     *   valid, it makes room at once. A RESIDUAL model never becomes READY in this version, so it
-     *   always makes room at the end of [MAX_SHADOW_HOLD_MS];
-     * - a READY model keeps its place for [READY_GRACE_MS] after it became READY.
+     *   valid, it makes room at once;
+     * - a READY model, VALUE or RESIDUAL, keeps its place for [READY_GRACE_MS] after it became
+     *   READY.
      *
      * A start time in the future (clock went back) holds nothing.
      */

@@ -4,14 +4,28 @@ package app.aaps.plugins.ml.compose
 import androidx.compose.runtime.Immutable
 import app.aaps.plugins.aimilearning.registry.ModelEntry
 import app.aaps.plugins.aimilearning.registry.ModelState
+import app.aaps.plugins.ml.residual.MlResidualPath
+import app.aaps.plugins.ml.residual.MlSmbStatus
+import app.aaps.plugins.ml.value.MlModelLocation
 import app.aaps.plugins.ml.value.MlValuePath
 import app.aaps.plugins.ml.value.MlValueStatus
+import app.aaps.plugins.ml.value.ModelSnapshot
 import app.aaps.plugins.ml.value.RegistryStatus
-import app.aaps.plugins.ml.value.ValueModelSnapshot
+
+/** The host of a model card. Each host has its own models, switch and texts. */
+enum class MlModelHost {
+
+    /** AIMI, VALUE models: the value of the model can replace the usual AIMI value. */
+    AIMI,
+
+    /** OpenAPS SMB, RESIDUAL models: the model can add or remove a little insulin to the SMB. */
+    OPENAPS_SMB,
+}
 
 /**
- * The "Model" section of the AIMI host on the status screen (spec 6 section 5 bis, spec 7). Made
- * from [MlValueStatus] by [toModelSection]. Only real state, never an invented value.
+ * The "Model" section of one host on the status screen (spec 6 section 5 bis, spec 7). Made from
+ * [MlValueStatus] (AIMI) or [MlSmbStatus] (OpenAPS SMB) by `toModelSection`. Only real state, never
+ * an invented value.
  */
 @Immutable
 data class MlModelSection(
@@ -25,9 +39,10 @@ data class MlModelSection(
     /** The full model folder, or null when this device has none. */
     val folderPath: String?,
     val folderIsFallback: Boolean,
+    val host: MlModelHost = MlModelHost.AIMI,
 )
 
-/** The switch `aimi_ml_aimi_inference` as the model sees it. */
+/** The switch of the host (`aimi_ml_aimi_inference` or `aimi_ml_smb_adjustment`) as the model sees it. */
 enum class MlSwitchState {
 
     /** Switch off: the model is never asked. */
@@ -40,7 +55,7 @@ enum class MlSwitchState {
     ON_PLUGIN_OFF,
 }
 
-/** The registry of the AIMI host, as the screen shows it. */
+/** The registry of one host, as the screen shows it. */
 sealed interface MlRegistryView {
 
     /** The registry could not be read. The screen must not say "no model": it does not know. */
@@ -84,7 +99,7 @@ enum class MlActiveUse {
     /** The holder does not serve it now: file not loaded or checked yet, stopped for safety, or list not checked recently. */
     NOT_SERVED,
 
-    /** The ACTIVE model gives the value on the AIMI loop runs, within every AIMI limit. */
+    /** The ACTIVE model is used on the loop runs of its host, within every limit of the host. */
     IN_USE,
 }
 
@@ -93,7 +108,7 @@ enum class MlActiveUse {
 data class MlModelRow(val shortId: String, val state: ModelState, val modelId: String)
 
 /**
- * What happened on one kind of AIMI loop run. One string per kind. [codes] keeps the raw outcome
+ * What happened on one kind of loop run. One string per kind. [codes] keeps the raw outcome
  * codes with their counts, for support; the screen shows them in small text for the kinds that
  * group several codes ([MlOutcomeKind.groupsCodes]).
  */
@@ -103,7 +118,10 @@ data class MlOutcomeRow(val kind: MlOutcomeKind, val count: Long, val codes: Lis
 @Immutable
 data class MlOutcomeCode(val code: String, val count: Long)
 
-/** The kinds of [MlValuePath] outcomes. The order is the order of the rows on the screen. */
+/**
+ * The kinds of [MlValuePath] and [MlResidualPath] outcomes. The order is the order of the rows on the
+ * screen.
+ */
 enum class MlOutcomeKind(val groupsCodes: Boolean = false) {
 
     ANSWERED_ACTIVE,
@@ -119,11 +137,17 @@ enum class MlOutcomeKind(val groupsCodes: Boolean = false) {
     MAX_SMB_UNKNOWN,
     NOT_VALUE_HOST,
 
+    /** OpenAPS SMB gave no SMB on this run: the model never creates one ([MlResidualPath]). */
+    NO_HOST_SMB,
+
+    /** The context of the run had no data, or was not known: the cap was 0 ([MlResidualPath]). */
+    CONTEXT_OFF(groupsCodes = true),
+
     /** An `error:` outcome or a code this screen does not know. */
     OTHER(groupsCodes = true),
 }
 
-/** The kind of the raw outcome [code] of [MlValuePath]. */
+/** The kind of the raw outcome [code] of [MlValuePath] or [MlResidualPath]. */
 internal fun outcomeKind(code: String): MlOutcomeKind = when {
     code == MlValuePath.OUTCOME_ACTIVE                                                -> MlOutcomeKind.ANSWERED_ACTIVE
     code == MlValuePath.OUTCOME_SHADOW                                                -> MlOutcomeKind.ANSWERED_SHADOW
@@ -132,8 +156,11 @@ internal fun outcomeKind(code: String): MlOutcomeKind = when {
     code == MlValuePath.OUTCOME_PLAN_NOT_VALID                                        -> MlOutcomeKind.PLAN_NOT_VALID
     code == MlValuePath.OUTCOME_NON_FINITE                                            -> MlOutcomeKind.NON_FINITE
     code == MlValuePath.OUTCOME_MAX_SMB_UNKNOWN                                       -> MlOutcomeKind.MAX_SMB_UNKNOWN
-    code == MlValuePath.OUTCOME_ACTIVE_BLOCKED + ValueModelSnapshot.BLOCK_NOT_BOUND -> MlOutcomeKind.ACTIVE_NOT_BOUND
-    code == MlValuePath.OUTCOME_ACTIVE_BLOCKED + ValueModelSnapshot.BLOCK_STALE     -> MlOutcomeKind.ACTIVE_STALE
+    code == MlResidualPath.OUTCOME_BASELINE_ZERO                                      -> MlOutcomeKind.NO_HOST_SMB
+    code == MlResidualPath.OUTCOME_CONTEXT_UNKNOWN                                    -> MlOutcomeKind.CONTEXT_OFF
+    code.startsWith(MlResidualPath.OUTCOME_CONTEXT_OFF)                               -> MlOutcomeKind.CONTEXT_OFF
+    code == MlValuePath.OUTCOME_ACTIVE_BLOCKED + ModelSnapshot.BLOCK_NOT_BOUND -> MlOutcomeKind.ACTIVE_NOT_BOUND
+    code == MlValuePath.OUTCOME_ACTIVE_BLOCKED + ModelSnapshot.BLOCK_STALE     -> MlOutcomeKind.ACTIVE_STALE
     code.startsWith(MlValuePath.OUTCOME_NO_MODEL)                                     -> MlOutcomeKind.NO_MODEL
     code.startsWith(MlValuePath.OUTCOME_FALLBACK)                                     -> MlOutcomeKind.MISSING_INPUT
     code.startsWith(MlValuePath.OUTCOME_KERNEL)                                       -> MlOutcomeKind.KERNEL_FAILED
@@ -191,8 +218,24 @@ internal fun RegistryStatus.toView(switch: MlSwitchState, kernelAvailable: Boole
     }
 }
 
-/** The pure part of the section: from the real state to what the screen shows. */
-internal fun MlValueStatus.toModelSection(): MlModelSection {
+/** The pure part of the AIMI section: from the real state to what the screen shows. */
+internal fun MlValueStatus.toModelSection(): MlModelSection =
+    modelSection(MlModelHost.AIMI, kernelAvailable, pluginOn, switchOn, registry, outcomeCounts, lastOutcome, folder)
+
+/** The pure part of the OpenAPS SMB section, with the same rules as the AIMI one. */
+internal fun MlSmbStatus.toModelSection(): MlModelSection =
+    modelSection(MlModelHost.OPENAPS_SMB, kernelAvailable, pluginOn, switchOn, registry, outcomeCounts, lastOutcome, folder)
+
+private fun modelSection(
+    host: MlModelHost,
+    kernelAvailable: Boolean,
+    pluginOn: Boolean,
+    switchOn: Boolean,
+    registry: RegistryStatus,
+    outcomeCounts: Map<String, Long>,
+    lastOutcome: String?,
+    folder: MlModelLocation,
+): MlModelSection {
     val rows = outcomeRows(outcomeCounts)
     val last = lastOutcome?.let { MlOutcomeRow(outcomeKind(it), outcomeCounts[it] ?: 0L, listOf(MlOutcomeCode(it, outcomeCounts[it] ?: 0L))) }
     val switch = when {
@@ -208,5 +251,6 @@ internal fun MlValueStatus.toModelSection(): MlModelSection {
         outcomes = rows,
         folderPath = folder.shownPath,
         folderIsFallback = folder.shownPath != null && folder.isFallback,
+        host = host,
     )
 }

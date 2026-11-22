@@ -336,10 +336,12 @@ class RegistryMachineTest {
     }
 
     @Test
-    fun residual_host_has_no_promotion_rule_yet() {
+    fun a_residual_model_is_not_promoted_on_value_evidence() {
         var r = applied(RegistryMachine.addChallenger(smb(), residualChallenger("m1"), T0)).registry
         r = applied(RegistryMachine.recordShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY)).registry
-        assertEquals(RefusalReason.PROMOTION_RULE_NOT_BUILT, refused(RegistryMachine.promoteToReady(r, "m1", T0 + 14 * DAY)).reason)
+        val out = refused(RegistryMachine.promoteToReady(r, "m1", T0 + 14 * DAY))
+        assertEquals(RefusalReason.PROMOTION_BLOCKED, out.reason)
+        assertEquals(listOf(PromotionBlock.SHADOW_TOO_SHORT), out.promotionBlocks)
     }
 
     @Test

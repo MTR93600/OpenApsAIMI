@@ -31,9 +31,6 @@ enum class RefusalReason {
     /** The promotion rule did not pass; see [RegistryOutcome.Refused.promotionBlocks]. */
     PROMOTION_BLOCKED,
 
-    /** Spec 7 gives a promotion rule for the VALUE mode only. The RESIDUAL gates are not built yet. */
-    PROMOTION_RULE_NOT_BUILT,
-
     /** No retired model with its file is left in the ring. */
     NO_ROLLBACK_TARGET,
 }
@@ -118,7 +115,7 @@ data class NewChallenger(
  * |---|---|---|
  * | [addChallenger] | (new) | SHADOW (an old SHADOW or READY becomes REJECTED / SUPERSEDED) |
  * | [recordShadowEvidence] | SHADOW, READY | same state, READY back to SHADOW when the rule no longer passes, or REJECTED on a live hypo veto |
- * | [recordResidualShadowEvidence] | SHADOW, READY (RESIDUAL host) | same state, or REJECTED on a live hypo veto; never READY |
+ * | [recordResidualShadowEvidence] | SHADOW, READY (RESIDUAL host) | same state, READY back to SHADOW when [ResidualPromotionRule] no longer passes, or REJECTED on a live hypo veto |
  * | [promoteToReady] | SHADOW | READY |
  * | [activateByUser] | READY | ACTIVE (the old ACTIVE becomes RETIRED) |
  * | [deactivate] | ACTIVE | RETIRED (by a safety action: the previous valid model may become ACTIVE, see below) |
@@ -267,9 +264,10 @@ object RegistryMachine {
      * already stored, and the running veto count never goes down.
      *
      * - With one veto event or more, the challenger is rejected at once (`HYPO_VETO_LIVE`).
-     * - Otherwise the evidence is stored and the state does not change. This never makes a model
-     *   READY: the RESIDUAL gates are not all built yet, so [promoteToReady] refuses a RESIDUAL model
-     *   ([RefusalReason.PROMOTION_RULE_NOT_BUILT]).
+     * - A READY model whose new evidence no longer passes [ResidualPromotionRule] goes back to
+     *   SHADOW, like a VALUE model ([recordShadowEvidence]).
+     * - Otherwise the evidence is stored and the state does not change. Only [promoteToReady] makes
+     *   a model READY.
      */
     fun recordResidualShadowEvidence(registry: ModelRegistry, modelId: String, evidence: ResidualShadowEvidence, nowMs: Long): RegistryOutcome {
         validOrRefused(registry)?.let { return it }
@@ -291,20 +289,33 @@ object RegistryMachine {
             )
             return applied(registry.replace(rejected), listOf(m.artifactFileName))
         }
-        return applied(registry.replace(m.copy(residualEvidence = evidence, liveVetoEvents = vetoCount)))
+        val stored = m.copy(residualEvidence = evidence, liveVetoEvents = vetoCount)
+        if (m.state == ModelState.READY) {
+            val blocks = ResidualPromotionRule.blocks(evidence, lastActivationOf(registry), nowMs)
+            if (blocks.isNotEmpty()) {
+                val back = stored.copy(
+                    state = ModelState.SHADOW,
+                    decisionCode = DecisionCode.SHADOW_STARTED,
+                    decisionBy = DecisionBy.AUTO,
+                    decisionDetail = "back to shadow: ${blocks.joinToString()}",
+                    readyAtMs = null,
+                )
+                return applied(registry.replace(back))
+            }
+        }
+        return applied(registry.replace(stored))
     }
 
-    /** SHADOW to READY, when the stored evidence passes [PromotionRule]. VALUE hosts only. */
+    /**
+     * SHADOW to READY, when the stored evidence of the model passes the rule of the host:
+     * [PromotionRule] on [ModelEntry.shadowEvidence] for a VALUE host, [ResidualPromotionRule] on
+     * [ModelEntry.residualEvidence] for a RESIDUAL host. No evidence of the right kind blocks it.
+     */
     fun promoteToReady(registry: ModelRegistry, modelId: String, nowMs: Long): RegistryOutcome {
         validOrRefused(registry)?.let { return it }
         val m = registry.byId(modelId) ?: return refused(RefusalReason.UNKNOWN_MODEL, modelId)
-        if (registry.headMode != HeadMode.VALUE) {
-            return refused(RefusalReason.PROMOTION_RULE_NOT_BUILT, "no promotion rule for ${registry.headMode} yet")
-        }
         if (m.state != ModelState.SHADOW) return refused(RefusalReason.WRONG_STATE, "${m.state} cannot be promoted")
-        val evidence = m.shadowEvidence ?: return refused(RefusalReason.PROMOTION_BLOCKED, "no evidence", listOf(PromotionBlock.SHADOW_TOO_SHORT))
-        val blocks = PromotionRule.blocks(evidence, lastActivationOf(registry), nowMs)
-        if (blocks.isNotEmpty()) return refused(RefusalReason.PROMOTION_BLOCKED, blocks.joinToString(), blocks)
+        promotionRefusal(registry, m, nowMs)?.let { return it }
         val ready = m.copy(
             state = ModelState.READY,
             decisionCode = DecisionCode.PROMOTED,
@@ -318,7 +329,8 @@ object RegistryMachine {
     /**
      * READY to ACTIVE, by a gesture of the user. [observedSha256] and [observedSizeBytes] come from
      * the bytes the caller just read; a mismatch refuses the activation (call [quarantine] then).
-     * [PromotionRule] is checked again on the stored evidence at [nowMs]; any block refuses the
+     * The promotion rule of the host ([PromotionRule] or [ResidualPromotionRule], as in
+     * [promoteToReady]) is checked again on the stored evidence at [nowMs]; any block refuses the
      * activation (the model stays READY until new evidence moves it). The old ACTIVE model becomes
      * RETIRED; the ring is then cut to [RegistryRules.RING_SIZE].
      */
@@ -332,9 +344,7 @@ object RegistryMachine {
         validOrRefused(registry)?.let { return it }
         val m = registry.byId(modelId) ?: return refused(RefusalReason.UNKNOWN_MODEL, modelId)
         if (m.state != ModelState.READY) return refused(RefusalReason.WRONG_STATE, "${m.state} cannot be activated")
-        val evidence = m.shadowEvidence ?: return refused(RefusalReason.PROMOTION_BLOCKED, "no evidence", listOf(PromotionBlock.SHADOW_TOO_SHORT))
-        val blocks = PromotionRule.blocks(evidence, lastActivationOf(registry), nowMs)
-        if (blocks.isNotEmpty()) return refused(RefusalReason.PROMOTION_BLOCKED, blocks.joinToString(), blocks)
+        promotionRefusal(registry, m, nowMs)?.let { return it }
         integrityProblem(m, observedSha256, observedSizeBytes)?.let { return refused(RefusalReason.INTEGRITY_MISMATCH, it) }
         val activated = m.copy(
             state = ModelState.ACTIVE,
@@ -644,6 +654,20 @@ object RegistryMachine {
      * promotions). Also read by [app.aaps.plugins.aimilearning.training.TrainingRules].
      */
     internal fun lastActivationOf(registry: ModelRegistry): Long? = registry.models.mapNotNull { it.activatedAtMs }.maxOrNull()
+
+    /**
+     * Null when the stored evidence of [m] passes the promotion rule of the head mode of [registry]
+     * at [nowMs], else the refusal with its blocks. No evidence of the right kind counts as a shadow
+     * phase that is too short.
+     */
+    private fun promotionRefusal(registry: ModelRegistry, m: ModelEntry, nowMs: Long): RegistryOutcome.Refused? {
+        val lastActivationMs = lastActivationOf(registry)
+        val blocks = when (registry.headMode) {
+            HeadMode.VALUE    -> m.shadowEvidence?.let { PromotionRule.blocks(it, lastActivationMs, nowMs) }
+            HeadMode.RESIDUAL -> m.residualEvidence?.let { ResidualPromotionRule.blocks(it, lastActivationMs, nowMs) }
+        } ?: return refused(RefusalReason.PROMOTION_BLOCKED, "no evidence", listOf(PromotionBlock.SHADOW_TOO_SHORT))
+        return if (blocks.isEmpty()) null else refused(RefusalReason.PROMOTION_BLOCKED, blocks.joinToString(), blocks)
+    }
 
     private fun evidenceProblem(m: ModelEntry, e: ShadowEvidence, nowMs: Long): String? {
         val start = m.shadowStartedAtMs ?: return "model has no shadow start"

@@ -248,4 +248,33 @@ class MlBootstrapTest {
         assertEquals(StartSituation.ENOUGH_HISTORY, hosts.single { it.hostId == "AIMI" }.start)
         assertTrue(source.reads.isEmpty())
     }
+
+    @Test
+    fun a_host_filter_imports_only_that_host_and_never_writes_aimi_rows() = runTest {
+        val store = FakeStore()
+        // AIMI history is older and longer: it must not move the window start either.
+        val mixedSpans = listOf(StoredApsSpan("AIMI", tick - 40 * day, tick - day, 9000), StoredApsSpan("SMB", tick, tick + 10 * minute, 3))
+        val mixedRuns = listOf(smbRun(1, tick - 2 * day, algorithm = "AIMI"), smbRun(2, tick), smbRun(3, tick + 5 * minute, algorithm = "AIMI"), smbRun(4, tick + 10 * minute))
+        val source = FakeSource(mixedSpans, mixedRuns)
+        val report = runner(source, store).run(hosts = setOf("OPENAPS_SMB"))
+
+        assertEquals(BootstrapStatus.COMPLETED, report.status)
+        assertEquals(listOf("OPENAPS_SMB"), report.hosts.map { it.hostId })
+        assertEquals(2, report.hosts.single().rowsInserted)
+        assertEquals(0, report.runsSkippedOtherAlgorithm)
+        assertEquals(tick, report.windowStartMs)
+        assertTrue(store.rows.values.none { it.hostId == "AIMI" })
+        assertTrue(store.rows.values.all { it.hostId == "OPENAPS_SMB" })
+    }
+
+    @Test
+    fun a_host_filter_without_history_of_that_host_is_nothing_to_import() = runTest {
+        val source = FakeSource(listOf(StoredApsSpan("AIMI", tick - 40 * day, tick, 9000)), listOf(smbRun(1, tick, algorithm = "AIMI")))
+        val store = FakeStore()
+        val report = runner(source, store).run(hosts = setOf("OPENAPS_SMB"))
+        assertEquals(BootstrapStatus.NOTHING_TO_IMPORT, report.status)
+        assertEquals(StartSituation.START_FROM_ZERO, report.hosts.single().history.start)
+        assertTrue(source.reads.isEmpty())
+        assertTrue(store.rows.isEmpty())
+    }
 }

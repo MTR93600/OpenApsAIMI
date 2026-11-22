@@ -123,9 +123,9 @@ class MlSmbTrainingTest {
         // The run configuration says baseline version 1 (u16 at offset 4).
         val config = assertNotNull(kernel.lastConfig)
         assertEquals(1, (config[4].toInt() and 0xFF) or ((config[5].toInt() and 0xFF) shl 8))
-        // The registry still refuses to make this model READY.
+        // A new model has no shadow evidence yet, so it cannot be READY.
         val promote = RegistryMachine.promoteToReady(registry, challenger.modelId, T0 + 30 * DAY)
-        assertEquals(RefusalReason.PROMOTION_RULE_NOT_BUILT, assertIs<RegistryOutcome.Refused>(promote).reason)
+        assertEquals(RefusalReason.PROMOTION_BLOCKED, assertIs<RegistryOutcome.Refused>(promote).reason)
     }
 
     @Test

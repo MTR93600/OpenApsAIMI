@@ -579,7 +579,7 @@ class MlValuePathTest {
         val stale = s.path.answer(request(clock), clock)
         assertNull(stale.value)
         assertEquals(MlSample.DecisionOrigin.BASELINE, stale.decision.decisionOrigin)
-        assertEquals(MlValuePath.OUTCOME_ACTIVE_BLOCKED + ValueModelSnapshot.BLOCK_STALE, s.path.lastOutcome())
+        assertEquals(MlValuePath.OUTCOME_ACTIVE_BLOCKED + ModelSnapshot.BLOCK_STALE, s.path.lastOutcome())
         // The worker runs again: a good read brings the model back.
         runCurrent()
         clock += 60_000L
@@ -706,7 +706,7 @@ class MlValuePathTest {
         val answer = loadThenAnswer(s)
         assertNull(answer.value)
         assertEquals(MlSample.DecisionOrigin.BASELINE, answer.decision.decisionOrigin)
-        assertEquals(MlValuePath.OUTCOME_ACTIVE_BLOCKED + ValueModelSnapshot.BLOCK_NOT_BOUND, s.path.lastOutcome())
+        assertEquals(MlValuePath.OUTCOME_ACTIVE_BLOCKED + ModelSnapshot.BLOCK_NOT_BOUND, s.path.lastOutcome())
         assertTrue("m2" !in s.kernel.predictCalls)
         assertEquals(0, s.holder.pendingVetoTicks())
     }

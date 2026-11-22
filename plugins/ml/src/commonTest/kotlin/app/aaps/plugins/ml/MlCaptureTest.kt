@@ -83,12 +83,14 @@ class MlCaptureTest {
         host: String = "OPENAPS_SMB",
         baseline: Double = 0.4,
         bgTimestamp: Long = timestamp,
+        headMode: MlHeadMode = MlHeadMode.RESIDUAL,
     ) = MlSmbRequest(
         hostId = host, hostBaselineVersion = 1, timestamp = timestamp, bgMgdl = bg, bgTimestamp = bgTimestamp,
         deltaMgdl5m = 2.0, shortAvgDeltaMgdl5m = 1.5, longAvgDeltaMgdl5m = Double.NaN, iobU = 1.2, cobG = 0.0,
         targetBgMgdl = 100.0, sensUsedMgdlPerU = 45.0, sensitivityRatio = 1.0, profileIsfMgdlPerU = 50.0,
         profileIcGPerU = 10.0, profileBasalUPerH = 0.8, insulinEndHours = 5.0, baselineSmbU = baseline,
         eventualBgMgdl = 160.0, predBg30Mgdl = 130.0, predCurve = MlPredCurve.IOB, maxIobU = 6.0, smbIntervalMin = 3,
+        headMode = headMode,
     )
 
     /**
@@ -538,7 +540,7 @@ class MlCaptureTest {
         )
 
         clock = t0
-        capture.record(request(clock, 100.0, host = "AIMI"), active)
+        capture.record(request(clock, 100.0, host = "AIMI", headMode = MlHeadMode.VALUE), active)
         clock = t0 + 50 * minute
         capture.record(request(clock, 110.0, host = "AIMI"))
         clock = t0 + 110 * minute // the tick at t0 waited 60 minutes: the batch goes
@@ -561,5 +563,36 @@ class MlCaptureTest {
         assertNull(plain.activeModelId)
         assertNull(plain.pluginValueU)
         assertEquals(0.4, plain.labelSmbU)
+    }
+
+    @Test
+    fun a_residual_adjustment_is_added_to_the_host_smb_in_the_label() = runTest {
+        val store = FakeStore()
+        val capture = capture(store)
+        val adjusted = MlTickDecision(
+            phase = MlSample.Phase.ACTIVE,
+            decisionOrigin = MlSample.DecisionOrigin.ML,
+            predictedActiveU = 0.02,
+            activeModelId = "r1",
+            adjustmentCapU = 0.025,
+        )
+
+        clock = t0
+        capture.record(request(clock, 100.0), adjusted)
+        clock = t0 + 50 * minute
+        capture.record(request(clock, 110.0))
+        clock = t0 + 110 * minute
+        capture.record(request(clock, 121.0))
+        runCurrent()
+
+        val influenced = store.written.first { it.timestamp == t0 }
+        assertEquals(MlSample.DecisionOrigin.ML, influenced.decisionOrigin)
+        assertEquals(0.02, influenced.predictedActiveU)
+        assertEquals(0.42, influenced.labelSmbU!!, 1e-12) // host SMB 0.4 U + a(t) 0.02 U
+        assertEquals(0.025, influenced.adjustmentCapU!!, 1e-12) // the cap really used, not stage 0
+        assertNull(influenced.pluginValueU)
+
+        val plain = store.written.first { it.timestamp == t0 + 50 * minute }
+        assertEquals(0.05, plain.adjustmentCapU!!, 1e-12)
     }
 }

@@ -3,11 +3,13 @@ package app.aaps.plugins.ml.compose
 
 import app.aaps.plugins.aimilearning.registry.ModelEntry
 import app.aaps.plugins.aimilearning.registry.ModelState
+import app.aaps.plugins.ml.residual.MlResidualPath
+import app.aaps.plugins.ml.residual.MlSmbStatus
 import app.aaps.plugins.ml.value.MlModelLocation
 import app.aaps.plugins.ml.value.MlValuePath
 import app.aaps.plugins.ml.value.MlValueStatus
 import app.aaps.plugins.ml.value.RegistryStatus
-import app.aaps.plugins.ml.value.ValueModelSnapshot
+import app.aaps.plugins.ml.value.ModelSnapshot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -46,12 +48,54 @@ class MlModelSectionTest {
             MlValuePath.OUTCOME_PLAN_NOT_VALID to MlOutcomeKind.PLAN_NOT_VALID,
             MlValuePath.OUTCOME_NON_FINITE to MlOutcomeKind.NON_FINITE,
             MlValuePath.OUTCOME_MAX_SMB_UNKNOWN to MlOutcomeKind.MAX_SMB_UNKNOWN,
-            MlValuePath.OUTCOME_ACTIVE_BLOCKED + ValueModelSnapshot.BLOCK_NOT_BOUND to MlOutcomeKind.ACTIVE_NOT_BOUND,
-            MlValuePath.OUTCOME_ACTIVE_BLOCKED + ValueModelSnapshot.BLOCK_STALE to MlOutcomeKind.ACTIVE_STALE,
+            MlValuePath.OUTCOME_ACTIVE_BLOCKED + ModelSnapshot.BLOCK_NOT_BOUND to MlOutcomeKind.ACTIVE_NOT_BOUND,
+            MlValuePath.OUTCOME_ACTIVE_BLOCKED + ModelSnapshot.BLOCK_STALE to MlOutcomeKind.ACTIVE_STALE,
         )
         known.forEach { (code, kind) -> assertEquals(kind, outcomeKind(code), code) }
         // One kind per constant: no two constants share a label.
         assertEquals(known.size, known.values.toSet().size)
+    }
+
+    @Test
+    fun the_smb_outcomes_have_their_kinds() {
+        assertEquals(MlOutcomeKind.ANSWERED_ACTIVE, outcomeKind(MlResidualPath.OUTCOME_ACTIVE))
+        assertEquals(MlOutcomeKind.SWITCH_OFF, outcomeKind(MlResidualPath.OUTCOME_SWITCH_OFF))
+        assertEquals(MlOutcomeKind.NO_HOST_SMB, outcomeKind(MlResidualPath.OUTCOME_BASELINE_ZERO))
+        assertEquals(MlOutcomeKind.CONTEXT_OFF, outcomeKind(MlResidualPath.OUTCOME_CONTEXT_UNKNOWN))
+        assertEquals(MlOutcomeKind.CONTEXT_OFF, outcomeKind(MlResidualPath.OUTCOME_CONTEXT_OFF + "NIGHT"))
+        assertEquals(MlOutcomeKind.NO_MODEL, outcomeKind(MlResidualPath.OUTCOME_NO_MODEL + MlResidualPath.NOT_ACTIVE))
+        assertEquals(MlOutcomeKind.MISSING_INPUT, outcomeKind(MlResidualPath.OUTCOME_FALLBACK + "REQUIRED_FEATURE_MISSING:10"))
+        assertEquals(MlOutcomeKind.NON_FINITE, outcomeKind(MlResidualPath.OUTCOME_NON_FINITE))
+        assertEquals(MlOutcomeKind.OTHER, outcomeKind(MlResidualPath.OUTCOME_NOT_RESIDUAL_HOST))
+    }
+
+    private fun smbStatus(
+        kernel: Boolean = true,
+        pluginOn: Boolean = true,
+        switchOn: Boolean = true,
+        registry: RegistryStatus,
+    ) = MlSmbStatus(kernel, pluginOn, switchOn, registry, emptyMap(), null, docs)
+
+    @Test
+    fun the_smb_section_says_in_use_only_under_the_tick_rule() {
+        val r = registry(entry("a1", ModelState.ACTIVE, t0))
+        val served = smbStatus(registry = RegistryStatus.Known(r, activeBound = true, activeServed = true)).toModelSection()
+        assertEquals(MlModelHost.OPENAPS_SMB, served.host)
+        assertEquals(MlActiveUse.IN_USE, assertIs<MlRegistryView.Models>(served.registry).activeUse)
+
+        val cases = listOf(
+            smbStatus(registry = RegistryStatus.Known(r, activeBound = false, activeServed = false)) to MlActiveUse.NOT_BOUND,
+            smbStatus(switchOn = false, registry = RegistryStatus.Known(r, activeBound = true, activeServed = true)) to MlActiveUse.SWITCH_OFF,
+            smbStatus(pluginOn = false, registry = RegistryStatus.Known(r, activeBound = true, activeServed = true)) to MlActiveUse.PLUGIN_OFF,
+            smbStatus(kernel = false, registry = RegistryStatus.Known(r, activeBound = true, activeServed = true)) to MlActiveUse.NO_ENGINE,
+            smbStatus(registry = RegistryStatus.Known(r, activeBound = true, activeServed = false)) to MlActiveUse.NOT_SERVED,
+        )
+        cases.forEach { (status, use) -> assertEquals(use, assertIs<MlRegistryView.Models>(status.toModelSection().registry).activeUse) }
+    }
+
+    @Test
+    fun the_smb_section_of_an_unreadable_registry_does_not_say_no_model() {
+        assertEquals(MlRegistryView.NotReadable, smbStatus(registry = RegistryStatus.NotReadable).toModelSection().registry)
     }
 
     @Test

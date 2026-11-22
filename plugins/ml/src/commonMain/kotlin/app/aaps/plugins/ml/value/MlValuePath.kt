@@ -32,7 +32,7 @@ import kotlin.time.Instant
  * 2. [TickModelSelector.choose] on the snapshot of [holder]. NONE: no answer (the host keeps TFLite).
  *    An ACTIVE model that was not turned on on this phone, or whose registry was not read with
  *    success for [MlValueModelHolder.ACTIVE_MAX_AGE_MS], gives no answer
- *    ([ValueModelSnapshot.activeBlock]); the challenger is still recorded.
+ *    ([ModelSnapshot.activeBlock]); the challenger is still recorded.
  * 3. [ValueModelInputPlan.fromModelFile] with the block mask and per mille the kernel read from the
  *    file; a plan that is not valid gives no answer.
  * 4. [AimiUamFeatureVector.prepare]; a fall back gives no answer, and its reason is counted.
@@ -161,7 +161,7 @@ class MlValuePath(
         class NonFinite(val detail: String) : Run
     }
 
-    private fun run(model: LoadedValueModel, values: AimiUamTickValues): Run {
+    private fun run(model: LoadedModel, values: AimiUamTickValues): Run {
         val plan = ValueModelInputPlan.fromModelFile(model.info.blockMask, model.info.stepsMissingPermille)
             ?: return Run.Skipped(OUTCOME_PLAN_NOT_VALID)
         val features = when (val input = AimiUamFeatureVector.prepare(values, plan)) {
@@ -241,7 +241,7 @@ class MlValuePath(
         const val OUTCOME_SHADOW = "answered_shadow"
         const val OUTCOME_ACTIVE = "answered_active"
 
-        /** Followed by [ValueModelSnapshot.BLOCK_NOT_BOUND] or [ValueModelSnapshot.BLOCK_STALE]. */
+        /** Followed by [ModelSnapshot.BLOCK_NOT_BOUND] or [ModelSnapshot.BLOCK_STALE]. */
         const val OUTCOME_ACTIVE_BLOCKED = "active_blocked:"
 
         /** Followed by the `NoModelReason` of the tick, or `NOT_LOADED`. */

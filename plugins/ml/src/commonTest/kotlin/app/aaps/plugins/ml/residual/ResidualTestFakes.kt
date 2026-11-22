@@ -29,6 +29,8 @@ import app.aaps.plugins.ml.kernel.TrainRunId
 import app.aaps.plugins.ml.kernel.TrainRunOutput
 import app.aaps.plugins.ml.kernel.TrainStatus
 import app.aaps.plugins.ml.training.MlTrainingState
+import app.aaps.plugins.ml.value.ActiveModelBinding
+import app.aaps.plugins.ml.value.BoundModel
 
 /** Fakes for the tests of the OpenAPS SMB (RESIDUAL) training and shadow evaluation. Synthetic only. */
 internal object ResidualFixtures {
@@ -126,6 +128,16 @@ internal class PagingSamples(var rows: List<MlSampleRow> = emptyList()) : MlSamp
     override suspend fun insertSamples(samples: List<MlSample>): Int = throw UnsupportedOperationException("not used here")
     override suspend fun countSamples(hostId: String): Int = throw UnsupportedOperationException("not used here")
     override suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats = throw UnsupportedOperationException("not used here")
+}
+
+/** The private record of the model turned on here, in memory. */
+internal class MemoryBinding(var record: BoundModel? = null) : ActiveModelBinding {
+
+    override fun read(): BoundModel? = record
+
+    override fun write(model: BoundModel?) {
+        record = model
+    }
 }
 
 internal class NoRegimeEvents : MlRegimeEventSource {

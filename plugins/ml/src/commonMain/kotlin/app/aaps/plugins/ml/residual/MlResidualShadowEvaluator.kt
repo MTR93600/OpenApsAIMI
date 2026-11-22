@@ -35,15 +35,17 @@ sealed interface MlResidualShadowCheck {
 
 /**
  * The silent evaluation of the RESIDUAL challenger of the OpenAPS SMB host (spec 6 section 5.4).
- * It only measures and records: it never changes a dose, and it never makes a model READY.
+ * It measures and records: it never changes a dose. The registry writer
+ * ([MlResidualModelHolder.recordResidualEvidence]) makes the challenger READY when the promotion rule
+ * passes; only the user can then turn it on.
  *
  * Same schedule and same range of ticks as [MlShadowEvaluator] (a check at most every
  * [MlShadowEvaluator.CHECK_EVERY_MS], ticks from the shadow start to
  * [MlShadowEvaluator.EVIDENCE_LAG_MS] before now and before the oldest tick the capture still holds
  * in memory), driven by the OpenAPS SMB tick ([onTick], memory work only).
  *
- * The difference: the host does not ask the challenger on the tick (`adjust` answers null and does
- * not run any model in this version). So the check runs the challenger itself on the stored ticks:
+ * The difference: the challenger is never run on the tick (the serving path, `MlResidualPath`, runs
+ * only the ACTIVE model). So the check runs the challenger itself on the stored ticks:
  * for each native OpenAPS SMB row of feature schema 1, [SmbFeatureVector.prepare] on the stored
  * values, then the kernel ([MlResidualModelHolder.predictResidual]) gives the raw output `r(t)`. A row
  * where the model is not called (a missing required feature, a value out of domain, BG outside the
@@ -52,7 +54,8 @@ sealed interface MlResidualShadowCheck {
  * model, then written by [MlResidualModelHolder.recordResidualEvidence].
  *
  * The stored rows are the values of the tick as the host sent them, with the TDD and the last carb
- * age added by the writer, so the model sees the same values as it would have seen live.
+ * age added by the writer, so the model sees the same values as it would have seen live. Only native
+ * rows count: an imported row is never shadow evidence.
  */
 class MlResidualShadowEvaluator(
     private val samples: MlSampleStore,

@@ -11,9 +11,10 @@ data class BoundModel(val modelId: String, val sha256: String)
  * The ACTIVE model that was turned on on this phone. It lives in the private settings of the app,
  * not next to the registry: whoever can write the registry file cannot write this record.
  *
- * Only [MlValueModelHolder] writes it: when the user turns a model on or off on the status screen
- * ([MlValueModelHolder.turnOnByUser], [MlValueModelHolder.turnOffByUser]), and after an automatic
- * rollback or a safety stop of the model it names.
+ * Each host has its own record. Only the holder of that host ([ServedModelHolder]) writes it: when
+ * the user turns a model on or off on the status screen ([ServedModelHolder.turnOnByUser],
+ * [ServedModelHolder.turnOffByUser]), and after an automatic rollback or a safety stop of the model
+ * it names.
  */
 interface ActiveModelBinding {
 
@@ -24,13 +25,19 @@ interface ActiveModelBinding {
     fun write(model: BoundModel?)
 }
 
-/** [ActiveModelBinding] in [MlStringKey.AimiActiveModel]. */
-class PreferenceActiveModelBinding(private val preferences: Preferences) : ActiveModelBinding {
+/**
+ * [ActiveModelBinding] in the private setting [key]: [MlStringKey.AimiActiveModel] for AIMI,
+ * [MlStringKey.SmbActiveModel] for OpenAPS SMB.
+ */
+class PreferenceActiveModelBinding(
+    private val preferences: Preferences,
+    private val key: MlStringKey = MlStringKey.AimiActiveModel,
+) : ActiveModelBinding {
 
-    override fun read(): BoundModel? = runCatching { decode(preferences.get(MlStringKey.AimiActiveModel)) }.getOrNull()
+    override fun read(): BoundModel? = runCatching { decode(preferences.get(key)) }.getOrNull()
 
     override fun write(model: BoundModel?) {
-        preferences.put(MlStringKey.AimiActiveModel, model?.let { encode(it) } ?: "")
+        preferences.put(key, model?.let { encode(it) } ?: "")
     }
 
     companion object {

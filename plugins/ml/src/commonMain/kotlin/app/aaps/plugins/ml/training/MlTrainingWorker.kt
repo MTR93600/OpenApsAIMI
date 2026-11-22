@@ -74,7 +74,7 @@ sealed interface MlTrainingCheck {
  * - [MlTrainingHost.AIMI]: VALUE models from the VALUE corpus, driven by the AIMI tick;
  * - [MlTrainingHost.OPENAPS_SMB]: RESIDUAL models from the RESIDUAL corpus, driven by the OpenAPS
  *   SMB tick. The run also stores the training reference (median and mean of the labels) with the
- *   model, for the shadow evaluation. Such a model can never become READY in this version.
+ *   model, for the shadow evaluation and the promotion rule.
  *
  * When it runs: [onTick] is called on each loop tick of the host (the periodic path both platforms
  * already have, the same that drives `MlValueModelHolder`). On the tick it only compares two times and, at

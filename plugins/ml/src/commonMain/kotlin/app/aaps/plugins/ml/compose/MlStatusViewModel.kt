@@ -10,6 +10,7 @@ import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.plugins.aimilearning.progress.SlowPathProgress
+import app.aaps.plugins.ml.MlBootstrap
 import app.aaps.plugins.ml.MlCapture
 import app.aaps.plugins.ml.MlPlugin
 import app.aaps.plugins.ml.MlSmbAdjusterImpl
@@ -29,11 +30,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Reads the counters of each host and the state of the AIMI model when the screen opens, and again
- * on [refresh]. Every read runs on the IO dispatcher, so nothing runs on the main thread, and never
+ * Reads the counters of each host and the state of the AIMI and OpenAPS SMB models when the screen
+ * opens, and again on [refresh]. Every read runs on the IO dispatcher, so nothing runs on the main thread, and never
  * on the loop tick. The only change this screen can make is a model gesture of the user (turn a
  * READY model on, turn the ACTIVE model off), always after a confirmation dialog
- * ([askModelAction], [confirmModelDialog]).
+ * ([askModelAction], [confirmModelDialog]). The history import of OpenAPS SMB ([historyImport])
+ * writes learning rows only, also after a confirmation dialog; it changes no dose.
  */
 // Registers itself, same pattern as CalibrationViewModel: @ViewModelKey infers the key from the class.
 @ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
@@ -46,6 +48,7 @@ class MlStatusViewModel(
     private val adjuster: MlSmbAdjusterImpl,
     val dateUtil: DateUtil,
     private val aapsLogger: AAPSLogger,
+    bootstrap: MlBootstrap,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MlStatusUiState())
@@ -53,8 +56,19 @@ class MlStatusViewModel(
 
     private var loadJob: Job? = null
 
+    /** The history import of OpenAPS SMB. Leaving the screen clears this view model and so stops a running import. */
+    internal val historyImport = MlImportController(
+        scope = viewModelScope,
+        detect = { bootstrap.runner.detectStart() },
+        runImport = { hosts, onProgress -> bootstrap.runner.run(hosts, onProgress) },
+        cancelImport = bootstrap.runner::cancel,
+        pluginEnabled = plugin::isEnabled,
+        logError = { aapsLogger.error(LTag.APS, it) },
+    )
+
     init {
         refresh()
+        historyImport.detectStart()
     }
 
     /** Reads everything again. A refresh that still runs is replaced. The screen keeps its content meanwhile. */
@@ -64,6 +78,7 @@ class MlStatusViewModel(
         loadJob = viewModelScope.launch {
             val hosts = readHosts()
             val aimi = readAimi()
+            val smbModel = readSmbModel()
             val smbTraining = readSmbTraining()
             // copy, not a new state: an open dialog, a running gesture and its message stay.
             _uiState.update {
@@ -75,6 +90,8 @@ class MlStatusViewModel(
                     aimiModel = aimi?.model,
                     modelLoadFailed = aimi == null,
                     aimiTraining = aimi?.training,
+                    smbModel = smbModel,
+                    smbModelLoadFailed = smbModel == null,
                     smbTraining = smbTraining,
                     refreshing = false,
                 )
@@ -83,12 +100,16 @@ class MlStatusViewModel(
     }
 
     /**
-     * The user pressed the button [action] on [row]: opens its confirmation dialog. Nothing changes
-     * before the user confirms. Ignored while a gesture runs, or when the button is not allowed.
+     * The user pressed the button [action] on [row] of the model card of [host]: opens its
+     * confirmation dialog. Nothing changes before the user confirms. Ignored while a gesture runs, or
+     * when the button is not allowed.
      */
-    fun askModelAction(action: MlModelAction, row: MlModelRow) {
+    fun askModelAction(host: MlModelHost, action: MlModelAction, row: MlModelRow) {
         val state = _uiState.value
-        val model = state.aimiModel ?: return
+        val model = when (host) {
+            MlModelHost.AIMI        -> state.aimiModel
+            MlModelHost.OPENAPS_SMB -> state.smbModel
+        } ?: return
         if (!actionEnabled(action, model.kernelAvailable, state.gestureRunning)) return
         val dialog = dialogFor(action, row, model) ?: return
         _uiState.update { it.copy(modelDialog = dialog) }
@@ -111,12 +132,24 @@ class MlStatusViewModel(
         _uiState.update { it.copy(modelDialog = null, gestureRunning = true, gestureNotice = null) }
         viewModelScope.launch {
             val notice = when (dialog) {
-                is MlModelDialog.TurnOn  -> MlGestureNotice(MlModelAction.TURN_ON, runGesture { adjuster.turnOnModel(dialog.modelId) })
-                is MlModelDialog.TurnOff -> MlGestureNotice(MlModelAction.TURN_OFF, runGesture { adjuster.turnOffModel() })
+                is MlModelDialog.TurnOn  -> MlGestureNotice(MlModelAction.TURN_ON, runGesture { turnOn(dialog.host, dialog.modelId) }, dialog.host)
+                is MlModelDialog.TurnOff -> MlGestureNotice(MlModelAction.TURN_OFF, runGesture { turnOff(dialog.host) }, dialog.host)
             }
             _uiState.update { it.copy(gestureRunning = false, gestureNotice = notice) }
             refresh()
         }
+    }
+
+    /** The turn on gesture, sent to the holder of [host]. */
+    private fun turnOn(host: MlModelHost, modelId: String): ModelGestureResult = when (host) {
+        MlModelHost.AIMI        -> adjuster.turnOnModel(modelId)
+        MlModelHost.OPENAPS_SMB -> adjuster.turnOnSmbModel(modelId)
+    }
+
+    /** The turn off gesture, sent to the holder of [host]. */
+    private fun turnOff(host: MlModelHost): ModelGestureResult = when (host) {
+        MlModelHost.AIMI        -> adjuster.turnOffModel()
+        MlModelHost.OPENAPS_SMB -> adjuster.turnOffSmbModel()
     }
 
     /** Runs [gesture] on the IO dispatcher. The holder never throws; anything else is shown as "not saved". */
@@ -159,7 +192,18 @@ class MlStatusViewModel(
             null
         }
 
-    /** The training part of the OpenAPS SMB host card, or null when it could not be read. */
+    /** The "Model" section of the OpenAPS SMB host, or null when it could not be read. */
+    private suspend fun readSmbModel(): MlModelSection? =
+        try {
+            withContext(aapsIoDispatcher) { adjuster.readSmbStatus() }.toModelSection()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            aapsLogger.error(LTag.APS, "AIMI_ML SMB model status read failed: ${e.message}")
+            null
+        }
+
+    /** The training part of the OpenAPS SMB model card, or null when it could not be read. */
     private suspend fun readSmbTraining(): MlTrainingSection? =
         try {
             val now = dateUtil.now()

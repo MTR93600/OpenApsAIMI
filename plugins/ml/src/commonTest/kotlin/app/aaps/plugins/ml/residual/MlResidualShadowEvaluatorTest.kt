@@ -54,9 +54,12 @@ class MlResidualShadowEvaluatorTest {
     private val history = GlucoseHistory()
     private val reference = ResidualTrainingReference(medianLabelU = 0.0, meanLabelU = 0.0)
 
-    private fun holder(kernel: ResidualKernel) = MlResidualModelHolder(
+    private fun TestScope.holder(kernel: ResidualKernel) = MlResidualModelHolder(
         store = { store },
         kernel = { kernel },
+        binding = MemoryBinding(),
+        history = history,
+        scope = backgroundScope,
         now = { clock },
         log = {},
         logError = {},
@@ -132,6 +135,41 @@ class MlResidualShadowEvaluatorTest {
     }
 
     @Test
+    fun a_challenger_that_passes_the_rule_is_made_ready_and_never_active() = runTest {
+        putChallenger()
+        samples.rows = shadowRows()
+        // One low after tick 100: the ticks of the hour before it form the hypo set (12 ticks, at least 10).
+        val lowTick = T0 + 1 + 100 * 5 * MINUTE
+        history.glucose = listOf(GlucoseEntry(lowTick + 20 * MINUTE, 60.0))
+        // r = 0.02 U: errors 0.08 U against 0.1 U for the constant, and a(t) is not above 0.02 U.
+        val kernel = ResidualKernel().apply { residual = { KernelResult.Ok(0.02f) } }
+
+        val check = assertIs<MlResidualShadowCheck.Evaluated>(evaluator(kernel).evaluateNow())
+
+        assertEquals(ShadowEvidenceWrite.PROMOTED, check.write)
+        val registry = assertNotNull(RegistryFiles.load(store, HOST))
+        assertEquals(ModelState.READY, registry.byId("s1")?.state)
+        assertNull(registry.active)
+    }
+
+    @Test
+    fun a_ready_challenger_whose_new_evidence_fails_goes_back_to_shadow() = runTest {
+        putChallenger()
+        samples.rows = shadowRows()
+        val lowTick = T0 + 1 + 100 * 5 * MINUTE
+        history.glucose = listOf(GlucoseEntry(lowTick + 20 * MINUTE, 60.0))
+        assertEquals(
+            ShadowEvidenceWrite.PROMOTED,
+            assertIs<MlResidualShadowCheck.Evaluated>(evaluator(ResidualKernel().apply { residual = { KernelResult.Ok(0.02f) } }).evaluateNow()).write,
+        )
+        // Later the model answers -0.1 U: its errors become larger than the constant ones.
+        clock += 4 * HOUR
+        val worse = ResidualKernel().apply { residual = { KernelResult.Ok(-0.1f) } }
+        assertEquals(ShadowEvidenceWrite.BACK_TO_SHADOW, assertIs<MlResidualShadowCheck.Evaluated>(evaluator(worse).evaluateNow()).write)
+        assertEquals(ModelState.SHADOW, RegistryFiles.load(store, HOST)?.byId("s1")?.state)
+    }
+
+    @Test
     fun the_same_evidence_again_is_not_written() = runTest {
         putChallenger()
         samples.rows = shadowRows()
@@ -201,9 +239,9 @@ class MlResidualShadowEvaluatorTest {
     }
 
     @Test
-    fun the_status_reads_the_smb_registry_and_never_says_a_model_is_served() {
+    fun the_status_reads_the_smb_registry_and_does_not_say_a_challenger_is_served() = runTest {
         putChallenger()
-        val status = assertIs<RegistryStatus.Known>(holder(ResidualKernel()).readForStatus())
+        val status = assertIs<RegistryStatus.Known>(holder(ResidualKernel()).readForStatus(clock))
         assertEquals("s1", status.registry.challenger?.modelId)
         assertFalse(status.activeBound)
         assertFalse(status.activeServed)

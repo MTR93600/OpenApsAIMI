@@ -29,7 +29,9 @@ import dev.zacsweers.metro.binding
  * screen shows the collection progress of each host ([MlComposeContent]).
  *
  * With [MlBooleanKey.AimiInference] on, a VALUE model of the registry answers on the AIMI ticks
- * (spec 7). A model in silent evaluation never changes a dose; only a model the user turned on can.
+ * (spec 7). With [MlBooleanKey.SmbAdjustment] on, the RESIDUAL model the user turned on can change
+ * the SMB of OpenAPS SMB a little (spec 6). A model in silent evaluation never changes a dose; only a
+ * model the user turned on can.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -57,9 +59,12 @@ class MlPlugin(
     /** True when the plugin is on and the user lets the AIMI model answer (spec 7 section 2.2). */
     fun isAimiInferenceOn(): Boolean = isEnabled() && preferences.get(MlBooleanKey.AimiInference)
 
+    /** True when the plugin is on and the user lets the OpenAPS SMB model change the SMB (spec 6). */
+    fun isSmbAdjustmentOn(): Boolean = isEnabled() && preferences.get(MlBooleanKey.SmbAdjustment)
+
     override fun getPreferenceScreenContent() = PreferenceSubScreenDef(
         key = "aimi_ml_settings",
         title = MlStrings.ml_settings_title,
-        items = listOf(MlBooleanKey.AimiInference),
+        items = listOf(MlBooleanKey.AimiInference, MlBooleanKey.SmbAdjustment),
     )
 }

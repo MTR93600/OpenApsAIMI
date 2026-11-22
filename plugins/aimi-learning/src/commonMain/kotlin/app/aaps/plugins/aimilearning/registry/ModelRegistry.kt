@@ -266,7 +266,7 @@ object RegistryRules {
      * - the automatic rollback of spec 7 D7-14: decision by [DecisionBy.AUTO] with code
      *   `ROLLBACK_AUTO`, and only on a model the user turned on before ([ModelEntry.firstUserActivationMs]).
      *
-     * In both cases the model must have a ready time and stored shadow evidence, and it must never
+     * In both cases the model must have a ready time and stored shadow evidence of its head mode, and it must never
      * have been stopped by a safety action ([ModelEntry.safetyStoppedAtMs] is null). A RETIRED model
      * of the ring must also have been ready and active. A file edited by hand that breaks this is
      * not used at all (no model is served).
@@ -287,7 +287,8 @@ object RegistryRules {
             }
             if (m.safetyStoppedAtMs != null) out += "active model ${m.modelId} was stopped by a safety action before"
             if (m.readyAtMs == null) out += "active model ${m.modelId} was never ready"
-            if (m.shadowEvidence == null) out += "active model ${m.modelId} has no shadow evidence"
+            val evidence = if (m.headMode == HeadMode.RESIDUAL) m.residualEvidence else m.shadowEvidence
+            if (evidence == null) out += "active model ${m.modelId} has no shadow evidence"
         }
         if (m.state == ModelState.RETIRED && m.inRing) {
             if (m.readyAtMs == null) out += "retired model ${m.modelId} in the ring was never ready"

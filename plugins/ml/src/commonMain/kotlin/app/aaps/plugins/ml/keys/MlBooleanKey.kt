@@ -38,4 +38,23 @@ enum class MlBooleanKey(
         title = MlStrings.aimi_ml_aimi_inference_title,
         summary = MlStrings.aimi_ml_aimi_inference_summary,
     ),
+
+    /**
+     * Spec 6: lets the OpenAPS SMB model that the user turned on (ACTIVE) change the SMB of
+     * OpenAPS SMB. Off by default. Off: no model file is read and the kernel is never called on the
+     * tick; the tick is only recorded, and the training and the silent evaluation go on.
+     *
+     * On changes nothing by itself: only a model that passed the checks and that the user turned on
+     * can change the SMB, by at most `AdjustmentCap.forTick` (0.05 U, a quarter of the SMB of the
+     * host, times the context factor), never when the host gives no SMB, and before every cap of the
+     * host.
+     *
+     * Not exportable: a settings file from another phone must not turn a model path on here.
+     */
+    SmbAdjustment(
+        key = "aimi_ml_smb_adjustment",
+        defaultValue = false,
+        title = MlStrings.aimi_ml_smb_adjustment_title,
+        summary = MlStrings.aimi_ml_smb_adjustment_summary,
+    ),
 }

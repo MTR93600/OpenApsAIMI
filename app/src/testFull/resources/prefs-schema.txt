@@ -149,6 +149,8 @@ aimi_ml_aimi_inference|MlBooleanKey|false
 aimi_ml_aimi_train_last_outcome|MlStringKey|false
 aimi_ml_aimi_train_last_start_ms|MlLongKey|false
 aimi_ml_aimi_train_master_seed|MlStringKey|false
+aimi_ml_smb_active_model|MlStringKey|false
+aimi_ml_smb_adjustment|MlBooleanKey|false
 aimi_ml_smb_train_last_outcome|MlStringKey|false
 aimi_ml_smb_train_last_start_ms|MlLongKey|false
 aimi_mode_settings_compose|ApsIntentKey|false

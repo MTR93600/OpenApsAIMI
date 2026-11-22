@@ -5,9 +5,11 @@ import kotlin.math.max
 
 /**
  * The promotion rule of a RESIDUAL challenger (host OpenAPS SMB), with the same shape as
- * [PromotionRule]. Pure: it only reads the given numbers. It never promotes a model yet:
- * [RegistryMachine] still refuses to promote a RESIDUAL model. Only the training hold reads it
- * (`TrainingRules.challengerKeepsItsPlace`), to free the place of a model that is not better.
+ * [PromotionRule]. Pure: it only reads the given numbers. [RegistryMachine.promoteToReady] makes a
+ * RESIDUAL model READY when it passes, [RegistryMachine.activateByUser] checks it again, and the
+ * training hold reads it (`TrainingRules.challengerKeepsItsPlace`) to free the place of a model that
+ * is not better. A READY model is used only after a gesture of the user (author decision
+ * 2026-11-22: same promotion as the AIMI model).
  *
  * Built here, on the native shadow evidence ([ResidualShadowEvidenceBuilder]):
  * - at least [PromotionRule.MIN_SHADOW_DAYS] days of shadow and [PromotionRule.MIN_PREDICTIONS]
@@ -19,7 +21,9 @@ import kotlin.math.max
  *   empty set rule of [HypoVetoRule.verdict];
  * - spec 4: at least [PromotionRule.MIN_DAYS_BETWEEN_PROMOTIONS] days between two promotions.
  *
- * NOT built (a RESIDUAL model must not be promoted until they are):
+ * NOT built (author decision 2026-11-22: promotion goes ahead without them; the live use is bounded
+ * by the stage 0 cap of [app.aaps.plugins.aimilearning.cap.AdjustmentCap], the context factor, and
+ * the live hypo veto):
  * - spec 4 step 1, volume guard on the canonical held-out (1 500 ticks), and the champion variant
  *   for the next models (`MAE <= 0.95 x MAE of the champion`, two wins in a row);
  * - spec 4 step 2, liveness probes (finite, range, spread);

@@ -80,7 +80,8 @@ internal fun MlStatusScreen(
         state = state,
         formatDateTime = viewModel.dateUtil::dateAndTimeString,
         formatDate = viewModel.dateUtil::dateString,
-        onModelAction = viewModel::askModelAction
+        onModelAction = viewModel::askModelAction,
+        smbImport = { MlImportSection(controller = viewModel.historyImport, pluginEnabled = state.pluginEnabled) }
     )
     state.modelDialog?.let { dialog ->
         ModelDialog(
@@ -96,7 +97,8 @@ internal fun MlStatusScreenContent(
     state: MlStatusUiState,
     formatDateTime: (Long) -> String,
     formatDate: (Long) -> String,
-    onModelAction: (MlModelAction, MlModelRow) -> Unit
+    onModelAction: (MlModelHost, MlModelAction, MlModelRow) -> Unit,
+    smbImport: @Composable () -> Unit = {}
 ) {
     if (state.loading) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -127,12 +129,24 @@ internal fun MlStatusScreenContent(
         state.hosts.forEach { host ->
             HostCard(
                 host = host,
-                smbTraining = if (host.hostId == BootstrapHosts.OPENAPS_SMB) state.smbTraining else null,
                 formatDateTime = formatDateTime,
-                formatDate = formatDate
+                formatDate = formatDate,
+                importPart = if (host.hostId == BootstrapHosts.OPENAPS_SMB) smbImport else null
             )
         }
-        // The model section of the AIMI host. The "not medical advice" note is in the About card below.
+        // The model sections of the two hosts. The "not medical advice" note is also in the About card below.
+        val smbModel = state.smbModel
+        if (smbModel != null) {
+            ModelCard(
+                model = smbModel,
+                training = state.smbTraining,
+                formatDateTime = formatDateTime,
+                gestureRunning = state.gestureRunning,
+                notice = state.gestureNotice?.takeIf { it.host == MlModelHost.OPENAPS_SMB },
+                onModelAction = onModelAction
+            )
+        }
+        else if (state.smbModelLoadFailed) TextCard(texts = listOf(MlStrings.ml_smb_model_load_failed), isError = true)
         val model = state.aimiModel
         if (model != null) {
             ModelCard(
@@ -140,7 +154,7 @@ internal fun MlStatusScreenContent(
                 training = state.aimiTraining,
                 formatDateTime = formatDateTime,
                 gestureRunning = state.gestureRunning,
-                notice = state.gestureNotice,
+                notice = state.gestureNotice?.takeIf { it.host == MlModelHost.AIMI },
                 onModelAction = onModelAction
             )
         }
@@ -166,13 +180,13 @@ internal fun MlStatusScreenContent(
     }
 }
 
-/** [smbTraining] is the training part of the OpenAPS SMB model, shown at the end of its card; null for the other host. */
+/** [importPart] is the history import, shown at the end of the OpenAPS SMB card only ([MlImportSection]). */
 @Composable
 private fun HostCard(
     host: MlHostCard,
-    smbTraining: MlTrainingSection?,
     formatDateTime: (Long) -> String,
-    formatDate: (Long) -> String
+    formatDate: (Long) -> String,
+    importPart: (@Composable () -> Unit)?
 ) {
     val progress = host.progress
     AapsCard(modifier = Modifier.fillMaxWidth()) {
@@ -194,11 +208,7 @@ private fun HostCard(
                 host.samples == 0 -> BodyText(stringResource(MlStrings.ml_no_samples))
                 else              -> HostDetails(host = host, formatDateTime = formatDateTime, formatDate = formatDate)
             }
-            if (smbTraining != null) {
-                SubTitle(MlStrings.ml_training_title)
-                BodyText(stringResource(MlStrings.ml_smb_training_silent))
-                TrainingPart(training = smbTraining, texts = TrainingTexts.OPENAPS_SMB, formatDateTime = formatDateTime)
-            }
+            importPart?.invoke()
         }
     }
 }
@@ -278,6 +288,111 @@ private fun HostDetails(
     }
 }
 
+/**
+ * The texts of a model card that depend on the host: AIMI can replace its usual value with the value
+ * of the model, OpenAPS SMB can get a small change to its usual SMB.
+ */
+private enum class ModelTexts(
+    val title: TextRef,
+    val usualValue: TextRef,
+    val engineUnavailable: TextRef,
+    val switchTitle: TextRef,
+    val switchOff: TextRef,
+    val switchOn: TextRef,
+    val switchOnPluginOff: TextRef,
+    val listNotReadable: TextRef,
+    val listEmpty: TextRef,
+    val stateActive: TextRef,
+    val inUse: TextRef,
+    val inUseNotBound: TextRef,
+    val activeSwitchOff: TextRef,
+    val activePluginOff: TextRef,
+    val activeNoEngine: TextRef,
+    val activeNotServed: TextRef,
+    val noneInUse: TextRef,
+    val runsTitle: TextRef,
+    val runsNone: TextRef,
+    val runsUsual: TextRef,
+    val answeredActive: TextRef,
+    val turnOnWhat: TextRef,
+    val turnOnSwitchOff: TextRef,
+    val turnOnUndo: TextRef,
+    val turnOnRollback: TextRef,
+    val turnOffWhat: TextRef,
+    val noticeOffDone: TextRef,
+    val noticeOffListNotSaved: TextRef,
+    val training: TrainingTexts,
+) {
+
+    AIMI(
+        title = MlStrings.ml_model_title,
+        usualValue = MlStrings.ml_model_usual_value,
+        engineUnavailable = MlStrings.ml_model_engine_unavailable,
+        switchTitle = MlStrings.ml_model_switch_title,
+        switchOff = MlStrings.ml_model_switch_off,
+        switchOn = MlStrings.ml_model_switch_on,
+        switchOnPluginOff = MlStrings.ml_model_switch_on_plugin_off,
+        listNotReadable = MlStrings.ml_model_list_not_readable,
+        listEmpty = MlStrings.ml_model_list_empty,
+        stateActive = MlStrings.ml_model_state_active,
+        inUse = MlStrings.ml_model_in_use,
+        inUseNotBound = MlStrings.ml_model_in_use_not_bound,
+        activeSwitchOff = MlStrings.ml_model_active_switch_off,
+        activePluginOff = MlStrings.ml_model_active_plugin_off,
+        activeNoEngine = MlStrings.ml_model_active_no_engine,
+        activeNotServed = MlStrings.ml_model_active_not_served,
+        noneInUse = MlStrings.ml_model_none_in_use,
+        runsTitle = MlStrings.ml_model_runs_title,
+        runsNone = MlStrings.ml_model_runs_none,
+        runsUsual = MlStrings.ml_model_runs_usual,
+        answeredActive = MlStrings.ml_outcome_answered_active,
+        turnOnWhat = MlStrings.ml_model_turn_on_what,
+        turnOnSwitchOff = MlStrings.ml_model_turn_on_switch_off,
+        turnOnUndo = MlStrings.ml_model_turn_on_undo,
+        turnOnRollback = MlStrings.ml_model_turn_on_rollback,
+        turnOffWhat = MlStrings.ml_model_turn_off_what,
+        noticeOffDone = MlStrings.ml_model_notice_off_done,
+        noticeOffListNotSaved = MlStrings.ml_model_notice_off_list_not_saved,
+        training = TrainingTexts.AIMI,
+    ),
+    OPENAPS_SMB(
+        title = MlStrings.ml_smb_model_title,
+        usualValue = MlStrings.ml_smb_model_usual_value,
+        engineUnavailable = MlStrings.ml_smb_model_engine_unavailable,
+        switchTitle = MlStrings.ml_smb_model_switch_title,
+        switchOff = MlStrings.ml_smb_model_switch_off,
+        switchOn = MlStrings.ml_smb_model_switch_on,
+        switchOnPluginOff = MlStrings.ml_smb_model_switch_on_plugin_off,
+        listNotReadable = MlStrings.ml_smb_model_list_not_readable,
+        listEmpty = MlStrings.ml_smb_model_list_empty,
+        stateActive = MlStrings.ml_smb_model_state_active,
+        inUse = MlStrings.ml_smb_model_in_use,
+        inUseNotBound = MlStrings.ml_smb_model_in_use_not_bound,
+        activeSwitchOff = MlStrings.ml_smb_model_active_switch_off,
+        activePluginOff = MlStrings.ml_smb_model_active_plugin_off,
+        activeNoEngine = MlStrings.ml_smb_model_active_no_engine,
+        activeNotServed = MlStrings.ml_smb_model_active_not_served,
+        noneInUse = MlStrings.ml_smb_model_none_in_use,
+        runsTitle = MlStrings.ml_smb_model_runs_title,
+        runsNone = MlStrings.ml_smb_model_runs_none,
+        runsUsual = MlStrings.ml_smb_model_runs_usual,
+        answeredActive = MlStrings.ml_smb_outcome_answered_active,
+        turnOnWhat = MlStrings.ml_smb_model_turn_on_what,
+        turnOnSwitchOff = MlStrings.ml_smb_model_turn_on_switch_off,
+        turnOnUndo = MlStrings.ml_smb_model_turn_on_undo,
+        turnOnRollback = MlStrings.ml_smb_model_turn_on_rollback,
+        turnOffWhat = MlStrings.ml_smb_model_turn_off_what,
+        noticeOffDone = MlStrings.ml_smb_model_notice_off_done,
+        noticeOffListNotSaved = MlStrings.ml_smb_model_notice_off_list_not_saved,
+        training = TrainingTexts.OPENAPS_SMB,
+    ),
+}
+
+private fun MlModelHost.texts(): ModelTexts = when (this) {
+    MlModelHost.AIMI        -> ModelTexts.AIMI
+    MlModelHost.OPENAPS_SMB -> ModelTexts.OPENAPS_SMB
+}
+
 @Composable
 private fun ModelCard(
     model: MlModelSection,
@@ -285,28 +400,30 @@ private fun ModelCard(
     formatDateTime: (Long) -> String,
     gestureRunning: Boolean,
     notice: MlGestureNotice?,
-    onModelAction: (MlModelAction, MlModelRow) -> Unit
+    onModelAction: (MlModelHost, MlModelAction, MlModelRow) -> Unit
 ) {
+    val texts = model.host.texts()
     AapsCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(AapsSpacing.extraLarge),
             verticalArrangement = Arrangement.spacedBy(AapsSpacing.small)
         ) {
-            Text(text = stringResource(MlStrings.ml_model_title), style = MaterialTheme.typography.titleMedium)
-            SmallText(stringResource(MlStrings.ml_model_usual_value))
+            Text(text = stringResource(texts.title), style = MaterialTheme.typography.titleMedium)
+            SmallText(stringResource(texts.usualValue))
 
             SubTitle(MlStrings.ml_model_engine_title)
-            BodyText(stringResource(if (model.kernelAvailable) MlStrings.ml_model_engine_native else MlStrings.ml_model_engine_unavailable))
+            BodyText(stringResource(if (model.kernelAvailable) MlStrings.ml_model_engine_native else texts.engineUnavailable))
 
-            SubTitle(MlStrings.ml_model_switch_title)
-            BodyText(stringResource(model.switch.label()))
+            SubTitle(texts.switchTitle)
+            BodyText(stringResource(model.switch.label(texts)))
 
             SubTitle(MlStrings.ml_model_list_title)
             ModelList(
                 registry = model.registry,
+                texts = texts,
                 kernelAvailable = model.kernelAvailable,
                 gestureRunning = gestureRunning,
-                onModelAction = onModelAction
+                onModelAction = { action, row -> onModelAction(model.host, action, row) }
             )
             if (gestureRunning) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -314,7 +431,7 @@ private fun ModelCard(
             }
             if (notice != null) {
                 Text(
-                    text = stringResource(notice.label()),
+                    text = stringResource(notice.label(texts)),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (notice.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                 )
@@ -322,11 +439,11 @@ private fun ModelCard(
 
             if (training != null) {
                 SubTitle(MlStrings.ml_training_title)
-                TrainingPart(training = training, texts = TrainingTexts.AIMI, formatDateTime = formatDateTime)
+                TrainingPart(training = training, texts = texts.training, formatDateTime = formatDateTime)
             }
 
-            SubTitle(MlStrings.ml_model_runs_title)
-            ModelRuns(model)
+            SubTitle(texts.runsTitle)
+            ModelRuns(model, texts)
 
             SubTitle(MlStrings.ml_model_folder_title)
             val path = model.folderPath
@@ -342,33 +459,34 @@ private fun ModelCard(
 @Composable
 private fun ModelList(
     registry: MlRegistryView,
+    texts: ModelTexts,
     kernelAvailable: Boolean,
     gestureRunning: Boolean,
     onModelAction: (MlModelAction, MlModelRow) -> Unit
 ) {
     when (registry) {
         MlRegistryView.NotReadable -> Text(
-            text = stringResource(MlStrings.ml_model_list_not_readable),
+            text = stringResource(texts.listNotReadable),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.error
         )
-        MlRegistryView.NoModel     -> BodyText(stringResource(MlStrings.ml_model_list_empty))
+        MlRegistryView.NoModel     -> BodyText(stringResource(texts.listEmpty))
         is MlRegistryView.Models   -> {
             val active = registry.activeModelId
             BodyText(
-                if (active == null) stringResource(MlStrings.ml_model_none_in_use)
+                if (active == null) stringResource(texts.noneInUse)
                 else when (registry.activeUse) {
-                    MlActiveUse.NONE       -> stringResource(MlStrings.ml_model_none_in_use)
-                    MlActiveUse.NOT_BOUND  -> stringResource(MlStrings.ml_model_in_use_not_bound, active)
-                    MlActiveUse.SWITCH_OFF -> stringResource(MlStrings.ml_model_active_switch_off, active)
-                    MlActiveUse.PLUGIN_OFF -> stringResource(MlStrings.ml_model_active_plugin_off, active)
-                    MlActiveUse.NO_ENGINE  -> stringResource(MlStrings.ml_model_active_no_engine, active)
-                    MlActiveUse.NOT_SERVED -> stringResource(MlStrings.ml_model_active_not_served, active)
-                    MlActiveUse.IN_USE     -> stringResource(MlStrings.ml_model_in_use, active)
+                    MlActiveUse.NONE       -> stringResource(texts.noneInUse)
+                    MlActiveUse.NOT_BOUND  -> stringResource(texts.inUseNotBound, active)
+                    MlActiveUse.SWITCH_OFF -> stringResource(texts.activeSwitchOff, active)
+                    MlActiveUse.PLUGIN_OFF -> stringResource(texts.activePluginOff, active)
+                    MlActiveUse.NO_ENGINE  -> stringResource(texts.activeNoEngine, active)
+                    MlActiveUse.NOT_SERVED -> stringResource(texts.activeNotServed, active)
+                    MlActiveUse.IN_USE     -> stringResource(texts.inUse, active)
                 }
             )
             registry.rows.forEach { row ->
-                BodyText(stringResource(MlStrings.ml_model_row, row.shortId, stringResource(row.state.label())))
+                BodyText(stringResource(MlStrings.ml_model_row, row.shortId, stringResource(row.state.label(texts))))
                 val action = modelAction(row.state)
                 if (action != null) {
                     OutlinedButton(
@@ -387,29 +505,30 @@ private fun ModelList(
 }
 
 @Composable
-private fun ModelRuns(model: MlModelSection) {
+private fun ModelRuns(model: MlModelSection, texts: ModelTexts) {
     val last = model.lastOutcome
-    if (last == null) BodyText(stringResource(MlStrings.ml_model_runs_none))
+    if (last == null) BodyText(stringResource(texts.runsNone))
     else {
-        BodyText(stringResource(MlStrings.ml_model_last_run, stringResource(last.kind.label())))
+        BodyText(stringResource(MlStrings.ml_model_last_run, stringResource(last.kind.label(texts))))
         if (last.kind.groupsCodes) last.codes.forEach { SmallText(it.code) }
     }
     model.outcomes.forEach { row ->
-        BodyText(stringResource(MlStrings.ml_model_run_row, stringResource(row.kind.label()), row.count))
+        BodyText(stringResource(MlStrings.ml_model_run_row, stringResource(row.kind.label(texts)), row.count))
         if (row.kind.groupsCodes) row.codes.forEach { SmallText(stringResource(MlStrings.ml_model_run_code, it.code, it.count)) }
     }
-    if (model.outcomes.isNotEmpty()) SmallText(stringResource(MlStrings.ml_model_runs_usual))
+    if (model.outcomes.isNotEmpty()) SmallText(stringResource(texts.runsUsual))
     SmallText(stringResource(MlStrings.ml_model_runs_reset))
 }
 
 /**
- * The texts of the training part that depend on the host: the AIMI model can be offered to the user,
- * the OpenAPS SMB model is never used for a dose in this version.
+ * The texts of the training part that depend on the host: which loop runs the training waits for,
+ * and what the model is compared with before it is offered to the user. The hold is the same for
+ * both hosts.
  */
 private enum class TrainingTexts(val held: TextRef, val canStartNow: TextRef, val after: TextRef) {
 
     AIMI(MlStrings.ml_training_next_held, MlStrings.ml_training_next_now, MlStrings.ml_training_after),
-    OPENAPS_SMB(MlStrings.ml_smb_training_next_held, MlStrings.ml_smb_training_next_now, MlStrings.ml_smb_training_after),
+    OPENAPS_SMB(MlStrings.ml_training_next_held, MlStrings.ml_smb_training_next_now, MlStrings.ml_smb_training_after),
 }
 
 /** The "Training on this phone" part: the last run, when the next one can start, and what happens after a training. */
@@ -459,17 +578,21 @@ private fun ModelDialog(
     val title: String
     val paragraphs: List<String>
     val confirm: TextRef
+    val texts = dialog.host.texts()
     when (dialog) {
         is MlModelDialog.TurnOn  -> {
             title = stringResource(MlStrings.ml_model_turn_on_title, dialog.shortId)
             paragraphs = dialog.lines.map { line ->
                 when (line) {
-                    MlTurnOnLine.WHAT_CHANGES       -> stringResource(MlStrings.ml_model_turn_on_what)
+                    MlTurnOnLine.WHAT_CHANGES       -> stringResource(texts.turnOnWhat)
+                    MlTurnOnLine.SMB_LIMITS         -> stringResource(MlStrings.ml_smb_model_turn_on_limits)
+                    MlTurnOnLine.SMB_NEVER_CREATES  -> stringResource(MlStrings.ml_smb_model_turn_on_never_creates)
+                    MlTurnOnLine.SMB_HOST_LIMITS    -> stringResource(MlStrings.ml_smb_model_turn_on_host_limits)
                     MlTurnOnLine.REPLACES_ACTIVE    -> stringResource(MlStrings.ml_model_turn_on_replaces, dialog.activeShortId.orEmpty())
-                    MlTurnOnLine.SWITCH_OFF         -> stringResource(MlStrings.ml_model_turn_on_switch_off)
+                    MlTurnOnLine.SWITCH_OFF         -> stringResource(texts.turnOnSwitchOff)
                     MlTurnOnLine.PLUGIN_OFF         -> stringResource(MlStrings.ml_model_turn_on_plugin_off)
-                    MlTurnOnLine.HOW_TO_UNDO        -> stringResource(MlStrings.ml_model_turn_on_undo)
-                    MlTurnOnLine.AUTO_ROLLBACK      -> stringResource(MlStrings.ml_model_turn_on_rollback)
+                    MlTurnOnLine.HOW_TO_UNDO        -> stringResource(texts.turnOnUndo)
+                    MlTurnOnLine.AUTO_ROLLBACK      -> stringResource(texts.turnOnRollback)
                     MlTurnOnLine.NOT_MEDICAL_ADVICE -> stringResource(MlStrings.ml_model_turn_on_disclaimer)
                 }
             }
@@ -478,7 +601,7 @@ private fun ModelDialog(
         is MlModelDialog.TurnOff -> {
             title = stringResource(MlStrings.ml_model_turn_off_title, dialog.shortId)
             paragraphs = listOf(
-                stringResource(MlStrings.ml_model_turn_off_what),
+                stringResource(texts.turnOffWhat),
                 stringResource(MlStrings.ml_model_turn_off_no_way_back)
             )
             confirm = MlStrings.ml_model_turn_off
@@ -599,23 +722,23 @@ private fun SampleContext.label(): TextRef = when (this) {
     SampleContext.OTHER            -> MlStrings.ml_context_other
 }
 
-private fun MlSwitchState.label(): TextRef = when (this) {
-    MlSwitchState.OFF           -> MlStrings.ml_model_switch_off
-    MlSwitchState.ON            -> MlStrings.ml_model_switch_on
-    MlSwitchState.ON_PLUGIN_OFF -> MlStrings.ml_model_switch_on_plugin_off
+private fun MlSwitchState.label(texts: ModelTexts): TextRef = when (this) {
+    MlSwitchState.OFF           -> texts.switchOff
+    MlSwitchState.ON            -> texts.switchOn
+    MlSwitchState.ON_PLUGIN_OFF -> texts.switchOnPluginOff
 }
 
-private fun ModelState.label(): TextRef = when (this) {
+private fun ModelState.label(texts: ModelTexts): TextRef = when (this) {
     ModelState.SHADOW      -> MlStrings.ml_model_state_shadow
     ModelState.READY       -> MlStrings.ml_model_state_ready
-    ModelState.ACTIVE      -> MlStrings.ml_model_state_active
+    ModelState.ACTIVE      -> texts.stateActive
     ModelState.RETIRED     -> MlStrings.ml_model_state_retired
     ModelState.REJECTED    -> MlStrings.ml_model_state_rejected
     ModelState.QUARANTINED -> MlStrings.ml_model_state_quarantined
 }
 
-private fun MlOutcomeKind.label(): TextRef = when (this) {
-    MlOutcomeKind.ANSWERED_ACTIVE  -> MlStrings.ml_outcome_answered_active
+private fun MlOutcomeKind.label(texts: ModelTexts): TextRef = when (this) {
+    MlOutcomeKind.ANSWERED_ACTIVE  -> texts.answeredActive
     MlOutcomeKind.ANSWERED_SHADOW  -> MlStrings.ml_outcome_answered_shadow
     MlOutcomeKind.SWITCH_OFF       -> MlStrings.ml_outcome_switch_off
     MlOutcomeKind.NO_MODEL         -> MlStrings.ml_outcome_no_model
@@ -627,6 +750,8 @@ private fun MlOutcomeKind.label(): TextRef = when (this) {
     MlOutcomeKind.NON_FINITE       -> MlStrings.ml_outcome_non_finite
     MlOutcomeKind.MAX_SMB_UNKNOWN  -> MlStrings.ml_outcome_max_smb_unknown
     MlOutcomeKind.NOT_VALUE_HOST   -> MlStrings.ml_outcome_not_value_host
+    MlOutcomeKind.NO_HOST_SMB      -> MlStrings.ml_outcome_no_host_smb
+    MlOutcomeKind.CONTEXT_OFF      -> MlStrings.ml_outcome_context_off
     MlOutcomeKind.OTHER            -> MlStrings.ml_outcome_other
 }
 
@@ -651,10 +776,10 @@ private fun MlModelAction.label(): TextRef = when (this) {
     MlModelAction.TURN_OFF -> MlStrings.ml_model_turn_off
 }
 
-private fun MlGestureNotice.label(): TextRef = when (result) {
+private fun MlGestureNotice.label(texts: ModelTexts): TextRef = when (result) {
     ModelGestureResult.DONE               -> when (action) {
         MlModelAction.TURN_ON  -> MlStrings.ml_model_notice_on_done
-        MlModelAction.TURN_OFF -> MlStrings.ml_model_notice_off_done
+        MlModelAction.TURN_OFF -> texts.noticeOffDone
     }
     ModelGestureResult.LIST_NOT_READABLE  -> MlStrings.ml_model_notice_list_not_readable
     ModelGestureResult.LIST_CHANGED       -> MlStrings.ml_model_notice_list_changed
@@ -665,7 +790,7 @@ private fun MlGestureNotice.label(): TextRef = when (result) {
     ModelGestureResult.CHECKS_NOT_PASSED  -> MlStrings.ml_model_notice_checks_not_passed
     ModelGestureResult.TOO_SOON           -> MlStrings.ml_model_notice_too_soon
     ModelGestureResult.NOT_SAVED          -> MlStrings.ml_model_notice_not_saved
-    ModelGestureResult.OFF_LIST_NOT_SAVED -> MlStrings.ml_model_notice_off_list_not_saved
+    ModelGestureResult.OFF_LIST_NOT_SAVED -> texts.noticeOffListNotSaved
 }
 
 private fun CoverageLevel.label(): TextRef = when (this) {

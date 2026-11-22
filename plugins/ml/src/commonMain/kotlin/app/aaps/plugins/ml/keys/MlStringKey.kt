@@ -21,6 +21,14 @@ enum class MlStringKey(
     AimiActiveModel("aimi_ml_aimi_active_model", ""),
 
     /**
+     * The ACTIVE OpenAPS SMB model that was turned on on this phone: `<model id>|<sha256>`, empty for
+     * none. Same rule as [AimiActiveModel], for the RESIDUAL models (see `MlResidualModelHolder`).
+     *
+     * Not exportable on purpose: a settings file from another phone must not carry it.
+     */
+    SmbActiveModel("aimi_ml_smb_active_model", ""),
+
+    /**
      * How the last AIMI training run ended, as one line of `TrainingOutcomeText`; empty for never.
      * Kept for the status screen.
      */

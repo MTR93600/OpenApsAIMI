@@ -7,10 +7,10 @@ import app.aaps.core.interfaces.aps.ml.MlSampleCounts
 import app.aaps.plugins.aimilearning.bootstrap.BootstrapHosts
 import app.aaps.plugins.aimilearning.enrich.SampleContext
 import app.aaps.plugins.aimilearning.progress.CollectionCounts
-import app.aaps.plugins.aimilearning.progress.ContextCoverage
 import app.aaps.plugins.aimilearning.progress.CoverageLevel
 import app.aaps.plugins.aimilearning.progress.HostProgress
 import app.aaps.plugins.aimilearning.progress.SlowPathProgress
+import app.aaps.plugins.ml.residual.coverageLevels
 import app.aaps.plugins.ml.toContextCode
 
 /** What the status screen shows (spec 6 section 5 bis). Only real counts, no invented value. */
@@ -25,7 +25,10 @@ data class MlStatusUiState(
     val modelLoadFailed: Boolean = false,
     /** The "Training on this phone" part of the AIMI model card. Read with [aimiModel], null when it is null. */
     val aimiTraining: MlTrainingSection? = null,
-    /** The training part of the OpenAPS SMB host card. Null while it is read, or when the read failed. */
+    /** The "Model" section of the OpenAPS SMB host. Null while it is read, or when the read failed ([smbModelLoadFailed]). */
+    val smbModel: MlModelSection? = null,
+    val smbModelLoadFailed: Boolean = false,
+    /** The training part of the OpenAPS SMB model card. Null while it is read, or when the read failed. */
     val smbTraining: MlTrainingSection? = null,
     /** A refresh runs; the screen keeps what it shows until it ends. */
     val refreshing: Boolean = false,
@@ -65,6 +68,7 @@ data class MlCoverageRow(
 /** The pure part of the screen: from the stored counters to the card. [nowMs] must be the time used for the recent window. */
 internal fun MlHostSampleStats.toHostCard(nowMs: Long): MlHostCard {
     val byContext = contexts.associateBy { it.context }
+    val levels = coverageLevels(this)
     return MlHostCard(
         hostId = hostId,
         progress = SlowPathProgress.of(all.toCollectionCounts(), recent.toCollectionCounts(), all.firstSampleMs, nowMs),
@@ -77,7 +81,7 @@ internal fun MlHostSampleStats.toHostCard(nowMs: Long): MlHostCard {
             val usable = counts?.usableSamples ?: 0
             MlCoverageRow(
                 context = context,
-                level = ContextCoverage.level(context, usable, counts?.usableLabelNonZero ?: 0),
+                level = levels[context] ?: CoverageLevel.ABSENT,
                 usableSamples = usable,
             )
         },

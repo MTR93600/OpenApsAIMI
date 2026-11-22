@@ -14,8 +14,12 @@ import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.ml.kernel.platformAimiMlKernel
 import app.aaps.plugins.ml.keys.MlBooleanKey
+import app.aaps.plugins.ml.keys.MlStringKey
 import app.aaps.plugins.ml.residual.MlResidualModelHolder
+import app.aaps.plugins.ml.residual.MlResidualPath
 import app.aaps.plugins.ml.residual.MlResidualShadowEvaluator
+import app.aaps.plugins.ml.residual.MlSmbContextCoverage
+import app.aaps.plugins.ml.residual.MlSmbStatus
 import app.aaps.plugins.ml.residual.MlSmbTrainingStatus
 import app.aaps.plugins.ml.training.MlTrainingHost
 import app.aaps.plugins.ml.training.MlTrainingRecord
@@ -41,9 +45,10 @@ import kotlinx.datetime.TimeZone
 
 /**
  * What the hosts call (spec 6 and 7). It records the tick when [MlPlugin] is on.
- * - [adjust] (RESIDUAL, OpenAPS SMB) always answers null: no RESIDUAL model is ever used for a dose
- *   in this version. The tick only drives the training and the silent evaluation of the OpenAPS SMB
- *   model ([MlResidualModelHolder]).
+ * - [adjust] (RESIDUAL, OpenAPS SMB) answers with the small adjustment of the OpenAPS SMB model the
+ *   user turned on, when the switch `aimi_ml_smb_adjustment` is on ([MlResidualPath]); else null,
+ *   and OpenAPS SMB keeps its own SMB. The tick also drives the training and the silent evaluation
+ *   of the OpenAPS SMB model.
  * - [predictValue] (VALUE, AIMI) answers with the registry model when the switch
  *   `aimi_ml_aimi_inference` is on ([MlValuePath]); else null, and AIMI keeps its TFLite value.
  */
@@ -52,7 +57,7 @@ import kotlinx.datetime.TimeZone
 @Inject
 class MlSmbAdjusterImpl(
     private val plugin: MlPlugin,
-    store: MlSampleStore,
+    private val store: MlSampleStore,
     historySource: MlHistorySource,
     private val dateUtil: DateUtil,
     aapsLogger: AAPSLogger,
@@ -133,12 +138,16 @@ class MlSmbAdjusterImpl(
     )
 
     /**
-     * The registry and the model files of the OpenAPS SMB host (RESIDUAL models). No serving path:
-     * the training and the silent evaluation only. Made like [holder], on the worker.
+     * The registry and the model files of the OpenAPS SMB host (RESIDUAL models): the serving path,
+     * the training and the silent evaluation. Made like [holder], on the worker. Its private record
+     * is [MlStringKey.SmbActiveModel], not the one of AIMI.
      */
     private val residualHolder = MlResidualModelHolder(
         store = { platformModelFileStore(modelFolder.location()) },
         kernel = { platformAimiMlKernel() },
+        binding = PreferenceActiveModelBinding(preferences, MlStringKey.SmbActiveModel),
+        history = historySource,
+        scope = scope,
         now = { dateUtil.now() },
         log = { aapsLogger.debug(LTag.APS, it) },
         logError = { aapsLogger.error(LTag.APS, it) },
@@ -149,8 +158,8 @@ class MlSmbAdjusterImpl(
 
     /**
      * The training of the OpenAPS SMB RESIDUAL model on the phone, driven by the OpenAPS SMB tick
-     * like [trainer] is by the AIMI tick. A new model enters the registry as a SHADOW challenger and
-     * can never become READY in this version.
+     * like [trainer] is by the AIMI tick. A new model enters the registry as a SHADOW challenger, so
+     * it never changes a dose by itself.
      */
     private val smbTrainer = MlTrainingWorker(
         samples = store,
@@ -159,7 +168,7 @@ class MlSmbAdjusterImpl(
         kernel = { platformAimiMlKernel() },
         state = smbTrainingState,
         isPluginEnabled = { plugin.isEnabled() },
-        onRegistryChanged = {},
+        onRegistryChanged = { residualHolder.registryChanged() },
         commitRegistry = { outcome, readSha256 -> residualHolder.commitTrainedModel(outcome, readSha256) },
         scope = scope,
         now = { dateUtil.now() },
@@ -169,7 +178,11 @@ class MlSmbAdjusterImpl(
         host = MlTrainingHost.OPENAPS_SMB,
     )
 
-    /** The silent evaluation of the OpenAPS SMB challenger, driven by the OpenAPS SMB tick. It only records. */
+    /**
+     * The silent evaluation of the OpenAPS SMB challenger, driven by the OpenAPS SMB tick. It records
+     * the shadow evidence and makes a model READY when the promotion rule passes, always through
+     * [residualHolder]. It never makes a model ACTIVE.
+     */
     private val smbShadowEvaluator = MlResidualShadowEvaluator(
         samples = store,
         history = historySource,
@@ -182,29 +195,47 @@ class MlSmbAdjusterImpl(
         logError = { aapsLogger.error(LTag.APS, it) },
     )
 
+    /**
+     * The tick values the hosts do not send (TDD, last carbs, context), read off the tick. One
+     * instance for both paths: only one host runs the loop at a time.
+     */
+    private val tickContext = MlValueTickContext(
+        historySource = historySource,
+        scope = scope,
+        timeZone = { TimeZone.currentSystemDefault() },
+        logError = { aapsLogger.error(LTag.APS, it) },
+    )
+
     private val valuePath = MlValuePath(
         holder = holder,
-        context = MlValueTickContext(
-            historySource = historySource,
-            scope = scope,
-            timeZone = { TimeZone.currentSystemDefault() },
-            logError = { aapsLogger.error(LTag.APS, it) },
-        ),
+        context = tickContext,
         isInferenceOn = { plugin.isAimiInferenceOn() },
         timeZone = { TimeZone.currentSystemDefault() },
         log = { aapsLogger.debug(LTag.APS, it) },
     )
 
+    /** The OpenAPS SMB serving path (spec 6, RESIDUAL mode). */
+    private val residualPath = MlResidualPath(
+        holder = residualHolder,
+        facts = tickContext,
+        coverage = MlSmbContextCoverage(store = store, scope = scope, logError = { aapsLogger.error(LTag.APS, it) }),
+        isSwitchOn = { plugin.isSmbAdjustmentOn() },
+        timeZone = { TimeZone.currentSystemDefault() },
+        log = { aapsLogger.debug(LTag.APS, it) },
+    )
+
     /**
-     * RESIDUAL mode (spec 6). Records the tick, then lets the OpenAPS SMB training and silent
-     * evaluation post their checks (memory work only, the work runs on [scope]). Always null: no
-     * model changes the dose of OpenAPS SMB in this version. Never throws.
+     * RESIDUAL mode (spec 6). Asks [MlResidualPath] for the adjustment of the tick (memory only),
+     * records the tick with what decided its dose, then lets the OpenAPS SMB training and silent
+     * evaluation post their checks (memory work only, the work runs on [scope]). Null means: the host
+     * keeps its own SMB. Never throws.
      */
     override fun adjust(request: MlSmbRequest): MlSmbAdjustment? {
-        capture.record(request)
+        val answer = runCatching { residualPath.answer(request, dateUtil.now()) }.getOrNull()
+        capture.record(request, answer?.decision ?: MlTickDecision.BASELINE)
         runCatching { smbTrainer.onTick(dateUtil.now()) }
         runCatching { smbShadowEvaluator.onTick(dateUtil.now()) }
-        return null
+        return answer?.adjustment
     }
 
     /**
@@ -231,9 +262,29 @@ class MlSmbAdjusterImpl(
     internal fun readSmbTrainingStatus(): MlSmbTrainingStatus = MlSmbTrainingStatus(
         kernelAvailable = residualHolder.kernelAvailable(),
         pluginOn = plugin.isEnabled(),
-        registry = residualHolder.readForStatus(),
+        registry = residualHolder.readForStatus(dateUtil.now()),
         record = smbTrainingState.record(),
     )
+
+    /**
+     * The state of the OpenAPS SMB serving path for the status screen. Read only. It may touch the
+     * disk and load the native library: call it off the main thread, never from the tick.
+     */
+    internal fun readSmbStatus(): MlSmbStatus = MlSmbStatus(
+        kernelAvailable = residualHolder.kernelAvailable(),
+        pluginOn = plugin.isEnabled(),
+        switchOn = preferences.get(MlBooleanKey.SmbAdjustment),
+        registry = residualHolder.readForStatus(dateUtil.now()),
+        outcomeCounts = residualPath.outcomeCounts(),
+        lastOutcome = residualPath.lastOutcome(),
+        folder = modelFolder.location(),
+    )
+
+    /** The user turns on the READY OpenAPS SMB model [modelId]. Off the main thread, never from the tick. */
+    internal fun turnOnSmbModel(modelId: String): ModelGestureResult = residualHolder.turnOnByUser(modelId)
+
+    /** The user turns off the ACTIVE OpenAPS SMB model. Off the main thread, never from the tick. */
+    internal fun turnOffSmbModel(): ModelGestureResult = residualHolder.turnOffByUser()
 
     /**
      * The state of the AIMI VALUE path for the status screen. Read only. It may touch the disk (the

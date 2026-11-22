@@ -1,6 +1,7 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.ml
 
+import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlMealSignal
 import app.aaps.core.interfaces.aps.ml.MlSample
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
@@ -254,7 +255,7 @@ class MlCapture(
             predCurve = r.predCurve,
             baselineSmbU = baseline,
             baselineFormulaVersion = r.hostBaselineVersion,
-            adjustmentCapU = baseline?.let { AdjustmentCap.stage0(it) },
+            adjustmentCapU = d.adjustmentCapU ?: baseline?.let { AdjustmentCap.stage0(it) },
             predictedActiveU = d.predictedActiveU,
             activeModelId = d.activeModelId,
             predictedShadowU = d.predictedShadowU,
@@ -264,8 +265,13 @@ class MlCapture(
             maxSmbU = r.maxSmbU.finiteOrNull(),
             smbIntervalMin = r.smbIntervalMin,
             // Pre-cap composition: baseline + a(t), and a(t) is 0 while no model is active. With an
-            // ACTIVE VALUE model, the value it gave replaced the baseline (spec 7 section 2.1).
-            labelSmbU = if (d.decisionOrigin == MlSample.DecisionOrigin.ML) d.predictedActiveU else baseline,
+            // ACTIVE VALUE model, the value it gave replaced the baseline (spec 7 section 2.1). With an
+            // ACTIVE RESIDUAL model, a(t) was added to the baseline (spec 6).
+            labelSmbU = when {
+                d.decisionOrigin != MlSample.DecisionOrigin.ML -> baseline
+                r.headMode == MlHeadMode.RESIDUAL              -> d.predictedActiveU?.let { a -> baseline?.plus(a) }
+                else                                           -> d.predictedActiveU
+            },
             labelKind = MlSample.LabelKind.PRE_CAP,
             deliveredSmbU = finalSmbU.finiteOrNull(),
             outcomeBg30Mgdl = outcomeBgMgdl,
