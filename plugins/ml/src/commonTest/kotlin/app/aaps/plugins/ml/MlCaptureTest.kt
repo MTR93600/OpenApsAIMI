@@ -143,6 +143,36 @@ class MlCaptureTest {
     }
 
     @Test
+    fun the_oldest_tick_not_yet_in_the_table_is_known() = runTest {
+        val store = FakeStore()
+        val capture = capture(store)
+        assertNull(capture.oldestUnwrittenTickMs("OPENAPS_SMB"))
+
+        runTicks(capture, until = 5) // waiting for their outcome
+        assertEquals(t0, capture.oldestUnwrittenTickMs("OPENAPS_SMB"))
+        assertNull(capture.oldestUnwrittenTickMs("AIMI"))
+
+        runTicks(capture, from = 5, until = 21) // ticks 0 to 10 held, 11 to 20 waiting
+        assertEquals(t0, capture.oldestUnwrittenTickMs("OPENAPS_SMB"))
+
+        runTicks(capture, from = 21, until = 22) // ticks 0 to 11 written, 12 to 21 waiting
+        assertEquals(12, store.written.size)
+        assertEquals(t0 + 12 * 5 * minute, capture.oldestUnwrittenTickMs("OPENAPS_SMB"))
+    }
+
+    @Test
+    fun a_batch_being_written_is_not_in_the_table_yet() = runTest {
+        val store = FakeStore(blockForever = true)
+        val capture = capture(store)
+
+        runTicks(capture, until = 22) // the batch of ticks 0 to 11 is taken by the writer, which waits
+
+        assertEquals(1, store.calls)
+        assertEquals(0, capture.samplesInMemory())
+        assertEquals(t0, capture.oldestUnwrittenTickMs("OPENAPS_SMB"))
+    }
+
+    @Test
     fun the_oldest_sample_waiting_sixty_minutes_sends_a_small_batch() = runTest {
         val store = FakeStore()
         val capture = capture(store)

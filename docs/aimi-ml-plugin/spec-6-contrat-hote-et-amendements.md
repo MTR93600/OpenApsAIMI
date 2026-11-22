@@ -394,6 +394,35 @@ première apparition.
 - Le texte de ce §5 bis est le **contenu attendu**, pas le texte final : le texte final est
   relu par l'auteur avant le lot qui crée l'écran.
 
+### 5 bis.6 Partie « Entraînement sur ce téléphone » (lot F)
+
+**État : écrit dans le code, ordre et textes à confirmer par l'auteur.**
+
+La carte du modèle AIMI montre, entre la liste des modèles et les runs de boucle, une partie
+« Training on this phone ». Elle ne montre que l'état enregistré, jamais une valeur inventée.
+
+- **Dernier entraînement.** Lu dans `AimiTrainLastStartMs` et `AimiTrainLastOutcome`.
+  - Aucun départ et aucun résultat : « aucun entraînement ».
+  - Un départ plus récent que le résultat enregistré : « aucun résultat enregistré » (il tourne
+    encore, ou l'app a été fermée pendant le run). L'ancien résultat n'est pas montré. La même
+    règle vaut pour un résultat d'un type inconnu dont l'heure se lit.
+  - Sinon : l'heure et le résultat, en mots simples, un texte par `TrainingOutcomeKind`. Un type
+    inconnu (version plus récente) est montré comme « autre » avec son code brut.
+  - Le code brut n'est montré (petit texte) que pour KERNEL_FAILED, MODEL_NOT_ACCEPTED,
+    REGISTRY_REFUSED et « autre ».
+  - Nombre d'échantillons : « disponibles / 2 000 nécessaires » pour NOT_ENOUGH_DATA,
+    « utilisés » sinon.
+- **Prochain entraînement.** Le premier cas qui s'applique, dans cet ordre : plugin arrêté,
+  moteur absent, puis l'attente qui finit le plus tard (garde de 14 jours du challenger, ou
+  règle des 24 h), puis liste des modèles illisible (un run démarré maintenant s'arrêterait tout
+  de suite, et consommerait les 24 h), puis « peut démarrer maintenant ». Les règles sont celles
+  du worker (`TrainingRules.isDue`, `challengerKeepsItsPlace`, `challengerHoldEndsAtMs`). Le
+  téléphone ne vérifie que pendant un tick AIMI.
+- **Après l'entraînement.** Tant que `RegistryMachine.promoteToReady` n'a pas d'appelant en
+  production, aucun modèle ne passe de SHADOW à READY. Le texte le dit : le nouveau modèle est
+  seulement observé, il n'est jamais proposé dans cette version. Quand l'étape de comparaison
+  existera, ce texte devra changer.
+
 ---
 
 ## 6. Points relevés dans le code pendant cette révision

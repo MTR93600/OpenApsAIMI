@@ -20,8 +20,8 @@
     <string name="ml_stage_shadow">Silent evaluation</string>
     <string name="ml_stage_ready">Ready to be turned on</string>
     <string name="ml_stage_active">Active</string>
-    <string name="ml_stage_collecting_text">The plugin records the data of this algorithm. No model exists yet, so no dose is changed.</string>
-    <string name="ml_targets_met">All collection targets are reached. The next step, the silent evaluation, is not available in this version yet. The plugin keeps collecting and changes no dose.</string>
+    <string name="ml_stage_collecting_text">The plugin records the data of this algorithm.</string>
+    <string name="ml_targets_met">All collection targets are reached. The plugin keeps collecting.</string>
     <string name="ml_no_samples">No data recorded for this algorithm yet. Data is recorded only while this algorithm runs your loop and the plugin is on.</string>
 
     <string name="ml_counter_days" comment="%1$d = days done, %2$d = days needed. Example: Days of collection: 3 of 7">Days of collection: %1$d of %2$d</string>
@@ -79,7 +79,7 @@
 
     <string name="ml_model_list_title">Models on this phone</string>
     <string name="ml_model_list_not_readable">The list of models could not be read, so this screen cannot tell which models exist. While the list cannot be read, no model is used and AIMI uses its usual value.</string>
-    <string name="ml_model_list_empty">No model yet. In this version the phone does not train models yet, so this list stays empty and AIMI uses its usual value.</string>
+    <string name="ml_model_list_empty">No model yet. The phone trains one when it has collected enough data, at most once a day. A new model is only watched and changes no dose, so AIMI uses its usual value.</string>
     <string name="ml_model_row" comment="%1$s = short model id, %2$s = state of the model in plain words. Example: aimi-20261122…: being watched, its value is not used">%1$s: %2$s</string>
     <string name="ml_model_state_shadow">silent evaluation, being watched, its value is not used</string>
     <string name="ml_model_state_ready">ready, it passed the checks and waits for you to turn it on. Its value is not used yet</string>
@@ -123,6 +123,35 @@
     <string name="ml_model_notice_too_soon">A model was turned on less than 7 days ago. Wait before you turn on another one. Nothing changed.</string>
     <string name="ml_model_notice_not_saved">The change could not be saved. Tap Refresh to see the current state.</string>
     <string name="ml_model_notice_off_list_not_saved">The model is no longer used on this phone, and AIMI uses its usual value. But the list of models could not be saved, so it may still show the model as active. Tap Turn off again later.</string>
+
+    <!-- Training on this phone (lot F). Only real state. -->
+    <string name="ml_training_title">Training on this phone</string>
+    <string name="ml_training_never">No training has run on this phone yet.</string>
+    <string name="ml_training_last_time" comment="%1$s = local date and time when the last training started. Example: Last training: 22/11/2026 03:10">Last training: %1$s</string>
+    <string name="ml_training_last_result" comment="%1$s = how the last training ended, in plain words">Result: %1$s</string>
+    <string name="ml_training_no_result">No result was saved for this training. It may still be running, or the app was closed during it.</string>
+    <string name="ml_training_model_id" comment="Shown in small text. %1$s = short model id, do not translate it. Example: Model: aimi-v3-1a2b…">Model: %1$s</string>
+    <string name="ml_training_samples" comment="Shown in small text. %1$d = number of samples. Example: Samples used: 4210">Samples used: %1$d</string>
+    <string name="ml_training_samples_needed" comment="Shown in small text. %1$d = samples that were available, %2$d = samples needed. Example: Samples available: 1200 (at least 2000 are needed)">Samples available: %1$d (at least %2$d are needed)</string>
+    <string name="ml_training_result_model_added">A new model was made and added for silent evaluation. Its value is only recorded and changes no dose.</string>
+    <string name="ml_training_result_not_enough_data">Not enough data yet to train a model. The plugin keeps collecting and tries again later.</string>
+    <string name="ml_training_result_kernel_failed">The model engine could not finish the training. No model was added.</string>
+    <string name="ml_training_result_model_not_accepted">The engine made a model, but it did not pass the checks. It was not added and is never used.</string>
+    <string name="ml_training_result_registry_not_readable">The list of models could not be read, so no model was added.</string>
+    <string name="ml_training_result_registry_refused">The new model was not added to the list of models (for example, a model was already made from the same data).</string>
+    <string name="ml_training_result_file_not_written">The model could not be saved on the phone. No model was added.</string>
+    <string name="ml_training_result_data_not_read">The recorded data could not be read. Nothing was trained.</string>
+    <string name="ml_training_result_no_seed">The phone could not give the secure random number the training needs. Nothing was trained.</string>
+    <string name="ml_training_result_config_not_valid">The training settings were not valid. Nothing was trained.</string>
+    <string name="ml_training_result_internal_error">An unexpected error stopped the training. No model was added.</string>
+    <string name="ml_training_result_plugin_turned_off">The plugin was turned off during the training. The training stopped and no model was added.</string>
+    <string name="ml_training_next_plugin_off">Training cannot run: the plugin is off.</string>
+    <string name="ml_training_next_no_engine">Training cannot run: the model engine is not part of this app build, or it did not start on this phone.</string>
+    <string name="ml_training_next_held" comment="%1$s = local date and time. Example: ... at the latest until 06/12/2026 03:10: ...">The newest model is being checked. A new training waits until it is judged, at the latest until %1$s: at least 14 days of silent evaluation, longer (up to 28 days) when there is not enough data yet, and 7 more days once it is ready for you to turn on.</string>
+    <string name="ml_training_next_not_before" comment="%1$s = local date and time. Example: The next training can start after 23/11/2026 03:10. ...">The next training can start after %1$s. The phone trains at most once a day.</string>
+    <string name="ml_training_next_list_not_readable">The list of models cannot be read now, so a training started now would stop at once.</string>
+    <string name="ml_training_next_now">A training can start now. The phone checks every few minutes while AIMI runs your loop, and it trains only when there is enough data.</string>
+    <string name="ml_training_after">After a training, the new model is only watched and changes no dose. After at least 14 days, the phone compares it with the usual AIMI value. It is offered to you only if it did better than the usual AIMI value and did not ask for more insulin than the usual AIMI value in the hour before a low. Even then, it is used only if you turn it on yourself.</string>
 
     <string name="ml_model_runs_title">AIMI loop runs since the app started</string>
     <string name="ml_model_runs_reset">These counts are kept in memory only. They start again from zero when the app restarts.</string>

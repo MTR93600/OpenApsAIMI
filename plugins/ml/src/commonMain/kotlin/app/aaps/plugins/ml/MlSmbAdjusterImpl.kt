@@ -12,13 +12,14 @@ import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.interfaces.Preferences
-import app.aaps.plugins.aimilearning.training.TrainingOutcome
 import app.aaps.plugins.ml.kernel.platformAimiMlKernel
 import app.aaps.plugins.ml.keys.MlBooleanKey
+import app.aaps.plugins.ml.training.MlTrainingRecord
 import app.aaps.plugins.ml.training.MlTrainingWorker
 import app.aaps.plugins.ml.training.PreferenceMlTrainingState
 import app.aaps.plugins.ml.training.platformSecureSeed
 import app.aaps.plugins.ml.value.MlModelFolder
+import app.aaps.plugins.ml.value.MlShadowEvaluator
 import app.aaps.plugins.ml.value.MlValueModelHolder
 import app.aaps.plugins.ml.value.MlValuePath
 import app.aaps.plugins.ml.value.MlValueStatus
@@ -83,6 +84,9 @@ class MlSmbAdjusterImpl(
         logError = { aapsLogger.error(LTag.APS, it) },
     )
 
+    /** The stored training state. The worker writes it; the status screen reads it ([readTrainingRecord]). */
+    private val trainingState = PreferenceMlTrainingState(preferences)
+
     /**
      * The training of the AIMI VALUE model on the phone (lot C). Driven by the AIMI tick: the tick
      * only posts a check, the work runs on [scope]. A new model enters the registry as a SHADOW
@@ -93,12 +97,31 @@ class MlSmbAdjusterImpl(
         regimeEvents = regimeEventSource,
         store = { platformModelFileStore(modelFolder.location()) },
         kernel = { platformAimiMlKernel() },
-        state = PreferenceMlTrainingState(preferences),
+        state = trainingState,
         isPluginEnabled = { plugin.isEnabled() },
         onRegistryChanged = { holder.registryChanged() },
+        commitRegistry = { outcome, readSha256 -> holder.commitTrainedModel(outcome, readSha256) },
         scope = scope,
         now = { dateUtil.now() },
         newMasterSeed = { platformSecureSeed() },
+        log = { aapsLogger.debug(LTag.APS, it) },
+        logError = { aapsLogger.error(LTag.APS, it) },
+    )
+
+    /**
+     * The silent evaluation of the AIMI challenger (lot E). Driven by the AIMI tick like the training:
+     * the tick only posts a check, at most every few hours, and the work runs on [scope]. It records
+     * the shadow evidence and makes a model READY when the promotion rule passes, always through
+     * [holder], the only registry writer of the VALUE path. It never makes a model ACTIVE.
+     */
+    private val shadowEvaluator = MlShadowEvaluator(
+        samples = store,
+        history = historySource,
+        holder = holder,
+        isPluginEnabled = { plugin.isEnabled() },
+        oldestUnwrittenTickMs = { capture.oldestUnwrittenTickMs(MlShadowEvaluator.HOST) },
+        scope = scope,
+        now = { dateUtil.now() },
         log = { aapsLogger.debug(LTag.APS, it) },
         logError = { aapsLogger.error(LTag.APS, it) },
     )
@@ -130,11 +153,12 @@ class MlSmbAdjusterImpl(
         val answer = runCatching { valuePath.answer(request, dateUtil.now()) }.getOrNull()
         capture.record(request, answer?.decision ?: MlTickDecision.BASELINE)
         runCatching { trainer.onTick(dateUtil.now()) }
+        runCatching { shadowEvaluator.onTick(dateUtil.now()) }
         return answer?.value
     }
 
-    /** The last AIMI training outcome, for the status screen. Reads a setting only. Null before the first run. */
-    internal fun lastTrainingOutcome(): TrainingOutcome? = trainer.lastOutcome()
+    /** The last AIMI training start and outcome, for the status screen. Reads two settings only. */
+    internal fun readTrainingRecord(): MlTrainingRecord = trainingState.record()
 
     /**
      * The state of the AIMI VALUE path for the status screen. Read only. It may touch the disk (the

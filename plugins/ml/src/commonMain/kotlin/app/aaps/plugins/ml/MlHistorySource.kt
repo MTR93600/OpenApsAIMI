@@ -36,6 +36,15 @@ import dev.zacsweers.metro.Inject
 interface MlHistorySource {
 
     suspend fun load(window: HistoryWindow): TreatmentHistory
+
+    /**
+     * Only the CGM readings from [fromMs] to [toMs], both included: the same readings as
+     * [TreatmentHistory.glucose] of [load] for that window, without reading the treatments. For the
+     * hypo veto and the shadow evaluation, which need nothing else. The default reads the whole
+     * history and keeps the glucose; the database source reads only the glucose.
+     */
+    suspend fun loadGlucose(fromMs: Long, toMs: Long): List<GlucoseEntry> =
+        load(HistoryWindow(treatmentsFromMs = fromMs, recentFromMs = fromMs, toMs = toMs)).glucose
 }
 
 /** [MlHistorySource] over the AAPS database. Only valid records are read. */
@@ -72,6 +81,9 @@ class PersistenceMlHistorySource(private val persistenceLayer: PersistenceLayer)
                 .filter { it.timestamp in from..to }.map { it.toEntry() },
         )
     }
+
+    override suspend fun loadGlucose(fromMs: Long, toMs: Long): List<GlucoseEntry> =
+        persistenceLayer.getBgReadingsDataFromTimeToTime(fromMs, toMs, true).map { it.toEntry() }
 
     private fun dailyTotalsToRead(window: HistoryWindow): Int = ((window.toMs - window.treatmentsFromMs) / DAY_MS).toInt() + 3
 

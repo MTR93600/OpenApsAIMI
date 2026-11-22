@@ -598,8 +598,11 @@ object RegistryMachine {
         return RegistryOutcome.Applied(registry.copy(models = models), toDelete)
     }
 
-    // The latest activation of any model of the host, null when none (spec 4: 7 days between promotions).
-    private fun lastActivationOf(registry: ModelRegistry): Long? = registry.models.mapNotNull { it.activatedAtMs }.maxOrNull()
+    /**
+     * The latest activation of any model of the host, null when none (spec 4: 7 days between
+     * promotions). Also read by [app.aaps.plugins.aimilearning.training.TrainingRules].
+     */
+    internal fun lastActivationOf(registry: ModelRegistry): Long? = registry.models.mapNotNull { it.activatedAtMs }.maxOrNull()
 
     private fun evidenceProblem(m: ModelEntry, e: ShadowEvidence, nowMs: Long): String? {
         val start = m.shadowStartedAtMs ?: return "model has no shadow start"

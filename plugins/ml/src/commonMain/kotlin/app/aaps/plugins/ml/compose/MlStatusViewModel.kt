@@ -63,7 +63,7 @@ class MlStatusViewModel(
         _uiState.update { it.copy(refreshing = true) }
         loadJob = viewModelScope.launch {
             val hosts = readHosts()
-            val model = readModel()
+            val aimi = readAimi()
             // copy, not a new state: an open dialog, a running gesture and its message stay.
             _uiState.update {
                 it.copy(
@@ -71,8 +71,9 @@ class MlStatusViewModel(
                     loadFailed = hosts == null,
                     pluginEnabled = plugin.isEnabled(),
                     hosts = hosts.orEmpty(),
-                    aimiModel = model,
-                    modelLoadFailed = model == null,
+                    aimiModel = aimi?.model,
+                    modelLoadFailed = aimi == null,
+                    aimiTraining = aimi?.training,
                     refreshing = false,
                 )
             }
@@ -140,10 +141,15 @@ class MlStatusViewModel(
         }
     }
 
-    /** The "Model" section of the AIMI host, or null when it could not be read. */
-    private suspend fun readModel(): MlModelSection? =
+    /** The "Model" section of the AIMI host and its training part. Read together, so both show the same moment. */
+    private class AimiRead(val model: MlModelSection, val training: MlTrainingSection)
+
+    /** The "Model" section of the AIMI host with its training part, or null when it could not be read. */
+    private suspend fun readAimi(): AimiRead? =
         try {
-            withContext(aapsIoDispatcher) { adjuster.readValueStatus() }.toModelSection()
+            val now = dateUtil.now()
+            val (status, record) = withContext(aapsIoDispatcher) { adjuster.readValueStatus() to adjuster.readTrainingRecord() }
+            AimiRead(model = status.toModelSection(), training = status.toTrainingSection(record, now))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

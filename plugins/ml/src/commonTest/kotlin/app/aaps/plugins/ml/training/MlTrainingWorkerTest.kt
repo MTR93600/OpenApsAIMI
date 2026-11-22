@@ -135,7 +135,6 @@ class MlTrainingWorkerTest {
             lastStart = ms
         }
 
-        override fun lastOutcome(): TrainingOutcome? = outcome
         override fun saveOutcome(outcome: TrainingOutcome) {
             this.outcome = outcome
         }
@@ -295,6 +294,7 @@ class MlTrainingWorkerTest {
             state = state,
             isPluginEnabled = enabled,
             onRegistryChanged = { changes++ },
+            commitRegistry = { outcome, readSha256 -> RegistryFiles.commit(store, outcome, readSha256) },
             scope = backgroundScope,
             now = { t0 + testScheduler.currentTime },
             newMasterSeed = { 20_260_822L },
@@ -331,7 +331,7 @@ class MlTrainingWorkerTest {
         assertTrue(s.kernel.model.contentEquals(file))
         assertEquals(1, s.registryChanges())
         assertEquals(t0, s.state.lastStart)
-        assertEquals(outcome, s.worker.lastOutcome())
+        assertEquals(outcome, s.state.outcome)
         assertEquals(20_260_822L, s.state.seed)
         assertEquals(2_100, outcome.corpusRows)
         assertEquals(128, s.kernel.lastConfig?.size)

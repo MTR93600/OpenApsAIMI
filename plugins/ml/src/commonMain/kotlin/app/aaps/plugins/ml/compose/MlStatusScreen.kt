@@ -131,6 +131,8 @@ internal fun MlStatusScreenContent(
         if (model != null) {
             ModelCard(
                 model = model,
+                training = state.aimiTraining,
+                formatDateTime = formatDateTime,
                 gestureRunning = state.gestureRunning,
                 notice = state.gestureNotice,
                 onModelAction = onModelAction
@@ -238,6 +240,8 @@ private fun HostDetails(
 @Composable
 private fun ModelCard(
     model: MlModelSection,
+    training: MlTrainingSection?,
+    formatDateTime: (Long) -> String,
     gestureRunning: Boolean,
     notice: MlGestureNotice?,
     onModelAction: (MlModelAction, MlModelRow) -> Unit
@@ -273,6 +277,11 @@ private fun ModelCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (notice.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                 )
+            }
+
+            if (training != null) {
+                SubTitle(MlStrings.ml_training_title)
+                TrainingPart(training = training, formatDateTime = formatDateTime)
             }
 
             SubTitle(MlStrings.ml_model_runs_title)
@@ -350,6 +359,43 @@ private fun ModelRuns(model: MlModelSection) {
     }
     if (model.outcomes.isNotEmpty()) SmallText(stringResource(MlStrings.ml_model_runs_usual))
     SmallText(stringResource(MlStrings.ml_model_runs_reset))
+}
+
+/** The "Training on this phone" part: the last run, when the next one can start, and what happens after a training. */
+@Composable
+private fun TrainingPart(training: MlTrainingSection, formatDateTime: (Long) -> String) {
+    when (val last = training.lastRun) {
+        MlLastTraining.Never       -> BodyText(stringResource(MlStrings.ml_training_never))
+        is MlLastTraining.NoResult -> {
+            BodyText(stringResource(MlStrings.ml_training_last_time, formatDateTime(last.startedAtMs)))
+            BodyText(stringResource(MlStrings.ml_training_no_result))
+        }
+        is MlLastTraining.Done     -> {
+            last.startedAtMs?.let { BodyText(stringResource(MlStrings.ml_training_last_time, formatDateTime(it))) }
+            BodyText(stringResource(MlStrings.ml_training_last_result, stringResource(last.result.label())))
+            last.code?.let { SmallText(it) }
+            last.modelShortId?.let { SmallText(stringResource(MlStrings.ml_training_model_id, it)) }
+            val samples = last.samples
+            val needed = last.samplesNeeded
+            if (samples != null) {
+                SmallText(
+                    if (needed != null) stringResource(MlStrings.ml_training_samples_needed, samples, needed)
+                    else stringResource(MlStrings.ml_training_samples, samples)
+                )
+            }
+        }
+    }
+    BodyText(
+        when (val next = training.next) {
+            MlTrainingNext.PluginOff       -> stringResource(MlStrings.ml_training_next_plugin_off)
+            MlTrainingNext.NoEngine        -> stringResource(MlStrings.ml_training_next_no_engine)
+            is MlTrainingNext.HeldUntil    -> stringResource(MlStrings.ml_training_next_held, formatDateTime(next.atMs))
+            is MlTrainingNext.NotBefore    -> stringResource(MlStrings.ml_training_next_not_before, formatDateTime(next.atMs))
+            MlTrainingNext.ListNotReadable -> stringResource(MlStrings.ml_training_next_list_not_readable)
+            MlTrainingNext.CanStartNow     -> stringResource(MlStrings.ml_training_next_now)
+        }
+    )
+    SmallText(stringResource(MlStrings.ml_training_after))
 }
 
 /** The confirmation dialog of a model gesture. Long text, so it scrolls; one paragraph per string. */
@@ -531,6 +577,22 @@ private fun MlOutcomeKind.label(): TextRef = when (this) {
     MlOutcomeKind.MAX_SMB_UNKNOWN  -> MlStrings.ml_outcome_max_smb_unknown
     MlOutcomeKind.NOT_VALUE_HOST   -> MlStrings.ml_outcome_not_value_host
     MlOutcomeKind.OTHER            -> MlStrings.ml_outcome_other
+}
+
+private fun MlTrainingResult.label(): TextRef = when (this) {
+    MlTrainingResult.MODEL_ADDED           -> MlStrings.ml_training_result_model_added
+    MlTrainingResult.NOT_ENOUGH_DATA       -> MlStrings.ml_training_result_not_enough_data
+    MlTrainingResult.KERNEL_FAILED         -> MlStrings.ml_training_result_kernel_failed
+    MlTrainingResult.MODEL_NOT_ACCEPTED    -> MlStrings.ml_training_result_model_not_accepted
+    MlTrainingResult.REGISTRY_NOT_READABLE -> MlStrings.ml_training_result_registry_not_readable
+    MlTrainingResult.REGISTRY_REFUSED      -> MlStrings.ml_training_result_registry_refused
+    MlTrainingResult.FILE_NOT_WRITTEN      -> MlStrings.ml_training_result_file_not_written
+    MlTrainingResult.DATA_NOT_READ         -> MlStrings.ml_training_result_data_not_read
+    MlTrainingResult.NO_SEED               -> MlStrings.ml_training_result_no_seed
+    MlTrainingResult.CONFIG_NOT_VALID      -> MlStrings.ml_training_result_config_not_valid
+    MlTrainingResult.INTERNAL_ERROR        -> MlStrings.ml_training_result_internal_error
+    MlTrainingResult.PLUGIN_TURNED_OFF     -> MlStrings.ml_training_result_plugin_turned_off
+    MlTrainingResult.OTHER                 -> MlStrings.ml_outcome_other
 }
 
 private fun MlModelAction.label(): TextRef = when (this) {

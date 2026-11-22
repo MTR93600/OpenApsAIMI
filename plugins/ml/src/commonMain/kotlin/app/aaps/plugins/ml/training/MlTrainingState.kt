@@ -15,9 +15,7 @@ interface MlTrainingState {
 
     fun saveLastStartMs(ms: Long)
 
-    /** The last outcome, or null when there was no run (or the stored text is broken). */
-    fun lastOutcome(): TrainingOutcome?
-
+    /** Stores the outcome of the run that just ended. The status screen reads it back (`PreferenceMlTrainingState.record`). */
     fun saveOutcome(outcome: TrainingOutcome)
 
     /** The master seed of this phone, or null when it was not made yet. */
@@ -25,6 +23,14 @@ interface MlTrainingState {
 
     fun saveMasterSeed(seed: Long)
 }
+
+/**
+ * The stored training state, as the status screen reads it.
+ *
+ * @property lastStartMs start of the last run, epoch ms; 0 when there was none
+ * @property outcomeText the stored outcome of the last finished run (`TrainingOutcomeText`); empty for none
+ */
+data class MlTrainingRecord(val lastStartMs: Long, val outcomeText: String)
 
 /** [MlTrainingState] in the private settings of the plugin ([MlLongKey], [MlStringKey]). */
 class PreferenceMlTrainingState(private val preferences: Preferences) : MlTrainingState {
@@ -35,8 +41,11 @@ class PreferenceMlTrainingState(private val preferences: Preferences) : MlTraini
         preferences.put(MlLongKey.AimiTrainLastStartMs, ms)
     }
 
-    override fun lastOutcome(): TrainingOutcome? =
-        runCatching { TrainingOutcomeText.decode(preferences.get(MlStringKey.AimiTrainLastOutcome)) }.getOrNull()
+    /** The stored text of the last outcome, also when `TrainingOutcomeText.decode` cannot read it; empty for none. */
+    fun lastOutcomeText(): String = runCatching { preferences.get(MlStringKey.AimiTrainLastOutcome) }.getOrDefault("")
+
+    /** What the status screen needs. Reads two settings only. */
+    fun record(): MlTrainingRecord = MlTrainingRecord(lastStartMs = lastStartMs(), outcomeText = lastOutcomeText())
 
     override fun saveOutcome(outcome: TrainingOutcome) {
         preferences.put(MlStringKey.AimiTrainLastOutcome, TrainingOutcomeText.encode(outcome))

@@ -219,8 +219,12 @@ object ValueCorpusBuilder {
         }
     }
 
-    /** Filters F1, F4, F5, F8, F10 and F11. */
-    private fun exclusionFromFlags(flags: Int): ValueCorpusExclusion? = when {
+    /**
+     * Filters F1, F4, F5, F8, F10 and F11. Also read by the shadow evaluation
+     * ([app.aaps.plugins.aimilearning.registry.ShadowEvidenceBuilder]), so the model is judged on the
+     * same kind of rows it was trained on.
+     */
+    internal fun exclusionFromFlags(flags: Int): ValueCorpusExclusion? = when {
         flags and ExclusionFlags.F1_CGM_GAP != 0 -> ValueCorpusExclusion.CGM_GAP
         flags and ExclusionFlags.F4_OPEN_LOOP_OR_SUSPENDED != 0 -> ValueCorpusExclusion.OPEN_LOOP_OR_SUSPENDED
         flags and ExclusionFlags.F5_TDD != 0 -> ValueCorpusExclusion.TDD_NOT_RELIABLE

@@ -2,8 +2,13 @@
 package app.aaps.plugins.aimilearning.training
 
 import app.aaps.plugins.aimilearning.registry.DAY_MS
+import app.aaps.plugins.aimilearning.registry.HypoVetoRule
+import app.aaps.plugins.aimilearning.registry.ModelEntry
 import app.aaps.plugins.aimilearning.registry.ModelRegistry
+import app.aaps.plugins.aimilearning.registry.ModelState
+import app.aaps.plugins.aimilearning.registry.PromotionBlock
 import app.aaps.plugins.aimilearning.registry.PromotionRule
+import app.aaps.plugins.aimilearning.registry.RegistryMachine
 import app.aaps.plugins.aimilearning.registry.RegistryRules
 
 /**
@@ -41,31 +46,80 @@ object TrainingRules {
     }
 
     /**
-     * True when the challenger of [registry] must keep its place: it is in silent evaluation (SHADOW
-     * or READY) since less than [PromotionRule.MIN_SHADOW_DAYS] days.
+     * The hold of a READY model: training does not replace it for this long after it became READY,
+     * so the user has time to turn it on.
+     */
+    const val READY_GRACE_MS = 7L * DAY_MS
+
+    /**
+     * Time added to the end of the hold so the shadow evaluation can see the last day of the shadow
+     * phase: it reads ticks up to 3 hours before now and runs every 4 hours
+     * (`MlShadowEvaluator.EVIDENCE_LAG_MS` and `MlShadowEvaluator.CHECK_EVERY_MS` in `:plugins:ml`),
+     * plus one hour of margin.
+     */
+    const val EVIDENCE_GRACE_MS = 8L * 60L * 60L * 1000L
+
+    /**
+     * The longest hold of a SHADOW model: the 28 days of the empty set rule of the hypo veto
+     * ([HypoVetoRule.EMPTY_SET_SHADOW_DAYS]) plus [EVIDENCE_GRACE_MS]. After that a model that still
+     * waits for evidence makes room for a new one.
+     */
+    const val MAX_SHADOW_HOLD_MS = HypoVetoRule.EMPTY_SET_SHADOW_DAYS * DAY_MS + EVIDENCE_GRACE_MS
+
+    /** The reasons of [PromotionRule.blocks] that only mean "not enough evidence yet". */
+    private val WAITING_BLOCKS = setOf(
+        PromotionBlock.SHADOW_TOO_SHORT,
+        PromotionBlock.TOO_FEW_PREDICTIONS,
+        PromotionBlock.HYPO_VETO_INCONCLUSIVE,
+        PromotionBlock.TOO_SOON_AFTER_LAST_ACTIVATION,
+    )
+
+    /**
+     * True when the challenger of [registry] must keep its place: a new model may not replace it
+     * yet.
      *
      * Why: a new model replaces the challenger at once ([app.aaps.plugins.aimilearning.registry.RegistryMachine.addChallenger]).
-     * The promotion rule needs 14 days of silent evaluation. With one run per day and no wait, no
-     * model would ever reach 14 days, and none could ever be promoted.
+     * The promotion rule needs at least 14 days and 4 000 predictions of silent evaluation, and the
+     * evidence of the last day only arrives some hours later. With one run per day and a fixed hold
+     * of 14 days, no model would ever be promoted. Spec 4 says a model that does not pass yet stays
+     * in shadow longer ("shadow prolonged").
+     *
+     * The rule:
+     * - a SHADOW model keeps its place during its first [PromotionRule.MIN_SHADOW_DAYS] days;
+     * - after that, while the stored evidence only lacks time or data ([WAITING_BLOCKS]), or no
+     *   evidence is stored yet, up to [MAX_SHADOW_HOLD_MS] after its shadow start. When the evidence
+     *   shows that it is not better than TFLite, or its errors are not valid, it makes room at once;
+     * - a READY model keeps its place for [READY_GRACE_MS] after it became READY.
+     *
+     * A start time in the future (clock went back) holds nothing.
      */
     fun challengerKeepsItsPlace(registry: ModelRegistry, nowMs: Long): Boolean {
-        val start = challengerStartMs(registry) ?: return false
-        val age = nowMs - start
-        return age >= 0L && age < PromotionRule.MIN_SHADOW_DAYS * DAY_MS
+        val challenger = registry.challenger ?: return false
+        val start = challengerStartMs(challenger)
+        val end = holdEndMs(challenger)
+        if (nowMs < start || nowMs >= end) return false
+        if (challenger.state == ModelState.READY) return true
+        if (nowMs - start < PromotionRule.MIN_SHADOW_DAYS * DAY_MS) return true
+        val evidence = challenger.shadowEvidence ?: return true
+        val blocks = PromotionRule.blocks(evidence, RegistryMachine.lastActivationOf(registry), nowMs)
+        return blocks.all { it in WAITING_BLOCKS }
     }
 
     /**
-     * When the challenger of [registry] stops keeping its place ([challengerKeepsItsPlace]): the
-     * start of its silent evaluation plus [PromotionRule.MIN_SHADOW_DAYS] days. Null when there is no
-     * challenger.
+     * The latest time the challenger of [registry] can keep its place ([challengerKeepsItsPlace]):
+     * [READY_GRACE_MS] after it became READY, or [MAX_SHADOW_HOLD_MS] after its shadow start. The
+     * hold can end sooner, when the stored evidence says the model is not better. Null when there is
+     * no challenger.
      */
-    fun challengerHoldEndsAtMs(registry: ModelRegistry): Long? =
-        challengerStartMs(registry)?.let { it + PromotionRule.MIN_SHADOW_DAYS * DAY_MS }
+    fun challengerHoldEndsAtMs(registry: ModelRegistry): Long? = registry.challenger?.let { holdEndMs(it) }
 
-    private fun challengerStartMs(registry: ModelRegistry): Long? {
-        val challenger = registry.challenger ?: return null
-        return challenger.shadowStartedAtMs ?: challenger.createdAtMs
+    private fun holdEndMs(challenger: ModelEntry): Long {
+        val readyAt = challenger.readyAtMs
+        if (challenger.state == ModelState.READY && readyAt != null) return readyAt + READY_GRACE_MS
+        return challengerStartMs(challenger) + MAX_SHADOW_HOLD_MS
     }
+
+    private fun challengerStartMs(challenger: ModelEntry): Long = challenger.shadowStartedAtMs ?: challenger.createdAtMs
 
     /** The model version of the next model: one more than the highest version in [registry]. */
     fun nextModelVersion(registry: ModelRegistry): Long = (registry.models.maxOfOrNull { it.modelVersion } ?: 0L) + 1L

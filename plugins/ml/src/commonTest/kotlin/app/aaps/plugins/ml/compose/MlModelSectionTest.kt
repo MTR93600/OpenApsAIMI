@@ -1,12 +1,7 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.ml.compose
 
-import app.aaps.plugins.aimilearning.registry.DecisionBy
-import app.aaps.plugins.aimilearning.registry.DecisionCode
-import app.aaps.plugins.aimilearning.registry.HeadMode
-import app.aaps.plugins.aimilearning.registry.HostModelKind
 import app.aaps.plugins.aimilearning.registry.ModelEntry
-import app.aaps.plugins.aimilearning.registry.ModelRegistry
 import app.aaps.plugins.aimilearning.registry.ModelState
 import app.aaps.plugins.ml.value.MlModelLocation
 import app.aaps.plugins.ml.value.MlValuePath
@@ -27,37 +22,9 @@ class MlModelSectionTest {
 
     private val docs = MlModelLocation(anchor = "/synthetic/Documents", rootRelative = "AAPS/ml/aimi")
 
-    private fun entry(id: String, state: ModelState, createdAtMs: Long) = ModelEntry(
-        modelId = id,
-        hostId = HostModelKind.HOST_AIMI,
-        headMode = HeadMode.VALUE,
-        schemaId = "synthetic-schema",
-        modelVersion = 1L,
-        formatVersion = 1,
-        trainingRunId = "run-$id",
-        datasetFingerprint = "0".repeat(64),
-        artifactFileName = "$id.aimi",
-        artifactSha256 = "1".repeat(64),
-        artifactSizeBytes = 100L,
-        blockMask = 0,
-        stepsMissingPermille = 0,
-        parentModelId = null,
-        state = state,
-        decisionCode = DecisionCode.CREATED,
-        decisionBy = DecisionBy.AUTO,
-        decisionDetail = null,
-        createdAtMs = createdAtMs,
-        shadowStartedAtMs = null,
-        readyAtMs = null,
-        activatedAtMs = null,
-        retiredAtMs = null,
-        artifactDeletedAtMs = null,
-        inRing = state == ModelState.ACTIVE || state == ModelState.RETIRED,
-        shadowEvidence = null,
-        liveVetoEvents = 0,
-    )
+    private fun entry(id: String, state: ModelState, createdAtMs: Long) = syntheticEntry(id, state, createdAtMs)
 
-    private fun registry(vararg models: ModelEntry) = ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.VALUE, models.toList())
+    private fun registry(vararg models: ModelEntry) = syntheticRegistry(*models)
 
     private fun status(
         kernel: Boolean = true,

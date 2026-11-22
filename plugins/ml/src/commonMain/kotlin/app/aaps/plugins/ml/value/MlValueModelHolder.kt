@@ -3,7 +3,6 @@ package app.aaps.plugins.ml.value
 
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
-import app.aaps.plugins.aimilearning.history.HistoryWindow
 import app.aaps.plugins.aimilearning.registry.DecisionBy
 import app.aaps.plugins.aimilearning.registry.DecisionCode
 import app.aaps.plugins.aimilearning.registry.HeadMode
@@ -13,6 +12,7 @@ import app.aaps.plugins.aimilearning.registry.ModelEntry
 import app.aaps.plugins.aimilearning.registry.ModelFileStore
 import app.aaps.plugins.aimilearning.registry.ModelPaths
 import app.aaps.plugins.aimilearning.registry.ModelRegistry
+import app.aaps.plugins.aimilearning.registry.ModelRole
 import app.aaps.plugins.aimilearning.registry.ModelState
 import app.aaps.plugins.aimilearning.registry.ObservedArtifact
 import app.aaps.plugins.aimilearning.registry.ReadRegistry
@@ -20,6 +20,7 @@ import app.aaps.plugins.aimilearning.registry.RegistryFiles
 import app.aaps.plugins.aimilearning.registry.RegistryMachine
 import app.aaps.plugins.aimilearning.registry.RegistryOutcome
 import app.aaps.plugins.aimilearning.registry.Sha256
+import app.aaps.plugins.aimilearning.registry.ShadowEvidence
 import app.aaps.plugins.aimilearning.registry.StoreRead
 import app.aaps.plugins.aimilearning.registry.TickAnswer
 import app.aaps.plugins.aimilearning.registry.TickModelSelector
@@ -138,7 +139,8 @@ sealed interface RegistryStatus {
  *
  * Every registry write is a compare and swap on the bytes that were read ([RegistryFiles.commit]):
  * when another writer changed the file in between, the holder reads it again and decides again.
- * Inside this process, the worker and the user gestures write one at a time ([writeLock]).
+ * Inside this process, the worker, the user gestures, the shadow evaluation ([recordShadowEvidence])
+ * and the training ([commitTrainedModel]) write one at a time ([writeLock]).
  */
 class MlValueModelHolder(
     store: () -> ModelFileStore,
@@ -161,8 +163,9 @@ class MlValueModelHolder(
 
     /**
      * Only one registry writer at a time in this process: a user gesture ([turnOnByUser],
-     * [turnOffByUser]) and the safety writes of the worker ([commit], [stopActive]) take it around
-     * their read, check and write. [RegistryFiles.commit] is a compare and swap made of two store
+     * [turnOffByUser]), the shadow evaluation ([recordShadowEvidence]) and the safety writes of the
+     * worker ([commit], [stopActive]) take it around their read, check and write. The training takes
+     * it around its check and write ([commitTrainedModel]). [RegistryFiles.commit] is a compare and swap made of two store
      * calls, so two writers of this process could still both pass the check; this lock closes that.
      * The compare and swap stays as the guard against a writer outside this lock.
      *
@@ -404,7 +407,7 @@ class MlValueModelHolder(
                 log("AIMI_ML model $modelId not turned on: the active model was just stopped for safety, its write is not done yet")
                 return ModelGestureResult.LIST_CHANGED
             }
-            when (commitGesture(outcome, read)) {
+            when (commitCompareAndSwap(outcome, read)) {
                 Commit.WRITTEN     -> {
                     binding.write(BoundModel(modelId, entry.artifactSha256))
                     unbindInMemory()
@@ -471,7 +474,7 @@ class MlValueModelHolder(
                 logError("AIMI_ML turn off refused: ${refused.reason} ${refused.detail}")
                 return ModelGestureResult.OFF_LIST_NOT_SAVED
             }
-            when (commitGesture(outcome, read)) {
+            when (commitCompareAndSwap(outcome, read)) {
                 Commit.WRITTEN     -> {
                     registryChanged()
                     log("AIMI_ML model turned off by the user")
@@ -507,14 +510,135 @@ class MlValueModelHolder(
         }
     }
 
-    /** Writes the registry of a user gesture with a compare and swap on the bytes of [read], under [writeLock]. */
-    private fun commitGesture(outcome: RegistryOutcome.Applied, read: ReadRegistry): Commit = writeLock.withLock {
+    /**
+     * Writes the registry of a user gesture or of the shadow evaluation ([recordShadowEvidence]) with
+     * a compare and swap on the bytes of [read], under [writeLock].
+     */
+    private fun commitCompareAndSwap(outcome: RegistryOutcome.Applied, read: ReadRegistry): Commit = writeLock.withLock {
         when {
             RegistryFiles.commit(store, outcome, read.contentSha256)      -> Commit.WRITTEN
             RegistryFiles.contentHash(store, HOST) != read.contentSha256 -> Commit.CHANGED
             else                                                          -> Commit.NOT_WRITTEN
         }
     }
+
+    /**
+     * For the training ([app.aaps.plugins.ml.training.MlTrainingWorker]): writes the registry that
+     * adds a new challenger, with a compare and swap on the bytes the worker read ([readSha256]),
+     * under [writeLock]. [RegistryFiles.commit] is a check followed by a write; without the lock the
+     * shadow evaluation or a user gesture could write in between and one of the two writes would be
+     * lost. True when written. Then call [registryChanged]. It touches the disk: never from the tick.
+     */
+    fun commitTrainedModel(outcome: RegistryOutcome.Applied, readSha256: String): Boolean = writeLock.withLock {
+        RegistryFiles.commit(store, outcome, readSha256)
+    }
+
+    /**
+     * For the shadow evaluation ([MlShadowEvaluator]): the challenger (SHADOW or READY) of the
+     * registry file, or null when there is none or when the registry cannot be read. Read only. It
+     * touches the disk: call it off the main thread and never from the tick.
+     */
+    fun readChallenger(): ModelEntry? = RegistryFiles.loadWithHash(store, HOST)?.registry?.challenger
+
+    /**
+     * The shadow evaluation ([MlShadowEvaluator]) stores [evidence] for the challenger [modelId] and,
+     * when [app.aaps.plugins.aimilearning.registry.PromotionRule] passes, makes it READY (spec 7
+     * section 2.2). This class stays the only registry writer of the VALUE path: it holds [writeLock]
+     * from the read to the write, and the write is a compare and swap. It touches the disk: call it
+     * off the main thread and never from the tick. Never throws.
+     *
+     * Steps (at most [MAX_ROUNDS] times when another writer changed the registry in between):
+     * - reads the registry. When [modelId] is no longer the challenger, or its shadow start is not
+     *   [ShadowEvidence.fromMs] (a new model replaced it while the evidence was computed), nothing is
+     *   written ([ShadowEvidenceWrite.MOVED_ON]);
+     * - [RegistryMachine.recordShadowEvidence]: stores the evidence. A live hypo veto event rejects
+     *   the model (`HYPO_VETO_LIVE`, its file is deleted); a READY model whose evidence no longer
+     *   passes goes back to SHADOW. Both rules are in the registry machine, not here;
+     * - a model still in SHADOW: [RegistryMachine.promoteToReady]. When the rule does not pass, the
+     *   evidence alone is written. Nothing here can make a model ACTIVE: only a gesture of the user
+     *   does that ([turnOnByUser]);
+     * - a rejected model leaves memory before the write, like the other safety actions;
+     * - when no new answer changed what was measured and the model keeps its state, nothing is
+     *   written ([ShadowEvidenceWrite.UNCHANGED]), so the registry is not rewritten every few hours
+     *   while the switch is off. The stored end of the evidence then stays older; this never changes
+     *   a decision, because a write that would change the state is always done.
+     */
+    fun recordShadowEvidence(modelId: String, evidence: ShadowEvidence): ShadowEvidenceWrite = writeLock.withLock {
+        try {
+            writeEvidence(modelId, evidence)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logError("AIMI_ML shadow evidence of $modelId not saved: ${e.message}")
+            ShadowEvidenceWrite.NOT_SAVED
+        }
+    }
+
+    private fun writeEvidence(modelId: String, evidence: ShadowEvidence): ShadowEvidenceWrite {
+        repeat(MAX_ROUNDS) {
+            val read = RegistryFiles.loadWithHash(store, HOST) ?: return ShadowEvidenceWrite.LIST_NOT_READABLE
+            val entry = read.registry.byId(modelId)
+            if (entry == null || entry.role != ModelRole.CHALLENGER || entry.shadowStartedAtMs != evidence.fromMs) {
+                log("AIMI_ML shadow evidence of $modelId not written: the model is no longer the challenger it was")
+                return ShadowEvidenceWrite.MOVED_ON
+            }
+            val nowMs = now()
+            val stored = when (val o = RegistryMachine.recordShadowEvidence(read.registry, modelId, evidence, nowMs)) {
+                is RegistryOutcome.Refused -> {
+                    logError("AIMI_ML shadow evidence of $modelId refused: ${o.reason} ${o.detail}")
+                    return ShadowEvidenceWrite.REFUSED
+                }
+                is RegistryOutcome.Applied -> o
+            }
+            val after = stored.registry.byId(modelId)?.state
+            var toWrite = stored
+            val result = when (after) {
+                ModelState.REJECTED -> ShadowEvidenceWrite.REJECTED_HYPO_VETO
+                ModelState.READY    -> ShadowEvidenceWrite.STILL_READY
+                ModelState.SHADOW   -> when (val p = RegistryMachine.promoteToReady(stored.registry, modelId, nowMs)) {
+                    is RegistryOutcome.Applied -> {
+                        // The promotion deletes no file; keep the files of the first step (none here).
+                        toWrite = RegistryOutcome.Applied(p.registry, stored.filesToDelete)
+                        ShadowEvidenceWrite.PROMOTED
+                    }
+                    is RegistryOutcome.Refused -> {
+                        log("AIMI_ML model $modelId stays in shadow: ${p.reason} ${p.detail}")
+                        if (entry.state == ModelState.READY) ShadowEvidenceWrite.BACK_TO_SHADOW else ShadowEvidenceWrite.STILL_SHADOW
+                    }
+                }
+                else                -> return ShadowEvidenceWrite.REFUSED
+            }
+            val old = entry.shadowEvidence
+            val keepsState = result == ShadowEvidenceWrite.STILL_SHADOW || result == ShadowEvidenceWrite.STILL_READY
+            if (keepsState && old != null && sameMeasures(old, evidence)) {
+                log("AIMI_ML shadow evidence of $modelId not written: no new answer, the model stays ${entry.state}")
+                return ShadowEvidenceWrite.UNCHANGED
+            }
+            if (result == ShadowEvidenceWrite.REJECTED_HYPO_VETO) {
+                logError("AIMI_ML model $modelId rejected by the live hypo veto of its shadow phase: ${evidence.hypo}")
+                stopInMemory(modelId, entry.artifactSha256)
+            }
+            when (commitCompareAndSwap(toWrite, read)) {
+                Commit.WRITTEN     -> {
+                    registryChanged()
+                    log("AIMI_ML shadow evidence of $modelId written: $result, ${evidence.predictions} predictions")
+                    return result
+                }
+                Commit.CHANGED     -> return@repeat
+                Commit.NOT_WRITTEN -> return ShadowEvidenceWrite.NOT_SAVED
+            }
+        }
+        return ShadowEvidenceWrite.NOT_SAVED
+    }
+
+    /**
+     * True when [new] measured the same as [old]: same predictions, errors and hypo set. Only the end
+     * of the evidence and the time it was recorded may differ. The evidence is computed again from
+     * the same rows in the same order each time, so equal doubles are expected.
+     */
+    private fun sameMeasures(old: ShadowEvidence, new: ShadowEvidence): Boolean =
+        old.predictions == new.predictions && old.modelMaeU == new.modelMaeU &&
+            old.tfliteMaeU == new.tfliteMaeU && old.hypo == new.hypo
 
     /**
      * The ACTIVE model [model] gave the dose of the tick at [tickMs]: keeps it for the live hypo veto
@@ -699,7 +823,7 @@ class MlValueModelHolder(
         val from = due.minOf { it.tickMs }
         val to = due.maxOf { it.tickMs } + HORIZON_MS
         val glucose = try {
-            history.load(HistoryWindow(treatmentsFromMs = from, recentFromMs = from, toMs = to)).glucose
+            history.loadGlucose(fromMs = from, toMs = to)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

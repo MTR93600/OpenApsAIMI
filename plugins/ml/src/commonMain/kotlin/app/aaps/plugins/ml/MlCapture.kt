@@ -69,6 +69,9 @@ class MlCapture(
     /** Batches sent to the writer and not yet taken by it, oldest first. */
     private val queued = ArrayDeque<ArrayDeque<MlSample>>()
 
+    /** The batch the writer is writing now, or null. Under [lock]. */
+    private var writing: List<MlSample>? = null
+
     /** Wakes the writer. Conflated: the writer empties [queued] each time it wakes. */
     private val wakeUp = Channel<Unit>(Channel.CONFLATED)
 
@@ -89,6 +92,19 @@ class MlCapture(
 
     /** Ticks waiting for their outcome, for [hostId]. */
     fun pendingCount(hostId: String): Int = lock.withLock { buffers[hostId]?.size ?: 0 }
+
+    /**
+     * The time of the oldest tick of [hostId] that is in memory and not yet in the table: waiting for
+     * its outcome, held, queued, or in the batch being written. Null when there is none. The shadow
+     * evaluation does not judge ticks from this time on, because their rows may still come. Memory
+     * work only.
+     */
+    fun oldestUnwrittenTickMs(hostId: String): Long? = lock.withLock {
+        val inMemory = (held.asSequence() + queued.asSequence().flatten() + (writing?.asSequence() ?: emptySequence()))
+            .filter { it.hostId == hostId }
+            .minOfOrNull { it.timestamp }
+        listOfNotNull(buffers[hostId]?.oldestTimestamp, inMemory).minOrNull()
+    }
 
     /** Resolved samples in memory that the writer has not taken yet (held and queued). */
     fun samplesInMemory(): Int = lock.withLock { samplesInMemoryLocked() }
@@ -164,8 +180,12 @@ class MlCapture(
         while (true) {
             wakeUp.receive()
             while (true) {
-                val batch = lock.withLock { queued.removeFirstOrNull() } ?: break
-                writeBatch(batch)
+                val batch = lock.withLock { queued.removeFirstOrNull()?.also { writing = it } } ?: break
+                try {
+                    writeBatch(batch)
+                } finally {
+                    lock.withLock { writing = null }
+                }
             }
         }
     }

@@ -104,6 +104,19 @@ object TrainingOutcomeText {
         )
     }
 
+    /**
+     * The kind field of [text] as it is written, also for a kind or a version this code does not
+     * know (where [decode] gives null). For the status screen, so it can show the raw code instead of
+     * "no run". Null when [text] has no kind field, or an empty one.
+     */
+    fun storedKind(text: String): String? = text.split(SEPARATOR, limit = FIELDS).getOrNull(2)?.ifEmpty { null }
+
+    /**
+     * The time field of [text] (epoch ms), also where [decode] gives null. Null when the field is
+     * missing or is not a number. Used with [storedKind] by the status screen.
+     */
+    fun storedAtMs(text: String): Long? = text.split(SEPARATOR, limit = FIELDS).getOrNull(1)?.toLongOrNull()
+
     /** The detail as it is stored: no line break, at most [MAX_DETAIL] characters. */
     fun cleanDetail(detail: String): String = detail.replace('\n', ' ').replace('\r', ' ').take(MAX_DETAIL)
 

@@ -47,8 +47,8 @@ enum class MlTrainingSkip {
     KERNEL_MISSING,
 
     /**
-     * A model is in silent evaluation since less than 14 days: it keeps its place
-     * ([TrainingRules.challengerKeepsItsPlace]). This skip is kept in memory, so the registry is read
+     * A model in silent evaluation keeps its place ([TrainingRules.challengerKeepsItsPlace]): it is
+     * younger than 14 days, it still waits for enough evidence, or it is READY since less than 7 days. This skip is kept in memory, so the registry is read
      * again at most every [MlTrainingWorker.HOLD_RECHECK_MS], not at every check.
      */
     CHALLENGER_IN_EVALUATION,
@@ -84,9 +84,9 @@ sealed interface MlTrainingCheck {
  * - only when the plugin is on and the native kernel is there; else nothing is done and nothing is
  *   stored. The switch is read again during the run: when the plugin is turned off, the kernel run
  *   is cancelled and nothing is written or added ([TrainingOutcomeKind.PLUGIN_TURNED_OFF]);
- * - not while a challenger is in silent evaluation since less than 14 days
- *   ([TrainingRules.challengerKeepsItsPlace]). While it waits, the registry is read at most every
- *   [HOLD_RECHECK_MS];
+ * - not while a challenger keeps its place ([TrainingRules.challengerKeepsItsPlace]: younger than
+ *   14 days, still waiting for enough evidence, or READY since less than 7 days). While it waits,
+ *   the registry is read at most every [HOLD_RECHECK_MS];
  * - the kernel run is stopped after [WALL_BUDGET_MS] (spec 2 section 3: 10 minutes of wall time,
  *   counted from the start of the kernel run; reading the data comes before and is not counted).
  *
@@ -94,9 +94,14 @@ sealed interface MlTrainingCheck {
  * page by page ([readValueCorpus], [ValueCorpusBuilder]), writes the run configuration
  * ([TrainRunConfig]), starts the kernel, waits, collects, reads the model back with the kernel
  * reader ([AimiMlKernel.readModelInfo], spec 7 section 7), writes the `.aimi` file, adds it with
- * [RegistryMachine.addChallenger] (a compare and swap write, [RegistryFiles.commit]), then calls
+ * [RegistryMachine.addChallenger] (a compare and swap write through [commitRegistry]), then calls
  * [onRegistryChanged]. Every end is stored as a
- * [TrainingOutcome] ([lastOutcome]) and written to the log with its kernel code.
+ * [TrainingOutcome] ([MlTrainingState.saveOutcome]) and written to the log with its kernel code.
+ *
+ * [commitRegistry] is the compare and swap write of the registry. In the app it is
+ * [app.aaps.plugins.ml.value.MlValueModelHolder.commitTrainedModel]: it runs under the same lock as
+ * every other registry write of this process (user gestures, safety writes, shadow evaluation), so
+ * no other writer can write between the check of the bytes and the write.
  */
 class MlTrainingWorker(
     private val samples: MlSampleStore,
@@ -106,6 +111,7 @@ class MlTrainingWorker(
     private val state: MlTrainingState,
     private val isPluginEnabled: () -> Boolean,
     private val onRegistryChanged: () -> Unit,
+    private val commitRegistry: (outcome: RegistryOutcome.Applied, readSha256: String) -> Boolean,
     private val scope: CoroutineScope,
     private val now: () -> Long,
     private val newMasterSeed: () -> Long?,
@@ -149,9 +155,6 @@ class MlTrainingWorker(
         }
     }
 
-    /** The last training outcome, for the status screen. Null when no run happened yet. */
-    fun lastOutcome(): TrainingOutcome? = state.lastOutcome()
-
     /** Runs one training when it is due. Off the tick only. */
     suspend fun runIfDue(): MlTrainingCheck {
         if (!running.tryLock()) return MlTrainingCheck.Skipped(MlTrainingSkip.ALREADY_RUNNING)
@@ -171,8 +174,8 @@ class MlTrainingWorker(
         if (!kernel.isAvailable) return MlTrainingCheck.Skipped(MlTrainingSkip.KERNEL_MISSING)
         val registry = RegistryFiles.loadWithHash(store, HOST)?.registry
         if (registry != null && TrainingRules.challengerKeepsItsPlace(registry, startMs)) {
-            // Read the registry again at the end of the hold, or sooner, so a challenger that is
-            // removed or promoted in between does not stop the training until the 14 days are over.
+            // Read the registry again at the latest end of the hold, or sooner, so a challenger that
+            // is removed, rejected or found not better in between does not stop the training longer.
             val holdEnd = TrainingRules.challengerHoldEndsAtMs(registry) ?: startMs
             holdSetAtMs = startMs
             holdCheckAfterMs = minOf(holdEnd, startMs + HOLD_RECHECK_MS)
@@ -358,7 +361,7 @@ class MlTrainingWorker(
                         removeIfUnknown(path, modelId)
                         return pluginTurnedOff(startMs, rows)
                     }
-                    if (RegistryFiles.commit(store, decision, read.contentSha256)) {
+                    if (commitRegistry(decision, read.contentSha256)) {
                         onRegistryChanged()
                         return outcome(startMs, TrainingOutcomeKind.MODEL_ADDED, modelId = modelId, corpusRows = rows, detail = "added as a SHADOW challenger")
                     }
@@ -420,8 +423,8 @@ class MlTrainingWorker(
 
         /**
          * While a challenger keeps its place, how often a check may read the registry again. The hold
-         * itself lasts 14 days; reading once an hour (instead of every [CHECK_EVERY_MS]) still sees a
-         * challenger that was removed or promoted in between.
+         * itself lasts days; reading once an hour (instead of every [CHECK_EVERY_MS]) still sees a
+         * challenger that was removed, rejected or found not better in between.
          */
         const val HOLD_RECHECK_MS = 60L * 60_000L
 
