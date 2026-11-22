@@ -23,6 +23,9 @@
     <string name="ml_stage_collecting_text">The plugin records the data of this algorithm.</string>
     <string name="ml_targets_met">All collection targets are reached. The plugin keeps collecting.</string>
     <string name="ml_no_samples">No data recorded for this algorithm yet. Data is recorded only while this algorithm runs your loop and the plugin is on.</string>
+    <string name="ml_live_only_stage">Learns from the live loop only</string>
+    <string name="ml_live_only_text">The AIMI model learns only from loop runs recorded while AIMI runs your loop and the plugin is on. Your older AAPS history cannot be used: it does not keep the glucose AIMI predicted 30 minutes ahead, and the training needs it to know what each dose did.</string>
+    <string name="ml_live_only_see_model">The card "AIMI model" below shows how many of these loop runs the last training could use, how many it needs, and when the next training can start.</string>
 
     <string name="ml_counter_days" comment="%1$d = days done, %2$d = days needed. Example: Days of collection: 3 of 7">Days of collection: %1$d of %2$d</string>
     <string name="ml_counter_usable" comment="%1$d = samples done, %2$d = samples needed. Example: Usable samples: 640 of 2000">Usable samples: %1$d of %2$d</string>
@@ -48,9 +51,9 @@
     <string name="ml_coverage_absent">not enough data yet</string>
     <string name="ml_coverage_row" comment="%1$s = situation, %2$s = how much data, %3$d = number of usable samples. Example: Night: not enough data yet (120 usable samples)">%1$s: %2$s (%3$d usable samples)</string>
 
-    <string name="ml_restart_title">What starts a counter again from zero</string>
-    <string name="ml_restart_text">A change of 10 percent or more in your profile (insulin sensitivity, carb ratio or basal), a change of pump, of sensor model or of loop algorithm. This is on purpose: the plugin must not learn from two different situations mixed together.</string>
-    <string name="ml_restart_not_yet">In this version the counters are not started again yet. This rule will apply when the learning part is added.</string>
+    <string name="ml_restart_title">What makes the training start again</string>
+    <string name="ml_restart_text">A permanent change of 10 percent or more in your profile (insulin sensitivity, carb ratio or basal), a change of loop algorithm, or a new version of the calculation the plugin learns from. A temporary profile, a new pump or a new sensor do not count. This is on purpose: the plugin must not learn from two different situations mixed together.</string>
+    <string name="ml_restart_not_yet">The counters on this screen do not start again from zero. The training does: it uses only the loop runs recorded after the last of these changes, and it leaves out the first 6 hours after it.</string>
 
     <string name="ml_help_title">What you can do to help</string>
     <string name="ml_help_text">Keep the loop closed and your sensor running. Enter your carbs. During the collection, avoid profile changes that are not needed. There is no other way to make the learning faster.</string>

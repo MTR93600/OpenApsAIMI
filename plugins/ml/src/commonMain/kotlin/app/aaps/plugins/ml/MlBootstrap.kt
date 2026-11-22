@@ -272,7 +272,13 @@ internal fun RebuiltPredCurve.toMlPredCurve(): MlPredCurve = when (this) {
     RebuiltPredCurve.HOST_DEFINED -> MlPredCurve.HOST_DEFINED
 }
 
-/** The app instance of [MlBootstrapRunner]. The status screen will call it (later lot). */
+/**
+ * The app instance of [MlBootstrapRunner]. Not called by the status screen yet (decision of
+ * 2026-11-22, spec 7 section 7): it rebuilds RESIDUAL rows, which only an OpenAPS SMB model can
+ * use, and that model is not trained yet. AIMI rows cannot be rebuilt for the VALUE model: the
+ * prediction at +30 min it needs is never stored (H6-1). The import screen comes with the
+ * RESIDUAL training.
+ */
 @SingleIn(AppScope::class)
 @Inject
 class MlBootstrap(

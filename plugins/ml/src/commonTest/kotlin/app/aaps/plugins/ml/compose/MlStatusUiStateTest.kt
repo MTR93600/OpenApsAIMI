@@ -13,7 +13,9 @@ import app.aaps.plugins.aimilearning.progress.SlowPathProgress.DAY_MS
 import app.aaps.plugins.ml.MlCapture
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class MlStatusUiStateTest {
 
@@ -25,6 +27,23 @@ class MlStatusUiStateTest {
     fun the_cards_show_the_accepted_hosts() {
         assertEquals(MlCapture.ACCEPTED_HOSTS, MlStatusViewModel.HOSTS.toSet())
         assertEquals(MlStatusViewModel.HOSTS.size, MlStatusViewModel.HOSTS.toSet().size)
+    }
+
+    @Test
+    fun only_the_aimi_card_learns_from_the_live_loop_only() {
+        // AIMI rows are VALUE rows: they never enter the residual corpus, so the residual counters
+        // would stay at zero for ever. The card must not show them as a collection that never ends.
+        val all = MlSampleCounts(
+            samples = 500, usableSamples = 0, usableDosedSamples = 0, usableDosedOutsideMealSamples = 0,
+            collectionDays = 2, firstSampleMs = now - 2 * DAY_MS, lastSampleMs = now - 60_000L
+        )
+
+        val aimi = MlHostSampleStats("AIMI", all, all, emptyList()).toHostCard(now)
+        val smb = MlHostSampleStats("OPENAPS_SMB", all, all, emptyList()).toHostCard(now)
+
+        assertTrue(aimi.liveLoopOnly)
+        assertEquals(500, aimi.samples)
+        assertFalse(smb.liveLoopOnly)
     }
 
     @Test

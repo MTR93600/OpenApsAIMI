@@ -177,13 +177,41 @@ private fun HostCard(
                 style = MaterialTheme.typography.titleMedium
             )
             Text(
-                text = stringResource(progress.stage.label()),
+                text = stringResource(if (host.liveLoopOnly) MlStrings.ml_live_only_stage else progress.stage.label()),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary
             )
-            if (host.samples == 0) BodyText(stringResource(MlStrings.ml_no_samples))
-            else HostDetails(host = host, formatDateTime = formatDateTime, formatDate = formatDate)
+            when {
+                host.liveLoopOnly -> LiveLoopOnlyDetails(host = host, formatDateTime = formatDateTime)
+                host.samples == 0 -> BodyText(stringResource(MlStrings.ml_no_samples))
+                else              -> HostDetails(host = host, formatDateTime = formatDateTime, formatDate = formatDate)
+            }
         }
+    }
+}
+
+/**
+ * The card of a host that learns from the live loop only (AIMI). No residual counters and no
+ * coverage: they count rows this host never writes. The real progress is the training part of the
+ * "AIMI model" card.
+ */
+@Composable
+private fun LiveLoopOnlyDetails(
+    host: MlHostCard,
+    formatDateTime: (Long) -> String
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(AapsSpacing.small)) {
+        BodyText(stringResource(MlStrings.ml_live_only_text))
+        if (host.samples == 0) BodyText(stringResource(MlStrings.ml_no_samples))
+        else {
+            SmallText(stringResource(MlStrings.ml_total_samples, host.samples))
+            val first = host.firstSampleMs
+            val last = host.lastSampleMs
+            if (first != null && last != null) {
+                SmallText(stringResource(MlStrings.ml_first_last_sample, formatDateTime(first), formatDateTime(last)))
+            }
+        }
+        SmallText(stringResource(MlStrings.ml_live_only_see_model))
     }
 }
 

@@ -197,6 +197,14 @@ reçoivent `headMode = RESIDUAL`, et null ou 0 pour le reste (`stepsAvailable = 
   corpus VALUE est le travail du lot L8.**
 - Conséquence connue : la plupart des lignes AIMI reconstruites depuis l'historique (L7) n'ont
   pas de prédiction à +30 (H6-1). Le corpus AIMI viendra donc surtout de la capture en direct.
+- **Décision du 22 nov. 2026 : le corpus VALUE d'AIMI vient de la capture en direct seulement.**
+  Le bootstrap L7 écrit des lignes `RESIDUAL` (schéma d'avant la SPEC 7), que le corpus VALUE
+  écarte (`NOT_VALUE_HEAD`), et la prédiction à +30 d'AIMI n'est pas dans la base (H6-1).
+  L'import n'est donc pas proposé pour AIMI. L'écran d'import (SPEC 5 §2.3, écran 3) arrive avec
+  l'entraînement `RESIDUAL` d'OpenAPS SMB, le seul mode que l'import peut nourrir.
+- La carte d'état de l'hôte AIMI ne montre pas les compteurs du mode résiduel (ils comptent
+  `inResidualCorpus = 1` et resteraient à zéro). Elle montre le nombre de lignes enregistrées et
+  renvoie à la partie entraînement de la carte « AIMI model » (lignes avec label, minimum requis).
 - La sortie est un fichier `.aimi` (§3), écrit par l'écrivain du noyau, et relu par le lecteur
   avant d'être enregistré.
 
