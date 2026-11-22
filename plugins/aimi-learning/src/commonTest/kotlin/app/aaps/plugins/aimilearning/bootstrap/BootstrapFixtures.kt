@@ -21,17 +21,26 @@ internal object BootstrapFixtures {
     const val COB_CURVE = "[120,124,128,132,137,142,147,152,156,160,165,170,180]"
     const val UAM_CURVE = "[120,123,126,129,132,135,139,142,145,148,150,152,170]"
 
+    /** The reason of a run that reached the SMB block of DetermineBasalSMB with insulinReq 0.6. */
+    const val SMB_BLOCK_REASON = "COB: 8, Dev: 9; insulinReq 0.6. Microbolusing 0.3U. "
+
+    /** A field is left out when its argument is null, as the production writer does with a null value. */
     fun smbResult(
         eventual: String = "144.0",
         predBGs: String = """{"IOB":$IOB_CURVE}""",
         units: String? = "0.3",
         dynIsf: Boolean = false,
-        reason: String = "",
+        reason: String? = SMB_BLOCK_REASON,
+        insulinReq: String? = "0.6",
+        consoleError: String? = "[]",
         extra: String = "",
     ): String {
         val unitsField = units?.let { ""","units":$it""" } ?: ""
+        val reasonField = reason?.let { ""","reason":"$it"""" } ?: ""
+        val insulinReqField = insulinReq?.let { ""","insulinReq":$it""" } ?: ""
+        val consoleErrorField = consoleError?.let { ""","consoleError":$it""" } ?: ""
         return """{"algorithm":"SMB","runningDynamicIsf":$dynIsf,"bg":120.0,"eventualBG":$eventual,"targetBG":100.0,""" +
-            """"sensitivityRatio":1.25,"reason":"$reason","predBGs":$predBGs,"IOB":1.5,"COB":10.0$unitsField$extra}"""
+            """"sensitivityRatio":1.25$reasonField$insulinReqField$consoleErrorField,"predBGs":$predBGs,"IOB":1.5,"COB":10.0$unitsField$extra}"""
     }
 
     const val SMB_STATUS = """{"glucose":120.0,"delta":2.0,"shortAvgDelta":1.5,"longAvgDelta":1.0,"date":${TICK - MINUTE}}"""

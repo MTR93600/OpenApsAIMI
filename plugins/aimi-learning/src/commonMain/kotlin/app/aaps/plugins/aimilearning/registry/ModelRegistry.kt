@@ -64,6 +64,14 @@ data class ShadowEvidence(
  * size mismatch, non-finite output, audit), null when it never happened. It never goes back to
  * null: a model stopped once by a safety action is never turned on again automatically, and the
  * user cannot roll back to it either.
+ *
+ * RESIDUAL models only (host OpenAPS SMB), null for a VALUE model and in registry files written
+ * before these fields existed:
+ * - [trainingReference]: the median and the mean of the training labels, computed by the training
+ *   on the phone. The shadow evaluation measures the model against these constants (spec 6 section
+ *   5.4). Without it no evidence can be computed.
+ * - [residualEvidence]: the latest shadow evidence of the model
+ *   ([RegistryMachine.recordResidualShadowEvidence]). [shadowEvidence] stays null for such a model.
  */
 data class ModelEntry(
     val modelId: String,
@@ -96,6 +104,8 @@ data class ModelEntry(
     val author: String = AUTHOR,
     val firstUserActivationMs: Long? = null,
     val safetyStoppedAtMs: Long? = null,
+    val trainingReference: ResidualTrainingReference? = null,
+    val residualEvidence: ResidualShadowEvidence? = null,
 ) {
 
     /** Champion when [ModelState.ACTIVE], challenger when [ModelState.SHADOW] or [ModelState.READY]. */
@@ -233,6 +243,9 @@ object RegistryRules {
             if (m.state == ModelState.ACTIVE && m.activatedAtMs == null) out += "active model ${m.modelId} has no activation time"
             if (m.inRing && m.activatedAtMs == null) out += "model ${m.modelId} is in the ring but was never active"
             out += activeOrRetiredProblems(m)
+            if (m.headMode == HeadMode.VALUE && (m.trainingReference != null || m.residualEvidence != null)) {
+                out += "VALUE model ${m.modelId} has RESIDUAL fields"
+            }
             if (m.liveVetoEvents < 0) out += "model ${m.modelId} has a negative veto count"
             if (m.liveVetoEvents > 0 && m.state != ModelState.REJECTED && m.state != ModelState.QUARANTINED) {
                 out += "model ${m.modelId} had a live hypo veto but is ${m.state}"

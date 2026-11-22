@@ -37,6 +37,8 @@ data class HostImportReport(
     val duplicateRunsDropped: Int,
     val rowsRejectedNoResultJson: Int,
     val rowsRejectedNoBg: Int,
+    /** Runs whose exact host baseline cannot be rebuilt ([RejectReason.NO_EXACT_HOST_BASELINE]). Always 0 for AIMI. */
+    val rowsRejectedNoHostBaseline: Int,
     val rowsBuilt: Int,
     val rowsInserted: Int,
     val rowsAlreadyPresent: Int,
@@ -69,6 +71,7 @@ class HostTally(private val hostId: String) {
     var duplicateRunsDropped = 0
     var rowsRejectedNoResultJson = 0
     var rowsRejectedNoBg = 0
+    var rowsRejectedNoHostBaseline = 0
     var rowsInserted = 0
     var rowsAlreadyPresent = 0
     private var rowsBuilt = 0
@@ -90,8 +93,9 @@ class HostTally(private val hostId: String) {
 
     fun reject(reason: RejectReason) {
         when (reason) {
-            RejectReason.NO_RESULT_JSON -> rowsRejectedNoResultJson++
-            RejectReason.NO_BG          -> rowsRejectedNoBg++
+            RejectReason.NO_RESULT_JSON         -> rowsRejectedNoResultJson++
+            RejectReason.NO_BG                  -> rowsRejectedNoBg++
+            RejectReason.NO_EXACT_HOST_BASELINE -> rowsRejectedNoHostBaseline++
         }
     }
 
@@ -132,6 +136,7 @@ class HostTally(private val hostId: String) {
         duplicateRunsDropped = duplicateRunsDropped,
         rowsRejectedNoResultJson = rowsRejectedNoResultJson,
         rowsRejectedNoBg = rowsRejectedNoBg,
+        rowsRejectedNoHostBaseline = rowsRejectedNoHostBaseline,
         rowsBuilt = rowsBuilt,
         rowsInserted = rowsInserted,
         rowsAlreadyPresent = rowsAlreadyPresent,

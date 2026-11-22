@@ -2,9 +2,7 @@
 package app.aaps.plugins.ml.training
 
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
-import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusBuilder
 import app.aaps.plugins.aimilearning.registry.HeadMode
-import app.aaps.plugins.aimilearning.registry.HostModelKind
 import app.aaps.plugins.aimilearning.registry.ModelFileStore
 import app.aaps.plugins.aimilearning.registry.ModelPaths
 import app.aaps.plugins.aimilearning.registry.ModelRegistry
@@ -12,6 +10,7 @@ import app.aaps.plugins.aimilearning.registry.NewChallenger
 import app.aaps.plugins.aimilearning.registry.RegistryFiles
 import app.aaps.plugins.aimilearning.registry.RegistryMachine
 import app.aaps.plugins.aimilearning.registry.RegistryOutcome
+import app.aaps.plugins.aimilearning.registry.ResidualTrainingReference
 import app.aaps.plugins.aimilearning.registry.Sha256
 import app.aaps.plugins.aimilearning.registry.StoreRead
 import app.aaps.plugins.aimilearning.training.TrainRunConfig
@@ -67,12 +66,18 @@ sealed interface MlTrainingCheck {
 }
 
 /**
- * Trains an AIMI VALUE model on the phone and adds it to the registry as a SHADOW challenger
- * (spec 2 section 3, spec 7 section 7, lot C). A SHADOW model never changes a dose: its answer is
- * only recorded. Only a gesture of the user can turn a model on.
+ * Trains a model of one [host] on the phone and adds it to the registry of that host as a SHADOW
+ * challenger (spec 2 section 3, spec 7 section 7, lot C). A SHADOW model never changes a dose: its
+ * answer is only recorded. Only a gesture of the user can turn a model on.
  *
- * When it runs: [onTick] is called on each AIMI loop tick (the periodic path both platforms already
- * have, the same that drives `MlValueModelHolder`). On the tick it only compares two times and, at
+ * Two hosts, one worker each, with their own stored state ([MlTrainingHost]):
+ * - [MlTrainingHost.AIMI]: VALUE models from the VALUE corpus, driven by the AIMI tick;
+ * - [MlTrainingHost.OPENAPS_SMB]: RESIDUAL models from the RESIDUAL corpus, driven by the OpenAPS
+ *   SMB tick. The run also stores the training reference (median and mean of the labels) with the
+ *   model, for the shadow evaluation. Such a model can never become READY in this version.
+ *
+ * When it runs: [onTick] is called on each loop tick of the host (the periodic path both platforms
+ * already have, the same that drives `MlValueModelHolder`). On the tick it only compares two times and, at
  * most every [CHECK_EVERY_MS], posts [runIfDue] on [scope] (the IO dispatcher in the app). Nothing
  * heavy ever runs on the tick thread. The kernel trains on its own native thread; this class only
  * asks for its status every [pollEveryMs], with `delay`, so no thread is blocked while it waits.
@@ -90,8 +95,8 @@ sealed interface MlTrainingCheck {
  * - the kernel run is stopped after [WALL_BUDGET_MS] (spec 2 section 3: 10 minutes of wall time,
  *   counted from the start of the kernel run; reading the data comes before and is not counted).
  *
- * A run: reads the samples of the last 90 days and the regime events, builds the VALUE corpus
- * page by page ([readValueCorpus], [ValueCorpusBuilder]), writes the run configuration
+ * A run: reads the samples of the last 90 days and the regime events, builds the corpus of the host
+ * page by page ([MlTrainingHost.readCorpus], [readCorpusPages]), writes the run configuration
  * ([TrainRunConfig]), starts the kernel, waits, collects, reads the model back with the kernel
  * reader ([AimiMlKernel.readModelInfo], spec 7 section 7), writes the `.aimi` file, adds it with
  * [RegistryMachine.addChallenger] (a compare and swap write through [commitRegistry]), then calls
@@ -99,9 +104,10 @@ sealed interface MlTrainingCheck {
  * [TrainingOutcome] ([MlTrainingState.saveOutcome]) and written to the log with its kernel code.
  *
  * [commitRegistry] is the compare and swap write of the registry. In the app it is
- * [app.aaps.plugins.ml.value.MlValueModelHolder.commitTrainedModel]: it runs under the same lock as
- * every other registry write of this process (user gestures, safety writes, shadow evaluation), so
- * no other writer can write between the check of the bytes and the write.
+ * [app.aaps.plugins.ml.value.MlValueModelHolder.commitTrainedModel] for AIMI and
+ * [app.aaps.plugins.ml.residual.MlResidualModelHolder.commitTrainedModel] for OpenAPS SMB: it runs
+ * under the same lock as every other registry write of that host in this process, so no other
+ * writer can write between the check of the bytes and the write.
  */
 class MlTrainingWorker(
     private val samples: MlSampleStore,
@@ -118,6 +124,7 @@ class MlTrainingWorker(
     private val log: (String) -> Unit,
     private val logError: (String) -> Unit,
     private val pollEveryMs: Long = POLL_EVERY_MS,
+    private val host: MlTrainingHost = MlTrainingHost.AIMI,
 ) {
 
     /** Made on the worker at the first run: on Android the folder choice may touch the disk. */
@@ -138,7 +145,7 @@ class MlTrainingWorker(
     private var holdSetAtMs = Long.MIN_VALUE
     private var holdCheckAfterMs = Long.MIN_VALUE
 
-    /** On the AIMI tick: posts a check at most every [CHECK_EVERY_MS]. Memory work only. */
+    /** On the loop tick of the host: posts a check at most every [CHECK_EVERY_MS]. Memory work only. */
     fun onTick(nowMs: Long) {
         if (running.isLocked || !isPluginEnabled()) return
         val last = lastCheckMs
@@ -150,7 +157,7 @@ class MlTrainingWorker(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logError("AIMI_ML training check failed: ${e.message}")
+                logError("${host.logName} check failed: ${e.message}")
             }
         }
     }
@@ -172,7 +179,7 @@ class MlTrainingWorker(
         // A clock that went back ends the hold early: the registry is then read again.
         if (startMs >= holdSetAtMs && startMs < holdCheckAfterMs) return MlTrainingCheck.Skipped(MlTrainingSkip.CHALLENGER_IN_EVALUATION)
         if (!kernel.isAvailable) return MlTrainingCheck.Skipped(MlTrainingSkip.KERNEL_MISSING)
-        val registry = RegistryFiles.loadWithHash(store, HOST)?.registry
+        val registry = RegistryFiles.loadWithHash(store, host.hostId)?.registry
         if (registry != null && TrainingRules.challengerKeepsItsPlace(registry, startMs)) {
             // Read the registry again at the latest end of the hold, or sooner, so a challenger that
             // is removed, rejected or found not better in between does not stop the training longer.
@@ -191,18 +198,18 @@ class MlTrainingWorker(
             outcome(startMs, TrainingOutcomeKind.INTERNAL_ERROR, detail = e.message ?: e::class.simpleName.orEmpty())
         }
         state.saveOutcome(outcome)
-        val text = "AIMI_ML training ${outcome.kind} code=${outcome.failureCode ?: "-"} model=${outcome.modelId ?: "-"} rows=${outcome.corpusRows ?: "-"} ${outcome.detail}"
+        val text = "${host.logName} ${outcome.kind} code=${outcome.failureCode ?: "-"} model=${outcome.modelId ?: "-"} rows=${outcome.corpusRows ?: "-"} ${outcome.detail}"
         if (outcome.isSuccess) log(text) else logError(text)
         return MlTrainingCheck.Ran(outcome)
     }
 
     private suspend fun train(startMs: Long, registry: ModelRegistry?): TrainingOutcome {
-        if (registry == null) return outcome(startMs, TrainingOutcomeKind.REGISTRY_NOT_READABLE, detail = "the registry of $HOST cannot be read")
+        if (registry == null) return outcome(startMs, TrainingOutcomeKind.REGISTRY_NOT_READABLE, detail = "the registry of ${host.hostId} cannot be read")
         val seed = state.masterSeed() ?: newMasterSeed()?.also { state.saveMasterSeed(it) }
             ?: return outcome(startMs, TrainingOutcomeKind.NO_SEED, detail = "no secure random number on this phone")
         val fromMs = startMs - TrainingRules.WINDOW_MS
         val corpus = try {
-            readValueCorpus(samples, regimeEvents, HOST, fromMs, startMs)
+            host.readCorpus(samples, regimeEvents, fromMs, startMs)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -215,6 +222,11 @@ class MlTrainingWorker(
                 detail = "$labelled rows with a label, at least ${TrainRunConstants.MIN_LABELLED_ROWS} needed",
             )
         }
+        val reference = corpus.residualReference
+        if (host.headMode == HeadMode.RESIDUAL && reference == null) {
+            // Without the reference the shadow evaluation could never judge the model.
+            return outcome(startMs, TrainingOutcomeKind.NOT_ENOUGH_DATA, corpusRows = labelled, detail = "no row counts for the training reference")
+        }
         val version = TrainingRules.nextModelVersion(registry)
         val config = TrainRunConfig(
             masterSeed = seed,
@@ -222,7 +234,7 @@ class MlTrainingWorker(
             teacherModelVersion = version,
             createdAtMs = startMs,
             parentModelId = TrainingRules.parentModelId(registry),
-            baselineFormulaVersion = TrainRunConstants.AIMI_VALUE_BASELINE_VERSION,
+            baselineFormulaVersion = host.baselineFormulaVersion,
         )
         val configBytes = config.encode()
             ?: return outcome(startMs, TrainingOutcomeKind.CONFIG_NOT_VALID, corpusRows = labelled, detail = config.problem().orEmpty())
@@ -232,7 +244,7 @@ class MlTrainingWorker(
             is KernelResult.Ok -> r.value
             is KernelResult.Failed -> return kernelFailed(startMs, r, labelled)
         }
-        log("AIMI_ML training run ${runId.hex()} started on $labelled rows, model version $version")
+        log("${host.logName} run ${runId.hex()} started on $labelled rows, model version $version")
         val output = when (val r = waitAndCollect(runId, now())) {
             null -> return pluginTurnedOff(startMs, labelled)
             is KernelResult.Ok -> r.value
@@ -243,7 +255,7 @@ class MlTrainingWorker(
         }
         val model = output.model
             ?: return outcome(startMs, TrainingOutcomeKind.KERNEL_FAILED, failureCode = KernelFailure.INTERNAL.name, corpusRows = labelled, detail = "no model")
-        val info = when (val r = kernel.readModelInfo(model, HOST)) {
+        val info = when (val r = kernel.readModelInfo(model, host.hostId)) {
             is KernelResult.Ok -> r.value
             is KernelResult.Failed -> return outcome(
                 startMs, TrainingOutcomeKind.MODEL_NOT_ACCEPTED, failureCode = r.failure.name, corpusRows = labelled, detail = r.message,
@@ -255,7 +267,7 @@ class MlTrainingWorker(
         val modelId = TrainingRules.modelIdOf(info.modelVersion, runId.hex())
             ?: return outcome(startMs, TrainingOutcomeKind.MODEL_NOT_ACCEPTED, corpusRows = labelled, detail = "no valid model id")
         if (!isPluginEnabled()) return pluginTurnedOff(startMs, labelled)
-        return register(startMs, modelId, model, info, labelled)
+        return register(startMs, modelId, model, info, labelled, reference)
     }
 
     /**
@@ -279,14 +291,14 @@ class MlTrainingWorker(
                     is KernelResult.Ok -> if (!status.value.running) return kernel.trainCollect(runId)
                 }
                 if (!isPluginEnabled()) {
-                    log("AIMI_ML training run ${runId.hex()}: the plugin was turned off, the run is cancelled")
+                    log("${host.logName} run ${runId.hex()}: the plugin was turned off, the run is cancelled")
                     kernel.trainCancel(runId)
                     return null
                 }
                 val t = now()
                 val asked = cancelAskedMs
                 if (asked == null && t - runStartMs >= WALL_BUDGET_MS) {
-                    logError("AIMI_ML training run ${runId.hex()} is over its time budget: asked to stop")
+                    logError("${host.logName} run ${runId.hex()} is over its time budget: asked to stop")
                     kernel.trainCancel(runId)
                     cancelAskedMs = t
                 } else if (asked != null && t - asked >= CANCEL_GRACE_MS) {
@@ -302,8 +314,8 @@ class MlTrainingWorker(
 
     /** Null when [info] is the model this run asked for, else why not. */
     private fun infoProblem(info: ModelInfo, model: ByteArray, version: Long): String? = when {
-        info.hostId != HOST -> "host ${info.hostId}"
-        info.headMode != HeadMode.VALUE -> "head mode ${info.headMode}"
+        info.hostId != host.hostId -> "host ${info.hostId}"
+        info.headMode != host.headMode -> "head mode ${info.headMode}"
         info.artifactSha256 != Sha256.fingerprint(model) -> "fingerprint"
         info.artifactSizeBytes != model.size.toLong() -> "size"
         info.modelVersion != version -> "model version ${info.modelVersion}, expected $version"
@@ -315,9 +327,10 @@ class MlTrainingWorker(
      * registry decision is made first, so a model the registry refuses is never written. When the
      * registry changed in between, it is read again and decided again (at most [MAX_ROUNDS] times).
      * A file written for a model the registry does not know in the end is deleted again.
+     * [reference] is stored with a RESIDUAL model ([NewChallenger.trainingReference]).
      */
-    private fun register(startMs: Long, modelId: String, model: ByteArray, info: ModelInfo, rows: Int): TrainingOutcome {
-        val path = ModelPaths.modelFile(HOST, modelId)
+    private fun register(startMs: Long, modelId: String, model: ByteArray, info: ModelInfo, rows: Int, reference: ResidualTrainingReference?): TrainingOutcome {
+        val path = ModelPaths.modelFile(host.hostId, modelId)
             ?: return outcome(startMs, TrainingOutcomeKind.MODEL_NOT_ACCEPTED, modelId = modelId, corpusRows = rows, detail = "no valid file path")
         val challenger = NewChallenger(
             modelId = modelId,
@@ -331,13 +344,14 @@ class MlTrainingWorker(
             artifactSizeBytes = info.artifactSizeBytes,
             blockMask = info.blockMask,
             stepsMissingPermille = info.stepsMissingPermille,
+            trainingReference = if (info.headMode == HeadMode.RESIDUAL) reference else null,
         )
         var fileWritten = false
         repeat(MAX_ROUNDS) {
-            val read = RegistryFiles.loadWithHash(store, HOST)
+            val read = RegistryFiles.loadWithHash(store, host.hostId)
             if (read == null) {
                 if (fileWritten) removeIfUnknown(path, modelId)
-                return outcome(startMs, TrainingOutcomeKind.REGISTRY_NOT_READABLE, modelId = modelId, corpusRows = rows, detail = "the registry of $HOST cannot be read")
+                return outcome(startMs, TrainingOutcomeKind.REGISTRY_NOT_READABLE, modelId = modelId, corpusRows = rows, detail = "the registry of ${host.hostId} cannot be read")
             }
             when (val decision = RegistryMachine.addChallenger(read.registry, challenger, now())) {
                 is RegistryOutcome.Refused -> {
@@ -365,7 +379,7 @@ class MlTrainingWorker(
                         onRegistryChanged()
                         return outcome(startMs, TrainingOutcomeKind.MODEL_ADDED, modelId = modelId, corpusRows = rows, detail = "added as a SHADOW challenger")
                     }
-                    if (RegistryFiles.contentHash(store, HOST) == read.contentSha256) {
+                    if (RegistryFiles.contentHash(store, host.hostId) == read.contentSha256) {
                         removeIfUnknown(path, modelId)
                         return outcome(startMs, TrainingOutcomeKind.FILE_NOT_WRITTEN, modelId = modelId, corpusRows = rows, detail = "the registry could not be written")
                     }
@@ -386,7 +400,7 @@ class MlTrainingWorker(
 
     /** Deletes the file of [modelId] unless a readable registry knows the model (then the file is its file). */
     private fun removeIfUnknown(path: String, modelId: String) {
-        val registry = RegistryFiles.loadWithHash(store, HOST)?.registry ?: return
+        val registry = RegistryFiles.loadWithHash(store, host.hostId)?.registry ?: return
         if (registry.byId(modelId) == null) store.delete(path)
     }
 
@@ -406,8 +420,6 @@ class MlTrainingWorker(
     ) = TrainingOutcome(atMs, kind, failureCode, modelId, corpusRows, TrainingOutcomeText.cleanDetail(detail))
 
     companion object {
-
-        const val HOST = HostModelKind.HOST_AIMI
 
         /** How often the tick may post a check (a few setting reads, off the tick). */
         const val CHECK_EVERY_MS = 5L * 60_000L

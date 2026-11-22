@@ -1,6 +1,7 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.ml
 
+import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlPredCurve
 import app.aaps.core.interfaces.aps.ml.MlSample
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
@@ -16,12 +17,15 @@ import app.aaps.plugins.aimilearning.bootstrap.HostHistory
 import app.aaps.plugins.aimilearning.bootstrap.HostImportReport
 import app.aaps.plugins.aimilearning.bootstrap.HostTally
 import app.aaps.plugins.aimilearning.bootstrap.ReadResult
+import app.aaps.plugins.aimilearning.bootstrap.RebuiltMlUse
 import app.aaps.plugins.aimilearning.bootstrap.RebuiltPredCurve
 import app.aaps.plugins.aimilearning.bootstrap.RebuiltTick
 import app.aaps.plugins.aimilearning.bootstrap.RejectReason
 import app.aaps.plugins.aimilearning.bootstrap.StoredApsRun
 import app.aaps.plugins.aimilearning.enrich.NativeSampleEnricher
 import app.aaps.plugins.aimilearning.history.HistoryWindow
+import app.aaps.plugins.aimilearning.schema.AimiUamFeatureSchemaV1
+import app.aaps.plugins.aimilearning.schema.SmbFeatureSchemaV1
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -219,9 +223,16 @@ class MlBootstrapRunner(
 }
 
 /**
- * The bootstrap row before the plugin rules: provenance `RECONSTRUCTED_BDD`, phase `BASELINE`,
- * decided by the historical loop, label `DECIDED` (spec 1 sections 3.3 and 5). Resolved at once:
- * a missing outcome is final (filter F2), never waited for.
+ * The bootstrap row before the plugin rules: provenance `RECONSTRUCTED_BDD`, label `DECIDED` (spec 1
+ * sections 3.3 and 5). Resolved at once: a missing outcome is final (filter F2), never waited for.
+ *
+ * Decided by the historical loop (phase `BASELINE`), except when the run shows that an ACTIVE model
+ * changed its dose ([RebuiltMlUse]): then the same marks as the native row (`ML`, `ACTIVE`, a(t) in
+ * `predictedActiveU`), so the RESIDUAL corpus leaves the row out as ML influenced.
+ *
+ * Head RESIDUAL and feature schema 1, like the native OpenAPS SMB rows ([MlCapture] keeps the same
+ * defaults). An AIMI row stays out of the VALUE corpus because of this head, and out of the RESIDUAL
+ * corpus because of its host.
  */
 internal fun RebuiltTick.toSample(createdAtMs: Long) = MlSample(
     timestamp = timestamp,
@@ -230,8 +241,14 @@ internal fun RebuiltTick.toSample(createdAtMs: Long) = MlSample(
     hostId = hostId,
     provenance = MlSample.Provenance.RECONSTRUCTED_BDD,
     reconstructionVersion = BootstrapVersions.RECONSTRUCTION_VERSION,
-    phase = MlSample.Phase.BASELINE,
-    decisionOrigin = MlSample.DecisionOrigin.HISTORICAL_LOOP,
+    // The feature schema of the host head; both are 1 today.
+    schemaVersion = if (hostId == BootstrapHosts.OPENAPS_SMB) SmbFeatureSchemaV1.SCHEMA_VERSION else AimiUamFeatureSchemaV1.SCHEMA_VERSION,
+    phase = if (mlUse is RebuiltMlUse.Applied) MlSample.Phase.ACTIVE else MlSample.Phase.BASELINE,
+    decisionOrigin = when (mlUse) {
+        RebuiltMlUse.None       -> MlSample.DecisionOrigin.HISTORICAL_LOOP
+        is RebuiltMlUse.Applied -> MlSample.DecisionOrigin.ML
+        RebuiltMlUse.Unknown    -> MlSample.DecisionOrigin.UNKNOWN
+    },
     createdAtMs = createdAtMs,
     resolvedAtMs = createdAtMs,
     bgMgdl = bgMgdl,
@@ -253,8 +270,11 @@ internal fun RebuiltTick.toSample(createdAtMs: Long) = MlSample(
     predBg30Mgdl = predBg30Mgdl,
     predCurve = predCurve?.toMlPredCurve(),
     baselineSmbU = baselineSmbU,
-    baselineFormulaVersion = BootstrapVersions.PROXY_BASELINE_FORMULA_VERSION,
+    baselineFormulaVersion = baselineFormulaVersion,
     adjustmentCapU = adjustmentCapU,
+    // a(t) the host really added (spec 6 section 4.3), the column the RESIDUAL corpus reads.
+    predictedActiveU = (mlUse as? RebuiltMlUse.Applied)?.adjustmentU,
+    activeModelId = (mlUse as? RebuiltMlUse.Applied)?.modelId,
     maxIobU = maxIobU,
     smbIntervalMin = smbIntervalMin,
     // As stored; NaN or out of range is set to null by filter F9 in enrichedWith.
@@ -262,6 +282,7 @@ internal fun RebuiltTick.toSample(createdAtMs: Long) = MlSample(
     labelKind = MlSample.LabelKind.DECIDED,
     outcomeBg30Mgdl = outcomeBg30Mgdl,
     outcomeTimestampMs = outcomeTimestampMs,
+    headMode = MlHeadMode.RESIDUAL,
 )
 
 internal fun RebuiltPredCurve.toMlPredCurve(): MlPredCurve = when (this) {

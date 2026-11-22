@@ -3,9 +3,7 @@ package app.aaps.plugins.ml.value
 
 import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlSample
-import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
-import app.aaps.plugins.aimilearning.registry.HypoVetoRule
 import app.aaps.plugins.aimilearning.registry.ShadowEvidence
 import app.aaps.plugins.aimilearning.registry.ShadowEvidenceBuilder
 import app.aaps.plugins.aimilearning.registry.ShadowTick
@@ -13,8 +11,6 @@ import app.aaps.plugins.ml.MlHistorySource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlin.concurrent.Volatile
 
 /** Why a check did not record evidence. Nothing is written for these; the next check tries again. */
 enum class MlShadowSkip {
@@ -45,6 +41,15 @@ enum class MlShadowSkip {
 
     /** The plugin was turned off while the samples were read. */
     PLUGIN_TURNED_OFF,
+
+    /** OpenAPS SMB only: no native kernel, so the challenger cannot be run on the stored ticks. */
+    KERNEL_MISSING,
+
+    /** OpenAPS SMB only: the challenger has no training reference, so no error can be compared. */
+    NO_REFERENCE,
+
+    /** OpenAPS SMB only: the file of the challenger is missing, does not match, or the kernel refuses it. */
+    MODEL_NOT_READABLE,
 }
 
 /** The result of [MlShadowEvaluator.evaluateNow]. */
@@ -99,22 +104,13 @@ class MlShadowEvaluator(
     private val logError: (String) -> Unit,
 ) {
 
-    private val running = Mutex()
-
-    /** When the next check may be posted. In memory only: after a restart the first tick checks. */
-    @Volatile
-    private var nextCheckMs = Long.MIN_VALUE
-
-    @Volatile
-    private var lastCheckMs = Long.MIN_VALUE
+    private val gate = ShadowCheckGate(CHECK_EVERY_MS)
 
     /** On the AIMI tick: posts a check at most every [CHECK_EVERY_MS]. Memory work only. */
     fun onTick(nowMs: Long) {
-        if (running.isLocked || !isPluginEnabled()) return
+        if (gate.isRunning || !isPluginEnabled()) return
         // A clock that went back (now before the last check) allows a check at once.
-        if (nowMs < nextCheckMs && nowMs >= lastCheckMs) return
-        lastCheckMs = nowMs
-        nextCheckMs = nowMs + CHECK_EVERY_MS
+        if (!gate.takeSlot(nowMs)) return
         scope.launch {
             try {
                 evaluateNow()
@@ -127,44 +123,32 @@ class MlShadowEvaluator(
     }
 
     /** Runs one check now. Off the tick only. */
-    suspend fun evaluateNow(): MlShadowCheck {
-        if (!running.tryLock()) return MlShadowCheck.Skipped(MlShadowSkip.ALREADY_RUNNING)
-        try {
-            return check()
-        } finally {
-            running.unlock()
-        }
-    }
+    suspend fun evaluateNow(): MlShadowCheck = gate.runAlone<MlShadowCheck>(MlShadowCheck.Skipped(MlShadowSkip.ALREADY_RUNNING)) { check() }
 
     private suspend fun check(): MlShadowCheck {
         if (!isPluginEnabled()) return MlShadowCheck.Skipped(MlShadowSkip.PLUGIN_OFF)
         val challenger = holder.readChallenger() ?: return MlShadowCheck.Skipped(MlShadowSkip.NO_CHALLENGER)
         val fromMs = challenger.shadowStartedAtMs ?: return MlShadowCheck.Skipped(MlShadowSkip.NO_CHALLENGER)
         val nowMs = now()
-        val lagEndMs = nowMs - EVIDENCE_LAG_MS
-        if (lagEndMs < fromMs) return MlShadowCheck.Skipped(MlShadowSkip.TOO_EARLY)
-        val storedTo = challenger.shadowEvidence?.toMs
-        if (storedTo != null && lagEndMs < storedTo) return MlShadowCheck.Skipped(MlShadowSkip.CLOCK_WENT_BACK)
         // Read after the challenger: a row the capture writes later is then still counted as not written.
-        val unwritten = oldestUnwrittenTickMs()
-        val toMs = if (unwritten != null && unwritten <= lagEndMs) unwritten - 1 else lagEndMs
-        if (toMs < fromMs || (storedTo != null && toMs < storedTo)) return MlShadowCheck.Skipped(MlShadowSkip.SAMPLES_NOT_WRITTEN_YET)
-        val builder = ShadowEvidenceBuilder(fromMs = fromMs, toMs = toMs, glucoseKnownUntilMs = nowMs)
+        val range = when (val r = shadowRange(fromMs, challenger.shadowEvidence?.toMs, nowMs, oldestUnwrittenTickMs)) {
+            is ShadowRange.Skip  -> return MlShadowCheck.Skipped(r.reason)
+            is ShadowRange.Judge -> r
+        }
+        val builder = ShadowEvidenceBuilder(fromMs = range.fromMs, toMs = range.toMs, glucoseKnownUntilMs = nowMs)
         try {
-            var after: MlSampleRow? = null
-            while (true) {
-                val page = samples.loadHostSamples(HOST, fromMs, toMs, after, PAGE_SIZE)
-                val ticks = page.mapNotNull { it.sample.toShadowTick(challenger.modelId) }
-                if (ticks.isNotEmpty()) {
-                    val first = ticks.minOf { it.tickMs }
-                    val last = ticks.maxOf { it.tickMs }
-                    val glucose = history.loadGlucose(fromMs = first, toMs = last + HORIZON_MS)
-                    builder.add(ticks, glucose)
-                }
-                if (!isPluginEnabled()) return MlShadowCheck.Skipped(MlShadowSkip.PLUGIN_TURNED_OFF)
-                if (page.size < PAGE_SIZE) break
-                after = page.last()
-            }
+            val complete = readShadowPages<ShadowTick>(
+                samples = samples,
+                history = history,
+                hostId = HOST,
+                fromMs = range.fromMs,
+                toMs = range.toMs,
+                isPluginEnabled = isPluginEnabled,
+                toTicks = { page -> page.mapNotNull { it.sample.toShadowTick(challenger.modelId) } },
+                tickMs = { it.tickMs },
+                add = builder::add,
+            )
+            if (!complete) return MlShadowCheck.Skipped(MlShadowSkip.PLUGIN_TURNED_OFF)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -195,8 +179,6 @@ class MlShadowEvaluator(
 
         /** Samples read per page, so the whole shadow phase is never in memory at once. */
         const val PAGE_SIZE = 2_000
-
-        private const val HORIZON_MS = HypoVetoRule.HORIZON_MIN * 60_000L
     }
 }
 

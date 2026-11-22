@@ -32,23 +32,31 @@ interface MlTrainingState {
  */
 data class MlTrainingRecord(val lastStartMs: Long, val outcomeText: String)
 
-/** [MlTrainingState] in the private settings of the plugin ([MlLongKey], [MlStringKey]). */
-class PreferenceMlTrainingState(private val preferences: Preferences) : MlTrainingState {
+/**
+ * [MlTrainingState] in the private settings of the plugin ([MlLongKey], [MlStringKey]). Each host
+ * has its own start time and outcome ([lastStartKey], [outcomeKey]); the master seed is shared
+ * ([MlStringKey.AimiTrainMasterSeed]). Use [forAimi] or [forOpenApsSmb].
+ */
+class PreferenceMlTrainingState private constructor(
+    private val preferences: Preferences,
+    private val lastStartKey: MlLongKey,
+    private val outcomeKey: MlStringKey,
+) : MlTrainingState {
 
-    override fun lastStartMs(): Long = runCatching { preferences.get(MlLongKey.AimiTrainLastStartMs) }.getOrDefault(0L)
+    override fun lastStartMs(): Long = runCatching { preferences.get(lastStartKey) }.getOrDefault(0L)
 
     override fun saveLastStartMs(ms: Long) {
-        preferences.put(MlLongKey.AimiTrainLastStartMs, ms)
+        preferences.put(lastStartKey, ms)
     }
 
     /** The stored text of the last outcome, also when `TrainingOutcomeText.decode` cannot read it; empty for none. */
-    fun lastOutcomeText(): String = runCatching { preferences.get(MlStringKey.AimiTrainLastOutcome) }.getOrDefault("")
+    fun lastOutcomeText(): String = runCatching { preferences.get(outcomeKey) }.getOrDefault("")
 
     /** What the status screen needs. Reads two settings only. */
     fun record(): MlTrainingRecord = MlTrainingRecord(lastStartMs = lastStartMs(), outcomeText = lastOutcomeText())
 
     override fun saveOutcome(outcome: TrainingOutcome) {
-        preferences.put(MlStringKey.AimiTrainLastOutcome, TrainingOutcomeText.encode(outcome))
+        preferences.put(outcomeKey, TrainingOutcomeText.encode(outcome))
     }
 
     override fun masterSeed(): Long? = runCatching { decodeSeed(preferences.get(MlStringKey.AimiTrainMasterSeed)) }.getOrNull()
@@ -58,6 +66,14 @@ class PreferenceMlTrainingState(private val preferences: Preferences) : MlTraini
     }
 
     companion object {
+
+        /** The state of the AIMI training (VALUE model). */
+        fun forAimi(preferences: Preferences) =
+            PreferenceMlTrainingState(preferences, MlLongKey.AimiTrainLastStartMs, MlStringKey.AimiTrainLastOutcome)
+
+        /** The state of the OpenAPS SMB training (RESIDUAL model). */
+        fun forOpenApsSmb(preferences: Preferences) =
+            PreferenceMlTrainingState(preferences, MlLongKey.SmbTrainLastStartMs, MlStringKey.SmbTrainLastOutcome)
 
         private const val SEED_DIGITS = 16
 

@@ -2,6 +2,7 @@
 package app.aaps.plugins.aimilearning.training
 
 import app.aaps.plugins.aimilearning.registry.DAY_MS
+import app.aaps.plugins.aimilearning.registry.HeadMode
 import app.aaps.plugins.aimilearning.registry.HypoVetoRule
 import app.aaps.plugins.aimilearning.registry.ModelEntry
 import app.aaps.plugins.aimilearning.registry.ModelRegistry
@@ -10,6 +11,7 @@ import app.aaps.plugins.aimilearning.registry.PromotionBlock
 import app.aaps.plugins.aimilearning.registry.PromotionRule
 import app.aaps.plugins.aimilearning.registry.RegistryMachine
 import app.aaps.plugins.aimilearning.registry.RegistryRules
+import app.aaps.plugins.aimilearning.registry.ResidualPromotionRule
 
 /**
  * The pure decisions of the training on the phone (spec 2 section 3, lot C). No clock, no I/O: the
@@ -88,7 +90,10 @@ object TrainingRules {
      * - a SHADOW model keeps its place during its first [PromotionRule.MIN_SHADOW_DAYS] days;
      * - after that, while the stored evidence only lacks time or data ([WAITING_BLOCKS]), or no
      *   evidence is stored yet, up to [MAX_SHADOW_HOLD_MS] after its shadow start. When the evidence
-     *   shows that it is not better than TFLite, or its errors are not valid, it makes room at once;
+     *   shows that it is not better than its reference (TFLite for a VALUE model, the training
+     *   constants for a RESIDUAL model, read with [ResidualPromotionRule]), or its errors are not
+     *   valid, it makes room at once. A RESIDUAL model never becomes READY in this version, so it
+     *   always makes room at the end of [MAX_SHADOW_HOLD_MS];
      * - a READY model keeps its place for [READY_GRACE_MS] after it became READY.
      *
      * A start time in the future (clock went back) holds nothing.
@@ -100,8 +105,11 @@ object TrainingRules {
         if (nowMs < start || nowMs >= end) return false
         if (challenger.state == ModelState.READY) return true
         if (nowMs - start < PromotionRule.MIN_SHADOW_DAYS * DAY_MS) return true
-        val evidence = challenger.shadowEvidence ?: return true
-        val blocks = PromotionRule.blocks(evidence, RegistryMachine.lastActivationOf(registry), nowMs)
+        val lastActivationMs = RegistryMachine.lastActivationOf(registry)
+        val blocks = when (challenger.headMode) {
+            HeadMode.VALUE -> PromotionRule.blocks(challenger.shadowEvidence ?: return true, lastActivationMs, nowMs)
+            HeadMode.RESIDUAL -> ResidualPromotionRule.blocks(challenger.residualEvidence ?: return true, lastActivationMs, nowMs)
+        }
         return blocks.all { it in WAITING_BLOCKS }
     }
 

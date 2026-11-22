@@ -38,6 +38,7 @@ import app.aaps.core.ui.compose.AapsCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.ToolbarConfig
 import app.aaps.core.ui.compose.stringResource
+import app.aaps.plugins.aimilearning.bootstrap.BootstrapHosts
 import app.aaps.plugins.aimilearning.enrich.SampleContext
 import app.aaps.plugins.aimilearning.progress.CoverageLevel
 import app.aaps.plugins.aimilearning.progress.LearningStage
@@ -124,7 +125,12 @@ internal fun MlStatusScreenContent(
             texts = listOf(MlStrings.ml_word_smb, MlStrings.ml_word_iob, MlStrings.ml_word_shadow)
         )
         state.hosts.forEach { host ->
-            HostCard(host = host, formatDateTime = formatDateTime, formatDate = formatDate)
+            HostCard(
+                host = host,
+                smbTraining = if (host.hostId == BootstrapHosts.OPENAPS_SMB) state.smbTraining else null,
+                formatDateTime = formatDateTime,
+                formatDate = formatDate
+            )
         }
         // The model section of the AIMI host. The "not medical advice" note is in the About card below.
         val model = state.aimiModel
@@ -160,9 +166,11 @@ internal fun MlStatusScreenContent(
     }
 }
 
+/** [smbTraining] is the training part of the OpenAPS SMB model, shown at the end of its card; null for the other host. */
 @Composable
 private fun HostCard(
     host: MlHostCard,
+    smbTraining: MlTrainingSection?,
     formatDateTime: (Long) -> String,
     formatDate: (Long) -> String
 ) {
@@ -185,6 +193,11 @@ private fun HostCard(
                 host.liveLoopOnly -> LiveLoopOnlyDetails(host = host, formatDateTime = formatDateTime)
                 host.samples == 0 -> BodyText(stringResource(MlStrings.ml_no_samples))
                 else              -> HostDetails(host = host, formatDateTime = formatDateTime, formatDate = formatDate)
+            }
+            if (smbTraining != null) {
+                SubTitle(MlStrings.ml_training_title)
+                BodyText(stringResource(MlStrings.ml_smb_training_silent))
+                TrainingPart(training = smbTraining, texts = TrainingTexts.OPENAPS_SMB, formatDateTime = formatDateTime)
             }
         }
     }
@@ -309,7 +322,7 @@ private fun ModelCard(
 
             if (training != null) {
                 SubTitle(MlStrings.ml_training_title)
-                TrainingPart(training = training, formatDateTime = formatDateTime)
+                TrainingPart(training = training, texts = TrainingTexts.AIMI, formatDateTime = formatDateTime)
             }
 
             SubTitle(MlStrings.ml_model_runs_title)
@@ -389,9 +402,19 @@ private fun ModelRuns(model: MlModelSection) {
     SmallText(stringResource(MlStrings.ml_model_runs_reset))
 }
 
+/**
+ * The texts of the training part that depend on the host: the AIMI model can be offered to the user,
+ * the OpenAPS SMB model is never used for a dose in this version.
+ */
+private enum class TrainingTexts(val held: TextRef, val canStartNow: TextRef, val after: TextRef) {
+
+    AIMI(MlStrings.ml_training_next_held, MlStrings.ml_training_next_now, MlStrings.ml_training_after),
+    OPENAPS_SMB(MlStrings.ml_smb_training_next_held, MlStrings.ml_smb_training_next_now, MlStrings.ml_smb_training_after),
+}
+
 /** The "Training on this phone" part: the last run, when the next one can start, and what happens after a training. */
 @Composable
-private fun TrainingPart(training: MlTrainingSection, formatDateTime: (Long) -> String) {
+private fun TrainingPart(training: MlTrainingSection, texts: TrainingTexts, formatDateTime: (Long) -> String) {
     when (val last = training.lastRun) {
         MlLastTraining.Never       -> BodyText(stringResource(MlStrings.ml_training_never))
         is MlLastTraining.NoResult -> {
@@ -417,13 +440,13 @@ private fun TrainingPart(training: MlTrainingSection, formatDateTime: (Long) -> 
         when (val next = training.next) {
             MlTrainingNext.PluginOff       -> stringResource(MlStrings.ml_training_next_plugin_off)
             MlTrainingNext.NoEngine        -> stringResource(MlStrings.ml_training_next_no_engine)
-            is MlTrainingNext.HeldUntil    -> stringResource(MlStrings.ml_training_next_held, formatDateTime(next.atMs))
+            is MlTrainingNext.HeldUntil    -> stringResource(texts.held, formatDateTime(next.atMs))
             is MlTrainingNext.NotBefore    -> stringResource(MlStrings.ml_training_next_not_before, formatDateTime(next.atMs))
             MlTrainingNext.ListNotReadable -> stringResource(MlStrings.ml_training_next_list_not_readable)
-            MlTrainingNext.CanStartNow     -> stringResource(MlStrings.ml_training_next_now)
+            MlTrainingNext.CanStartNow     -> stringResource(texts.canStartNow)
         }
     )
-    SmallText(stringResource(MlStrings.ml_training_after))
+    SmallText(stringResource(texts.after))
 }
 
 /** The confirmation dialog of a model gesture. Long text, so it scrolls; one paragraph per string. */

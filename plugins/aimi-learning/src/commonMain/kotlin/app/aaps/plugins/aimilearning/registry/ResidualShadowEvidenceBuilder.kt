@@ -1,7 +1,9 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.aimilearning.registry
 
+import app.aaps.plugins.aimilearning.corpus.CorpusPresence
 import app.aaps.plugins.aimilearning.corpus.CorpusProvenance
+import app.aaps.plugins.aimilearning.corpus.CorpusRow
 import app.aaps.plugins.aimilearning.corpus.residual.ResidualCorpusBuilder
 import app.aaps.plugins.aimilearning.history.GlucoseEntry
 import app.aaps.plugins.aimilearning.label.ResidualLabel
@@ -43,13 +45,50 @@ data class ResidualShadowTick(
  * - [medianLabelU]: `median_train(y)`, the best constant under MAE;
  * - [meanLabelU]: `mean_train(y)`, the best constant under RMSE.
  *
- * Neither the `.aimi` file nor the registry stores them today: the caller must compute them from the
- * training labels of the challenger and give them here.
+ * The `.aimi` file does not hold them. The training on the phone computes them from the rows of
+ * its corpus ([fromLabels], [countsRow]) and stores them with the model in the registry
+ * ([ModelEntry.trainingReference]).
  */
 data class ResidualTrainingReference(
     val medianLabelU: Double,
     val meanLabelU: Double,
-)
+) {
+
+    /** True when both values are finite. */
+    val isFinite: Boolean get() = medianLabelU.isFinite() && meanLabelU.isFinite()
+
+    companion object {
+
+        /**
+         * True when the label of [row] counts for the reference: the row is one the training can
+         * use as far as Kotlin knows. It has the required features
+         * ([CorpusPresence.REQUIRED_FEATURES]), no marker (shadow or ML influenced) and a label that
+         * is not an outlier ([TrainRunConstants.LABEL_OUTLIER_MILLI_UNITS]). The same rules as the
+         * error part of [ResidualShadowEvidenceBuilder].
+         *
+         * Known gap: the Rust training also drops rows for the time window, the regime washout, the
+         * cap on rebuilt rows, values out of domain and the balance of zeros (steps 2 to 7). Kotlin
+         * cannot see its final row set, so the reference uses this larger set.
+         */
+        fun countsRow(row: CorpusRow): Boolean =
+            row.presence and CorpusPresence.REQUIRED_FEATURES != 0 &&
+                row.markers == 0 &&
+                row.label.isFinite() &&
+                abs(row.label) <= TrainRunConstants.LABEL_OUTLIER_MILLI_UNITS / 1000.0
+
+        /**
+         * The median and the mean of the first [count] values of [labels]. The median of an even
+         * count is the mean of the two middle values. Null when there is no finite label.
+         */
+        fun fromLabels(labels: DoubleArray, count: Int = labels.size): ResidualTrainingReference? {
+            val finite = labels.copyOf(count.coerceIn(0, labels.size)).filter { it.isFinite() }.sorted()
+            if (finite.isEmpty()) return null
+            val middle = finite.size / 2
+            val median = if (finite.size % 2 == 1) finite[middle] else (finite[middle - 1] + finite[middle]) / 2.0
+            return ResidualTrainingReference(medianLabelU = median, meanLabelU = finite.sum() / finite.size)
+        }
+    }
+}
 
 /**
  * What the shadow evaluation of one RESIDUAL challenger measured (spec 6 section 5.4). It covers the
@@ -62,7 +101,8 @@ data class ResidualTrainingReference(
  *   `mean |y - median_train(y)|` and `sqrt(mean (y - mean_train(y))^2)`.
  * - [hypo]: the live hypo veto over the native ticks.
  *
- * Not stored in the registry yet: [ShadowEvidence] holds the VALUE numbers only.
+ * Stored with the model in the registry ([ModelEntry.residualEvidence], [RegistryMachine.recordResidualShadowEvidence]).
+ * [ShadowEvidence] holds the VALUE numbers only.
  */
 data class ResidualShadowEvidence(
     val fromMs: Long,

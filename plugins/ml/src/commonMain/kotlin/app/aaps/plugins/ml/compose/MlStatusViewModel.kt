@@ -64,6 +64,7 @@ class MlStatusViewModel(
         loadJob = viewModelScope.launch {
             val hosts = readHosts()
             val aimi = readAimi()
+            val smbTraining = readSmbTraining()
             // copy, not a new state: an open dialog, a running gesture and its message stay.
             _uiState.update {
                 it.copy(
@@ -74,6 +75,7 @@ class MlStatusViewModel(
                     aimiModel = aimi?.model,
                     modelLoadFailed = aimi == null,
                     aimiTraining = aimi?.training,
+                    smbTraining = smbTraining,
                     refreshing = false,
                 )
             }
@@ -154,6 +156,18 @@ class MlStatusViewModel(
             throw e
         } catch (e: Exception) {
             aapsLogger.error(LTag.APS, "AIMI_ML model status read failed: ${e.message}")
+            null
+        }
+
+    /** The training part of the OpenAPS SMB host card, or null when it could not be read. */
+    private suspend fun readSmbTraining(): MlTrainingSection? =
+        try {
+            val now = dateUtil.now()
+            withContext(aapsIoDispatcher) { adjuster.readSmbTrainingStatus() }.toTrainingSection(now)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            aapsLogger.error(LTag.APS, "AIMI_ML SMB training status read failed: ${e.message}")
             null
         }
 

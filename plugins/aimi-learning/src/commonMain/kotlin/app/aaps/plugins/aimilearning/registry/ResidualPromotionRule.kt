@@ -5,8 +5,9 @@ import kotlin.math.max
 
 /**
  * The promotion rule of a RESIDUAL challenger (host OpenAPS SMB), with the same shape as
- * [PromotionRule]. Pure: it only reads the given numbers. It is not wired yet:
- * [RegistryMachine] still refuses to promote a RESIDUAL model.
+ * [PromotionRule]. Pure: it only reads the given numbers. It never promotes a model yet:
+ * [RegistryMachine] still refuses to promote a RESIDUAL model. Only the training hold reads it
+ * (`TrainingRules.challengerKeepsItsPlace`), to free the place of a model that is not better.
  *
  * Built here, on the native shadow evidence ([ResidualShadowEvidenceBuilder]):
  * - at least [PromotionRule.MIN_SHADOW_DAYS] days of shadow and [PromotionRule.MIN_PREDICTIONS]

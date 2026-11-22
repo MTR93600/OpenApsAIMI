@@ -90,6 +90,7 @@ data class ObservedArtifact(val modelId: String, val sha256: String, val sizeByt
 /**
  * What the caller knows about a new model, after it wrote the `.aimi` file and the reader accepted
  * it. [blockMask] and [stepsMissingPermille] are the values the reader returned.
+ * [trainingReference] is given for a RESIDUAL model only (see [ModelEntry.trainingReference]).
  */
 data class NewChallenger(
     val modelId: String,
@@ -103,6 +104,7 @@ data class NewChallenger(
     val artifactSizeBytes: Long,
     val blockMask: Int,
     val stepsMissingPermille: Int,
+    val trainingReference: ResidualTrainingReference? = null,
 )
 
 /**
@@ -116,6 +118,7 @@ data class NewChallenger(
  * |---|---|---|
  * | [addChallenger] | (new) | SHADOW (an old SHADOW or READY becomes REJECTED / SUPERSEDED) |
  * | [recordShadowEvidence] | SHADOW, READY | same state, READY back to SHADOW when the rule no longer passes, or REJECTED on a live hypo veto |
+ * | [recordResidualShadowEvidence] | SHADOW, READY (RESIDUAL host) | same state, or REJECTED on a live hypo veto; never READY |
  * | [promoteToReady] | SHADOW | READY |
  * | [activateByUser] | READY | ACTIVE (the old ACTIVE becomes RETIRED) |
  * | [deactivate] | ACTIVE | RETIRED (by a safety action: the previous valid model may become ACTIVE, see below) |
@@ -148,6 +151,9 @@ object RegistryMachine {
         if (model.artifactSizeBytes <= 0) return refused(RefusalReason.BAD_INPUT, "size ${model.artifactSizeBytes}")
         RegistryRules.kindProblem(registry.hostId, model.headMode, model.schemaId, model.blockMask, model.stepsMissingPermille)
             ?.let { return refused(RefusalReason.WRONG_KIND, it) }
+        if (model.trainingReference != null && (model.headMode != HeadMode.RESIDUAL || !model.trainingReference.isFinite)) {
+            return refused(RefusalReason.BAD_INPUT, "training reference ${model.trainingReference}")
+        }
         if (registry.byId(model.modelId) != null) return refused(RefusalReason.DUPLICATE, "model id ${model.modelId}")
         // Spec 4 section 2.3: the dataset fingerprint alone must not be in the registry yet, in any
         // state (records are never removed). Spec 4 section 2.2 speaks of the pair (run, fingerprint);
@@ -199,6 +205,7 @@ object RegistryMachine {
             inRing = false,
             shadowEvidence = null,
             liveVetoEvents = 0,
+            trainingReference = model.trainingReference,
         )
         return applied(registry.copy(models = updated + entry), toDelete)
     }
@@ -251,6 +258,40 @@ object RegistryMachine {
             }
         }
         return applied(registry.replace(stored))
+    }
+
+    /**
+     * Stores the latest [evidence] of the RESIDUAL challenger [modelId] (host OpenAPS SMB, spec 6
+     * section 5.4) in [ModelEntry.residualEvidence]. Same checks as [recordShadowEvidence]: the
+     * evidence starts at the shadow start, ends at or before [nowMs] and not before the evidence
+     * already stored, and the running veto count never goes down.
+     *
+     * - With one veto event or more, the challenger is rejected at once (`HYPO_VETO_LIVE`).
+     * - Otherwise the evidence is stored and the state does not change. This never makes a model
+     *   READY: the RESIDUAL gates are not all built yet, so [promoteToReady] refuses a RESIDUAL model
+     *   ([RefusalReason.PROMOTION_RULE_NOT_BUILT]).
+     */
+    fun recordResidualShadowEvidence(registry: ModelRegistry, modelId: String, evidence: ResidualShadowEvidence, nowMs: Long): RegistryOutcome {
+        validOrRefused(registry)?.let { return it }
+        if (registry.headMode != HeadMode.RESIDUAL) return refused(RefusalReason.WRONG_KIND, "host ${registry.hostId} takes ${registry.headMode} models")
+        val m = registry.byId(modelId) ?: return refused(RefusalReason.UNKNOWN_MODEL, modelId)
+        if (m.role != ModelRole.CHALLENGER) return refused(RefusalReason.WRONG_STATE, "${m.state} is not a challenger")
+        residualEvidenceProblem(m, evidence, nowMs)?.let { return refused(RefusalReason.BAD_EVIDENCE, it) }
+        val vetoCount = maxOf(m.liveVetoEvents, evidence.hypo.vetoEvents)
+        if (vetoCount > 0) {
+            val rejected = m.copy(
+                state = ModelState.REJECTED,
+                decisionCode = DecisionCode.HYPO_VETO_LIVE,
+                decisionBy = DecisionBy.VETO,
+                decisionDetail = "events $vetoCount",
+                retiredAtMs = nowMs,
+                artifactDeletedAtMs = nowMs,
+                residualEvidence = evidence,
+                liveVetoEvents = vetoCount,
+            )
+            return applied(registry.replace(rejected), listOf(m.artifactFileName))
+        }
+        return applied(registry.replace(m.copy(residualEvidence = evidence, liveVetoEvents = vetoCount)))
     }
 
     /** SHADOW to READY, when the stored evidence passes [PromotionRule]. VALUE hosts only. */
@@ -615,6 +656,23 @@ object RegistryMachine {
             e.toMs > nowMs -> "evidence ends in the future"
             e.predictions < 0 -> "negative prediction count"
             !e.modelMaeU.isFinite() || !e.tfliteMaeU.isFinite() || e.modelMaeU < 0.0 || e.tfliteMaeU < 0.0 -> "errors must be finite and not negative"
+            e.hypo.hypoSetTicks < 0 || e.hypo.vetoEvents < 0 || e.hypo.vetoEvents > e.hypo.hypoSetTicks -> "bad hypo counts"
+            else -> null
+        }
+    }
+
+    private fun residualEvidenceProblem(m: ModelEntry, e: ResidualShadowEvidence, nowMs: Long): String? {
+        val start = m.shadowStartedAtMs ?: return "model has no shadow start"
+        val old = m.residualEvidence
+        val errors = listOf(e.modelMaeU, e.constantMaeU, e.modelRmseU, e.constantRmseU)
+        return when {
+            e.fromMs != start -> "evidence must start at the shadow start"
+            old != null && e.toMs < old.toMs -> "evidence ends before the stored evidence"
+            e.hypo.vetoEvents < m.liveVetoEvents -> "fewer veto events than already counted"
+            e.toMs < e.fromMs -> "evidence ends before it starts"
+            e.toMs > nowMs -> "evidence ends in the future"
+            e.predictions < 0 -> "negative prediction count"
+            errors.any { !it.isFinite() || it < 0.0 } -> "errors must be finite and not negative"
             e.hypo.hypoSetTicks < 0 || e.hypo.vetoEvents < 0 || e.hypo.vetoEvents > e.hypo.hypoSetTicks -> "bad hypo counts"
             else -> null
         }

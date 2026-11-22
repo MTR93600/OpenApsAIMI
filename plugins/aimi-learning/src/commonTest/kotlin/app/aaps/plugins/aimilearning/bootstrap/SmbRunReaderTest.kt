@@ -47,9 +47,11 @@ class SmbRunReaderTest {
         assertEquals(144.0, t.eventualBgMgdl)
         assertEquals(RebuiltPredCurve.IOB, t.predCurve)
         assertEquals(136.0, t.predBg30Mgdl)
-        // (144 - 100) / 40
-        assertEquals(1.1, t.baselineSmbU!!, 1e-9)
+        // The exact host baseline: insulinReq 0.6 / 2.
+        assertEquals(0.3, t.baselineSmbU!!, 1e-12)
+        assertEquals(BootstrapVersions.OPENAPS_SMB_HOST_BASELINE_VERSION, t.baselineFormulaVersion)
         assertEquals(0.05, t.adjustmentCapU!!, 1e-9)
+        assertEquals(RebuiltMlUse.None, t.mlUse)
         assertEquals(0.3, t.labelSmbU)
         assertTrue(t.labelPresent)
         assertEquals(126.0, t.outcomeBg30Mgdl)
@@ -67,7 +69,10 @@ class SmbRunReaderTest {
 
     @Test
     fun uam_end_equal_to_eventual_gives_the_uam_curve() {
-        val t = rebuilt(run(result = smbResult(eventual = "170.0", predBGs = """{"IOB":$IOB_CURVE,"COB":$COB_CURVE,"UAM":$UAM_CURVE}""")))
+        // eventualBG is the max of the three terms (DetermineBasalSMB), so in a real run the COB end
+        // cannot be above it. The shared COB fixture ends at 180: here it ends below 170.
+        val cobTo160 = "[120,124,128,132,137,142,147,152,156,158,159,160,160]"
+        val t = rebuilt(run(result = smbResult(eventual = "170.0", predBGs = """{"IOB":$IOB_CURVE,"COB":$cobTo160,"UAM":$UAM_CURVE}""")))
         assertEquals(RebuiltPredCurve.UAM, t.predCurve)
         assertEquals(139.0, t.predBg30Mgdl)
     }
@@ -94,16 +99,16 @@ class SmbRunReaderTest {
 
     @Test
     fun dyn_isf_reads_the_dosing_sensitivity_from_the_reason() {
-        val t = rebuilt(run(result = smbResult(dynIsf = true, reason = "COB: 0; Dosing sensitivity: 42.3 using current BG;")))
+        val t = rebuilt(run(result = smbResult(dynIsf = true, reason = "COB: 0; Dosing sensitivity: 42.3 using current BG; insulinReq 0.6. ")))
         assertEquals(42.3, t.sensUsedMgdlPerU)
     }
 
     @Test
-    fun dyn_isf_without_the_text_gives_no_isf_and_no_baseline() {
-        val t = rebuilt(run(result = smbResult(dynIsf = true, reason = "nothing here")))
+    fun dyn_isf_without_the_text_gives_no_isf_but_keeps_the_exact_baseline() {
+        // The host baseline does not need the ISF: it is insulinReq / 2.
+        val t = rebuilt(run(result = smbResult(dynIsf = true, reason = "COB: 0; insulinReq 0.6. ")))
         assertNull(t.sensUsedMgdlPerU)
-        assertNull(t.baselineSmbU)
-        assertNull(t.adjustmentCapU)
+        assertEquals(0.3, t.baselineSmbU!!, 1e-12)
     }
 
     @Test

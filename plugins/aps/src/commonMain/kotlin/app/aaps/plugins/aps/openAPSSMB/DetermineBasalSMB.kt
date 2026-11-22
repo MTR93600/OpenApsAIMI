@@ -1234,6 +1234,8 @@ class DetermineBasalSMB(
                     smbLowTempReq = round(basal * (30 - durationReq) / 30.0, 2)
                     durationReq = 30
                 }
+                // Written only here, with the value stored in rT.insulinReq: the history import of the AIMI ML
+                // plugin (`SmbRunReader`) reads it to know that this run reached the SMB block.
                 rT.reason.append(" insulinReq $insulinReq")
                 if (microBolus >= maxBolus) {
                     rT.reason.append("; maxBolus $maxBolus")

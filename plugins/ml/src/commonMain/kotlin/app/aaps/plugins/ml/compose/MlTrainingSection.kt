@@ -6,13 +6,15 @@ import app.aaps.plugins.aimilearning.training.TrainRunConstants
 import app.aaps.plugins.aimilearning.training.TrainingOutcomeKind
 import app.aaps.plugins.aimilearning.training.TrainingOutcomeText
 import app.aaps.plugins.aimilearning.training.TrainingRules
+import app.aaps.plugins.ml.residual.MlSmbTrainingStatus
 import app.aaps.plugins.ml.training.MlTrainingRecord
 import app.aaps.plugins.ml.value.MlValueStatus
 import app.aaps.plugins.ml.value.RegistryStatus
 
 /**
- * The "Training on this phone" part of the AIMI model card. Made by [toTrainingSection] from the
- * stored training state and the state of the model path. Only real state, never an invented value.
+ * The "Training on this phone" part of the AIMI model card and of the OpenAPS SMB host card. Made by
+ * [trainingSection] from the stored training state of the host and the state of its registry. Only
+ * real state, never an invented value.
  */
 @Immutable
 data class MlTrainingSection(val lastRun: MlLastTraining, val next: MlTrainingNext)
@@ -90,7 +92,7 @@ sealed interface MlTrainingNext {
     /** The list of models cannot be read now: a run started now would stop at once. */
     data object ListNotReadable : MlTrainingNext
 
-    /** A run can start at the next check of an AIMI loop run. */
+    /** A run can start at the next check of a loop run of the host. */
     data object CanStartNow : MlTrainingNext
 }
 
@@ -169,9 +171,17 @@ internal fun nextTraining(
     }
 }
 
-/** The pure part of the training part: from the stored state and the model path state to what the screen shows. */
-internal fun MlValueStatus.toTrainingSection(record: MlTrainingRecord, nowMs: Long): MlTrainingSection =
+/** The pure part of the training part: from the stored state and the registry state to what the screen shows. */
+internal fun trainingSection(pluginOn: Boolean, kernelAvailable: Boolean, registry: RegistryStatus, record: MlTrainingRecord, nowMs: Long): MlTrainingSection =
     MlTrainingSection(
         lastRun = lastTraining(record),
         next = nextTraining(pluginOn, kernelAvailable, registry, record.lastStartMs, nowMs),
     )
+
+/** The training part of the AIMI model card. */
+internal fun MlValueStatus.toTrainingSection(record: MlTrainingRecord, nowMs: Long): MlTrainingSection =
+    trainingSection(pluginOn, kernelAvailable, registry, record, nowMs)
+
+/** The training part of the OpenAPS SMB host card. */
+internal fun MlSmbTrainingStatus.toTrainingSection(nowMs: Long): MlTrainingSection =
+    trainingSection(pluginOn, kernelAvailable, registry, record, nowMs)

@@ -56,6 +56,14 @@ object TrainRunConstants {
      * which this module cannot see. The training keeps only the rows of this version (step 5).
      */
     const val AIMI_VALUE_BASELINE_VERSION = 3
+
+    /**
+     * The `baselineFormulaVersion` of an OpenAPS SMB RESIDUAL run (spec 6 section 3.3): the baseline
+     * is the SMB of oref. Same value as `SmbMlTick.HOST_BASELINE_VERSION` in `:plugins:aps`, which
+     * this module cannot see (so no test can compare them: keep both the same by hand). The
+     * training keeps only the rows of this version (step 5).
+     */
+    const val SMB_RESIDUAL_BASELINE_VERSION = 1
 }
 
 /**

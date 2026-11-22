@@ -1,7 +1,11 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.ml.value
 
-/** What [MlValueModelHolder.recordShadowEvidence] did with the evidence of a challenger. */
+/**
+ * What [MlValueModelHolder.recordShadowEvidence] (AIMI) or
+ * [app.aaps.plugins.ml.residual.MlResidualModelHolder.recordResidualEvidence] (OpenAPS SMB, which
+ * never gives [PROMOTED] or [BACK_TO_SHADOW]) did with the evidence of a challenger.
+ */
 enum class ShadowEvidenceWrite {
 
     /** Evidence written, and the SHADOW model passed the promotion rule: it is READY now. */

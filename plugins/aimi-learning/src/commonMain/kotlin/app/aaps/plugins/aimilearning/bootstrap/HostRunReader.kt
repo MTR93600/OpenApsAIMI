@@ -17,12 +17,19 @@ object BootstrapVersions {
     const val RECONSTRUCTION_VERSION = 1
 
     /**
-     * `baselineFormulaVersion` of a bootstrap row: the proxy formula of spec 1 section 3.6.
-     * Not 1: the native rows of both hosts already use 1 for their own baseline (the host baseline
-     * version, spec 6 section 3.1, A2), and the two must never look the same. Open question for the
-     * author: spec 1 gave the proxy the value 1 before spec 6 reused the column.
+     * `baselineFormulaVersion` of a bootstrap row that carries the proxy formula of spec 1 section
+     * 3.6 (AIMI rows). Not 1: the native rows of both hosts already use 1 for their own baseline (the
+     * host baseline version, spec 6 section 3.1, A2), and the two must never look the same.
      */
     const val PROXY_BASELINE_FORMULA_VERSION = 0
+
+    /**
+     * `baselineFormulaVersion` of an OpenAPS SMB bootstrap row: the exact host baseline
+     * (insulinReq / 2 before the caps, or 0.0), rebuilt from the stored run (decision of 2026-11-22).
+     * Must always be equal to `SmbMlTick.HOST_BASELINE_VERSION` in `:plugins:aps`: when the host raises
+     * its version, [SmbRunReader] must change too, and this value with it.
+     */
+    const val OPENAPS_SMB_HOST_BASELINE_VERSION = 1
 }
 
 /**
@@ -54,6 +61,27 @@ abstract class HostRunReader(val hostId: String) {
 
     /** The SMB interval of the run, in minutes, or null. */
     protected abstract fun smbIntervalMin(run: RunJson): Int?
+
+    /** The baseline of a row and its `baselineFormulaVersion`, or the proof that it cannot be rebuilt. */
+    protected sealed interface BaselineRead {
+
+        /** [smbU] null means "unknown" (a missing input of the proxy formula). */
+        data class Known(val smbU: Double?, val formulaVersion: Int) : BaselineRead
+
+        /** The host baseline cannot be rebuilt exactly: the run gives no row ([RejectReason.NO_EXACT_HOST_BASELINE]). */
+        data object NotExact : BaselineRead
+    }
+
+    /**
+     * The baseline of the row. Default: the proxy formula ([proxyBaseline]) with
+     * [BootstrapVersions.PROXY_BASELINE_FORMULA_VERSION]. A host whose own baseline can be rebuilt
+     * exactly returns it with its host baseline version, or [BaselineRead.NotExact].
+     */
+    protected open fun readBaseline(run: RunJson, eventualBgMgdl: Double?, targetBgMgdl: Double?, sensMgdlPerU: Double?): BaselineRead =
+        BaselineRead.Known(proxyBaseline(eventualBgMgdl, targetBgMgdl, sensMgdlPerU), BootstrapVersions.PROXY_BASELINE_FORMULA_VERSION)
+
+    /** What the ML plugin did on the run. Default: nothing (a host whose runs never log a plugin answer). */
+    protected open fun mlUse(run: RunJson): RebuiltMlUse = RebuiltMlUse.None
 
     /**
      * The label of a run that has no `units` field. Null means "unknown" (the row stays out of the
@@ -104,7 +132,10 @@ abstract class HostRunReader(val hostId: String) {
         val eventual = result.finiteDouble("eventualBG")
         val target = result.finiteDouble("targetBG") ?: profile?.finiteDouble("target_bg")
         val sens = sensUsed(json)?.takeIf { it > 0.0 }
-        val baseline = proxyBaseline(eventual, target, sens)
+        val baseline = when (val read = readBaseline(json, eventual, target, sens)) {
+            is BaselineRead.Known -> read
+            BaselineRead.NotExact -> return ReadResult.Rejected(RejectReason.NO_EXACT_HOST_BASELINE)
+        }
         val (predBg30, predCurve) = prediction(json, eventual)
         val outcome = outcome(history, tick)
         val local = RunLocalTime.of(tick, run.utcOffset)
@@ -134,8 +165,9 @@ abstract class HostRunReader(val hostId: String) {
                 eventualBgMgdl = eventual,
                 predBg30Mgdl = predBg30,
                 predCurve = predCurve,
-                baselineSmbU = baseline,
-                adjustmentCapU = baseline?.let { AdjustmentCap.stage0(it) },
+                baselineSmbU = baseline.smbU,
+                baselineFormulaVersion = baseline.formulaVersion,
+                adjustmentCapU = baseline.smbU?.let { AdjustmentCap.stage0(it) },
                 maxIobU = profile?.finiteDouble("max_iob"),
                 smbIntervalMin = smbIntervalMin(json),
                 labelSmbU = if (result.has("units")) result.rawDouble("units") ?: Double.NaN else labelWithoutUnits(json),
@@ -143,6 +175,7 @@ abstract class HostRunReader(val hostId: String) {
                 outcomeBg30Mgdl = outcome?.first,
                 outcomeTimestampMs = outcome?.second,
                 deltasRecalculated = status == null,
+                mlUse = mlUse(json),
             )
         )
     }

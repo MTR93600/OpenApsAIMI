@@ -25,6 +25,8 @@ data class MlStatusUiState(
     val modelLoadFailed: Boolean = false,
     /** The "Training on this phone" part of the AIMI model card. Read with [aimiModel], null when it is null. */
     val aimiTraining: MlTrainingSection? = null,
+    /** The training part of the OpenAPS SMB host card. Null while it is read, or when the read failed. */
+    val smbTraining: MlTrainingSection? = null,
     /** A refresh runs; the screen keeps what it shows until it ends. */
     val refreshing: Boolean = false,
     /** The confirmation dialog of a model gesture, or null when none is open. */

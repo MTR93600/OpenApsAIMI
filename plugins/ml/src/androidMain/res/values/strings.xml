@@ -155,6 +155,10 @@
     <string name="ml_training_next_list_not_readable">The list of models cannot be read now, so a training started now would stop at once.</string>
     <string name="ml_training_next_now">A training can start now. The phone checks every few minutes while AIMI runs your loop, and it trains only when there is enough data.</string>
     <string name="ml_training_after">After a training, the new model is only watched and changes no dose. After at least 14 days, the phone compares it with the usual AIMI value. It is offered to you only if it did better than the usual AIMI value and did not ask for more insulin than the usual AIMI value in the hour before a low. Even then, it is used only if you turn it on yourself.</string>
+    <string name="ml_smb_training_silent">The phone also trains a model for OpenAPS SMB. This model is only evaluated silently: in this version it is never used for a dose, and it cannot be turned on.</string>
+    <string name="ml_smb_training_next_held" comment="%1$s = local date and time. Example: ... at the latest until 06/12/2026 03:10: ...">The newest model is being checked silently. A new training waits until it is judged, at the latest until %1$s: at least 14 days of silent evaluation, and up to 28 days when there is not enough data yet.</string>
+    <string name="ml_smb_training_next_now">A training can start now. The phone checks every few minutes while OpenAPS SMB runs your loop, and it trains only when there is enough data.</string>
+    <string name="ml_smb_training_after">After a training, the new model is only watched: every few hours the phone compares what it would have changed with what really happened. In this version it never changes a dose and it is never offered to you.</string>
 
     <string name="ml_model_runs_title">AIMI loop runs since the app started</string>
     <string name="ml_model_runs_reset">These counts are kept in memory only. They start again from zero when the app restarts.</string>

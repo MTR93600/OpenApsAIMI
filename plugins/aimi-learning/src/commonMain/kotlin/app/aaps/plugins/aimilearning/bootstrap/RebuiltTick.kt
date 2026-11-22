@@ -6,6 +6,26 @@ package app.aaps.plugins.aimilearning.bootstrap
 enum class RebuiltPredCurve { IOB, COB, UAM, ZT, HOST_DEFINED }
 
 /**
+ * What the ML plugin did to the dose of a stored run (spec 6 section 4.3). The native row of the same
+ * tick says the same with `decisionOrigin`, `phase` and `predictedActiveU`.
+ */
+sealed interface RebuiltMlUse {
+
+    /** No plugin answer changed the dose: the historical loop decided alone. */
+    data object None : RebuiltMlUse
+
+    /**
+     * The host added the adjustment [adjustmentU] of the ACTIVE model [modelId] to its baseline.
+     * [adjustmentU] is null when the logged value cannot be read: the corpus then counts the row as
+     * influenced, on the safe side.
+     */
+    data class Applied(val adjustmentU: Double?, val modelId: String?) : RebuiltMlUse
+
+    /** The run cannot tell if a plugin answer was used. The corpus counts the row as influenced. */
+    data object Unknown : RebuiltMlUse
+}
+
+/**
  * One loop run rebuilt from the database, before the plugin rules (TDD, context, filters, corpus)
  * are added by `NativeSampleEnricher`. Same meaning as the native sample of the same host
  * (spec 6 section 3.2), with the differences of spec 6 section 4.5 (deltas from raw values, TDD
@@ -42,8 +62,14 @@ data class RebuiltTick(
     val eventualBgMgdl: Double?,
     val predBg30Mgdl: Double?,
     val predCurve: RebuiltPredCurve?,
-    /** `BOOTSTRAP_PROXY_FORMULA` (spec 1 section 3.6). Only for the cap: the label does not use it. */
+    /**
+     * The baseline of the row, with its version in [baselineFormulaVersion]: the exact host baseline
+     * for OpenAPS SMB ([BootstrapVersions.OPENAPS_SMB_HOST_BASELINE_VERSION]), the proxy formula of
+     * spec 1 section 3.6 for AIMI ([BootstrapVersions.PROXY_BASELINE_FORMULA_VERSION]). The RESIDUAL
+     * label does not use it: it is for the cap and the hypo veto.
+     */
     val baselineSmbU: Double?,
+    val baselineFormulaVersion: Int,
     val adjustmentCapU: Double?,
     val maxIobU: Double?,
     val smbIntervalMin: Int?,
@@ -53,6 +79,7 @@ data class RebuiltTick(
     val outcomeTimestampMs: Long?,
     /** True when the deltas were computed again from the readings (no stored glucose status). */
     val deltasRecalculated: Boolean,
+    val mlUse: RebuiltMlUse,
 )
 
 /** Why a run gives no row at all (spec 1 section 3.9). Every other gap only degrades the row. */
@@ -63,6 +90,15 @@ enum class RejectReason {
 
     /** No BG in the result, in the glucose status, nor a reading within 2.5 min (`rowsRejectedNoBg`). */
     NO_BG,
+
+    /**
+     * The host baseline of this run cannot be rebuilt exactly (`rowsRejectedNoHostBaseline`). Only for a
+     * host whose rows carry the host baseline version ([BootstrapVersions.OPENAPS_SMB_HOST_BASELINE_VERSION]).
+     * The row is dropped, not given the proxy formula: a row of another baseline version in the
+     * middle of the host rows would cut the regime (D7-16) at every such row, and the training drops
+     * it anyway.
+     */
+    NO_EXACT_HOST_BASELINE,
 }
 
 /** The result of reading one run. */

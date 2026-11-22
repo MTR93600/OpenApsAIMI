@@ -1,6 +1,7 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.ml
 
+import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
 import app.aaps.core.interfaces.aps.ml.MlPredCurve
 import app.aaps.core.interfaces.aps.ml.MlSample
@@ -16,6 +17,7 @@ import app.aaps.plugins.aimilearning.history.GlucoseEntry
 import app.aaps.plugins.aimilearning.history.HistoryWindow
 import app.aaps.plugins.aimilearning.history.ProfileEntry
 import app.aaps.plugins.aimilearning.history.TreatmentHistory
+import app.aaps.plugins.aimilearning.schema.SmbFeatureSchemaV1
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -41,9 +43,13 @@ class MlBootstrapTest {
         id = id, timestamp = at, utcOffset = 0L, algorithm = algorithm,
         glucoseStatusJson = """{"glucose":120.0,"delta":1.0,"shortAvgDelta":1.0,"longAvgDelta":1.0,"date":$at}""",
         iobDataJson = """[{"iob":1.0}]""", profileJson = profileJson, mealDataJson = """{}""", autosensDataJson = null,
-        resultJson = result ?: """{"runningDynamicIsf":false,"bg":120.0,"eventualBG":140.0,"targetBG":100.0,"sensitivityRatio":1.0,""" +
-            """"units":0.2,"predBGs":{"IOB":[120,121,122,123,124,125,126,127]}}""",
+        resultJson = result ?: smbResult(),
     )
+
+    /** A run that reached the SMB block with insulinReq 0.4 (host baseline 0.2 U). */
+    private fun smbResult(consoleError: String = "[]", reason: String = "Eventual BG 140 >= 120; insulinReq 0.4. Microbolusing 0.2U. ") =
+        """{"runningDynamicIsf":false,"bg":120.0,"eventualBG":140.0,"targetBG":100.0,"sensitivityRatio":1.0,"insulinReq":0.4,""" +
+            """"reason":"$reason","consoleError":$consoleError,"units":0.2,"predBGs":{"IOB":[120,121,122,123,124,125,126,127]}}"""
 
     private class FakeSource(val spans: List<StoredApsSpan>, val runs: List<StoredApsRun>, var failOnRead: Boolean = false) : MlBootstrapSource {
         val reads = mutableListOf<Pair<Long, Long>>()
@@ -130,7 +136,14 @@ class MlBootstrapTest {
         assertEquals(BootstrapVersions.RECONSTRUCTION_VERSION, row.reconstructionVersion)
         assertEquals(MlSample.DecisionOrigin.HISTORICAL_LOOP, row.decisionOrigin)
         assertEquals(MlSample.LabelKind.DECIDED, row.labelKind)
-        assertEquals(BootstrapVersions.PROXY_BASELINE_FORMULA_VERSION, row.baselineFormulaVersion)
+        assertEquals(MlSample.Phase.BASELINE, row.phase)
+        // The exact host baseline, the same version as the native rows of the host.
+        assertEquals(BootstrapVersions.OPENAPS_SMB_HOST_BASELINE_VERSION, row.baselineFormulaVersion)
+        assertEquals(0.2, row.baselineSmbU)
+        assertEquals(0.05, row.adjustmentCapU)
+        assertNull(row.predictedActiveU)
+        assertEquals(MlHeadMode.RESIDUAL, row.headMode)
+        assertEquals(SmbFeatureSchemaV1.SCHEMA_VERSION, row.schemaVersion)
         assertEquals("OPENAPS_SMB", row.hostId)
         assertEquals(1L, row.apsResultId)
         assertEquals(126.0, row.predBg30Mgdl)
@@ -164,6 +177,39 @@ class MlBootstrapTest {
         val smb = report.hosts.single { it.hostId == "OPENAPS_SMB" }
         assertEquals(1, smb.rowsRejectedNoResultJson)
         assertEquals(1, store.rows.size)
+    }
+
+    @Test
+    fun a_run_without_an_exact_host_baseline_is_rejected_and_not_written() = runTest {
+        val store = FakeStore()
+        val noReason = """{"runningDynamicIsf":false,"bg":120.0,"eventualBG":140.0,"insulinReq":0.4,"predBGs":{"IOB":[120,121,122,123,124,125,126,127]}}"""
+        val report = runner(FakeSource(spans, listOf(smbRun(1, tick), smbRun(2, tick + 5 * minute, result = noReason))), store).run()
+        val smb = report.hosts.single { it.hostId == "OPENAPS_SMB" }
+        assertEquals(1, smb.rowsRejectedNoHostBaseline)
+        assertEquals(1, smb.rowsBuilt)
+        assertEquals(1, store.rows.size)
+    }
+
+    @Test
+    fun a_run_where_the_model_changed_the_dose_is_written_as_ml_decided() = runTest {
+        val store = FakeStore()
+        val log = """["ML: SMB before caps 0.2 U + 0.03 U (cap 0.05 U, model smb-test-1)"]"""
+        runner(FakeSource(spans, listOf(smbRun(1, tick, result = smbResult(consoleError = log)))), store).run()
+        val row = store.rows.values.single()
+        assertEquals(MlSample.DecisionOrigin.ML, row.decisionOrigin)
+        assertEquals(MlSample.Phase.ACTIVE, row.phase)
+        assertEquals(0.03, row.predictedActiveU)
+        assertEquals("smb-test-1", row.activeModelId)
+        assertEquals(0.2, row.baselineSmbU)
+    }
+
+    @Test
+    fun a_run_that_cannot_tell_if_the_model_acted_is_written_as_unknown() = runTest {
+        val store = FakeStore()
+        val noLog = """{"runningDynamicIsf":false,"bg":120.0,"eventualBG":140.0,"insulinReq":0.4,"reason":"insulinReq 0.4. ",""" +
+            """"units":0.2,"predBGs":{"IOB":[120,121,122,123,124,125,126,127]}}"""
+        runner(FakeSource(spans, listOf(smbRun(1, tick, result = noLog))), store).run()
+        assertEquals(MlSample.DecisionOrigin.UNKNOWN, store.rows.values.single().decisionOrigin)
     }
 
     @Test

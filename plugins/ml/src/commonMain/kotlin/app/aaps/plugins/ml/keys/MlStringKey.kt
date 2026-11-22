@@ -27,8 +27,14 @@ enum class MlStringKey(
     AimiTrainLastOutcome("aimi_ml_aimi_train_last_outcome", ""),
 
     /**
+     * How the last OpenAPS SMB training run ended, as one line of `TrainingOutcomeText`; empty for
+     * never. Kept for the status screen.
+     */
+    SmbTrainLastOutcome("aimi_ml_smb_train_last_outcome", ""),
+
+    /**
      * The master seed of the training on this phone (spec 2 step 11), 16 hex digits; empty until the
-     * first run. Made once from the secure random source of the phone, never from the clock. The
+     * first run. Shared by the trainings of both hosts. Made once from the secure random source of the phone, never from the clock. The
      * seeds of a run are derived from it, so the same data gives the same model again.
      *
      * Not exportable: each phone has its own.

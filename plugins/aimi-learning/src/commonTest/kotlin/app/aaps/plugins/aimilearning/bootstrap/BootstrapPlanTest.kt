@@ -87,10 +87,12 @@ class BootstrapPlanTest {
         tally.add(tick, 0.3, SampleContext.OTHER, 0, 0, inCorpus = true)
         tally.add(tick.copy(predBg30Mgdl = null), 0.0, SampleContext.OTHER, ExclusionFlags.F2_NO_OUTCOME or ExclusionFlags.F6_SMB_SHADOW, 0, inCorpus = false)
         tally.reject(RejectReason.NO_BG)
+        tally.reject(RejectReason.NO_EXACT_HOST_BASELINE)
         val history = BootstrapPlan.hostHistories(emptyList()).first { it.hostId == "OPENAPS_SMB" }
         val report = tally.report(history)
         assertEquals(2, report.rowsBuilt)
         assertEquals(1, report.rowsRejectedNoBg)
+        assertEquals(1, report.rowsRejectedNoHostBaseline)
         assertEquals(1, report.residualCorpusRows)
         assertEquals(1, report.excludedAnyFilter)
         assertEquals(1, report.excludedByFilter[ExclusionFilter.F2_NO_OUTCOME])

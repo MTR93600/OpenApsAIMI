@@ -105,6 +105,8 @@ class SmbMlTick(
         // Max IOB: never more than the headroom oref computed. A NaN headroom gives 0, so no SMB.
         val headroomU = if (iobHeadroomU.isFinite()) max(0.0, iobHeadroomU) else 0.0
         val refinedU = min(baselineU + answer.adjustmentU, headroomU)
+        // The history import (`SmbRunReader` in :plugins:aimi-learning) reads this line to mark the row
+        // as ML decided. Change both together.
         log(rT, "ML: SMB before caps $baselineU U + ${answer.adjustmentU} U (cap ${answer.capU} U, model ${answer.modelId})")
         if (refinedU < baselineU + answer.adjustmentU) log(rT, "ML: adjusted SMB cut to the max IOB headroom $headroomU U")
         return refinedU
@@ -204,7 +206,11 @@ class SmbMlTick(
         /** Rule A1. Written in the sample table, the registry and the model artifact. Never change it. */
         const val HOST_ID = "OPENAPS_SMB"
 
-        /** Rule A2. Raise it each time the definition of the baseline (insulinReq / 2) changes. */
+        /**
+         * Rule A2. Raise it each time the definition of the baseline (insulinReq / 2) changes. The history
+         * import rebuilds this baseline from the stored run (`SmbRunReader`) and writes
+         * `BootstrapVersions.OPENAPS_SMB_HOST_BASELINE_VERSION`: change both together.
+         */
         const val HOST_BASELINE_VERSION = 1
 
         /**

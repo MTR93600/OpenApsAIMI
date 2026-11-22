@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
@@ -25,6 +26,10 @@ import kotlinx.serialization.json.put
  * other than [FORMAT_VERSION], or a registry that breaks a rule ([ModelRegistry.problems]) gives
  * null. A null registry means no model of the host is served, and the host keeps its fallback
  * (TFLite for AIMI). Unknown extra fields are ignored. Never throws.
+ *
+ * The RESIDUAL fields `trainingReference` and `residualEvidence` came later: a file without them is
+ * still read (both null), and they are written only when they have a value, so a VALUE registry is
+ * written as before.
  */
 object ModelRegistryJson {
 
@@ -87,6 +92,25 @@ object ModelRegistryJson {
         put("firstUserActivationMs", m.firstUserActivationMs)
         put("safetyStoppedAtMs", m.safetyStoppedAtMs)
         put("shadowEvidence", m.shadowEvidence?.let { evidenceTree(it) } ?: JsonNull)
+        m.trainingReference?.let { put("trainingReference", referenceTree(it)) }
+        m.residualEvidence?.let { put("residualEvidence", residualEvidenceTree(it)) }
+    }
+
+    private fun referenceTree(r: ResidualTrainingReference): JsonObject = buildJsonObject {
+        put("medianLabelU", r.medianLabelU)
+        put("meanLabelU", r.meanLabelU)
+    }
+
+    private fun residualEvidenceTree(e: ResidualShadowEvidence): JsonObject = buildJsonObject {
+        put("fromMs", e.fromMs)
+        put("toMs", e.toMs)
+        put("predictions", e.predictions)
+        put("modelMaeU", e.modelMaeU)
+        put("constantMaeU", e.constantMaeU)
+        put("modelRmseU", e.modelRmseU)
+        put("constantRmseU", e.constantRmseU)
+        put("recordedAtMs", e.recordedAtMs)
+        hypoFields(e.hypo)
     }
 
     private fun evidenceTree(e: ShadowEvidence): JsonObject = buildJsonObject {
@@ -96,10 +120,14 @@ object ModelRegistryJson {
         put("modelMaeU", e.modelMaeU)
         put("tfliteMaeU", e.tfliteMaeU)
         put("recordedAtMs", e.recordedAtMs)
-        put("hypoSetTicks", e.hypo.hypoSetTicks)
-        put("vetoEvents", e.hypo.vetoEvents)
-        put("maxExcessU", e.hypo.maxExcessU?.takeIf { it.isFinite() })
-        put("worstTickMs", e.hypo.worstTickMs)
+        hypoFields(e.hypo)
+    }
+
+    private fun JsonObjectBuilder.hypoFields(h: HypoVetoSummary) {
+        put("hypoSetTicks", h.hypoSetTicks)
+        put("vetoEvents", h.vetoEvents)
+        put("maxExcessU", h.maxExcessU?.takeIf { it.isFinite() })
+        put("worstTickMs", h.worstTickMs)
     }
 
     private fun fromTree(root: JsonObject): ModelRegistry? {
@@ -118,6 +146,8 @@ object ModelRegistryJson {
             is JsonObject -> evidenceFromTree(evidenceElement) ?: return null
             else -> return null
         }
+        val reference = (o.optObject("trainingReference") ?: return null).value?.let { referenceFromTree(it) ?: return null }
+        val residualEvidence = (o.optObject("residualEvidence") ?: return null).value?.let { residualEvidenceFromTree(it) ?: return null }
         return ModelEntry(
             modelId = o.reqString("modelId") ?: return null,
             hostId = o.reqString("hostId") ?: return null,
@@ -149,8 +179,34 @@ object ModelRegistryJson {
             author = o.reqString("author") ?: return null,
             firstUserActivationMs = (o.optLong("firstUserActivationMs") ?: return null).value,
             safetyStoppedAtMs = (o.optLong("safetyStoppedAtMs") ?: return null).value,
+            trainingReference = reference,
+            residualEvidence = residualEvidence,
         )
     }
+
+    private fun referenceFromTree(o: JsonObject): ResidualTrainingReference? = ResidualTrainingReference(
+        medianLabelU = o.reqDouble("medianLabelU") ?: return null,
+        meanLabelU = o.reqDouble("meanLabelU") ?: return null,
+    )
+
+    private fun residualEvidenceFromTree(o: JsonObject): ResidualShadowEvidence? = ResidualShadowEvidence(
+        fromMs = o.reqLong("fromMs") ?: return null,
+        toMs = o.reqLong("toMs") ?: return null,
+        predictions = o.reqInt("predictions") ?: return null,
+        modelMaeU = o.reqDouble("modelMaeU") ?: return null,
+        constantMaeU = o.reqDouble("constantMaeU") ?: return null,
+        modelRmseU = o.reqDouble("modelRmseU") ?: return null,
+        constantRmseU = o.reqDouble("constantRmseU") ?: return null,
+        hypo = hypoFromTree(o) ?: return null,
+        recordedAtMs = o.reqLong("recordedAtMs") ?: return null,
+    )
+
+    private fun hypoFromTree(o: JsonObject): HypoVetoSummary? = HypoVetoSummary(
+        hypoSetTicks = o.reqInt("hypoSetTicks") ?: return null,
+        vetoEvents = o.reqInt("vetoEvents") ?: return null,
+        maxExcessU = (o.optDouble("maxExcessU") ?: return null).value,
+        worstTickMs = (o.optLong("worstTickMs") ?: return null).value,
+    )
 
     private fun evidenceFromTree(o: JsonObject): ShadowEvidence? = ShadowEvidence(
         fromMs = o.reqLong("fromMs") ?: return null,
@@ -158,12 +214,7 @@ object ModelRegistryJson {
         predictions = o.reqInt("predictions") ?: return null,
         modelMaeU = o.reqDouble("modelMaeU") ?: return null,
         tfliteMaeU = o.reqDouble("tfliteMaeU") ?: return null,
-        hypo = HypoVetoSummary(
-            hypoSetTicks = o.reqInt("hypoSetTicks") ?: return null,
-            vetoEvents = o.reqInt("vetoEvents") ?: return null,
-            maxExcessU = (o.optDouble("maxExcessU") ?: return null).value,
-            worstTickMs = (o.optLong("worstTickMs") ?: return null).value,
-        ),
+        hypo = hypoFromTree(o) ?: return null,
         recordedAtMs = o.reqLong("recordedAtMs") ?: return null,
     )
 
@@ -206,6 +257,12 @@ object ModelRegistryJson {
     private fun JsonObject.optDouble(key: String): Optional<Double>? = when (val e = this[key]) {
         null, is JsonNull -> Optional(null)
         is JsonPrimitive -> if (!e.isString) e.doubleOrNull?.let { Optional(it) } else null
+        else -> null
+    }
+
+    private fun JsonObject.optObject(key: String): Optional<JsonObject>? = when (val e = this[key]) {
+        null, is JsonNull -> Optional(null)
+        is JsonObject -> Optional(e)
         else -> null
     }
 

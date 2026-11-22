@@ -17,4 +17,12 @@ enum class MlLongKey(
      * Not exportable: the training clock of another phone means nothing here.
      */
     AimiTrainLastStartMs("aimi_ml_aimi_train_last_start_ms", 0L),
+
+    /**
+     * When the last OpenAPS SMB training run started (epoch ms), whatever its outcome; 0 for never.
+     * Same rule as [AimiTrainLastStartMs], for the RESIDUAL model of the OpenAPS SMB host.
+     *
+     * Not exportable, for the same reason.
+     */
+    SmbTrainLastStartMs("aimi_ml_smb_train_last_start_ms", 0L),
 }
