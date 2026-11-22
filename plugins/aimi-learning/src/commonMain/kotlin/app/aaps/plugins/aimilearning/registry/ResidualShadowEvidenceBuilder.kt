@@ -1,0 +1,198 @@
+// Plugin ML AIMI - MTRDIAB
+package app.aaps.plugins.aimilearning.registry
+
+import app.aaps.plugins.aimilearning.corpus.CorpusProvenance
+import app.aaps.plugins.aimilearning.corpus.residual.ResidualCorpusBuilder
+import app.aaps.plugins.aimilearning.history.GlucoseEntry
+import app.aaps.plugins.aimilearning.label.ResidualLabel
+import app.aaps.plugins.aimilearning.training.TrainRunConstants
+import kotlin.math.abs
+import kotlin.math.sqrt
+
+/**
+ * One stored tick of the OpenAPS SMB host where a RESIDUAL challenger answered in shadow (spec 6
+ * section 5.4). Pure input type: `:plugins:ml` maps its stored sample to it. A null value always
+ * means "unknown", never 0.
+ *
+ * - [provenance]: only [CorpusProvenance.NATIVE] ticks are read (spec 4 section 0.1 "evidence of
+ *   the gates", spec 6 section 5.4 "native rows only"). Other ticks are counted and left out.
+ * - [residualU]: the raw output `r(t)` of the challenger, in U, BEFORE the cap (spec 4 section 0.1).
+ * - [baselineSmbU]: the host baseline `B(t)` (spec 6 section 3.3). Only used for the cap.
+ * - [outcomeBg30Mgdl], [predBg30Mgdl], [sensUsedMgdlPerU]: the inputs of the label (spec 6
+ *   section 4.3).
+ * - [exclusionFlags]: the `exclusionFlags` of the row (spec 1 section 4, spec 6 section 4.4).
+ * - [servedAdjustmentU]: the adjustment `a(t)` of the ACTIVE model that really reached the dose on
+ *   this tick (`decisionOrigin = ML`), or null when no model was served (the host decided alone).
+ */
+data class ResidualShadowTick(
+    val tickMs: Long,
+    val provenance: CorpusProvenance,
+    val residualU: Double,
+    val baselineSmbU: Double?,
+    val outcomeBg30Mgdl: Double?,
+    val predBg30Mgdl: Double?,
+    val sensUsedMgdlPerU: Double?,
+    val exclusionFlags: Int,
+    val servedAdjustmentU: Double?,
+)
+
+/**
+ * The two constants of the training labels that the reference errors use (spec 4 step 1, changed
+ * by spec 6 section 5.4), in U:
+ *
+ * - [medianLabelU]: `median_train(y)`, the best constant under MAE;
+ * - [meanLabelU]: `mean_train(y)`, the best constant under RMSE.
+ *
+ * Neither the `.aimi` file nor the registry stores them today: the caller must compute them from the
+ * training labels of the challenger and give them here.
+ */
+data class ResidualTrainingReference(
+    val medianLabelU: Double,
+    val meanLabelU: Double,
+)
+
+/**
+ * What the shadow evaluation of one RESIDUAL challenger measured (spec 6 section 5.4). It covers the
+ * ticks from [fromMs] to [toMs], and [fromMs] must be the shadow start of the model, like
+ * [ShadowEvidence].
+ *
+ * - [predictions]: native ticks where the model answered and the label is known and usable.
+ * - [modelMaeU], [modelRmseU]: error of the raw output, `mean |y - r|` and `sqrt(mean (y - r)^2)`.
+ * - [constantMaeU], [constantRmseU]: error of the training constants on the same ticks,
+ *   `mean |y - median_train(y)|` and `sqrt(mean (y - mean_train(y))^2)`.
+ * - [hypo]: the live hypo veto over the native ticks.
+ *
+ * Not stored in the registry yet: [ShadowEvidence] holds the VALUE numbers only.
+ */
+data class ResidualShadowEvidence(
+    val fromMs: Long,
+    val toMs: Long,
+    val predictions: Int,
+    val modelMaeU: Double,
+    val constantMaeU: Double,
+    val modelRmseU: Double,
+    val constantRmseU: Double,
+    val hypo: HypoVetoSummary,
+    val recordedAtMs: Long,
+)
+
+/**
+ * Builds the [ResidualShadowEvidence] of one RESIDUAL challenger from its shadow ticks (spec 6
+ * section 5.4, spec 4 step 1 and step 3). Pure, no I/O. Used like [ShadowEvidenceBuilder]: the caller
+ * gives the ticks page by page with the CGM readings that cover them ([add]).
+ *
+ * Only [CorpusProvenance.NATIVE] ticks are read, for both parts. Other ticks are counted in
+ * [nonNativeTicks] and do nothing else. A tick outside `[fromMs ; toMs]`, or with a not finite raw
+ * output, is not counted.
+ *
+ * Error part (spec 6 section 5.4, step 1): a tick counts as one prediction only when it is a row the
+ * training could have used:
+ * - the label `y = (outcomeBg30 - predBg30) / sensUsed` is known (spec 6 section 4.3);
+ * - `|y|` is not above the outlier bound ([TrainRunConstants.LABEL_OUTLIER_MILLI_UNITS], spec 6
+ *   section 4.3: the row is left out, never bounded);
+ * - the baseline is known (spec 6 section 5.1, it is needed for the cap);
+ * - `exclusionFlags` is 0 (spec 1 section 4.11, the rule of the residual corpus);
+ * - the tick is not ML influenced: no served adjustment above 0.005 U in size (spec 6 section 4.3).
+ *
+ * The error uses the raw output `r(t)` before the cap, as spec 6 section 5.4 writes
+ * (`MAE_cand = mean |y(t) - r(t)|`). Spec 4 section 0.1 says an error is always measured on the
+ * composition, never on the residual alone; spec 6 section 5.4 replaces that rule for this metric.
+ * With no prediction at all, every error is 0.0, and the promotion rule refuses (too few
+ * predictions, and nothing to learn).
+ *
+ * Hypo veto part (spec 6 section 5.4, step 3): every native tick where the model answered is checked,
+ * with no other filter. The excess is `a(t)` ([HypoVetoRule.residualExcessU]). The lowest reading in
+ * `(t ; t + 60 min]` comes from the [GlucoseEntry] list given with the page. A tick whose 60 minutes
+ * are not over at [glucoseKnownUntilMs] is not in the set `H`.
+ *
+ * A [reference] with a value that is not finite gives not finite constant errors, and the promotion
+ * rule then refuses with [PromotionBlock.ERROR_NOT_VALID].
+ */
+class ResidualShadowEvidenceBuilder(
+    val fromMs: Long,
+    val toMs: Long,
+    private val glucoseKnownUntilMs: Long,
+    private val reference: ResidualTrainingReference,
+) {
+
+    private var predictions = 0
+    private var modelAbsSumU = 0.0
+    private var modelSquareSum = 0.0
+    private var constantAbsSumU = 0.0
+    private var constantSquareSum = 0.0
+
+    /** Only the ticks of the set `H` (followed by a low) are kept: they are few. */
+    private val hypoSetTicks = mutableListOf<VetoTick>()
+
+    /** Native shadow ticks seen in the range, with or without a label (for the log). */
+    var answeredTicks: Int = 0
+        private set
+
+    /** Ticks in the range that are not native: left out of both parts (for the log). */
+    var nonNativeTicks: Int = 0
+        private set
+
+    /** Adds the shadow [ticks] of one page. [glucose] must cover `(first tick ; last tick + 60 min]`, in any order. */
+    fun add(ticks: List<ResidualShadowTick>, glucose: List<GlucoseEntry>) {
+        if (ticks.isEmpty()) return
+        val readings = glucose.filter { it.valueMgdl.isFinite() }.sortedBy { it.timestamp }
+        for (tick in ticks) {
+            if (tick.tickMs < fromMs || tick.tickMs > toMs) continue
+            if (tick.provenance != CorpusProvenance.NATIVE) {
+                nonNativeTicks++
+                continue
+            }
+            if (!tick.residualU.isFinite()) continue
+            answeredTicks++
+            addError(tick)
+            val veto = VetoTick(
+                tickMs = tick.tickMs,
+                excessU = HypoVetoRule.residualExcessU(tick.residualU, tick.baselineSmbU),
+                lowestBgNext60MinMgdl = HypoVetoRule.lowestReadingAfter(readings, tick.tickMs),
+                horizonComplete = tick.tickMs + HypoVetoRule.HORIZON_MS <= glucoseKnownUntilMs,
+            )
+            if (HypoVetoRule.inHypoSet(veto)) hypoSetTicks += veto
+        }
+    }
+
+    /** The evidence of every tick added so far. */
+    fun build(recordedAtMs: Long): ResidualShadowEvidence = ResidualShadowEvidence(
+        fromMs = fromMs,
+        toMs = toMs,
+        predictions = predictions,
+        modelMaeU = mean(modelAbsSumU),
+        constantMaeU = mean(constantAbsSumU),
+        modelRmseU = sqrt(mean(modelSquareSum)),
+        constantRmseU = sqrt(mean(constantSquareSum)),
+        hypo = HypoVetoRule.summarize(hypoSetTicks),
+        recordedAtMs = recordedAtMs,
+    )
+
+    private fun mean(sum: Double): Double = if (predictions == 0) 0.0 else sum / predictions
+
+    private fun addError(tick: ResidualShadowTick) {
+        val label = ResidualLabel.compute(tick.outcomeBg30Mgdl, tick.predBg30Mgdl, tick.sensUsedMgdlPerU) ?: return
+        if (abs(label) > LABEL_OUTLIER_U) return
+        if (tick.baselineSmbU == null || !tick.baselineSmbU.isFinite()) return
+        if (tick.exclusionFlags != 0) return
+        val served = tick.servedAdjustmentU
+        if (served != null && (!served.isFinite() || abs(served) > ML_INFLUENCED_U)) return
+        val modelError = label - tick.residualU
+        val medianError = label - reference.medianLabelU
+        val meanError = label - reference.meanLabelU
+        predictions++
+        modelAbsSumU += abs(modelError)
+        modelSquareSum += modelError * modelError
+        constantAbsSumU += abs(medianError)
+        constantSquareSum += meanError * meanError
+    }
+
+    private companion object {
+
+        /** Spec 6 section 4.3: a label above 1.0 U in size is an outlier, the same bound as the training. */
+        const val LABEL_OUTLIER_U = TrainRunConstants.LABEL_OUTLIER_MILLI_UNITS / 1000.0
+
+        /** Spec 6 section 4.3: a served adjustment above this size, in U, makes the tick ML influenced. */
+        const val ML_INFLUENCED_U = ResidualCorpusBuilder.ML_INFLUENCE_THRESHOLD_U
+    }
+}

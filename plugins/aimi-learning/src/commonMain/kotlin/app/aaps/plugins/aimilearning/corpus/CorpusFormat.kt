@@ -77,7 +77,7 @@ object CorpusMarker {
     /** Interval shadow of spec 1 (filter F6): the training does not use the row. */
     const val SHADOW = 1
 
-    /** The plugin model may have changed the dose of this tick (`ValueCorpusBuilder.isMlInfluenced`): the training does not use the row. */
+    /** The plugin model may have changed the dose of this tick (`ValueCorpusBuilder.isMlInfluenced`, `ResidualCorpusBuilder.isMlInfluenced`): the training does not use the row. */
     const val ML_INFLUENCED = 2
 }
 

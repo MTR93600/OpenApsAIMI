@@ -85,8 +85,8 @@ class ShadowEvidenceBuilder(
             val veto = VetoTick(
                 tickMs = tick.tickMs,
                 excessU = HypoVetoRule.valueExcessU(tick.modelValueU, tick.maxSmbU, tick.tfliteValueU?.takeIf { it.isFinite() } ?: 0.0),
-                lowestBgNext60MinMgdl = lowestAfter(readings, tick.tickMs),
-                horizonComplete = tick.tickMs + HORIZON_MS <= glucoseKnownUntilMs,
+                lowestBgNext60MinMgdl = HypoVetoRule.lowestReadingAfter(readings, tick.tickMs),
+                horizonComplete = tick.tickMs + HypoVetoRule.HORIZON_MS <= glucoseKnownUntilMs,
             )
             if (HypoVetoRule.inHypoSet(veto)) hypoSetTicks += veto
         }
@@ -120,29 +120,5 @@ class ShadowEvidenceBuilder(
         predictions++
         modelErrorSumU += abs(model - label)
         tfliteErrorSumU += abs(baseline - label)
-    }
-
-    /** The lowest reading in `(tickMs ; tickMs + 60 min]` of [sorted], or null when there is none. */
-    private fun lowestAfter(sorted: List<GlucoseEntry>, tickMs: Long): Double? {
-        // First reading after the tick (binary search, the list is sorted by time).
-        var low = 0
-        var high = sorted.size
-        while (low < high) {
-            val middle = (low + high) ushr 1
-            if (sorted[middle].timestamp <= tickMs) low = middle + 1 else high = middle
-        }
-        var lowest: Double? = null
-        var i = low
-        while (i < sorted.size && sorted[i].timestamp <= tickMs + HORIZON_MS) {
-            val v = sorted[i].valueMgdl
-            if (lowest == null || v < lowest) lowest = v
-            i++
-        }
-        return lowest
-    }
-
-    private companion object {
-
-        const val HORIZON_MS = HypoVetoRule.HORIZON_MIN * 60_000L
     }
 }

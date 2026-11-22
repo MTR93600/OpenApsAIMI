@@ -1,6 +1,8 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.aimilearning.registry
 
+import app.aaps.plugins.aimilearning.cap.AdjustmentCap
+import app.aaps.plugins.aimilearning.history.GlucoseEntry
 import kotlin.math.max
 import kotlin.math.min
 
@@ -44,6 +46,9 @@ object HypoVetoRule {
     /** Spec 4: the horizon after the tick, in minutes. */
     const val HORIZON_MIN = 60
 
+    /** [HORIZON_MIN] in milliseconds. */
+    const val HORIZON_MS = HORIZON_MIN * 60_000L
+
     /** Spec 4: X = 0.02 U. An excess above this value on a tick of `H` is one veto event. */
     const val MAX_EXCESS_U = 0.02
 
@@ -68,6 +73,44 @@ object HypoVetoRule {
     fun valueExcessU(pluginValueU: Double, maxSmbU: Double?, tfliteValueU: Double): Double {
         val used = if (maxSmbU != null && maxSmbU.isFinite()) min(pluginValueU, maxSmbU) else pluginValueU
         return used - tfliteValueU
+    }
+
+    /**
+     * The excess of a RESIDUAL model on one tick (spec 6 section 5.4): `excess = a(t)`, the raw
+     * output [residualU] bounded to the stage 0 cap of the tick, `a(t) = clamp(r ; cap)` with
+     * `cap = min(0.05 U ; 25 % of the baseline)` ([AdjustmentCap.stage0]). A baseline of 0 gives a
+     * cap of 0, so an excess of 0.
+     *
+     * A null or not finite [baselineSmbU] is unknown: the largest stage 0 cap
+     * ([AdjustmentCap.STAGE0_MAX_U]) is used, the reading that gives the larger excess, so the one
+     * that rejects more. The host always sends a baseline (spec 6 rule A5), so this should not happen.
+     */
+    fun residualExcessU(residualU: Double, baselineSmbU: Double?): Double {
+        val baseline = baselineSmbU?.takeIf { it.isFinite() }
+        val cap = if (baseline == null) AdjustmentCap.STAGE0_MAX_U else AdjustmentCap.stage0(baseline)
+        return residualU.coerceIn(-cap, cap)
+    }
+
+    /**
+     * The lowest reading in `(tickMs ; tickMs + 60 min]` of [sorted] (sorted by time), or null when
+     * there is none. Used by both shadow evidence builders.
+     */
+    internal fun lowestReadingAfter(sorted: List<GlucoseEntry>, tickMs: Long): Double? {
+        // First reading after the tick (binary search, the list is sorted by time).
+        var low = 0
+        var high = sorted.size
+        while (low < high) {
+            val middle = (low + high) ushr 1
+            if (sorted[middle].timestamp <= tickMs) low = middle + 1 else high = middle
+        }
+        var lowest: Double? = null
+        var i = low
+        while (i < sorted.size && sorted[i].timestamp <= tickMs + HORIZON_MS) {
+            val v = sorted[i].valueMgdl
+            if (lowest == null || v < lowest) lowest = v
+            i++
+        }
+        return lowest
     }
 
     /** True when [tick] belongs to the set `H`. */
@@ -134,6 +177,15 @@ enum class PromotionBlock {
 
     /** The model error is not strictly smaller than the TFLite error on the same ticks. */
     NOT_BETTER_THAN_TFLITE,
+
+    /** RESIDUAL only: the error of the training constant is 0, there is nothing to learn ([ResidualPromotionRule]). */
+    NOTHING_TO_LEARN,
+
+    /** RESIDUAL only: the MAE ratio is above [ResidualPromotionRule.MAX_ERROR_RATIO]. */
+    MAE_RATIO_TOO_HIGH,
+
+    /** RESIDUAL only: the RMSE ratio is above [ResidualPromotionRule.MAX_ERROR_RATIO]. */
+    RMSE_RATIO_TOO_HIGH,
 
     /** At least one live hypo veto event. */
     HYPO_VETO,
