@@ -18,7 +18,36 @@ interface MlSampleStore {
      * [MlHostSampleStats.recent] counts the same things over the samples taken at or after [recentSinceMs].
      */
     suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats
+
+    /**
+     * A few columns of every stored sample with a timestamp in [fromMs]..[toMs] (both included), of
+     * every host and every provenance, sorted by timestamp, then by row id. For the regime timeline
+     * of the training, which must see the rows of every host. Only small rows: a window of 90 days
+     * can hold more than 100 000 of them.
+     */
+    suspend fun loadRegimeRows(fromMs: Long, toMs: Long): List<MlSampleRegimeRow>
+
+    /**
+     * One page of the samples of [hostId] with a timestamp in [fromMs]..[toMs] (both included),
+     * sorted by timestamp, then by row id: at most [limit] rows, all after [after] in that order
+     * (from the start of the window when [after] is null). Give the last row of a page as [after] to
+     * read the next page. A page with fewer than [limit] rows is the last one. For the training,
+     * off the loop tick, so the whole window is never in memory at once.
+     */
+    suspend fun loadHostSamples(hostId: String, fromMs: Long, toMs: Long, after: MlSampleRow?, limit: Int): List<MlSampleRow>
 }
+
+/** A stored sample with the `id` of its row. The row id is the second sort key of the training corpus. */
+data class MlSampleRow(val rowId: Long, val sample: MlSample)
+
+/** The columns of a stored sample that the regime timeline needs, with the `id` of its row. */
+data class MlSampleRegimeRow(
+    val rowId: Long,
+    val timestamp: Long,
+    val hostId: String?,
+    val baselineFormulaVersion: Int,
+    val provenance: MlSample.Provenance,
+)
 
 /**
  * Counters over a set of native samples of one host.

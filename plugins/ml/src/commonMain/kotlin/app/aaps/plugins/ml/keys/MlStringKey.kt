@@ -19,4 +19,19 @@ enum class MlStringKey(
      * Not exportable on purpose: a settings file from another phone must not carry it.
      */
     AimiActiveModel("aimi_ml_aimi_active_model", ""),
+
+    /**
+     * How the last AIMI training run ended, as one line of `TrainingOutcomeText`; empty for never.
+     * Kept for the status screen.
+     */
+    AimiTrainLastOutcome("aimi_ml_aimi_train_last_outcome", ""),
+
+    /**
+     * The master seed of the training on this phone (spec 2 step 11), 16 hex digits; empty until the
+     * first run. Made once from the secure random source of the phone, never from the clock. The
+     * seeds of a run are derived from it, so the same data gives the same model again.
+     *
+     * Not exportable: each phone has its own.
+     */
+    AimiTrainMasterSeed("aimi_ml_aimi_train_master_seed", ""),
 }

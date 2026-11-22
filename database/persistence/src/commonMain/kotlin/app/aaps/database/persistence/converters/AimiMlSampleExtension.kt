@@ -1,6 +1,9 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.database.persistence.converters
 
+import app.aaps.core.interfaces.aps.ml.MlHeadMode
+import app.aaps.core.interfaces.aps.ml.MlMealSignal
+import app.aaps.core.interfaces.aps.ml.MlPredCurve
 import app.aaps.core.interfaces.aps.ml.MlSample
 import app.aaps.database.entities.AimiMlSample
 
@@ -70,6 +73,76 @@ fun MlSample.toDb(): AimiMlSample =
         steps180m = steps180m,
         stepsAvailable = stepsAvailable,
         mealSignalKind = mealSignalKind?.let { AimiMlSample.MealSignal.valueOf(it.name) },
+        mealSignalTag = mealSignalTag,
+        mealSignalAgeMin = mealSignalAgeMin,
+    )
+
+/** The other way: the stored row as the plugin reads it. Enums are mapped by name, like [toDb]. */
+fun AimiMlSample.fromDb(): MlSample =
+    MlSample(
+        timestamp = timestamp,
+        utcOffset = utcOffset,
+        apsResultId = apsResultId,
+        hostId = algorithm,
+        schemaVersion = schemaVersion,
+        provenance = MlSample.Provenance.valueOf(provenance.name),
+        reconstructionVersion = reconstructionVersion,
+        phase = MlSample.Phase.valueOf(phase.name),
+        decisionOrigin = MlSample.DecisionOrigin.valueOf(decisionOrigin.name),
+        contextCode = contextCode?.let { MlSample.ContextCode.valueOf(it.name) },
+        createdAtMs = createdAtMs,
+        resolvedAtMs = resolvedAtMs,
+        bgMgdl = bgMgdl,
+        deltaMgdl5m = deltaMgdl5m,
+        shortAvgDeltaMgdl5m = shortAvgDeltaMgdl5m,
+        longAvgDeltaMgdl5m = longAvgDeltaMgdl5m,
+        iobU = iobU,
+        cobG = cobG,
+        targetBgMgdl = targetBgMgdl,
+        sensUsedMgdlPerU = sensUsedMgdlPerU,
+        sensitivityRatio = sensitivityRatio,
+        tdd7dPerHour = tdd7dPerHour,
+        tdd2dPerHour = tdd2dPerHour,
+        tddDailyPerHour = tddDailyPerHour,
+        tdd24hPerHour = tdd24hPerHour,
+        hourOfDay = hourOfDay,
+        isWeekend = isWeekend,
+        lastCarbAgeMin = lastCarbAgeMin,
+        profileIsfMgdlPerU = profileIsfMgdlPerU,
+        profileIcGPerU = profileIcGPerU,
+        profileBasalUPerH = profileBasalUPerH,
+        insulinEndHours = insulinEndHours,
+        eventualBgMgdl = eventualBgMgdl,
+        predBg30Mgdl = predBg30Mgdl,
+        predCurve = predCurve?.let { MlPredCurve.valueOf(it.name) },
+        baselineSmbU = baselineSmbU,
+        baselineFormulaVersion = baselineFormulaVersion,
+        adjustmentCapU = adjustmentCapU,
+        predictedActiveU = predictedActiveU,
+        activeModelId = activeModelId,
+        predictedShadowU = predictedShadowU,
+        shadowModelId = shadowModelId,
+        maxIobU = maxIobU,
+        maxSmbU = maxSmbU,
+        smbIntervalMin = smbIntervalMin,
+        labelSmbU = labelSmbU,
+        labelKind = MlSample.LabelKind.valueOf(labelKind.name),
+        deliveredSmbU = deliveredSmbU,
+        outcomeBg30Mgdl = outcomeBg30Mgdl,
+        outcomeTimestampMs = outcomeTimestampMs,
+        regimeFlags = regimeFlags,
+        exclusionFlags = exclusionFlags,
+        inResidualCorpus = inResidualCorpus,
+        headMode = MlHeadMode.valueOf(headMode.name),
+        pluginValueU = pluginValueU,
+        steps5m = steps5m,
+        steps10m = steps10m,
+        steps15m = steps15m,
+        steps30m = steps30m,
+        steps60m = steps60m,
+        steps180m = steps180m,
+        stepsAvailable = stepsAvailable,
+        mealSignalKind = mealSignalKind?.let { MlMealSignal.valueOf(it.name) },
         mealSignalTag = mealSignalTag,
         mealSignalAgeMin = mealSignalAgeMin,
     )

@@ -34,6 +34,24 @@ class CorpusEncoderTest {
     }
 
     @Test
+    fun aCorpusBuiltInPartsIsTheSameBufferAsOneBuiltAtOnce() {
+        val sorted = rows.sortedWith(compareBy<CorpusRow>({ it.timestampMs }, { it.rowId }))
+        val whole = CorpusEncoder.encode(CorpusSchema.AIMI_UAM_V1, CorpusHeadMode.VALUE, "AIMI", 9, rows)
+        val parts = listOf(sorted.take(1), emptyList(), sorted.drop(1)).map { CorpusEncoder.encodeRows(CorpusSchema.AIMI_UAM_V1, it) }
+
+        val assembled = CorpusEncoder.assemble(CorpusSchema.AIMI_UAM_V1, CorpusHeadMode.VALUE, "AIMI", 9, parts)
+
+        assertEquals(whole.toList(), assembled.toList())
+    }
+
+    @Test
+    fun aPartThatIsNotAWholeNumberOfRowsIsRefused() {
+        assertFailsWith<IllegalArgumentException> {
+            CorpusEncoder.assemble(CorpusSchema.AIMI_UAM_V1, CorpusHeadMode.VALUE, "AIMI", 0, listOf(ByteArray(5)))
+        }
+    }
+
+    @Test
     fun changingTheMagicCopyDoesNotChangeTheBuffer() {
         val copy = CorpusFormat.magic()
         copy[0] = 'X'.code.toByte()

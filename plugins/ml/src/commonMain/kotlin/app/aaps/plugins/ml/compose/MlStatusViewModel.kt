@@ -13,6 +13,7 @@ import app.aaps.plugins.aimilearning.progress.SlowPathProgress
 import app.aaps.plugins.ml.MlCapture
 import app.aaps.plugins.ml.MlPlugin
 import app.aaps.plugins.ml.MlSmbAdjusterImpl
+import app.aaps.plugins.ml.value.ModelGestureResult
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -30,7 +31,9 @@ import kotlinx.coroutines.withContext
 /**
  * Reads the counters of each host and the state of the AIMI model when the screen opens, and again
  * on [refresh]. Every read runs on the IO dispatcher, so nothing runs on the main thread, and never
- * on the loop tick. Read only: this screen changes nothing.
+ * on the loop tick. The only change this screen can make is a model gesture of the user (turn a
+ * READY model on, turn the ACTIVE model off), always after a confirmation dialog
+ * ([askModelAction], [confirmModelDialog]).
  */
 // Registers itself, same pattern as CalibrationViewModel: @ViewModelKey infers the key from the class.
 @ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
@@ -61,8 +64,9 @@ class MlStatusViewModel(
         loadJob = viewModelScope.launch {
             val hosts = readHosts()
             val model = readModel()
+            // copy, not a new state: an open dialog, a running gesture and its message stay.
             _uiState.update {
-                MlStatusUiState(
+                it.copy(
                     loading = false,
                     loadFailed = hosts == null,
                     pluginEnabled = plugin.isEnabled(),
@@ -74,6 +78,54 @@ class MlStatusViewModel(
             }
         }
     }
+
+    /**
+     * The user pressed the button [action] on [row]: opens its confirmation dialog. Nothing changes
+     * before the user confirms. Ignored while a gesture runs, or when the button is not allowed.
+     */
+    fun askModelAction(action: MlModelAction, row: MlModelRow) {
+        val state = _uiState.value
+        val model = state.aimiModel ?: return
+        if (!actionEnabled(action, model.kernelAvailable, state.gestureRunning)) return
+        val dialog = dialogFor(action, row, model) ?: return
+        _uiState.update { it.copy(modelDialog = dialog) }
+    }
+
+    /** The user closed the dialog without confirming. Nothing changes. */
+    fun dismissModelDialog() {
+        _uiState.update { it.copy(modelDialog = null) }
+    }
+
+    /**
+     * The user confirmed the open dialog: runs the gesture on the IO dispatcher (it reads the model
+     * file and writes the list of models), never on the main thread and never on the loop tick. The
+     * buttons are disabled until it ends. Then the result is shown and the screen reads everything again.
+     */
+    fun confirmModelDialog() {
+        val state = _uiState.value
+        val dialog = state.modelDialog ?: return
+        if (state.gestureRunning) return
+        _uiState.update { it.copy(modelDialog = null, gestureRunning = true, gestureNotice = null) }
+        viewModelScope.launch {
+            val notice = when (dialog) {
+                is MlModelDialog.TurnOn  -> MlGestureNotice(MlModelAction.TURN_ON, runGesture { adjuster.turnOnModel(dialog.modelId) })
+                is MlModelDialog.TurnOff -> MlGestureNotice(MlModelAction.TURN_OFF, runGesture { adjuster.turnOffModel() })
+            }
+            _uiState.update { it.copy(gestureRunning = false, gestureNotice = notice) }
+            refresh()
+        }
+    }
+
+    /** Runs [gesture] on the IO dispatcher. The holder never throws; anything else is shown as "not saved". */
+    private suspend fun runGesture(gesture: () -> ModelGestureResult): ModelGestureResult =
+        try {
+            withContext(aapsIoDispatcher) { gesture() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            aapsLogger.error(LTag.APS, "AIMI_ML model gesture failed: ${e.message}")
+            ModelGestureResult.NOT_SAVED
+        }
 
     /** The host cards, or null when the store could not be read. The store does its reads on the IO dispatcher. */
     private suspend fun readHosts(): List<MlHostCard>? {

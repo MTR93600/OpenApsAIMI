@@ -22,22 +22,24 @@ data class RegimeProfile(
     val basalBlocks: List<ScheduleBlock>,
 )
 
-/** An event that may start a new regime. Pure input type: `:plugins:ml` maps the AAPS records to it. */
+/**
+ * An event that may start a new regime. Pure input type: `:plugins:ml` maps the AAPS records to it.
+ *
+ * Only a profile is an event here (D7-16 in spec 7). A pump, sensor, cannula or reservoir change is
+ * never a regime event. Of these, today only a sensor start or change leaves rows out of the corpus
+ * (the F10 sensor warm-up filter, 30 min, in `SampleFilters`). A cannula, insulin or reservoir change
+ * only marks the row (`RegimeFlags.PUMP_EVENT_NEAR`), it leaves nothing out.
+ */
 sealed interface RegimeEvent {
 
     val timestampMs: Long
 
-    /** A profile was put in force at [timestampMs] (an effective profile switch). */
-    data class ProfileApplied(override val timestampMs: Long, val profile: RegimeProfile) : RegimeEvent
-
     /**
-     * A record written by the pump [pumpModel] at [timestampMs]. A change of model is a pump change.
-     * The model is the pump type, never the serial: a patch pump gets a new serial with each patch.
+     * A permanent profile was put in force at [timestampMs] (an effective profile switch without a
+     * duration). A temporary profile must never be given here: it does not start a regime, and it
+     * must not become the reference either (D7-16).
      */
-    data class PumpSeen(override val timestampMs: Long, val pumpModel: String) : RegimeEvent
-
-    /** A new sensor at [timestampMs]. Always a regime event. */
-    data class SensorChanged(override val timestampMs: Long) : RegimeEvent
+    data class ProfileApplied(override val timestampMs: Long, val profile: RegimeProfile) : RegimeEvent
 }
 
 /**
@@ -57,7 +59,7 @@ data class RegimeSample(
 )
 
 /** Why a regime started. */
-enum class RegimeCause { PROFILE, PUMP, SENSOR, HOST, BASELINE_VERSION }
+enum class RegimeCause { PROFILE, HOST, BASELINE_VERSION }
 
 /** A new regime that starts at the sample [timestampMs], with every [causes] seen since the sample before. */
 data class RegimeChange(val timestampMs: Long, val regimeId: Int, val causes: Set<RegimeCause>)
@@ -69,28 +71,28 @@ data class RegimeChange(val timestampMs: Long, val regimeId: Int, val causes: Se
 data class RegimeAssignment(val regimeIds: List<Int>, val changes: List<RegimeChange>)
 
 /**
- * Gives each sample its regime id (spec 2 step 2, frame H-F, spec 6 section 5.2). Pure, no I/O,
- * never throws, deterministic: the same input always gives the same ids.
+ * Gives each sample its regime id (spec 2 step 2, frame H-F, spec 6 section 5.2, decision D7-16 of
+ * spec 7). Pure, no I/O, never throws, deterministic: the same input always gives the same ids.
  *
  * A regime event is, and nothing else is:
- * - a profile in which ISF, IC or basal differs by 10 % or more, at any time of the day, from the
- *   profile in force when the current regime started ([PROFILE_CHANGE_RATIO]);
- * - a record of another pump model than the one seen before;
- * - a new sensor;
+ * - a permanent profile in which ISF, IC or basal differs by 10 % or more, at any time of the day,
+ *   from the profile in force when the current regime started ([PROFILE_CHANGE_RATIO]);
  * - a change of host, or of the host baseline version, from one sample to the next sample of the
  *   same provenance. A native row next to a rebuilt row is never a change by itself.
  *
- * Not regime events: a profile switch with changes under 10 % (the same profile set again, a small
- * percentage), the end of insulin action or the insulin type (H-F: DIA is not a trigger), a cannula,
- * reservoir, tube or battery change, a temporary target.
+ * Not regime events: a temporary profile (the caller leaves it out, see [RegimeEvent.ProfileApplied]),
+ * a profile switch with changes under 10 % (the same profile set again, a small percentage), the end
+ * of insulin action or the insulin type (H-F: DIA is not a trigger), a change of pump model (the user
+ * may simply get insulin from another pump), a sensor, cannula, reservoir, tube or battery change, a
+ * temporary target.
  *
  * Ids start at 0 for the first sample and grow by 1 at each new regime, so they grow with time.
  * Every event at or before a sample applies to that sample. Several events between two samples
  * make one new regime only. Events before the first sample only set the state the first regime
  * starts from: they give no new regime, because no sample was taken before them.
  *
- * The first profile, and the first pump model, set the reference without a new regime: there is
- * nothing to compare them with. The same holds for the first row of each provenance.
+ * The first profile sets the reference without a new regime: there is nothing to compare it with.
+ * The same holds for the first row of each provenance.
  *
  * A profile equal to the reference is never a change, even when it cannot be read: an unreadable
  * profile starts one new regime, and the same unreadable profile set again does not start another.
@@ -112,7 +114,6 @@ object RegimeTimeline {
         val changes = ArrayList<RegimeChange>()
 
         var referenceProfile: RegimeProfile? = null
-        var referencePump: String? = null
         var nextEvent = 0
         var regimeId = 0
         val previousByProvenance = HashMap<CorpusProvenance, RegimeSample>()
@@ -130,13 +131,6 @@ object RegimeTimeline {
                             referenceProfile = event.profile
                         }
                     }
-
-                    is RegimeEvent.PumpSeen       -> {
-                        if (referencePump != null && referencePump != event.pumpModel) causes += RegimeCause.PUMP
-                        referencePump = event.pumpModel
-                    }
-
-                    is RegimeEvent.SensorChanged  -> causes += RegimeCause.SENSOR
                 }
                 nextEvent++
             }

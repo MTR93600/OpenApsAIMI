@@ -64,7 +64,43 @@ internal interface AimiMlSampleDao {
         """
     )
     suspend fun contextCountsForAlgorithm(algorithm: String): List<AimiMlContextCounts>
+
+    /** A few columns of every sample in [from]..[to] (both included), all hosts and provenances, for the regime timeline. */
+    @Query(
+        """
+        SELECT id, timestamp, algorithm, baselineFormulaVersion, provenance
+        FROM $TABLE_AIMI_ML_SAMPLES
+        WHERE timestamp >= :from AND timestamp <= :to
+        ORDER BY timestamp ASC, id ASC
+        """
+    )
+    suspend fun regimeRowsBetween(from: Long, to: Long): List<AimiMlRegimeRow>
+
+    /**
+     * One page of the samples of [algorithm] up to [to] (included) that come after
+     * ([afterTimestamp], [afterId]) in the order (timestamp, id), for the training corpus. The
+     * extra `timestamp >= :afterTimestamp` lets SQLite use the timestamp index.
+     */
+    @Query(
+        """
+        SELECT * FROM $TABLE_AIMI_ML_SAMPLES
+        WHERE algorithm = :algorithm AND timestamp >= :afterTimestamp AND timestamp <= :to
+            AND (timestamp > :afterTimestamp OR id > :afterId)
+        ORDER BY timestamp ASC, id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun hostSamplesAfter(algorithm: String, afterTimestamp: Long, afterId: Long, to: Long, limit: Int): List<AimiMlSample>
 }
+
+/** One row of [AimiMlSampleDao.regimeRowsBetween]. [provenance] is the stored name of `AimiMlSample.Provenance`. */
+data class AimiMlRegimeRow(
+    val id: Long,
+    val timestamp: Long,
+    val algorithm: String?,
+    val baselineFormulaVersion: Int,
+    val provenance: String
+)
 
 /** One row of [AimiMlSampleDao.countsForAlgorithm]. Same meaning as `MlSampleCounts` in core:interfaces. */
 data class AimiMlSampleCounts(

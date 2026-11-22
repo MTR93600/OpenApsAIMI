@@ -138,6 +138,7 @@ sealed interface RegistryStatus {
  *
  * Every registry write is a compare and swap on the bytes that were read ([RegistryFiles.commit]):
  * when another writer changed the file in between, the holder reads it again and decides again.
+ * Inside this process, the worker and the user gestures write one at a time ([writeLock]).
  */
 class MlValueModelHolder(
     store: () -> ModelFileStore,
@@ -157,6 +158,24 @@ class MlValueModelHolder(
     private val kernel: AimiMlKernel by lazy(kernel)
 
     private val lock = AapsLock()
+
+    /**
+     * Only one registry writer at a time in this process: a user gesture ([turnOnByUser],
+     * [turnOffByUser]) and the safety writes of the worker ([commit], [stopActive]) take it around
+     * their read, check and write. [RegistryFiles.commit] is a compare and swap made of two store
+     * calls, so two writers of this process could still both pass the check; this lock closes that.
+     * The compare and swap stays as the guard against a writer outside this lock.
+     *
+     * Never taken on the tick. Order: take it before [lock], never while holding [lock].
+     */
+    private val writeLock = AapsLock()
+
+    /**
+     * Grows each time a user gesture changes the private record ([ActiveModelBinding]). A load reads
+     * the record outside [lock]; when this number changed meanwhile, what it read may be old, so it
+     * does not mark the ACTIVE model as bound ([publish], [markChecked]).
+     */
+    private var bindingGeneration = 0L
     private var current: ValueModelSnapshot = ValueModelSnapshot.EMPTY
     private var registryHash: String? = null
     private var lastCheckMs = Long.MIN_VALUE
@@ -288,6 +307,216 @@ class MlValueModelHolder(
     }
 
     /**
+     * The user turns on the READY model [modelId] (a gesture on the status screen, spec 7 section
+     * 2.2). This reads files and writes the registry: call it off the main thread and never from the
+     * tick. It holds [writeLock] the whole time, so no safety write of the worker runs in between.
+     * Steps:
+     * - reads the registry, checks that [modelId] is still READY;
+     * - refuses while the ACTIVE model is stopped in memory but the registry does not say so yet
+     *   ([safetyStopPending]): replacing that model now would write it as replaced by the user and
+     *   lose its safety stop, and then it could be turned on again later;
+     * - reads the model file and checks its fingerprint and size. When they do not match, the file is
+     *   read once more, like a load does ([fileNotVerified]): one bad read is not damage, and gives
+     *   [ModelGestureResult.FILE_NOT_READABLE]. Only a second read that still does not match stops the
+     *   model (in memory, then [RegistryMachine.verifyArtifact] with `QUARANTINE_HASH`) and gives
+     *   [ModelGestureResult.FILE_DAMAGED], or [ModelGestureResult.NOT_SAVED] when that write failed;
+     * - a model stopped for safety in this process is never turned on;
+     * - asks the kernel to read the file, and checks that its facts match the registry, so a file the
+     *   engine cannot use is never turned on;
+     * - [RegistryMachine.activateByUser] (it checks [app.aaps.plugins.aimilearning.registry.PromotionRule]
+     *   again), then a compare and swap write. When another writer changed the registry in between,
+     *   it starts again, at most [MAX_ROUNDS] times;
+     * - writes the private record ([ActiveModelBinding]) with the id and fingerprint, then asks for a
+     *   load at the next tick ([registryChanged]).
+     *
+     * The record is written after the registry: until then the new model is not bound, so it does
+     * not answer. Never throws.
+     */
+    fun turnOnByUser(modelId: String): ModelGestureResult = writeLock.withLock {
+        try {
+            turnOn(modelId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logError("AIMI_ML turn on of $modelId failed: ${e.message}")
+            ModelGestureResult.NOT_SAVED
+        }
+    }
+
+    private fun turnOn(modelId: String): ModelGestureResult {
+        val path = ModelPaths.modelFile(HOST, modelId) ?: return ModelGestureResult.LIST_CHANGED
+        repeat(MAX_ROUNDS) {
+            val read = RegistryFiles.loadWithHash(store, HOST) ?: return ModelGestureResult.LIST_NOT_READABLE
+            val entry = read.registry.byId(modelId)
+            if (entry == null || entry.state != ModelState.READY) return ModelGestureResult.LIST_CHANGED
+            if (safetyStopPending(read.registry)) {
+                log("AIMI_ML model $modelId not turned on: the active model was just stopped for safety, its write is not done yet")
+                return ModelGestureResult.LIST_CHANGED
+            }
+            val bytes = (store.read(path) as? StoreRead.Found)?.value ?: return ModelGestureResult.FILE_NOT_READABLE
+            val fingerprint = Sha256.fingerprint(bytes)
+            val size = bytes.size.toLong()
+            if (RegistryMachine.integrityProblem(entry, fingerprint, size) != null) {
+                // Read once more, like a load: one bad read is not damage.
+                val again = (store.read(path) as? StoreRead.Found)?.value
+                val againFingerprint = again?.let { Sha256.fingerprint(it) }
+                val problem =
+                    if (again != null && againFingerprint != null) RegistryMachine.integrityProblem(entry, againFingerprint, again.size.toLong())
+                    else null
+                if (again == null || againFingerprint == null || problem == null) {
+                    log("AIMI_ML model $modelId not turned on: one read of its file did not match, nothing written; the user can try again")
+                    return ModelGestureResult.FILE_NOT_READABLE
+                }
+                // Out of memory first, like a load. Not ACTIVE, so no automatic rollback is needed.
+                stopInMemory(modelId, entry.artifactSha256)
+                val outcome = RegistryMachine.verifyArtifact(read.registry, modelId, againFingerprint, again.size.toLong(), now())
+                when (commit(outcome, read, "fingerprint of $modelId at turn on ($problem)")) {
+                    Commit.CHANGED     -> return@repeat
+                    Commit.WRITTEN     -> {
+                        registryChanged()
+                        return ModelGestureResult.FILE_DAMAGED
+                    }
+                    // Stopped in memory only: the list still says READY.
+                    Commit.NOT_WRITTEN -> return ModelGestureResult.NOT_SAVED
+                }
+            }
+            if (isStopped(entry)) {
+                log("AIMI_ML model $modelId not turned on: it was stopped for safety in this process")
+                return ModelGestureResult.CHECKS_NOT_PASSED
+            }
+            if (!kernel.isAvailable) return ModelGestureResult.NO_ENGINE
+            val engineProblem = when (val r = kernel.readModelInfo(bytes, HOST)) {
+                is KernelResult.Ok     -> factsProblem(entry, r.value)?.let { "the file and the registry differ ($it)" }
+                is KernelResult.Failed -> "kernel ${r.failure} ${r.message}"
+            }
+            if (engineProblem != null) {
+                logError("AIMI_ML model $modelId not turned on: $engineProblem")
+                return ModelGestureResult.ENGINE_REFUSED
+            }
+            val outcome = RegistryMachine.activateByUser(read.registry, modelId, fingerprint, size, now())
+            if (outcome !is RegistryOutcome.Applied) {
+                val refused = outcome as RegistryOutcome.Refused
+                log("AIMI_ML model $modelId not turned on: ${refused.reason} ${refused.detail}")
+                return turnOnRefusal(refused)
+            }
+            // Checked again just before the write: the kernel read above can take some time.
+            if (safetyStopPending(read.registry)) {
+                log("AIMI_ML model $modelId not turned on: the active model was just stopped for safety, its write is not done yet")
+                return ModelGestureResult.LIST_CHANGED
+            }
+            when (commitGesture(outcome, read)) {
+                Commit.WRITTEN     -> {
+                    binding.write(BoundModel(modelId, entry.artifactSha256))
+                    unbindInMemory()
+                    registryChanged()
+                    log("AIMI_ML model $modelId turned on by the user")
+                    return ModelGestureResult.DONE
+                }
+                Commit.CHANGED     -> return@repeat
+                Commit.NOT_WRITTEN -> return ModelGestureResult.NOT_SAVED
+            }
+        }
+        return ModelGestureResult.LIST_CHANGED
+    }
+
+    /**
+     * The user turns off the ACTIVE model (a gesture on the status screen). AIMI then uses its usual
+     * value. This writes the registry: call it off the main thread and never from the tick. It holds
+     * [writeLock] the whole time. Steps:
+     * - first, in memory, the ACTIVE model is no longer bound, so the next tick cannot use it, and
+     *   the private record is cleared. This happens even when the registry write fails later. A load
+     *   that read the old record meanwhile cannot mark it bound again ([bindingGeneration]);
+     * - then [RegistryMachine.deactivate] by [DecisionBy.USER] (`BASELINE_ONLY_MANUAL`) on the model
+     *   that is ACTIVE now, with a compare and swap write (at most [MAX_ROUNDS] tries). A model turned
+     *   off this way is never brought back by the automatic rollback
+     *   ([RegistryMachine.autoRollbackTarget]);
+     * - when the ACTIVE model was just stopped for safety and that write is not done yet
+     *   ([safetyStopPending]), nothing is written here: the safety write retires it, with its safety
+     *   mark. The model is already not used on this phone.
+     *
+     * It turns off whatever model is ACTIVE when it runs, also one that an automatic rollback put
+     * back after the screen was read: the user asked for no model. Never throws.
+     */
+    fun turnOffByUser(): ModelGestureResult = writeLock.withLock {
+        unbindInMemory()
+        try {
+            try {
+                binding.write(null)
+            } finally {
+                // Again after the write: a load that read the old record in between is not kept.
+                unbindInMemory()
+            }
+            registryChanged()
+            turnOff()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logError("AIMI_ML turn off failed: ${e.message}")
+            ModelGestureResult.OFF_LIST_NOT_SAVED
+        }
+    }
+
+    private fun turnOff(): ModelGestureResult {
+        repeat(MAX_ROUNDS) {
+            val read = RegistryFiles.loadWithHash(store, HOST) ?: return ModelGestureResult.OFF_LIST_NOT_SAVED
+            // Nothing is active (a safety stop came first): it is off already.
+            if (read.registry.active == null) return ModelGestureResult.DONE
+            if (safetyStopPending(read.registry)) {
+                log("AIMI_ML model turned off by the user; the safety write of the active model is not done yet, it will retire it")
+                return ModelGestureResult.DONE
+            }
+            val outcome = RegistryMachine.deactivate(read.registry, DecisionBy.USER, now())
+            if (outcome !is RegistryOutcome.Applied) {
+                val refused = outcome as RegistryOutcome.Refused
+                logError("AIMI_ML turn off refused: ${refused.reason} ${refused.detail}")
+                return ModelGestureResult.OFF_LIST_NOT_SAVED
+            }
+            when (commitGesture(outcome, read)) {
+                Commit.WRITTEN     -> {
+                    registryChanged()
+                    log("AIMI_ML model turned off by the user")
+                    return ModelGestureResult.DONE
+                }
+                Commit.CHANGED     -> return@repeat
+                Commit.NOT_WRITTEN -> return ModelGestureResult.OFF_LIST_NOT_SAVED
+            }
+        }
+        return ModelGestureResult.OFF_LIST_NOT_SAVED
+    }
+
+    /**
+     * True when the ACTIVE model of [registry] was stopped for safety in this process
+     * ([stopInMemory]) but the registry still names it ACTIVE: the safety write is waiting for
+     * [writeLock], or it failed. A gesture must not write over that model then.
+     */
+    private fun safetyStopPending(registry: ModelRegistry): Boolean {
+        val active = registry.active ?: return false
+        return isStopped(active)
+    }
+
+    /**
+     * After a gesture changed the private record: the ACTIVE model of the snapshot is no longer
+     * bound, and [bindingGeneration] grows, so a load that read the record before the change does
+     * not mark it bound again. Memory work only.
+     */
+    private fun unbindInMemory() {
+        lock.withLock {
+            bindingGeneration++
+            val s = current
+            current = ValueModelSnapshot(s.registry, s.models, activeBound = false, checkedAtMs = s.checkedAtMs)
+        }
+    }
+
+    /** Writes the registry of a user gesture with a compare and swap on the bytes of [read], under [writeLock]. */
+    private fun commitGesture(outcome: RegistryOutcome.Applied, read: ReadRegistry): Commit = writeLock.withLock {
+        when {
+            RegistryFiles.commit(store, outcome, read.contentSha256)      -> Commit.WRITTEN
+            RegistryFiles.contentHash(store, HOST) != read.contentSha256 -> Commit.CHANGED
+            else                                                          -> Commit.NOT_WRITTEN
+        }
+    }
+
+    /**
      * The ACTIVE model [model] gave the dose of the tick at [tickMs]: keeps it for the live hypo veto
      * (D7-14, D7-15). [usedU] is the value the host received, `min(value ; maxSMB)`; [baselineU] is
      * the TFLite value of the host for the same tick. Memory work only; at most [VETO_KEEP_TICKS]
@@ -397,21 +626,24 @@ class MlValueModelHolder(
                 return null
             }
         }
-        val problem = when {
-            info.hostId != HOST -> "host ${info.hostId}"
-            info.headMode != HeadMode.VALUE -> "head mode ${info.headMode}"
-            info.artifactSha256 != entry.artifactSha256 -> "fingerprint"
-            info.blockMask != entry.blockMask -> "block mask"
-            info.stepsMissingPermille != entry.stepsMissingPermille -> "steps per mille"
-            info.schemaId != entry.schemaId -> "schema"
-            else -> null
-        }
+        val problem = factsProblem(entry, info)
         if (problem != null) {
             logError("AIMI_ML model ${entry.modelId} not loaded: the file and the registry differ ($problem)")
             return null
         }
         log("AIMI_ML model ${entry.modelId} loaded (${entry.state})")
         return LoadedValueModel(entry.modelId, bytes, info, fingerprint)
+    }
+
+    /** Null when what the kernel read from the file matches [entry], else what differs. */
+    private fun factsProblem(entry: ModelEntry, info: ModelInfo): String? = when {
+        info.hostId != HOST -> "host ${info.hostId}"
+        info.headMode != HeadMode.VALUE -> "head mode ${info.headMode}"
+        info.artifactSha256 != entry.artifactSha256 -> "fingerprint"
+        info.blockMask != entry.blockMask -> "block mask"
+        info.stepsMissingPermille != entry.stepsMissingPermille -> "steps per mille"
+        info.schemaId != entry.schemaId -> "schema"
+        else -> null
     }
 
     /**
@@ -509,23 +741,26 @@ class MlValueModelHolder(
      * registry, reads the file of the D7-14 rollback target, applies [action], commits. When another
      * writer changed the registry in between, it starts again (at most [MAX_ROUNDS] times). When the
      * registry already moved on (the model is no longer that ACTIVE model), nothing is written.
+     * Holds [writeLock] from the read to the write, so no user gesture writes in between.
      */
     private fun stopActive(modelId: String, fingerprint: String, what: String, action: (ModelRegistry, ObservedArtifact?) -> RegistryOutcome) {
-        repeat(MAX_ROUNDS) {
-            val read = RegistryFiles.loadWithHash(store, HOST)
-            if (read == null) {
-                logError("AIMI_ML $what: registry not known, the model stays stopped in memory only")
-                return
+        writeLock.withLock {
+            repeat(MAX_ROUNDS) {
+                val read = RegistryFiles.loadWithHash(store, HOST)
+                if (read == null) {
+                    logError("AIMI_ML $what: registry not known, the model stays stopped in memory only")
+                    return
+                }
+                val entry = read.registry.byId(modelId)
+                if (entry == null || entry.state != ModelState.ACTIVE || entry.artifactSha256 != fingerprint) {
+                    log("AIMI_ML $what: the registry already moved on, nothing to write")
+                    return
+                }
+                val outcome = action(read.registry, observeRollbackTarget(read.registry))
+                if (commit(outcome, read, what) != Commit.CHANGED) return
             }
-            val entry = read.registry.byId(modelId)
-            if (entry == null || entry.state != ModelState.ACTIVE || entry.artifactSha256 != fingerprint) {
-                log("AIMI_ML $what: the registry already moved on, nothing to write")
-                return
-            }
-            val outcome = action(read.registry, observeRollbackTarget(read.registry))
-            if (commit(outcome, read, what) != Commit.CHANGED) return
+            logError("AIMI_ML $what: the registry kept changing, the model stays stopped in memory only")
         }
-        logError("AIMI_ML $what: the registry kept changing, the model stays stopped in memory only")
     }
 
     /** After a safety action: loads at once while serving, else at the first tick after "on". */
@@ -551,29 +786,34 @@ class MlValueModelHolder(
      *   the one turned on here, the [binding] follows: the restored model, or none.
      * - [Commit.CHANGED]: not written, the file changed since [read]: read again.
      * - [Commit.NOT_WRITTEN]: refused, no change, or the write failed.
+     *
+     * Runs under [writeLock], so the compare and swap and the [binding] update are not mixed with a
+     * user gesture.
      */
-    private fun commit(outcome: RegistryOutcome, read: ReadRegistry, what: String): Commit = when (outcome) {
-        is RegistryOutcome.Refused -> {
-            logError("AIMI_ML safety action on $what refused: ${outcome.reason} ${outcome.detail}")
-            Commit.NOT_WRITTEN
-        }
-        is RegistryOutcome.Applied -> when {
-            outcome.registry == read.registry && outcome.filesToDelete.isEmpty() -> {
-                log("AIMI_ML safety action on $what changes nothing, not written")
+    private fun commit(outcome: RegistryOutcome, read: ReadRegistry, what: String): Commit = writeLock.withLock {
+        when (outcome) {
+            is RegistryOutcome.Refused -> {
+                logError("AIMI_ML safety action on $what refused: ${outcome.reason} ${outcome.detail}")
                 Commit.NOT_WRITTEN
             }
-            RegistryFiles.commit(store, outcome, read.contentSha256) -> {
-                followBinding(read.registry, outcome)
-                log("AIMI_ML safety action on $what written; automatic rollback: ${outcome.autoRollback}")
-                Commit.WRITTEN
-            }
-            RegistryFiles.contentHash(store, HOST) != read.contentSha256 -> {
-                log("AIMI_ML safety action on $what not written: the registry changed meanwhile, read again")
-                Commit.CHANGED
-            }
-            else -> {
-                logError("AIMI_ML safety action on $what NOT written; the model stays stopped in memory only")
-                Commit.NOT_WRITTEN
+            is RegistryOutcome.Applied -> when {
+                outcome.registry == read.registry && outcome.filesToDelete.isEmpty() -> {
+                    log("AIMI_ML safety action on $what changes nothing, not written")
+                    Commit.NOT_WRITTEN
+                }
+                RegistryFiles.commit(store, outcome, read.contentSha256) -> {
+                    followBinding(read.registry, outcome)
+                    log("AIMI_ML safety action on $what written; automatic rollback: ${outcome.autoRollback}")
+                    Commit.WRITTEN
+                }
+                RegistryFiles.contentHash(store, HOST) != read.contentSha256 -> {
+                    log("AIMI_ML safety action on $what not written: the registry changed meanwhile, read again")
+                    Commit.CHANGED
+                }
+                else -> {
+                    logError("AIMI_ML safety action on $what NOT written; the model stays stopped in memory only")
+                    Commit.NOT_WRITTEN
+                }
             }
         }
     }
@@ -610,6 +850,7 @@ class MlValueModelHolder(
     }
 
     private fun publish(registry: ModelRegistry, models: Map<String, LoadedValueModel>, hash: String) {
+        val generation = lock.withLock { bindingGeneration }
         val record = binding.read()
         val checkedAt = now()
         lock.withLock {
@@ -617,19 +858,23 @@ class MlValueModelHolder(
             if (!serving) return
             // A model stopped while the load ran is not put back.
             val kept = models.filterValues { stopped[it.modelId] != it.fingerprint }
-            current = ValueModelSnapshot(registry, kept, isBound(registry, record), checkedAt)
+            // A gesture changed the record while it was read: it may be old, so not bound now.
+            val bound = generation == bindingGeneration && isBound(registry, record)
+            current = ValueModelSnapshot(registry, kept, bound, checkedAt)
             registryHash = hash
         }
     }
 
     /** The registry did not change: the snapshot stays, with a new check time and the binding read again. */
     private fun markChecked() {
+        val generation = lock.withLock { bindingGeneration }
         val record = binding.read()
         val checkedAt = now()
         lock.withLock {
             if (!serving || current.registry == null) return
             val s = current
-            current = ValueModelSnapshot(s.registry, s.models, isBound(s.registry, record), checkedAt)
+            val bound = generation == bindingGeneration && isBound(s.registry, record)
+            current = ValueModelSnapshot(s.registry, s.models, bound, checkedAt)
         }
     }
 

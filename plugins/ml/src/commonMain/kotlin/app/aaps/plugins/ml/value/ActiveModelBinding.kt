@@ -11,8 +11,9 @@ data class BoundModel(val modelId: String, val sha256: String)
  * The ACTIVE model that was turned on on this phone. It lives in the private settings of the app,
  * not next to the registry: whoever can write the registry file cannot write this record.
  *
- * Today only [MlValueModelHolder] writes it, after an automatic rollback or a safety stop of the
- * model it names. The activation screen will write it when the user turns a model on.
+ * Only [MlValueModelHolder] writes it: when the user turns a model on or off on the status screen
+ * ([MlValueModelHolder.turnOnByUser], [MlValueModelHolder.turnOffByUser]), and after an automatic
+ * rollback or a safety stop of the model it names.
  */
 interface ActiveModelBinding {
 

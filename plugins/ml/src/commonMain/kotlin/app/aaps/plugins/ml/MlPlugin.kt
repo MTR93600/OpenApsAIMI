@@ -14,6 +14,7 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.plugins.ml.compose.MlComposeContent
 import app.aaps.plugins.ml.keys.MlBooleanKey
+import app.aaps.plugins.ml.keys.MlLongKey
 import app.aaps.plugins.ml.keys.MlStringKey
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -46,7 +47,7 @@ class MlPlugin(
         .pluginName(MlStrings.ml_plugin_name)
         .description(MlStrings.ml_plugin_description)
         .composeContent { MlComposeContent() },
-    ownPreferences = MlBooleanKey.entries + MlStringKey.entries,
+    ownPreferences = MlBooleanKey.entries + MlStringKey.entries + MlLongKey.entries,
     aapsLogger = aapsLogger,
     rh = rh,
     preferences = preferences,

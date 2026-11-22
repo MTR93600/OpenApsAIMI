@@ -24,6 +24,12 @@ data class MlStatusUiState(
     val modelLoadFailed: Boolean = false,
     /** A refresh runs; the screen keeps what it shows until it ends. */
     val refreshing: Boolean = false,
+    /** The confirmation dialog of a model gesture, or null when none is open. */
+    val modelDialog: MlModelDialog? = null,
+    /** A model gesture runs: its buttons are disabled until it ends. */
+    val gestureRunning: Boolean = false,
+    /** What the last model gesture gave, or null. Kept until the next gesture. */
+    val gestureNotice: MlGestureNotice? = null,
 )
 
 /** One card per host. */

@@ -49,7 +49,7 @@ class RegimeTimelineTest {
 
     @Test
     fun emptySampleListGivesNothing() {
-        val result = RegimeTimeline.assign(emptyList(), listOf(RegimeEvent.SensorChanged(t0)))
+        val result = RegimeTimeline.assign(emptyList(), listOf(applied(t0, profile())))
         assertTrue(result.regimeIds.isEmpty())
         assertTrue(result.changes.isEmpty())
     }
@@ -97,8 +97,9 @@ class RegimeTimelineTest {
     }
 
     @Test
-    fun percentageSwitchOfTenPercentOrMoreIsARegimeEventBecauseTheSpecComparesTheValuesInForce() {
-        // A 90 % switch: basal x0.9, ISF and IC /0.9. H-F names no exception for a percentage switch.
+    fun permanentPercentageSwitchOfTenPercentOrMoreIsARegimeEventBecauseTheSpecComparesTheValuesInForce() {
+        // A permanent 90 % switch: basal x0.9, ISF and IC /0.9. A TEMPORARY one never reaches the timeline
+        // (D7-16): `:plugins:ml` leaves it out.
         val base = profile()
         val ninety = profile(isf = 50.0 / 0.9, ic = 10.0 / 0.9, basal = 0.9)
         val events = listOf(applied(t0 - hour, base), applied(t0 + 2 * minute, ninety))
@@ -154,27 +155,9 @@ class RegimeTimelineTest {
     }
 
     @Test
-    fun sensorChangeAlwaysStartsANewRegime() {
-        val result = RegimeTimeline.assign(samples(4), listOf(RegimeEvent.SensorChanged(t0 + 10 * minute)))
-        assertEquals(listOf(0, 0, 1, 1), result.regimeIds)
-        assertEquals(setOf(RegimeCause.SENSOR), result.changes.single().causes)
-    }
-
-    @Test
-    fun anotherPumpModelStartsANewRegimeButTheSameModelDoesNot() {
-        val events = listOf(
-            RegimeEvent.PumpSeen(t0 - hour, "OMNIPOD_DASH"),
-            RegimeEvent.PumpSeen(t0 + 2 * minute, "OMNIPOD_DASH"),
-            RegimeEvent.PumpSeen(t0 + 7 * minute, "MEDTRUM_NANO"),
-            RegimeEvent.PumpSeen(t0 + 12 * minute, "MEDTRUM_NANO"),
-        )
-        assertEquals(listOf(0, 0, 1, 1), idsOf(samples(4), events))
-    }
-
-    @Test
-    fun theFirstProfileAndTheFirstPumpOnlySetTheReference() {
-        // No profile and no pump known before: the first ones seen have nothing to be compared with.
-        val events = listOf(applied(t0 + 2 * minute, profile()), RegimeEvent.PumpSeen(t0 + 7 * minute, "OMNIPOD_DASH"))
+    fun theFirstProfileOnlySetsTheReference() {
+        // No profile known before: the first one seen has nothing to be compared with.
+        val events = listOf(applied(t0 + 2 * minute, profile()), applied(t0 + 7 * minute, profile()))
         assertEquals(listOf(0, 0, 0), idsOf(samples(3), events))
     }
 
@@ -182,7 +165,6 @@ class RegimeTimelineTest {
     fun eventsBeforeTheFirstSampleGiveNoNewRegimeButSetTheReference() {
         val events = listOf(
             applied(t0 - 3 * hour, profile()),
-            RegimeEvent.SensorChanged(t0 - 2 * hour),
             applied(t0 - hour, profile(isf = 30.0)),
         )
         // The reference is now ISF 30: a profile with ISF 30 later is no change, ISF 50 is.
@@ -193,7 +175,8 @@ class RegimeTimelineTest {
 
     @Test
     fun eventAtTheSameTimeAsASampleAppliesToThatSample() {
-        assertEquals(listOf(0, 1, 1), idsOf(samples(3), listOf(RegimeEvent.SensorChanged(t0 + 5 * minute))))
+        val events = listOf(applied(t0 - hour, profile()), applied(t0 + 5 * minute, profile(isf = 40.0)))
+        assertEquals(listOf(0, 1, 1), idsOf(samples(3), events))
     }
 
     @Test
@@ -201,20 +184,14 @@ class RegimeTimelineTest {
         val base = t0 + 6 * minute
         val events = listOf(
             applied(t0 - hour, profile()),
-            RegimeEvent.PumpSeen(t0 - hour, "OMNIPOD_DASH"),
-            RegimeEvent.SensorChanged(base),
-            RegimeEvent.SensorChanged(base + 1_000L),
-            applied(base + 10_000L, profile(isf = 40.0)),
-            applied(base + 20_000L, profile(isf = 40.0)),
-            RegimeEvent.PumpSeen(base + 30_000L, "MEDTRUM_NANO"),
-            RegimeEvent.SensorChanged(base + 59_000L),
+            applied(base, profile(isf = 40.0)),
+            applied(base + 10_000L, profile(isf = 30.0)),
+            applied(base + 20_000L, profile(basal = 2.0)),
+            applied(base + 59_000L, profile(ic = 5.0)),
         )
         val result = RegimeTimeline.assign(samples(4), events)
         assertEquals(listOf(0, 0, 1, 1), result.regimeIds)
-        assertEquals(
-            listOf(RegimeChange(t0 + 10 * minute, 1, setOf(RegimeCause.SENSOR, RegimeCause.PROFILE, RegimeCause.PUMP))),
-            result.changes,
-        )
+        assertEquals(listOf(RegimeChange(t0 + 10 * minute, 1, setOf(RegimeCause.PROFILE))), result.changes)
     }
 
     @Test
@@ -282,26 +259,26 @@ class RegimeTimelineTest {
 
     @Test
     fun regimeEventTypesAreAClosedList() {
-        // Insulin type and end of action, cannula, reservoir, tube, battery, temporary target: no RegimeEvent
-        // exists for them, so they cannot change the id. This test pins the closed list of event types.
-        val kinds = listOf<RegimeEvent>(
-            applied(t0, profile()),
-            RegimeEvent.PumpSeen(t0, "X"),
-            RegimeEvent.SensorChanged(t0),
-        ).map {
+        // D7-16: pump model, sensor, cannula, reservoir, tube, battery, insulin type and end of action,
+        // temporary target: no RegimeEvent exists for them, so they cannot change the id. This test pins
+        // the closed list of event types.
+        val kinds = listOf<RegimeEvent>(applied(t0, profile())).map {
             when (it) {
                 is RegimeEvent.ProfileApplied -> "profile"
-                is RegimeEvent.PumpSeen       -> "pump"
-                is RegimeEvent.SensorChanged  -> "sensor"
             }
         }
-        assertEquals(listOf("profile", "pump", "sensor"), kinds)
+        assertEquals(listOf("profile"), kinds)
+        assertEquals(listOf(RegimeCause.PROFILE, RegimeCause.HOST, RegimeCause.BASELINE_VERSION), RegimeCause.entries.toList())
     }
 
     @Test
     fun idsAreInTheOrderOfTheSamplesGivenAndGrowWithTime() {
         val s = samples(6)
-        val events = listOf(RegimeEvent.SensorChanged(t0 + 6 * minute), RegimeEvent.SensorChanged(t0 + 16 * minute))
+        val events = listOf(
+            applied(t0 - hour, profile()),
+            applied(t0 + 6 * minute, profile(isf = 40.0)),
+            applied(t0 + 16 * minute, profile(isf = 30.0)),
+        )
         val inOrder = idsOf(s, events)
         assertEquals(listOf(0, 0, 1, 1, 2, 2), inOrder)
         // Shuffled samples and events: the same id for the same sample.
@@ -313,7 +290,7 @@ class RegimeTimelineTest {
     @Test
     fun sameInputGivesTheSameResult() {
         val s = samples(50)
-        val events = (0 until 10).map { RegimeEvent.SensorChanged(t0 + it * 23 * minute) }
+        val events = (0 until 10).map { applied(t0 + it * 23 * minute, profile(isf = 50.0 + it * 10.0)) }
         assertEquals(RegimeTimeline.assign(s, events), RegimeTimeline.assign(s, events))
     }
 }

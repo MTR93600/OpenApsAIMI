@@ -91,4 +91,30 @@ class AimiMlSampleExtensionTest {
         assertEquals(0x400, entity.exclusionFlags)
         assertEquals(0L, entity.id)
     }
+
+    /** Synthetic values only. Every field set to something that is not its default, so a missed field fails. */
+    @Test
+    fun a_sample_comes_back_the_same_from_the_entity() {
+        val sample = MlSample(
+            timestamp = 1_800_000_000_000L, utcOffset = 3_600_000L, apsResultId = 77L, hostId = "AIMI",
+            schemaVersion = 1, provenance = MlSample.Provenance.RECONSTRUCTED_BDD, reconstructionVersion = 2,
+            phase = MlSample.Phase.SHADOW, decisionOrigin = MlSample.DecisionOrigin.SHADOW_BASELINE,
+            contextCode = MlSample.ContextCode.NIGHT, createdAtMs = 1_800_000_000_500L, resolvedAtMs = 1_800_001_800_000L,
+            bgMgdl = 140.0, deltaMgdl5m = 2.0, shortAvgDeltaMgdl5m = 1.5, longAvgDeltaMgdl5m = 1.0,
+            iobU = 1.2, cobG = 10.0, targetBgMgdl = 100.0, sensUsedMgdlPerU = 45.0, sensitivityRatio = 0.9,
+            tdd7dPerHour = 1.6, tdd2dPerHour = 1.7, tddDailyPerHour = 1.8, tdd24hPerHour = 1.9,
+            hourOfDay = 3, isWeekend = 1, lastCarbAgeMin = 50, profileIsfMgdlPerU = 50.0, profileIcGPerU = 10.0,
+            profileBasalUPerH = 0.8, insulinEndHours = 5.0, eventualBgMgdl = 130.0, predBg30Mgdl = 150.0,
+            predCurve = MlPredCurve.UAM, baselineSmbU = 0.4, baselineFormulaVersion = 3, adjustmentCapU = 0.05,
+            predictedActiveU = 0.02, activeModelId = "m-1", predictedShadowU = 0.03, shadowModelId = "m-2",
+            maxIobU = 6.0, maxSmbU = 1.5, smbIntervalMin = 3, labelSmbU = 0.3, labelKind = MlSample.LabelKind.PRE_CAP,
+            deliveredSmbU = 0.35, outcomeBg30Mgdl = 145.0, outcomeTimestampMs = 1_800_001_800_000L,
+            regimeFlags = 2, exclusionFlags = 0x400, inResidualCorpus = 1, headMode = MlHeadMode.VALUE,
+            pluginValueU = 0.7, steps5m = 5, steps10m = 10, steps15m = 15, steps30m = 30, steps60m = 60,
+            steps180m = 180, stepsAvailable = 1, mealSignalKind = MlMealSignal.CARBS, mealSignalTag = "lunch",
+            mealSignalAgeMin = 40,
+        )
+
+        assertEquals(sample, sample.toDb().fromDb())
+    }
 }

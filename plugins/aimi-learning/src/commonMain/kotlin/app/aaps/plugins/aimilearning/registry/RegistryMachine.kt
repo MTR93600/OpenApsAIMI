@@ -130,8 +130,8 @@ data class NewChallenger(
  * [DecisionBy.VETO] or [DecisionBy.AUTO], [quarantine], or [verifyArtifact] on a mismatch) stops it
  * and, in the same transition, turns on again the model of [autoRollbackTarget], with decision by
  * [DecisionBy.AUTO] and code `ROLLBACK_AUTO`. This is the only move to ACTIVE that is not a gesture
- * of the user, and it only goes to a model the user turned on before and that no safety action
- * ever stopped. The model just stopped can never come back by itself.
+ * of the user, and it only goes to a model the user turned on before, did not turn off, and that no
+ * safety action ever stopped. The model just stopped can never come back by itself.
  *
  * The caller must pass the bytes of the candidate ([ObservedArtifact]): it asks [autoRollbackTarget]
  * first, reads that file, then calls the safety action. Without bytes, or with bytes of another
@@ -398,15 +398,18 @@ object RegistryMachine {
     /**
      * The model the automatic rollback of spec 7 D7-14 would turn on again after a safety action on
      * the active model, or null when there is none. The same choice as [rollbackTarget], but only
-     * among models the user turned on before ([ModelEntry.firstUserActivationMs]). The active model
-     * itself is never the target. Before a safety action, the caller reads the file of this model
-     * and passes its fingerprint and size as an [ObservedArtifact].
+     * among models the user turned on before ([ModelEntry.firstUserActivationMs]), and never a model
+     * the user turned off (`BASELINE_ONLY_MANUAL`): the user said they did not want that model, so
+     * only the user can turn it on again ([rollbackByUser]). This keeps both conditions of D7-14 and
+     * adds this one. The active model itself is never the target. Before a safety action, the caller
+     * reads the file of this model and passes its fingerprint and size as an [ObservedArtifact].
      */
     fun autoRollbackTarget(registry: ModelRegistry): ModelEntry? =
         registry.models
             .filter {
                 it.state == ModelState.RETIRED && it.inRing && it.artifactDeletedAtMs == null &&
-                    isRollbackCandidate(it) && it.firstUserActivationMs != null
+                    isRollbackCandidate(it) && it.firstUserActivationMs != null &&
+                    it.decisionCode != DecisionCode.BASELINE_ONLY_MANUAL
             }
             .maxByOrNull { it.retiredAtMs ?: Long.MIN_VALUE }
 

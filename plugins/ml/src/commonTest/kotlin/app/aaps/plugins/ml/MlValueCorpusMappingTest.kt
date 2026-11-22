@@ -3,6 +3,8 @@ package app.aaps.plugins.ml
 
 import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlSample
+import app.aaps.core.interfaces.aps.ml.MlSampleRegimeRow
+import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.plugins.aimilearning.corpus.CorpusMarker
 import app.aaps.plugins.aimilearning.corpus.value.SampleDecisionOrigin
 import app.aaps.plugins.aimilearning.corpus.value.SamplePhase
@@ -10,6 +12,8 @@ import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusBuilder
 import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusExclusion
 import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusSample
 import app.aaps.plugins.aimilearning.regime.RegimeEvent
+import app.aaps.plugins.aimilearning.regime.RegimeProfile
+import app.aaps.plugins.aimilearning.regime.ScheduleBlock
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -64,8 +68,27 @@ class MlValueCorpusMappingTest {
         headMode = MlHeadMode.VALUE,
     )
 
-    /** One stored sample alone, with no regime event. */
-    private fun MlSample.alone(rowId: Long = 1L): ValueCorpusSample = valueCorpusSamples(listOf(MlStoredSample(rowId, this)), emptyList()).single()
+    /** A permanent profile with a flat [basal], put in force at [at]. */
+    private fun profileApplied(at: Long, basal: Double): RegimeEvent {
+        val day = 24 * 60 * 60_000L
+        val profile = RegimeProfile(
+            isfBlocks = listOf(ScheduleBlock(durationMs = day, value = 50.0)),
+            icBlocks = listOf(ScheduleBlock(durationMs = day, value = 10.0)),
+            basalBlocks = listOf(ScheduleBlock(durationMs = day, value = basal)),
+        )
+        return RegimeEvent.ProfileApplied(timestampMs = at, profile = profile)
+    }
+
+    /** One stored sample alone, in regime 0. */
+    private fun MlSample.alone(rowId: Long = 1L): ValueCorpusSample = MlSampleRow(rowId, this).toValueCorpusSample(regimeId = 0)
+
+    private fun MlSampleRow.regimeRow() = MlSampleRegimeRow(
+        rowId = rowId,
+        timestamp = sample.timestamp,
+        hostId = sample.hostId,
+        baselineFormulaVersion = sample.baselineFormulaVersion,
+        provenance = sample.provenance,
+    )
 
     @Test
     fun hostSchemaPhaseOriginAndModelAreMapped() {
@@ -84,13 +107,15 @@ class MlValueCorpusMappingTest {
     }
 
     @Test
-    fun regimeIdsComeFromTheTimelineInTheOrderOfTheRows() {
+    fun regimeIdsComeFromTheTimelineAndAreFoundByRowId() {
         val start = 1_700_000_000_000L
         val fiveMin = 5 * 60_000L
-        // Rows given out of time order: the ids still follow time, and stay in the order given.
-        val rows = listOf(3, 0, 2, 1).map { MlStoredSample(rowId = it.toLong(), sample = stored(timestamp = start + it * fiveMin)) }
-        val ids = valueCorpusSamples(rows, listOf(RegimeEvent.SensorChanged(start + fiveMin + 1L))).map { it.rowId to it.regimeId }
-        assertEquals(listOf(3L to 1, 0L to 0, 2L to 1, 1L to 0), ids)
+        // Row ids not in time order: the ids still follow time.
+        val rows = listOf(30L to 0, 10L to 1, 40L to 2, 20L to 3).map { (id, i) -> MlSampleRow(rowId = id, sample = stored(timestamp = start + i * fiveMin)) }
+        val regimes = hostRegimeIds(rows.map { it.regimeRow() }, listOf(profileApplied(start - fiveMin, basal = 1.0), profileApplied(start + fiveMin + 1L, basal = 1.5)), "AIMI")
+        assertEquals(4, regimes.size)
+        assertEquals(listOf(0, 0, 1, 1), rows.map { regimes.regimeOf(it.rowId) })
+        assertNull(regimes.regimeOf(99L))
     }
 
     @Test
@@ -98,11 +123,16 @@ class MlValueCorpusMappingTest {
         val start = 1_700_000_000_000L
         val fiveMin = 5 * 60_000L
         val rows = listOf(
-            MlStoredSample(1L, stored(timestamp = start)),
-            MlStoredSample(2L, stored(timestamp = start + fiveMin, hostId = "OPENAPS_SMB")),
-            MlStoredSample(3L, stored(timestamp = start + 2 * fiveMin)),
+            MlSampleRow(1L, stored(timestamp = start)),
+            MlSampleRow(2L, stored(timestamp = start + fiveMin, hostId = "OPENAPS_SMB")),
+            MlSampleRow(3L, stored(timestamp = start + 2 * fiveMin)),
         )
-        assertEquals(listOf(0, 1, 2), valueCorpusSamples(rows, emptyList()).map { it.regimeId })
+        val regimes = hostRegimeIds(rows.map { it.regimeRow() }, emptyList(), "AIMI")
+        // Only the rows of the host are kept, but the row of the other host still started a regime.
+        assertEquals(2, regimes.size)
+        assertEquals(0, regimes.regimeOf(1L))
+        assertNull(regimes.regimeOf(2L))
+        assertEquals(2, regimes.regimeOf(3L))
     }
 
     @Test

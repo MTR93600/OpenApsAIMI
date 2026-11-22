@@ -4,10 +4,7 @@ package app.aaps.plugins.ml
 import app.aaps.core.data.configuration.Constants
 import app.aaps.core.data.model.EPS
 import app.aaps.core.data.model.GlucoseUnit
-import app.aaps.core.data.model.IDs
-import app.aaps.core.data.model.TE
 import app.aaps.core.data.model.data.Block
-import app.aaps.core.data.pump.defs.PumpType
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.plugins.aimilearning.regime.RegimeEvent
 import app.aaps.plugins.aimilearning.regime.RegimeProfile
@@ -18,16 +15,16 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 
 /**
- * The records that may start a new regime (spec 2 step 2, frame H-F), for the VALUE training
- * corpus. Called by the training, off the loop tick, once per run: never from the tick itself.
- * [RegimeTimeline] decides which of them really start a regime.
+ * The records that may start a new regime (spec 2 step 2, frame H-F, decision D7-16 of spec 7), for
+ * the VALUE training corpus. Called by the training, off the loop tick, once per run: never from the
+ * tick itself. [RegimeTimeline] decides which of them really start a regime.
  */
 interface MlRegimeEventSource {
 
     /**
-     * The events in [fromMs]..[toMs], plus the profile in force at [fromMs], the last pump record
-     * before [fromMs] (at most [PUMP_REFERENCE_LOOKBACK_MS] old) and the sensor events of the
-     * [SENSOR_LOOKBACK_MS] before [fromMs].
+     * The permanent profiles put in force in [fromMs]..[toMs], plus the permanent profile in force at
+     * [fromMs] (looked for at most [PROFILE_REFERENCE_LOOKBACK_MS] back when a temporary profile runs
+     * at [fromMs]). A record made from the same profile switch as the record before it is left out.
      */
     suspend fun load(fromMs: Long, toMs: Long): List<RegimeEvent>
 }
@@ -35,11 +32,22 @@ interface MlRegimeEventSource {
 /**
  * [MlRegimeEventSource] over the AAPS database. Only valid records are read.
  *
- * - **Profile:** effective profile switches. They hold the values the loop really used (percentage
- *   and time shift applied, basal as the pump gives it), which is what H-F compares.
- * - **Pump:** the pump type of the temporary basals and boluses a pump wrote. There is no "pump
- *   change" therapy event in AAPS, so a change of pump type in these records is the pump change.
- * - **Sensor:** the `SENSOR_CHANGE` and `SENSOR_STARTED` therapy events.
+ * Only **permanent** effective profile switches are given. They hold the values the loop really used
+ * (percentage and time shift applied, basal as the pump gives it), which is what H-F compares. A
+ * temporary profile (a switch with a duration, also a percentage or time shift set for a while) is
+ * left out: it never starts a regime and never becomes the reference (D7-16). When it ends, AAPS
+ * writes a new effective switch for the permanent profile again, equal to the reference.
+ *
+ * A pump model change is not a regime event (D7-16). The basal of an effective switch is the basal
+ * the pump gives, rounded to the step of that pump. When a new pump gives another basal for the same
+ * profile switch, `CommandQueueImplementation.onProfileChanged` writes a second effective switch for
+ * it. That record is left out ([sameRequestLeftOut]): it is the same request sent to another pump, so
+ * the rounding of the new pump never cuts a regime.
+ *
+ * A sensor, cannula or reservoir change is not a regime event either: no record of it is read here.
+ * Today only a sensor start or change leaves rows out of the corpus (the F10 sensor warm-up filter,
+ * 30 min, `SampleFilters`). A cannula, insulin or reservoir change only sets a mark on the row, it
+ * leaves nothing out.
  *
  * Records before `fromMs` only set the state the first regime starts from
  * ([RegimeTimeline] gives no new regime for an event before the first sample).
@@ -50,54 +58,63 @@ class PersistenceMlRegimeEventSource(private val persistenceLayer: PersistenceLa
 
     override suspend fun load(fromMs: Long, toMs: Long): List<RegimeEvent> {
         val db = persistenceLayer
-        // The "active at" reads give the reference the first regime starts from.
-        val profiles = (listOfNotNull(db.getEffectiveProfileSwitchActiveAt(fromMs)) + db.getEffectiveProfileSwitchesFromTimeToTime(fromMs, toMs, true))
-            .distinctBy { it.id }
-            .map { it.toRegimeEvent() }
-        // The pump before the window: without it, the first pump model seen in the window only sets
-        // the reference, and a pump change at the start of the window is missed.
-        val lookbackFrom = fromMs - PUMP_REFERENCE_LOOKBACK_MS
-        val pumpBefore = lastPumpRecordBefore(
-            fromMs = fromMs,
-            records = (db.getTemporaryBasalsActiveAt(fromMs) + db.getTemporaryBasalsStartingFromTimeToTime(lookbackFrom, fromMs, true))
-                .distinctBy { it.id }
-                .mapNotNull { pumpSeen(it.timestamp, it.ids) } +
-                db.getBolusesFromTimeToTime(lookbackFrom, fromMs, true).mapNotNull { pumpSeen(it.timestamp, it.ids) },
-        )
-        val pumpRecords = listOfNotNull(pumpBefore) +
-            db.getTemporaryBasalsStartingFromTimeToTime(fromMs, toMs, true).mapNotNull { pumpSeen(it.timestamp, it.ids) } +
-            db.getBolusesFromTimeToTime(fromMs, toMs, true).mapNotNull { pumpSeen(it.timestamp, it.ids) }
-        val sensors = db.getTherapyEventDataFromToTime(fromMs - SENSOR_LOOKBACK_MS, toMs).mapNotNull { it.toRegimeEvent() }
+        val activeAt = db.getEffectiveProfileSwitchActiveAt(fromMs)
+        // Only read when a temporary profile runs at fromMs: the permanent one under it is the reference.
+        val before = if (activeAt == null || !activeAt.isTemporary()) emptyList()
+        else db.getEffectiveProfileSwitchesFromTimeToTime(fromMs - PROFILE_REFERENCE_LOOKBACK_MS, fromMs, false)
+        val reference = permanentReference(activeAt, before)
+        val inWindow = db.getEffectiveProfileSwitchesFromTimeToTime(fromMs, toMs, true).filterNot { it.isTemporary() }
         // Same time: the order of this list is kept by the timeline, so it is fixed here.
-        return (profiles + pumpRecords + sensors).sortedBy { it.timestampMs }
+        return sameRequestLeftOut((listOfNotNull(reference) + inWindow).distinctBy { it.id }.sortedBy { it.timestamp })
+            .map { it.toRegimeEvent() }
     }
 }
 
 /**
- * How far back the last pump record before the window is looked for. A pump that wrote nothing for
- * 7 days (no temporary basal, no bolus) gives no reference, and the first model seen in the window
- * then only sets it. Bounded so that one training run never reads the whole history.
+ * [records] (permanent, in time order) without each record made from the same profile switch as the
+ * record kept just before it (same `originalPsId`, not null). Such a record is the same request set
+ * again in a pump: a new pump with another basal step, or a basal changed on the pump itself, and
+ * also the record AAPS writes when a temporary profile ends. Only its pump rounding can differ, so it
+ * must not cut a regime (D7-16). A record without `originalPsId` (old or synced records) is always
+ * kept and compared as before.
+ *
+ * Limit: a NEW profile switch made after a pump change (another `originalPsId`) is compared like any
+ * profile, with the basal rounded by the new pump. On a very small basal the rounding alone can then
+ * pass 10 % and cut a regime. The basal before rounding is not in the effective switch.
  */
-internal const val PUMP_REFERENCE_LOOKBACK_MS = 7 * 24 * 60 * 60_000L
+internal fun sameRequestLeftOut(records: List<EPS>): List<EPS> {
+    val kept = ArrayList<EPS>(records.size)
+    for (record in records) {
+        val psId = record.originalPsId
+        if (psId != null && psId == kept.lastOrNull()?.originalPsId) continue
+        kept += record
+    }
+    return kept
+}
 
 /**
- * The regime washout of the training pipeline: `washout_hours` of `Constants::SPEC_V1` in
- * `rust/aimi-ml/aimi-ml-train/src/config.rs` (spec 2 step 2). Kotlin cannot read the Rust value, so
- * it is named once here. Keep both the same.
+ * How far back the permanent profile under a temporary one is looked for. A permanent profile older
+ * than this gives no reference, and the first permanent profile seen in the window then only sets it.
+ * Bounded so that one training run never reads the whole history.
  */
-internal const val REGIME_WASHOUT_HOURS = 6
-
-/** Sensor events are read from this long before the window, so that a change just before it is seen. */
-internal const val SENSOR_LOOKBACK_MS = REGIME_WASHOUT_HOURS * 60 * 60_000L
+internal const val PROFILE_REFERENCE_LOOKBACK_MS = 30 * 24 * 60 * 60_000L
 
 /**
- * The newest of [records] strictly before [fromMs] and not older than [PUMP_REFERENCE_LOOKBACK_MS],
- * or null. Same time: the first one given wins, so the result never depends on chance.
+ * True for a temporary profile: a profile switch with a duration. A percentage or a time shift used
+ * for a while is stored the same way, with its duration. Such a profile never cuts a regime (D7-16).
  */
-internal fun lastPumpRecordBefore(fromMs: Long, records: List<RegimeEvent.PumpSeen>): RegimeEvent.PumpSeen? =
-    records
-        .filter { it.timestampMs < fromMs && it.timestampMs >= fromMs - PUMP_REFERENCE_LOOKBACK_MS }
-        .maxByOrNull { it.timestampMs }
+internal fun EPS.isTemporary(): Boolean = originalDuration > 0L
+
+/**
+ * The permanent profile in force at the start of the window: [activeAt] when it is permanent, else the
+ * newest permanent one of [before] (given newest first, as the database gives it). Null when there is
+ * none: the first permanent profile of the window then only sets the reference.
+ */
+internal fun permanentReference(activeAt: EPS?, before: List<EPS>): EPS? {
+    if (activeAt == null) return null
+    if (!activeAt.isTemporary()) return activeAt
+    return before.filter { !it.isTemporary() && it.timestamp <= activeAt.timestamp }.maxByOrNull { it.timestamp }
+}
 
 /** ISF in mg/dL per U whatever the unit of the switch, so that a change of unit is not read as a change of ISF. */
 internal fun EPS.toRegimeEvent() = RegimeEvent.ProfileApplied(
@@ -110,22 +127,3 @@ internal fun EPS.toRegimeEvent() = RegimeEvent.ProfileApplied(
 )
 
 private fun List<Block>.toSchedule(factor: Double) = map { ScheduleBlock(durationMs = it.duration, value = it.amount * factor) }
-
-/**
- * A record written by a pump, or null for a record without pump type or only tagged as a user entry
- * or a cached value ([PumpType.RECORD_TAGS]). The type, not the serial: a patch pump gets a new
- * serial with each patch, and that is not a pump change.
- */
-internal fun pumpSeen(timestampMs: Long, ids: IDs): RegimeEvent.PumpSeen? {
-    val type = ids.pumpType ?: return null
-    if (type in PumpType.RECORD_TAGS) return null
-    return RegimeEvent.PumpSeen(timestampMs = timestampMs, pumpModel = type.name)
-}
-
-/** A new sensor; null for every other therapy event, `SENSOR_STOPPED` included (the next start is the change). */
-internal fun TE.toRegimeEvent(): RegimeEvent.SensorChanged? = when (type) {
-    TE.Type.SENSOR_CHANGE,
-    TE.Type.SENSOR_STARTED -> RegimeEvent.SensorChanged(timestampMs = timestamp)
-
-    else                   -> null
-}

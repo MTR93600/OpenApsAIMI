@@ -14,17 +14,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
@@ -38,6 +44,7 @@ import app.aaps.plugins.aimilearning.progress.LearningStage
 import app.aaps.plugins.aimilearning.progress.ProgressCounter
 import app.aaps.plugins.aimilearning.registry.ModelState
 import app.aaps.plugins.ml.MlStrings
+import app.aaps.plugins.ml.value.ModelGestureResult
 
 @Composable
 internal fun MlStatusScreen(
@@ -71,15 +78,24 @@ internal fun MlStatusScreen(
     MlStatusScreenContent(
         state = state,
         formatDateTime = viewModel.dateUtil::dateAndTimeString,
-        formatDate = viewModel.dateUtil::dateString
+        formatDate = viewModel.dateUtil::dateString,
+        onModelAction = viewModel::askModelAction
     )
+    state.modelDialog?.let { dialog ->
+        ModelDialog(
+            dialog = dialog,
+            onConfirm = viewModel::confirmModelDialog,
+            onDismiss = viewModel::dismissModelDialog
+        )
+    }
 }
 
 @Composable
 internal fun MlStatusScreenContent(
     state: MlStatusUiState,
     formatDateTime: (Long) -> String,
-    formatDate: (Long) -> String
+    formatDate: (Long) -> String,
+    onModelAction: (MlModelAction, MlModelRow) -> Unit
 ) {
     if (state.loading) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -112,7 +128,14 @@ internal fun MlStatusScreenContent(
         }
         // The model section of the AIMI host. The "not medical advice" note is in the About card below.
         val model = state.aimiModel
-        if (model != null) ModelCard(model)
+        if (model != null) {
+            ModelCard(
+                model = model,
+                gestureRunning = state.gestureRunning,
+                notice = state.gestureNotice,
+                onModelAction = onModelAction
+            )
+        }
         else if (state.modelLoadFailed) TextCard(texts = listOf(MlStrings.ml_model_load_failed), isError = true)
         TitledCard(
             title = MlStrings.ml_restart_title,
@@ -213,7 +236,12 @@ private fun HostDetails(
 }
 
 @Composable
-private fun ModelCard(model: MlModelSection) {
+private fun ModelCard(
+    model: MlModelSection,
+    gestureRunning: Boolean,
+    notice: MlGestureNotice?,
+    onModelAction: (MlModelAction, MlModelRow) -> Unit
+) {
     AapsCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(AapsSpacing.extraLarge),
@@ -229,7 +257,23 @@ private fun ModelCard(model: MlModelSection) {
             BodyText(stringResource(model.switch.label()))
 
             SubTitle(MlStrings.ml_model_list_title)
-            ModelList(model.registry)
+            ModelList(
+                registry = model.registry,
+                kernelAvailable = model.kernelAvailable,
+                gestureRunning = gestureRunning,
+                onModelAction = onModelAction
+            )
+            if (gestureRunning) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                SmallText(stringResource(MlStrings.ml_model_gesture_running))
+            }
+            if (notice != null) {
+                Text(
+                    text = stringResource(notice.label()),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (notice.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
+            }
 
             SubTitle(MlStrings.ml_model_runs_title)
             ModelRuns(model)
@@ -246,7 +290,12 @@ private fun ModelCard(model: MlModelSection) {
 }
 
 @Composable
-private fun ModelList(registry: MlRegistryView) {
+private fun ModelList(
+    registry: MlRegistryView,
+    kernelAvailable: Boolean,
+    gestureRunning: Boolean,
+    onModelAction: (MlModelAction, MlModelRow) -> Unit
+) {
     when (registry) {
         MlRegistryView.NotReadable -> Text(
             text = stringResource(MlStrings.ml_model_list_not_readable),
@@ -270,6 +319,18 @@ private fun ModelList(registry: MlRegistryView) {
             )
             registry.rows.forEach { row ->
                 BodyText(stringResource(MlStrings.ml_model_row, row.shortId, stringResource(row.state.label())))
+                val action = modelAction(row.state)
+                if (action != null) {
+                    OutlinedButton(
+                        onClick = { onModelAction(action, row) },
+                        enabled = actionEnabled(action, kernelAvailable, gestureRunning)
+                    ) {
+                        Text(stringResource(action.label()))
+                    }
+                }
+            }
+            if (!kernelAvailable && registry.rows.any { modelAction(it.state) == MlModelAction.TURN_ON }) {
+                SmallText(stringResource(MlStrings.ml_model_turn_on_needs_engine))
             }
         }
     }
@@ -289,6 +350,63 @@ private fun ModelRuns(model: MlModelSection) {
     }
     if (model.outcomes.isNotEmpty()) SmallText(stringResource(MlStrings.ml_model_runs_usual))
     SmallText(stringResource(MlStrings.ml_model_runs_reset))
+}
+
+/** The confirmation dialog of a model gesture. Long text, so it scrolls; one paragraph per string. */
+@Composable
+private fun ModelDialog(
+    dialog: MlModelDialog,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val title: String
+    val paragraphs: List<String>
+    val confirm: TextRef
+    when (dialog) {
+        is MlModelDialog.TurnOn  -> {
+            title = stringResource(MlStrings.ml_model_turn_on_title, dialog.shortId)
+            paragraphs = dialog.lines.map { line ->
+                when (line) {
+                    MlTurnOnLine.WHAT_CHANGES       -> stringResource(MlStrings.ml_model_turn_on_what)
+                    MlTurnOnLine.REPLACES_ACTIVE    -> stringResource(MlStrings.ml_model_turn_on_replaces, dialog.activeShortId.orEmpty())
+                    MlTurnOnLine.SWITCH_OFF         -> stringResource(MlStrings.ml_model_turn_on_switch_off)
+                    MlTurnOnLine.PLUGIN_OFF         -> stringResource(MlStrings.ml_model_turn_on_plugin_off)
+                    MlTurnOnLine.HOW_TO_UNDO        -> stringResource(MlStrings.ml_model_turn_on_undo)
+                    MlTurnOnLine.AUTO_ROLLBACK      -> stringResource(MlStrings.ml_model_turn_on_rollback)
+                    MlTurnOnLine.NOT_MEDICAL_ADVICE -> stringResource(MlStrings.ml_model_turn_on_disclaimer)
+                }
+            }
+            confirm = MlStrings.ml_model_turn_on
+        }
+        is MlModelDialog.TurnOff -> {
+            title = stringResource(MlStrings.ml_model_turn_off_title, dialog.shortId)
+            paragraphs = listOf(
+                stringResource(MlStrings.ml_model_turn_off_what),
+                stringResource(MlStrings.ml_model_turn_off_no_way_back)
+            )
+            confirm = MlStrings.ml_model_turn_off
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = title, modifier = Modifier.semantics { heading() }) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
+            ) {
+                paragraphs.forEach { Text(text = it, style = MaterialTheme.typography.bodyMedium) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(stringResource(confirm)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(CoreUiStrings.cancel)) }
+        },
+        // Only the buttons close it: a tap next to the dialog must not be read as a choice.
+        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false)
+    )
 }
 
 @Composable
@@ -413,6 +531,28 @@ private fun MlOutcomeKind.label(): TextRef = when (this) {
     MlOutcomeKind.MAX_SMB_UNKNOWN  -> MlStrings.ml_outcome_max_smb_unknown
     MlOutcomeKind.NOT_VALUE_HOST   -> MlStrings.ml_outcome_not_value_host
     MlOutcomeKind.OTHER            -> MlStrings.ml_outcome_other
+}
+
+private fun MlModelAction.label(): TextRef = when (this) {
+    MlModelAction.TURN_ON  -> MlStrings.ml_model_turn_on
+    MlModelAction.TURN_OFF -> MlStrings.ml_model_turn_off
+}
+
+private fun MlGestureNotice.label(): TextRef = when (result) {
+    ModelGestureResult.DONE               -> when (action) {
+        MlModelAction.TURN_ON  -> MlStrings.ml_model_notice_on_done
+        MlModelAction.TURN_OFF -> MlStrings.ml_model_notice_off_done
+    }
+    ModelGestureResult.LIST_NOT_READABLE  -> MlStrings.ml_model_notice_list_not_readable
+    ModelGestureResult.LIST_CHANGED       -> MlStrings.ml_model_notice_list_changed
+    ModelGestureResult.FILE_NOT_READABLE  -> MlStrings.ml_model_notice_file_not_readable
+    ModelGestureResult.FILE_DAMAGED       -> MlStrings.ml_model_notice_file_damaged
+    ModelGestureResult.NO_ENGINE          -> MlStrings.ml_model_notice_no_engine
+    ModelGestureResult.ENGINE_REFUSED     -> MlStrings.ml_model_notice_engine_refused
+    ModelGestureResult.CHECKS_NOT_PASSED  -> MlStrings.ml_model_notice_checks_not_passed
+    ModelGestureResult.TOO_SOON           -> MlStrings.ml_model_notice_too_soon
+    ModelGestureResult.NOT_SAVED          -> MlStrings.ml_model_notice_not_saved
+    ModelGestureResult.OFF_LIST_NOT_SAVED -> MlStrings.ml_model_notice_off_list_not_saved
 }
 
 private fun CoverageLevel.label(): TextRef = when (this) {

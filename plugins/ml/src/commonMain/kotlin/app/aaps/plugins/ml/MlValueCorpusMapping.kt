@@ -3,6 +3,8 @@ package app.aaps.plugins.ml
 
 import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlSample
+import app.aaps.core.interfaces.aps.ml.MlSampleRegimeRow
+import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.plugins.aimilearning.corpus.CorpusProvenance
 import app.aaps.plugins.aimilearning.corpus.value.SampleDecisionOrigin
 import app.aaps.plugins.aimilearning.corpus.value.SamplePhase
@@ -12,57 +14,85 @@ import app.aaps.plugins.aimilearning.regime.RegimeEvent
 import app.aaps.plugins.aimilearning.regime.RegimeSample
 import app.aaps.plugins.aimilearning.regime.RegimeTimeline
 
-/** A stored sample with the `id` column of its row: [MlSample] does not carry it. */
-internal data class MlStoredSample(val rowId: Long, val sample: MlSample)
+/**
+ * The regime id of each stored row of one host (spec 2 step 2), found by row id. Two primitive
+ * arrays, sorted by row id: about 12 bytes per row, so the ids of a whole window stay in memory
+ * while the samples themselves are read page by page.
+ */
+internal class HostRegimeIds(private val rowIds: LongArray, private val regimeIds: IntArray) {
+
+    val size: Int get() = rowIds.size
+
+    /** The regime of [rowId], or null when the row was not in the timeline (written after it was read). */
+    fun regimeOf(rowId: Long): Int? {
+        // Written by hand: LongArray.binarySearch of the standard library is JVM only.
+        var low = 0
+        var high = rowIds.size - 1
+        while (low <= high) {
+            val middle = (low + high) ushr 1
+            val value = rowIds[middle]
+            when {
+                value < rowId -> low = middle + 1
+                value > rowId -> high = middle - 1
+                else -> return regimeIds[middle]
+            }
+        }
+        return null
+    }
+}
 
 /**
- * The stored samples, as the VALUE corpus reads them (spec 7, lot L8), each with its regime id
- * (spec 2 step 2).
+ * The regime id of each row of [hostId] (spec 2 step 2).
  *
- * No stored column holds the regime, so [RegimeTimeline] derives it from [regimeEvents] (profile,
- * pump and sensor events, read by [MlRegimeEventSource] over the same window) and from the host and
- * baseline version of the rows. There is no default and no constant on purpose: one id for every row
- * gives no regime change at all, and that silently turns off the regime filter and the washout of
- * `rust/aimi-ml/aimi-ml-train/src/pipeline.rs` step 2. Rows from before a profile, pump or sensor
- * change would then be trained on as if nothing had changed.
+ * No stored column holds the regime, so [RegimeTimeline] derives it from [regimeEvents] (permanent
+ * profiles, read by [MlRegimeEventSource] over the same window) and from the host and baseline
+ * version of the rows (D7-16 in spec 7). There is no default and no constant on purpose: one id for
+ * every row gives no regime change at all, and that silently turns off the regime filter and the
+ * washout of `rust/aimi-ml/aimi-ml-train/src/pipeline.rs` step 2. Rows from before a profile change
+ * would then be trained on as if nothing had changed.
  *
- * Give every row of the window, of every host, not only the AIMI rows: a change of host is a regime
- * event only if the timeline sees the rows of the other host. [ValueCorpusSample] keeps the host, and
- * the VALUE corpus leaves the other hosts out after this.
+ * Give the rows of every host in [rows], not only those of [hostId]: a change of host is a regime
+ * event only if the timeline sees the rows of the other host. Only the ids of the rows of [hostId]
+ * are kept.
  */
-internal fun valueCorpusSamples(stored: List<MlStoredSample>, regimeEvents: List<RegimeEvent>): List<ValueCorpusSample> {
-    val regimes = RegimeTimeline.assign(
-        samples = stored.map {
+internal fun hostRegimeIds(rows: List<MlSampleRegimeRow>, regimeEvents: List<RegimeEvent>, hostId: String): HostRegimeIds {
+    val assignment = RegimeTimeline.assign(
+        samples = rows.map {
             RegimeSample(
-                timestampMs = it.sample.timestamp,
-                hostId = it.sample.hostId,
-                baselineVersion = it.sample.baselineFormulaVersion,
-                provenance = it.sample.provenance.toCorpusProvenance(),
+                timestampMs = it.timestamp,
+                hostId = it.hostId,
+                baselineVersion = it.baselineFormulaVersion,
+                provenance = it.provenance.toCorpusProvenance(),
             )
         },
         events = regimeEvents,
     )
-    return stored.mapIndexed { index, row -> row.sample.toValueCorpusSample(row.rowId, regimes.regimeIds[index]) }
+    val hostIndexes = rows.indices.filter { rows[it].hostId == hostId }.sortedBy { rows[it].rowId }
+    return HostRegimeIds(
+        rowIds = LongArray(hostIndexes.size) { rows[hostIndexes[it]].rowId },
+        regimeIds = IntArray(hostIndexes.size) { assignment.regimeIds[hostIndexes[it]] },
+    )
 }
 
-private fun MlSample.toValueCorpusSample(rowId: Long, regimeId: Int) = ValueCorpusSample(
+/** The stored row as the VALUE corpus reads it (spec 7, lot L8), with its regime id ([hostRegimeIds]). */
+internal fun MlSampleRow.toValueCorpusSample(regimeId: Int) = ValueCorpusSample(
     rowId = rowId,
-    timestampMs = timestamp,
-    hostId = hostId,
-    featureSchemaVersion = schemaVersion,
-    valueHead = headMode == MlHeadMode.VALUE,
-    provenance = provenance.toCorpusProvenance(),
-    tick = toAimiUamTickValues(),
-    deliveredSmbU = deliveredSmbU,
-    outcomeBg30Mgdl = outcomeBg30Mgdl,
-    predBg30Mgdl = predBg30Mgdl,
-    maxSmbU = maxSmbU,
-    baselineSmbU = baselineSmbU,
-    baselineFormulaVersion = baselineFormulaVersion,
-    exclusionFlags = exclusionFlags,
-    decisionOrigin = decisionOrigin.toSampleDecisionOrigin(),
-    phase = phase.toSamplePhase(),
-    activeModelId = activeModelId,
+    timestampMs = sample.timestamp,
+    hostId = sample.hostId,
+    featureSchemaVersion = sample.schemaVersion,
+    valueHead = sample.headMode == MlHeadMode.VALUE,
+    provenance = sample.provenance.toCorpusProvenance(),
+    tick = sample.toAimiUamTickValues(),
+    deliveredSmbU = sample.deliveredSmbU,
+    outcomeBg30Mgdl = sample.outcomeBg30Mgdl,
+    predBg30Mgdl = sample.predBg30Mgdl,
+    maxSmbU = sample.maxSmbU,
+    baselineSmbU = sample.baselineSmbU,
+    baselineFormulaVersion = sample.baselineFormulaVersion,
+    exclusionFlags = sample.exclusionFlags,
+    decisionOrigin = sample.decisionOrigin.toSampleDecisionOrigin(),
+    phase = sample.phase.toSamplePhase(),
+    activeModelId = sample.activeModelId,
     regimeId = regimeId,
 )
 

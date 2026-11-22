@@ -95,6 +95,35 @@
     <string name="ml_model_active_not_served" comment="%1$s = short model id">%1$s is marked active, but it is not used now. Its file may not be loaded and checked yet, it may have been stopped for safety, or the list of models was not checked in the last 10 minutes. AIMI uses its usual value.</string>
     <string name="ml_model_none_in_use">No model is in use. AIMI uses its usual value.</string>
 
+    <!-- Turn a model on or off (spec 7 section 2.2: only a gesture of the user turns a model on). -->
+    <string name="ml_model_turn_on" comment="Button on a model that is ready, and the confirm button of its dialog">Turn on</string>
+    <string name="ml_model_turn_off" comment="Button on the active model, and the confirm button of its dialog">Turn off</string>
+    <string name="ml_model_turn_on_needs_engine">A model can be turned on only on a phone where the model engine works.</string>
+    <string name="ml_model_gesture_running">Saving your change…</string>
+    <string name="ml_model_turn_on_title" comment="%1$s = short model id. Example: Turn on the model aimi-20261122…?">Turn on the model %1$s?</string>
+    <string name="ml_model_turn_on_what">What changes: on each AIMI loop run, the value of this model can replace the usual AIMI value (the SMB, a small automatic bolus). It always goes through every AIMI safety step and stays within every AIMI limit, the same as the usual value.</string>
+    <string name="ml_model_turn_on_replaces" comment="%1$s = short model id of the model in use now">The model in use now, %1$s, will be turned off.</string>
+    <string name="ml_model_turn_on_switch_off">The switch \"Use the AIMI model\" is off. The model will be used only once you turn the switch on.</string>
+    <string name="ml_model_turn_on_plugin_off">The plugin is off. The model will be used only once the plugin is on.</string>
+    <string name="ml_model_turn_on_undo">How to undo it: tap Turn off on this screen, or turn off the switch \"Use the AIMI model\". This takes effect at the next loop run.</string>
+    <string name="ml_model_turn_on_rollback">If a safety check stops this model (for example a low glucose after a dose from the model), the plugin goes back by itself to an earlier model you turned on, if that model is still valid and you did not turn it off yourself. If there is none, AIMI uses its usual value.</string>
+    <string name="ml_model_turn_on_disclaimer">This is not medical advice. Talk to your care team before you turn it on. Keep checking your glucose as usual.</string>
+    <string name="ml_model_turn_off_title" comment="%1$s = short model id. Example: Turn off the model aimi-20261122…?">Turn off the model %1$s?</string>
+    <string name="ml_model_turn_off_what">AIMI goes back to its usual value at the next loop run.</string>
+    <string name="ml_model_turn_off_no_way_back">After you turn it off, this model is not used again: this screen cannot turn it back on, and the plugin does not bring it back by itself. Only a new model that passes the checks can be turned on.</string>
+    <string name="ml_model_notice_on_done">The model is turned on. The list below says if it is used now.</string>
+    <string name="ml_model_notice_off_done">The model is turned off. AIMI uses its usual value.</string>
+    <string name="ml_model_notice_list_not_readable">The list of models could not be read. Nothing changed.</string>
+    <string name="ml_model_notice_list_changed">The list of models changed in the meantime. Nothing changed. Look at the list again.</string>
+    <string name="ml_model_notice_file_not_readable">The model file could not be read. Nothing changed. Try again in a moment.</string>
+    <string name="ml_model_notice_file_damaged">The model file is not the same as the file that was checked. The model was stopped for safety and will never be used.</string>
+    <string name="ml_model_notice_no_engine">The model engine is not available on this phone. Nothing changed.</string>
+    <string name="ml_model_notice_engine_refused">The model engine cannot use this model file. Nothing changed.</string>
+    <string name="ml_model_notice_checks_not_passed">The model no longer passes the checks needed to turn it on. Nothing changed.</string>
+    <string name="ml_model_notice_too_soon">A model was turned on less than 7 days ago. Wait before you turn on another one. Nothing changed.</string>
+    <string name="ml_model_notice_not_saved">The change could not be saved. Tap Refresh to see the current state.</string>
+    <string name="ml_model_notice_off_list_not_saved">The model is no longer used on this phone, and AIMI uses its usual value. But the list of models could not be saved, so it may still show the model as active. Tap Turn off again later.</string>
+
     <string name="ml_model_runs_title">AIMI loop runs since the app started</string>
     <string name="ml_model_runs_reset">These counts are kept in memory only. They start again from zero when the app restarts.</string>
     <string name="ml_model_runs_none">No AIMI loop run asked the plugin since the app started.</string>

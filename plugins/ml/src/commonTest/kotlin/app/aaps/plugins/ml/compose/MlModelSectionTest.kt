@@ -246,7 +246,7 @@ class MlModelSectionTest {
         )
         assertNull(view.activeModelId)
         assertEquals(MlActiveUse.NONE, view.activeUse)
-        assertEquals(listOf(MlModelRow("ready-1", ModelState.READY)), view.rows)
+        assertEquals(listOf(MlModelRow("ready-1", ModelState.READY, "ready-1")), view.rows)
     }
 
     @Test

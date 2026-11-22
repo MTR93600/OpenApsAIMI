@@ -3,6 +3,8 @@ package app.aaps.database.persistence
 
 import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
 import app.aaps.core.interfaces.aps.ml.MlSample
+import app.aaps.core.interfaces.aps.ml.MlSampleRegimeRow
+import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import app.aaps.database.AppRepository
@@ -38,4 +40,24 @@ class MlSampleStoreImpl(
             contexts = repository.getAimiMlContextCounts(hostId).fromDb(),
         )
     }
+
+    override suspend fun loadRegimeRows(fromMs: Long, toMs: Long): List<MlSampleRegimeRow> = withContext(aapsIoDispatcher) {
+        repository.getAimiMlRegimeRowsBetween(fromMs, toMs).map {
+            MlSampleRegimeRow(
+                rowId = it.id,
+                timestamp = it.timestamp,
+                hostId = it.algorithm,
+                baselineFormulaVersion = it.baselineFormulaVersion,
+                provenance = MlSample.Provenance.valueOf(it.provenance),
+            )
+        }
+    }
+
+    override suspend fun loadHostSamples(hostId: String, fromMs: Long, toMs: Long, after: MlSampleRow?, limit: Int): List<MlSampleRow> =
+        withContext(aapsIoDispatcher) {
+            // The first page starts at fromMs: every row id is above Long.MIN_VALUE.
+            val afterTimestamp = after?.sample?.timestamp?.coerceAtLeast(fromMs) ?: fromMs
+            val afterId = if (after == null || after.sample.timestamp < fromMs) Long.MIN_VALUE else after.rowId
+            repository.getAimiMlHostSamplesAfter(hostId, afterTimestamp, afterId, toMs, limit).map { MlSampleRow(rowId = it.id, sample = it.fromDb()) }
+        }
 }

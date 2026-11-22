@@ -339,7 +339,7 @@ internal interface AimiHeartRateIsfCalls : AimiActivityVitalsLoadCalls {
 }
 
 /** The live step counter of the phone (Android step sensor, iOS HealthKit cache). null = unknown. */
-private fun phoneSteps(calls: AimiHeartRateIsfCalls): AimiRecentSteps =
+private fun phoneSteps(calls: AimiActivityVitalsLoadCalls): AimiRecentSteps =
     AimiRecentSteps(
         steps5 = calls.phoneSteps5(),
         steps10 = calls.phoneSteps10(),

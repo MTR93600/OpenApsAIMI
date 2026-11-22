@@ -88,8 +88,9 @@ enum class MlActiveUse {
     IN_USE,
 }
 
+/** One model of the list. [modelId] is the full id, for the turn on gesture; the screen shows [shortId]. */
 @Immutable
-data class MlModelRow(val shortId: String, val state: ModelState)
+data class MlModelRow(val shortId: String, val state: ModelState, val modelId: String)
 
 /**
  * What happened on one kind of AIMI loop run. One string per kind. [codes] keeps the raw outcome
@@ -175,7 +176,7 @@ internal fun RegistryStatus.toView(switch: MlSwitchState, kernelAvailable: Boole
         val models = registry.models.sortedWith(compareBy<ModelEntry> { it.rank() }.thenByDescending { it.createdAtMs })
         if (models.isEmpty()) MlRegistryView.NoModel
         else MlRegistryView.Models(
-            rows = models.map { MlModelRow(shortModelId(it.modelId), it.state) },
+            rows = models.map { MlModelRow(shortModelId(it.modelId), it.state, it.modelId) },
             activeModelId = registry.active?.let { shortModelId(it.modelId) },
             activeUse = when {
                 registry.active == null               -> MlActiveUse.NONE

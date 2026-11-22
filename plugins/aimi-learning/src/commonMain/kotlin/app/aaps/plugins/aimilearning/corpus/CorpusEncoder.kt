@@ -21,46 +21,98 @@ object CorpusEncoder {
      *   These are bugs of the caller, never data problems.
      */
     fun encode(schema: CorpusSchema, headMode: CorpusHeadMode, hostId: String, rowsInTable: Int, rows: List<CorpusRow>): ByteArray {
+        requireHeader(hostId, rowsInTable)
+        val rowLength = checkedRowLength(schema, rows)
+        val sorted = rows.sortedWith(rowOrder)
+        val out = ByteWriter(CorpusFormat.HEADER_LENGTH + sorted.size * rowLength)
+        writeHeader(out, schema, headMode, hostId, rowsInTable, rowLength, sorted.size)
+        for (row in sorted) writeRow(out, row)
+        return out.toByteArray()
+    }
+
+    /**
+     * The bytes of [rows] without the header, sorted by (timestamp, row id), for a corpus built in
+     * parts (see [assemble]). The same bytes as the rows part of [encode].
+     *
+     * @throws IllegalArgumentException like [encode], for a row that does not fit [schema].
+     */
+    fun encodeRows(schema: CorpusSchema, rows: List<CorpusRow>): ByteArray {
+        val rowLength = checkedRowLength(schema, rows)
+        val out = ByteWriter(rows.size * rowLength)
+        for (row in rows.sortedWith(rowOrder)) writeRow(out, row)
+        return out.toByteArray()
+    }
+
+    /**
+     * The corpus buffer from parts made by [encodeRows], written one after the other in the order
+     * given. The caller must give the parts in (timestamp, row id) order, with no row twice: then
+     * the buffer is byte for byte the one [encode] gives for all the rows at once.
+     *
+     * @throws IllegalArgumentException like [encode], or when a part is not a whole number of rows.
+     */
+    fun assemble(schema: CorpusSchema, headMode: CorpusHeadMode, hostId: String, rowsInTable: Int, parts: List<ByteArray>): ByteArray {
+        requireHeader(hostId, rowsInTable)
+        val rowLength = CorpusFormat.rowLength(schema.featureCount)
+        var total = 0L
+        for (part in parts) {
+            require(part.size % rowLength == 0) { "a part is not a whole number of rows" }
+            total += part.size
+        }
+        require(CorpusFormat.HEADER_LENGTH + total <= Int.MAX_VALUE) { "corpus too large" }
+        val rowCount = (total / rowLength).toInt()
+        val out = ByteWriter(CorpusFormat.HEADER_LENGTH + total.toInt())
+        writeHeader(out, schema, headMode, hostId, rowsInTable, rowLength, rowCount)
+        for (part in parts) out.bytes(part)
+        return out.toByteArray()
+    }
+
+    /** Sort order of the rows in the buffer. */
+    private val rowOrder = compareBy<CorpusRow>({ it.timestampMs }, { it.rowId })
+
+    private fun requireHeader(hostId: String, rowsInTable: Int) {
         require(hostId.isNotEmpty() && hostId.length <= CorpusFormat.HOST_ID_LENGTH && hostId.all { it.code in 0x21..0x7E }) { "bad host id" }
         require(rowsInTable >= 0) { "negative rowsInTable" }
+    }
+
+    /** The row length of [schema], after checking that every row fits it. */
+    private fun checkedRowLength(schema: CorpusSchema, rows: List<CorpusRow>): Int {
         val n = schema.featureCount
-        val rowLength = CorpusFormat.rowLength(n)
         for (row in rows) {
             require(row.features.size == n) { "feature count is not the one of the schema" }
             require(row.baselineFormulaVersion in 0..0xFFFF) { "baselineFormulaVersion does not fit in u16" }
         }
-        val sorted = rows.sortedWith(compareBy<CorpusRow>({ it.timestampMs }, { it.rowId }))
-        val out = ByteWriter(CorpusFormat.HEADER_LENGTH + sorted.size * rowLength)
+        return CorpusFormat.rowLength(n)
+    }
 
+    private fun writeHeader(out: ByteWriter, schema: CorpusSchema, headMode: CorpusHeadMode, hostId: String, rowsInTable: Int, rowLength: Int, rowCount: Int) {
         out.bytes(CorpusFormat.magic())
         out.u16(CorpusFormat.FORMAT_VERSION)
         out.u16(CorpusFormat.HEADER_LENGTH)
         out.u16(CorpusFormat.FEATURE_SCHEMA_VERSION)
         out.u8(schema.code)
         out.u8(headMode.code)
-        out.u16(n)
+        out.u16(schema.featureCount)
         out.u16(rowLength)
-        out.i32(sorted.size)
+        out.i32(rowCount)
         val host = hostId.encodeToByteArray()
         out.bytes(host)
         out.zeros(CorpusFormat.HOST_ID_LENGTH - host.size)
         out.i32(rowsInTable)
         out.zeros(CorpusFormat.HEADER_LENGTH - out.size)
+    }
 
-        for (row in sorted) {
-            out.i64(row.timestampMs)
-            out.i64(row.rowId)
-            for (v in row.features) out.f32(v.toFloat())
-            out.f32(row.label.toFloat())
-            out.f32(row.baseline.toFloat())
-            out.i32(row.presence)
-            out.i32(row.regimeId)
-            out.i32(row.markers)
-            out.u16(row.baselineFormulaVersion)
-            out.u8(row.provenance.code)
-            out.u8(0)
-        }
-        return out.toByteArray()
+    private fun writeRow(out: ByteWriter, row: CorpusRow) {
+        out.i64(row.timestampMs)
+        out.i64(row.rowId)
+        for (v in row.features) out.f32(v.toFloat())
+        out.f32(row.label.toFloat())
+        out.f32(row.baseline.toFloat())
+        out.i32(row.presence)
+        out.i32(row.regimeId)
+        out.i32(row.markers)
+        out.u16(row.baselineFormulaVersion)
+        out.u8(row.provenance.code)
+        out.u8(0)
     }
 
     /** Little-endian writer into a buffer of known size. */

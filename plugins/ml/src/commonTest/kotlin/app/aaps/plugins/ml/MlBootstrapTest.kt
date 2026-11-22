@@ -4,6 +4,8 @@ package app.aaps.plugins.ml
 import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
 import app.aaps.core.interfaces.aps.ml.MlPredCurve
 import app.aaps.core.interfaces.aps.ml.MlSample
+import app.aaps.core.interfaces.aps.ml.MlSampleRegimeRow
+import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.plugins.aimilearning.bootstrap.BootstrapVersions
 import app.aaps.plugins.aimilearning.bootstrap.StartSituation
@@ -72,6 +74,9 @@ class MlBootstrapTest {
 
         override suspend fun countSamples(hostId: String): Int = rows.values.count { it.hostId == hostId }
         override suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats = throw UnsupportedOperationException("not used")
+        override suspend fun loadRegimeRows(fromMs: Long, toMs: Long): List<MlSampleRegimeRow> = throw UnsupportedOperationException("not used here")
+        override suspend fun loadHostSamples(hostId: String, fromMs: Long, toMs: Long, after: MlSampleRow?, limit: Int): List<MlSampleRow> =
+            throw UnsupportedOperationException("not used here")
     }
 
     private inner class FakeHistory : MlHistorySource {

@@ -163,6 +163,46 @@ class AimiMlSampleCountsQueryTest {
         }
     }
 
+    @Test
+    fun `training reads page by timestamp then id and the regime rows see every host`() = runTest {
+        val database = JvmAppDatabaseBuilder().provideAppDatabase("$directory/aaps.db")
+        try {
+            val dao = database.aimiMlSampleDao
+            val bdd = AimiMlSample.Provenance.RECONSTRUCTED_BDD
+            dao.insertAll(
+                listOf(
+                    sample(T0 + 1 * MIN, usable = true, delivered = 0.1, context = null),
+                    sample(T0 + 2 * MIN, usable = true, delivered = 0.1, context = null, host = "AIMI"),
+                    sample(T0 + 2 * MIN, usable = true, delivered = 0.1, context = null, provenance = bdd),
+                    // Two rows of the host at the same time: the row id decides the order.
+                    sample(T0 + 3 * MIN, usable = true, delivered = 0.1, context = null),
+                    sample(T0 + 3 * MIN, usable = true, delivered = 0.1, context = null, provenance = bdd),
+                    sample(T0 + 4 * MIN, usable = true, delivered = 0.1, context = null),
+                    // After the end of the window.
+                    sample(T0 + 9 * MIN, usable = true, delivered = 0.1, context = null),
+                )
+            )
+            val to = T0 + 5 * MIN
+
+            val regimeRows = dao.regimeRowsBetween(T0 + 1 * MIN, to)
+            assertThat(regimeRows.map { it.timestamp to it.algorithm }).containsExactly(
+                T0 + 1 * MIN to HOST, T0 + 2 * MIN to "AIMI", T0 + 2 * MIN to HOST, T0 + 3 * MIN to HOST, T0 + 3 * MIN to HOST, T0 + 4 * MIN to HOST,
+            ).inOrder()
+            assertThat(regimeRows[2].provenance).isEqualTo(bdd.name)
+
+            val first = dao.hostSamplesAfter(HOST, T0 + 1 * MIN, Long.MIN_VALUE, to, 3)
+            assertThat(first.map { it.timestamp to it.provenance }).containsExactly(
+                T0 + 1 * MIN to AimiMlSample.Provenance.NATIVE, T0 + 2 * MIN to bdd, T0 + 3 * MIN to AimiMlSample.Provenance.NATIVE,
+            ).inOrder()
+            val second = dao.hostSamplesAfter(HOST, first.last().timestamp, first.last().id, to, 3)
+            assertThat(second.map { it.timestamp to it.provenance }).containsExactly(
+                T0 + 3 * MIN to bdd, T0 + 4 * MIN to AimiMlSample.Provenance.NATIVE,
+            ).inOrder()
+        } finally {
+            database.close()
+        }
+    }
+
     private fun sample(
         timestamp: Long,
         usable: Boolean,

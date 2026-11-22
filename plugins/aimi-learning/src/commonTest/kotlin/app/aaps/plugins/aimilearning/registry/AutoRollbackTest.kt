@@ -184,6 +184,22 @@ class AutoRollbackTest {
     }
 
     @Test
+    fun a_model_the_user_turned_off_never_comes_back_by_itself() {
+        // m1 turned on, then turned off by the user at day 20; m2 turned on later and stopped by a veto.
+        val off = applied(RegistryMachine.deactivate(activate(aimi(), "m1", T0), DecisionBy.USER, T0 + 20 * DAY)).registry
+        val r = activate(off, "m2", T0 + 30 * DAY)
+        assertEquals(DecisionCode.BASELINE_ONLY_MANUAL, r.byId("m1")!!.decisionCode)
+        assertNull(RegistryMachine.autoRollbackTarget(r))
+        // Only the user can turn it on again.
+        assertEquals("m1", RegistryMachine.rollbackTarget(r)!!.modelId)
+        val out = applied(RegistryMachine.deactivate(r, DecisionBy.VETO, T0 + 50 * DAY, "live hypo veto", bytesFor("m1")))
+        assertEquals(AutoRollback.NO_CANDIDATE, out.autoRollback)
+        assertNull(out.registry.active)
+        assertEquals(ModelState.RETIRED, out.registry.byId("m1")!!.state)
+        assertRoundTrip(out.registry)
+    }
+
+    @Test
     fun quarantine_of_a_challenger_does_not_touch_the_active_model() {
         val r = add(twoModels(), "m3", T0 + 50 * DAY)
         val out = applied(RegistryMachine.quarantine(r, "m3", DecisionCode.QUARANTINE_HASH, T0 + 51 * DAY, null, bytesFor("m1")))
