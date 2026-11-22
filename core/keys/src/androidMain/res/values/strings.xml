@@ -125,8 +125,8 @@
     <string name="pref_title_alert_cgm_sensor_issue_delay">Sensor issue for at least</string>
     <string name="pref_title_alert_cgm_warmup_done">Notify when sensor warm-up is done</string>
     <string name="pref_summary_alert_cgm_warmup_done">Notify when a new sensor sends its first usable reading. Only for BG sources that report their sensor state.</string>
-    <string name="pref_title_alert_cgm_second_sensor_ready">Notify when a second sensor is ready</string>
-    <string name="pref_summary_alert_cgm_second_sensor_ready">Notify when a pre-soaked second sensor is ready and you can switch to it. Only for BG sources that support a second sensor.</string>
+    <string name="pref_title_alert_cgm_second_sensor_ready">Notify when the pre-soak sensor is ready</string>
+    <string name="pref_summary_alert_cgm_second_sensor_ready">Notify when the pre-soak sensor is ready and you can switch to it. Only for BG sources that support a pre-soak sensor.</string>
 
     <!-- BG Source preferences -->
     <string name="pref_title_bg_source_upload_to_ns">Upload BG data to NS</string>
@@ -136,6 +136,8 @@
     <!-- APS preferences -->
     <string name="pref_title_aps_use_dynamic_sensitivity">Use dynamic sensitivity</string>
     <string name="pref_summary_aps_use_dynamic_sensitivity">Use DynamicISF for sensitivity adjustment instead of Autosens.</string>
+    <string name="pref_title_aps_publish_displayed_iob">Upload displayed IOB</string>
+    <string name="pref_summary_aps_publish_displayed_iob">Add the IOB shown on this phone to the device status. The APS IOB stays as it is.</string>
     <string name="pref_title_aps_use_autosens">Use Autosens</string>
     <string name="pref_title_aps_use_smb">Enable SMB</string>
     <string name="pref_summary_aps_use_smb">Enable Super Micro Bolus. SMB delivers insulin immediately to respond to rising blood glucose.</string>
@@ -213,6 +215,8 @@
     <string name="pref_summary_ns_receive_running_mode">Accept running mode changes from Nightscout.</string>
     <string name="pref_title_ns_receive_tbr_eb">Receive TBR/EB from NS</string>
     <string name="pref_summary_ns_receive_tbr_eb">Accept temp basal rates and extended boluses from Nightscout.</string>
+    <string name="pref_title_ns_accept_treatment_corrections">Accept treatment corrections from NS</string>
+    <string name="pref_summary_ns_accept_treatment_corrections">On a follower, apply a later correction of a temp basal or a bolus from Nightscout. The start time is not moved.</string>
     <string name="pref_title_ns_notifications_from_alarms">NS alarms</string>
     <string name="pref_title_ns_notifications_from_announcements">NS announcements</string>
     <string name="pref_title_ns_use_cellular">Use cellular data</string>
@@ -522,7 +526,7 @@
     <string name="pref_title_aimi_autodrive_v3_authoritative">Autodrive V3 authoritative SMB</string>
     <string name="pref_summary_aimi_autodrive_v3_authoritative">When Autodrive V3 is active and issues a safe SMB/TBR, do not recompute SMB with the legacy MPC/PI blender (prevents post-hypo overshoot). Disable only for debugging.</string>
     <string name="pref_title_aimi_peak_governor_enabled">TAP-G peak governor</string>
-    <string name="pref_summary_aimi_peak_governor_enabled">When adaptive PK/PD is on, blend the insulin profile peak with the learned PKPD peak for loop peakTime (see research doc TAP_G_PEAK_GOVERNOR_RFC). When off, the peak also gets no shift from the current context (stress, meal, after a hypo).</string>
+    <string name="pref_summary_aimi_peak_governor_enabled">When adaptive PK/PD is on, blend the insulin profile peak with the learned PKPD peak for loop peakTime (see research doc TAP_G_PEAK_GOVERNOR_RFC). The peak gets a shift from the current context (stress, meal, after a hypo) only when this switch and adaptive PK/PD are both on.</string>
     <string name="pref_title_aimi_tree_meal_rise_frontload">Meal-rise front-loader (early SMB)</string>
     <string name="pref_summary_aimi_tree_meal_rise_frontload">On a corroborated meal rise (tree = NEED_MORE_INSULIN, BG above target, rising), let Harmonia apply the early SMB lift even when sensor confidence is low — instead of waiting for established hyper. Only ever softens the authority (never a hard bolus); real hypo, free-fall and safety blocks are never overridden. Off by default: it overrides the sensor-confidence gate. Fix the sensor source first if you can.</string>
     <string name="pref_title_aimi_sensor_confidence_cgm_first">Sensor confidence: CGM-first</string>
@@ -674,7 +678,7 @@
     <string name="pref_title_oaps_aimi_pkpd_enabled">AIMI PKPD enabled</string>
     <string name="pref_title_oaps_aimi_intelligence_snapshot_export">AIMI intelligence snapshot export</string>
     <string name="pref_title_oaps_aimi_dia_governor_enabled">AIMI DIA governor enabled</string>
-    <string name="pref_summary_oaps_aimi_dia_governor_enabled">When adaptive PK/PD is on, blend the insulin profile DIA with the learned PK/PD DIA. When off, the DIA is the profile DIA: no learned DIA and no shift from the current context (stress, meal, after a hypo).</string>
+    <string name="pref_summary_oaps_aimi_dia_governor_enabled">When adaptive PK/PD is on, blend the insulin profile DIA with the learned PK/PD DIA. When off, the DIA is the profile DIA: no learned DIA and no shift from the current context. The DIA gets a shift from the current context (stress, meal, after a hypo) only when this switch and adaptive PK/PD are both on.</string>
     <string name="pref_title_oaps_aimi_prediction_authority_shadow">AIMI prediction authority shadow</string>
     <string name="pref_summary_oaps_aimi_prediction_authority_shadow">Used only when AIMI prediction authority is off: AIMI computes the prediction and writes it in the log, but does not use it for dosing.</string>
     <string name="pref_title_oaps_aimi_prediction_authority_enabled">AIMI prediction authority enabled</string>
