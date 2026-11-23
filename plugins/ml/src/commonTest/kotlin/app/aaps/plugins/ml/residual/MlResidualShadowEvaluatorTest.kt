@@ -116,6 +116,8 @@ class MlResidualShadowEvaluatorTest {
             MlSampleRow(900_002L, ResidualFixtures.smbSample(T0 + 2 * HOUR + 2).copy(headMode = MlHeadMode.VALUE)),
             MlSampleRow(900_003L, ResidualFixtures.smbSample(T0 + 2 * HOUR + 3, host = HostModelKind.HOST_AIMI)),
             MlSampleRow(900_004L, ResidualFixtures.smbSample(T0 + 2 * HOUR + 4).copy(iobU = null)),
+            // A pending row: the tick is stored, its result is not.
+            MlSampleRow(900_005L, ResidualFixtures.smbSample(T0 + 2 * HOUR + 5).copy(resolvedAtMs = null)),
         )
         samples.rows = rows + others
         val kernel = ResidualKernel().apply { residual = { KernelResult.Ok(0.05f) } }

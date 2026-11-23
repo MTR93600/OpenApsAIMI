@@ -62,11 +62,12 @@ internal sealed interface ShadowRange {
 /**
  * The range of ticks a shadow check may judge (see the documentation of [MlShadowEvaluator]): from
  * the shadow start [fromMs] to [MlShadowEvaluator.EVIDENCE_LAG_MS] before [nowMs], and before the
- * oldest tick the capture still holds in memory. [storedToMs] is the end of the evidence already
+ * oldest tick whose final row is not written yet (in the memory of the capture, or still pending in
+ * the table). [storedToMs] is the end of the evidence already
  * stored, or null. [oldestUnwrittenTickMs] is read last, after the challenger was read, so a row the
  * capture writes later is still counted as not written.
  */
-internal fun shadowRange(fromMs: Long, storedToMs: Long?, nowMs: Long, oldestUnwrittenTickMs: () -> Long?): ShadowRange {
+internal suspend fun shadowRange(fromMs: Long, storedToMs: Long?, nowMs: Long, oldestUnwrittenTickMs: suspend () -> Long?): ShadowRange {
     val lagEndMs = nowMs - MlShadowEvaluator.EVIDENCE_LAG_MS
     if (lagEndMs < fromMs) return ShadowRange.Skip(MlShadowSkip.TOO_EARLY)
     if (storedToMs != null && lagEndMs < storedToMs) return ShadowRange.Skip(MlShadowSkip.CLOCK_WENT_BACK)

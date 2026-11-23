@@ -62,7 +62,7 @@ class MlResidualShadowEvaluator(
     private val history: MlHistorySource,
     private val holder: MlResidualModelHolder,
     private val isPluginEnabled: () -> Boolean,
-    private val oldestUnwrittenTickMs: () -> Long?,
+    private val oldestUnwrittenTickMs: suspend () -> Long?,
     private val scope: CoroutineScope,
     private val now: () -> Long,
     private val log: (String) -> Unit,
@@ -138,8 +138,8 @@ class MlResidualShadowEvaluator(
 }
 
 /**
- * The stored sample as a [ResidualShadowTick], or null when it is not a tick the challenger can
- * answer: only rows recorded live by this phone ([MlSample.Provenance.NATIVE]) of the OpenAPS SMB
+ * The stored sample as a [ResidualShadowTick], or null when it is still pending or is not a tick the
+ * challenger can answer: only resolved rows recorded live by this phone ([MlSample.Provenance.NATIVE]) of the OpenAPS SMB
  * host, RESIDUAL head, feature schema 1, where [SmbFeatureVector.prepare] says to call the model and
  * [predict] gives a finite raw output `r(t)` in U.
  *
@@ -148,6 +148,8 @@ class MlResidualShadowEvaluator(
  * finite, so the builder leaves them out of the error part (on the safe side, like the corpus).
  */
 internal fun MlSample.toResidualShadowTick(predict: (List<Double>) -> Double?): ResidualShadowTick? {
+    // A pending row has no result yet.
+    if (resolvedAtMs == null) return null
     if (provenance != MlSample.Provenance.NATIVE || hostId != MlResidualShadowEvaluator.HOST) return null
     if (headMode != MlHeadMode.RESIDUAL || schemaVersion != SmbFeatureSchemaV1.SCHEMA_VERSION) return null
     val input = SmbFeatureVector.prepare(toSmbTickValues()) as? SmbInput.UseModel ?: return null

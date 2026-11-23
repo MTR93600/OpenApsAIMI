@@ -4,6 +4,7 @@ import androidx.room.Transactor.SQLiteTransactionType
 import androidx.room.useWriterConnection
 import app.aaps.database.daos.AimiMlContextCounts
 import app.aaps.database.daos.AimiMlRegimeRow
+import app.aaps.database.daos.AimiMlSampleCompletion
 import app.aaps.database.daos.AimiMlSampleCounts
 import app.aaps.database.daos.ApsResultRaw
 import app.aaps.database.daos.ApsResultSpanRow
@@ -1048,6 +1049,46 @@ class AppRepository internal constructor(
 
     suspend fun getAimiMlHostSamplesAfter(algorithm: String, afterTimestamp: Long, afterId: Long, to: Long, limit: Int): List<AimiMlSample> =
         database.aimiMlSampleDao.hostSamplesAfter(algorithm, afterTimestamp, afterId, to, limit)
+
+    suspend fun countPendingAimiMlSamples(algorithm: String): Int =
+        database.aimiMlSampleDao.countPendingForAlgorithm(algorithm)
+
+    suspend fun getOldestPendingAimiMlSampleTime(algorithm: String): Long? =
+        database.aimiMlSampleDao.oldestPendingForAlgorithm(algorithm)
+
+    suspend fun getPendingAimiMlSamplesAfter(afterTimestamp: Long, afterId: Long, limit: Int): List<AimiMlSample> =
+        database.aimiMlSampleDao.pendingAfter(afterTimestamp, afterId, limit)
+
+    /**
+     * Completes pending rows, each once (`AimiMlSampleDao.complete`), in one transaction. A row that
+     * is already resolved is left as it is. Returns how many rows were completed. No change event:
+     * nothing observes this table.
+     */
+    suspend fun completeAimiMlSamples(completions: List<AimiMlSampleCompletion>): Int =
+        if (completions.isEmpty()) 0
+        else database.useWriterConnection { connection ->
+            connection.withTransaction(SQLiteTransactionType.IMMEDIATE) {
+                completions.sumOf { c ->
+                    database.aimiMlSampleDao.complete(
+                        id = c.id,
+                        resolvedAtMs = c.resolvedAtMs,
+                        deliveredSmbU = c.deliveredSmbU,
+                        outcomeBg30Mgdl = c.outcomeBg30Mgdl,
+                        outcomeTimestampMs = c.outcomeTimestampMs,
+                        labelSmbU = c.labelSmbU,
+                        tdd7dPerHour = c.tdd7dPerHour,
+                        tdd2dPerHour = c.tdd2dPerHour,
+                        tddDailyPerHour = c.tddDailyPerHour,
+                        tdd24hPerHour = c.tdd24hPerHour,
+                        lastCarbAgeMin = c.lastCarbAgeMin,
+                        contextCode = c.contextCode,
+                        regimeFlags = c.regimeFlags,
+                        exclusionFlags = c.exclusionFlags,
+                        inResidualCorpus = c.inResidualCorpus,
+                    )
+                }
+            }
+        }
 
     suspend fun getGlucoseValueByPumpIdAndSource(source: String, pumpId: Long): GlucoseValue? =
         database.glucoseValueDao.getGlucoseValueByPumpIdAndSource(source, pumpId)

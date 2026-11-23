@@ -4,6 +4,7 @@ package app.aaps.plugins.ml.training
 import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
 import app.aaps.core.interfaces.aps.ml.MlSample
+import app.aaps.core.interfaces.aps.ml.MlSampleCompletion
 import app.aaps.core.interfaces.aps.ml.MlSampleRegimeRow
 import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
@@ -118,6 +119,10 @@ class MlTrainingWorkerTest {
         }
 
         override suspend fun insertSamples(samples: List<MlSample>): Int = throw UnsupportedOperationException("not used here")
+        override suspend fun insertPendingSamples(samples: List<MlSample>): List<Long?> = throw UnsupportedOperationException("not used here")
+        override suspend fun completeSamples(completions: List<MlSampleCompletion>): Int = throw UnsupportedOperationException("not used here")
+        override suspend fun loadPendingSamples(after: MlSampleRow?, limit: Int): List<MlSampleRow> = throw UnsupportedOperationException("not used here")
+        override suspend fun oldestPendingMs(hostId: String): Long? = throw UnsupportedOperationException("not used here")
         override suspend fun countSamples(hostId: String): Int = throw UnsupportedOperationException("not used here")
         override suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats = throw UnsupportedOperationException("not used here")
     }
@@ -234,6 +239,7 @@ class MlTrainingWorkerTest {
         phase = MlSample.Phase.BASELINE,
         decisionOrigin = MlSample.DecisionOrigin.BASELINE,
         createdAtMs = timestamp,
+        resolvedAtMs = timestamp,
         bgMgdl = 150.0,
         deltaMgdl5m = 3.0,
         shortAvgDeltaMgdl5m = 2.5,
@@ -534,6 +540,15 @@ class MlTrainingWorkerTest {
         assertEquals(1, kernel.collects)
         assertTrue(s.store.files.isEmpty())
         assertEquals(0, s.registryChanges())
+    }
+
+    @Test
+    fun pending_rows_are_left_out_of_the_value_corpus() = runTest {
+        // The last 5 rows are pending: the tick is stored, its result is not known yet.
+        val all = rows(20).mapIndexed { i, row -> if (i < 15) row else row.copy(sample = row.sample.copy(resolvedAtMs = null)) }
+        val corpus = readValueCorpus(FakeSamples(all), NoRegimeEvents(), host, t0 - 30 * day, t0)
+
+        assertEquals(15, corpus.labelledRows)
     }
 
     @Test

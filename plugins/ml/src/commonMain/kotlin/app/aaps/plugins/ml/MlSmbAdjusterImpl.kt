@@ -251,6 +251,9 @@ class MlSmbAdjusterImpl(
         return answer?.value
     }
 
+    /** The state of the sample writer, for the status screen. Memory only. */
+    internal fun readCaptureHealth(): MlCaptureHealth = capture.health()
+
     /** The last AIMI training start and outcome, for the status screen. Reads two settings only. */
     internal fun readTrainingRecord(): MlTrainingRecord = trainingState.record()
 

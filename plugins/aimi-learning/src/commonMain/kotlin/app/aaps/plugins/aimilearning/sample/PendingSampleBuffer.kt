@@ -45,6 +45,9 @@ class PendingSampleBuffer<T>(private val capacity: Int = DEFAULT_CAPACITY) {
     /** The time of the oldest tick still waiting, or null when none waits. */
     val oldestTimestamp: Long? get() = pending.minOfOrNull { it.timestamp }
 
+    /** The payloads of the waiting ticks, oldest first. */
+    fun payloads(): List<T> = pending.map { it.payload }
+
     /** Adds the tick. A second tick with the same timestamp replaces nothing and is ignored. */
     fun add(timestamp: Long, payload: T) {
         if (pending.any { it.timestamp == timestamp }) return

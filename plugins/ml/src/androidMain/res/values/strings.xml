@@ -37,6 +37,16 @@
     <string name="ml_first_last_sample" comment="%1$s = date and time of the first sample, %2$s = date and time of the last sample">First sample: %1$s. Last sample: %2$s.</string>
     <string name="ml_estimate" comment="%1$s = a date. Example: Estimated end of collection: 28/11/2026. This is an estimate ...">Estimated end of collection: %1$s. This is an estimate from the pace of the last 3 days, not a promise.</string>
     <string name="ml_estimate_none">No estimated date yet: there is not enough recent data to measure the pace.</string>
+    <string name="ml_pending_waiting" comment="%1$d = number of loop runs. Example: 7 loop runs are saved and wait for the glucose value 30 minutes later. They are counted here after that.">%1$d loop runs are saved and wait for the glucose value 30 minutes later. They are counted here after that.</string>
+
+    <string name="ml_capture_title">Saving the data</string>
+    <string name="ml_capture_pending" comment="%1$d = number of loop runs. Example: Loop runs waiting for the glucose value 30 minutes later: 7">Loop runs waiting for the glucose value 30 minutes later: %1$d</string>
+    <string name="ml_capture_last_write" comment="%1$s = date and time. Example: Last save to the phone: 23/11/2026 14:05">Last save to the phone: %1$s</string>
+    <string name="ml_capture_no_write">Nothing saved yet since the app started.</string>
+    <string name="ml_capture_failures" comment="%1$d = number of failed saves. Example: Saves that failed one after the other: 2">Saves that failed one after the other: %1$d</string>
+    <string name="ml_capture_paused" comment="%1$s = date and time. Example: Recording is paused until 23/11/2026 20:05 ...">Recording is paused until %1$s, because saving to the phone storage failed several times in a row. Your loop and your doses are not changed by this.</string>
+    <string name="ml_capture_dropped" comment="%1$d = number of loop runs. Example: Loop runs taken out of memory because too many were waiting: 3 ...">Loop runs taken out of memory because too many were waiting: %1$d. They are already saved and are completed later from the saved glucose values.</string>
+    <string name="ml_capture_memory_note">The time of the last save and the failure counts are kept in memory only. They start again from zero when the app restarts.</string>
 
     <string name="ml_coverage_title">Data per situation</string>
     <string name="ml_coverage_explain">In a situation that shows \"not enough data yet\", the plugin never changes the dose. In a situation that shows \"some data, not enough yet\", the change can be at most half as large.</string>

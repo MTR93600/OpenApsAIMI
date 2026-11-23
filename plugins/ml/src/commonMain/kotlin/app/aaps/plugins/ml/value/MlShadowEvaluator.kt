@@ -32,7 +32,8 @@ enum class MlShadowSkip {
 
     /**
      * Samples of the capture that are older than the end of the evidence are not in the table yet
-     * (still in memory, or being written), and no tick after the stored evidence could be judged.
+     * as final rows (still in memory, being written, or pending in the table), and no tick after the
+     * stored evidence could be judged.
      */
     SAMPLES_NOT_WRITTEN_YET,
 
@@ -75,14 +76,15 @@ sealed interface MlShadowCheck {
  * - reads the challenger of the registry ([MlValueModelHolder.readChallenger]);
  * - reads every stored native AIMI sample of its shadow phase, page by page, from the shadow start
  *   to [EVIDENCE_LAG_MS] before now. The evidence always starts at the shadow start, so it covers
- *   the whole shadow phase (a hypo veto event early in the shadow is never forgotten). A sample
- *   reaches the table up to about 1 h 45 min after its tick (45 min wait for the BG at +30 min, then
- *   up to 60 min in the write batch), and the hypo veto needs the 60 min after the tick plus late
- *   CGM readings: [EVIDENCE_LAG_MS] covers both, so the ticks it reads do not change any more.
- *   The capture writes only from the tick path, so after a pause of the loop the first tick can
- *   send an old batch at the same moment as it posts this check. So the end is also kept before
- *   the oldest tick the capture still holds in memory ([oldestUnwrittenTickMs]): a row that is not
- *   in the table yet (it may be a hypo veto event) is never left out of a check that covers it;
+ *   the whole shadow phase (a hypo veto event early in the shadow is never forgotten). A tick is
+ *   written as a pending row a few seconds after it was taken, and its row is completed up to about
+ *   1 h 45 min after the tick (45 min wait for the BG at +30 min, then up to 60 min in the write
+ *   batch), or later by a table scan after a restart. The hypo veto needs the 60 min after the
+ *   tick plus late CGM readings: [EVIDENCE_LAG_MS] covers both, so the ticks it reads do not
+ *   change any more. The end is also kept before the oldest tick whose final row is not written
+ *   yet ([oldestUnwrittenTickMs]: in the memory of the capture, or pending in the table): a row that
+ *   is not complete yet (it may be a hypo veto event) is never left out of a check that covers it.
+ *   A pending row read anyway is not a tick ([toShadowTick]);
  * - keeps the rows where the challenger answered (`shadowModelId` is the challenger and
  *   `predictedShadowU` is set), reads the CGM readings of each page from [history], and builds the
  *   evidence with [ShadowEvidenceBuilder] (pure, in `:plugins:aimi-learning`);
@@ -97,7 +99,7 @@ class MlShadowEvaluator(
     private val history: MlHistorySource,
     private val holder: MlValueModelHolder,
     private val isPluginEnabled: () -> Boolean,
-    private val oldestUnwrittenTickMs: () -> Long?,
+    private val oldestUnwrittenTickMs: suspend () -> Long?,
     private val scope: CoroutineScope,
     private val now: () -> Long,
     private val log: (String) -> Unit,
@@ -184,12 +186,14 @@ class MlShadowEvaluator(
 
 /**
  * The stored sample as a [ShadowTick] of the challenger [modelId], or null when the challenger did
- * not answer on this tick. Only rows recorded live by this phone ([MlSample.Provenance.NATIVE]) of
+ * not answer on this tick, or when the row is still pending. Only rows recorded live by this phone ([MlSample.Provenance.NATIVE]) of
  * the AIMI host in VALUE mode count. The value of the challenger is `predictedShadowU`: it is set
  * both when the challenger answered alone (then it is also `pluginValueU`) and when it ran next to
  * an ACTIVE model (then `pluginValueU` is the value of the ACTIVE model).
  */
 internal fun MlSample.toShadowTick(modelId: String): ShadowTick? {
+    // A pending row has no result yet.
+    if (resolvedAtMs == null) return null
     if (provenance != MlSample.Provenance.NATIVE || hostId != MlShadowEvaluator.HOST) return null
     if (headMode != MlHeadMode.VALUE || shadowModelId != modelId) return null
     val value = predictedShadowU?.takeIf { it.isFinite() } ?: return null

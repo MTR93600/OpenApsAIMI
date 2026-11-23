@@ -77,6 +77,7 @@ class MlStatusViewModel(
         _uiState.update { it.copy(refreshing = true) }
         loadJob = viewModelScope.launch {
             val hosts = readHosts()
+            val health = hosts?.let { adjuster.readCaptureHealth().toCard(it) }
             val aimi = readAimi()
             val smbModel = readSmbModel()
             val smbTraining = readSmbTraining()
@@ -93,6 +94,7 @@ class MlStatusViewModel(
                     smbModel = smbModel,
                     smbModelLoadFailed = smbModel == null,
                     smbTraining = smbTraining,
+                    captureHealth = health,
                     refreshing = false,
                 )
             }

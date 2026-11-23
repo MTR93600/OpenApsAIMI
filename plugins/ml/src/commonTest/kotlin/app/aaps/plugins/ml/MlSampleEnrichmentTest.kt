@@ -5,11 +5,8 @@ import app.aaps.core.data.model.RM
 import app.aaps.core.data.model.TB
 import app.aaps.core.data.model.TE
 import app.aaps.core.interfaces.aps.ml.MlHeadMode
-import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
 import app.aaps.core.interfaces.aps.ml.MlPredCurve
 import app.aaps.core.interfaces.aps.ml.MlSample
-import app.aaps.core.interfaces.aps.ml.MlSampleRegimeRow
-import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.core.interfaces.aps.ml.MlSmbRequest
 import app.aaps.plugins.aimilearning.enrich.ExclusionFlags
@@ -23,6 +20,7 @@ import app.aaps.plugins.aimilearning.history.ProfileEntry
 import app.aaps.plugins.aimilearning.history.TherapyEventEntry
 import app.aaps.plugins.aimilearning.history.TreatmentHistory
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.TimeZone
@@ -40,21 +38,6 @@ class MlSampleEnrichmentTest {
 
     // 2026-11-21 00:00 UTC, a Saturday.
     private val t0 = 1_795_219_200_000L
-
-    private class FakeStore : MlSampleStore {
-        val written = mutableListOf<MlSample>()
-        override suspend fun insertSamples(samples: List<MlSample>): Int {
-            written += samples
-            return samples.size
-        }
-
-        override suspend fun countSamples(hostId: String): Int = written.count { it.hostId == hostId }
-
-        override suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats = throw UnsupportedOperationException("not used here")
-        override suspend fun loadRegimeRows(fromMs: Long, toMs: Long): List<MlSampleRegimeRow> = throw UnsupportedOperationException("not used here")
-        override suspend fun loadHostSamples(hostId: String, fromMs: Long, toMs: Long, after: MlSampleRow?, limit: Int): List<MlSampleRow> =
-            throw UnsupportedOperationException("not used here")
-    }
 
     private class FakeHistory(var history: TreatmentHistory, var failWith: Exception? = null) : MlHistorySource {
         val windows = mutableListOf<HistoryWindow>()
@@ -104,13 +87,15 @@ class MlSampleEnrichmentTest {
         repeat(22) { i ->
             clock = t0 + i * 5 * minute
             capture.record(change(request(clock, 100.0 + i)))
+            // The writer waits a few seconds after a tick before it writes.
+            advanceTimeBy(MlCapture.INSERT_GROUP_MS)
             runCurrent()
         }
     }
 
     @Test
     fun a_clean_tick_is_written_with_every_computed_field() = runTest {
-        val store = FakeStore()
+        val store = FakeSampleTable()
         runTicks(capture(store, FakeHistory(cleanHistory())))
 
         val s = store.written.first { it.timestamp == t0 }
@@ -128,7 +113,7 @@ class MlSampleEnrichmentTest {
 
     @Test
     fun a_clean_value_row_is_written_but_kept_out_of_the_residual_corpus() = runTest {
-        val store = FakeStore()
+        val store = FakeSampleTable()
         // The same clean ticks as above, from the AIMI VALUE host (spec 7: baseline = TFLite output).
         runTicks(capture(store, FakeHistory(cleanHistory()))) {
             it.copy(hostId = "AIMI", hostBaselineVersion = 3, headMode = MlHeadMode.VALUE, maxSmbU = 1.0)
@@ -144,7 +129,7 @@ class MlSampleEnrichmentTest {
     @Test
     fun the_history_is_read_once_per_batch_over_the_batch_window() = runTest {
         val history = FakeHistory(cleanHistory())
-        runTicks(capture(FakeStore(), history))
+        runTicks(capture(FakeSampleTable(), history))
 
         assertEquals(listOf(HistoryWindow.forTicks(t0, t0 + 55 * minute)), history.windows)
         val w = history.windows.single()
@@ -155,7 +140,7 @@ class MlSampleEnrichmentTest {
 
     @Test
     fun a_filtered_tick_is_written_but_kept_out_of_the_corpus() = runTest {
-        val store = FakeStore()
+        val store = FakeSampleTable()
         // An SMB 2 minutes before the tick: SMB shadow (F6).
         val history = FakeHistory(cleanHistory(boluses = listOf(BolusEntry(t0 - 2 * minute, 0.3, BolusEntry.Kind.SMB))))
         runTicks(capture(store, history))
@@ -166,13 +151,15 @@ class MlSampleEnrichmentTest {
     }
 
     @Test
-    fun a_failed_history_read_loses_the_batch_and_counts_as_a_failure() = runTest {
-        val store = FakeStore()
+    fun a_failed_history_read_leaves_the_rows_pending_and_counts_as_a_failure() = runTest {
+        val store = FakeSampleTable()
         val errors = mutableListOf<String>()
         val capture = capture(store, FakeHistory(cleanHistory(), failWith = IllegalStateException("db closed")), errors)
         runTicks(capture)
 
         assertTrue(store.written.isEmpty())
+        // The rows stay pending in the table: a later scan completes them.
+        assertEquals(22, store.pending.size)
         assertEquals(1L, capture.writeFailures)
         assertEquals(1, errors.size)
     }

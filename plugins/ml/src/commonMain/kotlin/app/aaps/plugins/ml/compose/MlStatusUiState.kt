@@ -38,6 +38,8 @@ data class MlStatusUiState(
     val gestureRunning: Boolean = false,
     /** What the last model gesture gave, or null. Kept until the next gesture. */
     val gestureNotice: MlGestureNotice? = null,
+    /** The "Saving the data" card. Null while it is read, or when the host counters could not be read. */
+    val captureHealth: MlCaptureHealthCard? = null,
 )
 
 /** One card per host. */
@@ -48,6 +50,8 @@ data class MlHostCard(
     val samples: Int,
     val firstSampleMs: Long?,
     val lastSampleMs: Long?,
+    /** Rows saved and waiting for their result (the BG 30 minutes later). They are in no other count of this card. */
+    val pendingSamples: Int,
     /** Always the six contexts, in the order C1 to C6. A context with no sample is [CoverageLevel.ABSENT]. */
     val coverage: List<MlCoverageRow>,
     /**
@@ -75,6 +79,7 @@ internal fun MlHostSampleStats.toHostCard(nowMs: Long): MlHostCard {
         samples = all.samples,
         firstSampleMs = all.firstSampleMs,
         lastSampleMs = all.lastSampleMs,
+        pendingSamples = pendingSamples,
         liveLoopOnly = hostId == BootstrapHosts.AIMI,
         coverage = SampleContext.entries.map { context ->
             val counts = byContext[context.toContextCode()]

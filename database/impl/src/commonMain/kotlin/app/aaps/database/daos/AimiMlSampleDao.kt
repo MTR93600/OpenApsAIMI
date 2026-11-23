@@ -9,8 +9,10 @@ import app.aaps.database.entities.AimiMlSample
 import app.aaps.database.entities.TABLE_AIMI_ML_SAMPLES
 
 /**
- * Samples of the AIMI ML plugin (spec 1, section 2.9). No generic update: a written sample is
- * never rewritten. Queries are added with the lot that first uses them.
+ * Samples of the AIMI ML plugin (spec 1, section 2.9). No generic update. A native tick is first
+ * written as a pending row (`resolvedAtMs` null); a pending row is completed once, on its result
+ * fields only ([complete]). A resolved row is never rewritten. The counters below leave pending rows
+ * out. Queries are added with the lot that first uses them.
  */
 @Dao
 internal interface AimiMlSampleDao {
@@ -46,12 +48,12 @@ internal interface AimiMlSampleDao {
             MIN(timestamp) AS firstSampleMs,
             MAX(timestamp) AS lastSampleMs
         FROM $TABLE_AIMI_ML_SAMPLES
-        WHERE algorithm = :algorithm AND provenance = 'NATIVE' AND timestamp >= :since
+        WHERE algorithm = :algorithm AND provenance = 'NATIVE' AND resolvedAtMs IS NOT NULL AND timestamp >= :since
         """
     )
     suspend fun countsForAlgorithm(algorithm: String, since: Long): AimiMlSampleCounts
 
-    /** The native samples of [algorithm] per stored context (spec 1 section 6.3). Rows with no context are left out. */
+    /** The resolved native samples of [algorithm] per stored context (spec 1 section 6.3). Rows with no context are left out. */
     @Query(
         """
         SELECT contextCode,
@@ -59,13 +61,16 @@ internal interface AimiMlSampleDao {
             COALESCE(SUM(CASE WHEN inResidualCorpus = 1 THEN 1 ELSE 0 END), 0) AS usableSamples,
             COALESCE(SUM(CASE WHEN inResidualCorpus = 1 AND labelSmbU > 0 THEN 1 ELSE 0 END), 0) AS usableLabelNonZero
         FROM $TABLE_AIMI_ML_SAMPLES
-        WHERE algorithm = :algorithm AND provenance = 'NATIVE' AND contextCode IS NOT NULL
+        WHERE algorithm = :algorithm AND provenance = 'NATIVE' AND resolvedAtMs IS NOT NULL AND contextCode IS NOT NULL
         GROUP BY contextCode
         """
     )
     suspend fun contextCountsForAlgorithm(algorithm: String): List<AimiMlContextCounts>
 
-    /** A few columns of every sample in [from]..[to] (both included), all hosts and provenances, for the regime timeline. */
+    /**
+     * A few columns of every sample in [from]..[to] (both included), all hosts and provenances, for
+     * the regime timeline. Pending rows are in it: host and baseline version are known from the tick.
+     */
     @Query(
         """
         SELECT id, timestamp, algorithm, baselineFormulaVersion, provenance
@@ -79,7 +84,8 @@ internal interface AimiMlSampleDao {
     /**
      * One page of the samples of [algorithm] up to [to] (included) that come after
      * ([afterTimestamp], [afterId]) in the order (timestamp, id), for the training corpus. The
-     * extra `timestamp >= :afterTimestamp` lets SQLite use the timestamp index.
+     * extra `timestamp >= :afterTimestamp` lets SQLite use the timestamp index. Pending rows are in
+     * the page: every reader checks `resolvedAtMs` itself.
      */
     @Query(
         """
@@ -91,6 +97,73 @@ internal interface AimiMlSampleDao {
         """
     )
     suspend fun hostSamplesAfter(algorithm: String, afterTimestamp: Long, afterId: Long, to: Long, limit: Int): List<AimiMlSample>
+
+    /** The native rows of [algorithm] that wait for their result (`resolvedAtMs` null), for the status screen. */
+    @Query("SELECT COUNT(*) FROM $TABLE_AIMI_ML_SAMPLES WHERE algorithm = :algorithm AND provenance = 'NATIVE' AND resolvedAtMs IS NULL")
+    suspend fun countPendingForAlgorithm(algorithm: String): Int
+
+    /** The time of the oldest pending native row of [algorithm], or null when none is pending. */
+    @Query("SELECT MIN(timestamp) FROM $TABLE_AIMI_ML_SAMPLES WHERE algorithm = :algorithm AND provenance = 'NATIVE' AND resolvedAtMs IS NULL")
+    suspend fun oldestPendingForAlgorithm(algorithm: String): Long?
+
+    /**
+     * One page of the pending native rows of every host that come after ([afterTimestamp], [afterId])
+     * in the order (timestamp, id). The capture completes from it the rows it lost from memory.
+     */
+    @Query(
+        """
+        SELECT * FROM $TABLE_AIMI_ML_SAMPLES
+        WHERE provenance = 'NATIVE' AND resolvedAtMs IS NULL AND timestamp >= :afterTimestamp
+            AND (timestamp > :afterTimestamp OR id > :afterId)
+        ORDER BY timestamp ASC, id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun pendingAfter(afterTimestamp: Long, afterId: Long, limit: Int): List<AimiMlSample>
+
+    /**
+     * Completes the pending row [id], once: the result fields only, and only while the row is still
+     * pending (`resolvedAtMs IS NULL`), so a second call is a no-op. A null [deliveredSmbU] keeps the
+     * stored value. [contextCode] is the stored name of `AimiMlSample.ContextCode`, or null.
+     * Returns 1 when the row was completed, else 0.
+     */
+    @Query(
+        """
+        UPDATE $TABLE_AIMI_ML_SAMPLES SET
+            resolvedAtMs = :resolvedAtMs,
+            deliveredSmbU = COALESCE(:deliveredSmbU, deliveredSmbU),
+            outcomeBg30Mgdl = :outcomeBg30Mgdl,
+            outcomeTimestampMs = :outcomeTimestampMs,
+            labelSmbU = :labelSmbU,
+            tdd7dPerHour = :tdd7dPerHour,
+            tdd2dPerHour = :tdd2dPerHour,
+            tddDailyPerHour = :tddDailyPerHour,
+            tdd24hPerHour = :tdd24hPerHour,
+            lastCarbAgeMin = :lastCarbAgeMin,
+            contextCode = :contextCode,
+            regimeFlags = :regimeFlags,
+            exclusionFlags = :exclusionFlags,
+            inResidualCorpus = :inResidualCorpus
+        WHERE id = :id AND resolvedAtMs IS NULL
+        """
+    )
+    suspend fun complete(
+        id: Long,
+        resolvedAtMs: Long,
+        deliveredSmbU: Double?,
+        outcomeBg30Mgdl: Double?,
+        outcomeTimestampMs: Long?,
+        labelSmbU: Double?,
+        tdd7dPerHour: Double?,
+        tdd2dPerHour: Double?,
+        tddDailyPerHour: Double?,
+        tdd24hPerHour: Double?,
+        lastCarbAgeMin: Int?,
+        contextCode: String?,
+        regimeFlags: Int,
+        exclusionFlags: Int,
+        inResidualCorpus: Int,
+    ): Int
 }
 
 /** One row of [AimiMlSampleDao.regimeRowsBetween]. [provenance] is the stored name of `AimiMlSample.Provenance`. */
@@ -119,4 +192,26 @@ data class AimiMlContextCounts(
     val samples: Int,
     val usableSamples: Int,
     val usableLabelNonZero: Int
+)
+
+/**
+ * The result fields of one pending row, for [AimiMlSampleDao.complete]. [contextCode] is the stored
+ * name of `AimiMlSample.ContextCode`, or null. A null [deliveredSmbU] keeps the stored value.
+ */
+data class AimiMlSampleCompletion(
+    val id: Long,
+    val resolvedAtMs: Long,
+    val deliveredSmbU: Double?,
+    val outcomeBg30Mgdl: Double?,
+    val outcomeTimestampMs: Long?,
+    val labelSmbU: Double?,
+    val tdd7dPerHour: Double?,
+    val tdd2dPerHour: Double?,
+    val tddDailyPerHour: Double?,
+    val tdd24hPerHour: Double?,
+    val lastCarbAgeMin: Int?,
+    val contextCode: String?,
+    val regimeFlags: Int,
+    val exclusionFlags: Int,
+    val inResidualCorpus: Int
 )

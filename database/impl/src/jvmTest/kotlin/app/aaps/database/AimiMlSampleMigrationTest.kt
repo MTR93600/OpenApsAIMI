@@ -85,9 +85,10 @@ class AimiMlSampleMigrationTest {
             fullSchemaStatements(SCHEMA_37).forEach { old.execSQL(it) }
             old.execSQL(
                 "INSERT INTO `$TABLE_AIMI_ML_SAMPLES` (`timestamp`, `utcOffset`, `algorithm`, `schemaVersion`, `provenance`, `phase`, " +
-                    "`decisionOrigin`, `contextCode`, `createdAtMs`, `bgMgdl`, `hourOfDay`, `isWeekend`, `baselineFormulaVersion`, " +
+                    "`decisionOrigin`, `contextCode`, `createdAtMs`, `resolvedAtMs`, `bgMgdl`, `hourOfDay`, `isWeekend`, `baselineFormulaVersion`, " +
                     "`labelKind`, `deliveredSmbU`, `regimeFlags`, `exclusionFlags`, `inResidualCorpus`) " +
-                    "VALUES (1000, 0, '$HOST', 1, 'NATIVE', 'BASELINE', 'BASELINE', 'HYPER_CORRECTION', 1000, 180.0, 12, 0, 1, " +
+                    // A resolved row, as every version before the pending rows wrote it.
+                    "VALUES (1000, 0, '$HOST', 1, 'NATIVE', 'BASELINE', 'BASELINE', 'HYPER_CORRECTION', 1000, 1000, 180.0, 12, 0, 1, " +
                     "'PRE_CAP', 0.3, 0, 0, 1)"
             )
             old.execSQL("PRAGMA user_version = 37")

@@ -203,6 +203,63 @@ class AimiMlSampleCountsQueryTest {
         }
     }
 
+    @Test
+    fun pending_rows_are_out_of_the_counters_and_are_completed_once() = runTest {
+        val database = JvmAppDatabaseBuilder().provideAppDatabase("$directory/aaps.db")
+        try {
+            val dao = database.aimiMlSampleDao
+            val ids = dao.insertAll(
+                listOf(
+                    sample(T0 + 1 * MIN, usable = true, delivered = 0.2, context = AimiMlSample.ContextCode.OTHER),
+                    // Pending: usable and dosed by its columns, but not resolved yet.
+                    sample(T0 + 6 * MIN, usable = true, delivered = 0.3, context = AimiMlSample.ContextCode.OTHER, resolved = false),
+                    sample(T0 + 11 * MIN, usable = false, delivered = null, context = null, resolved = false),
+                    // An imported row is never pending for the capture.
+                    sample(T0 + 16 * MIN, usable = true, delivered = 0.1, context = null, provenance = AimiMlSample.Provenance.RECONSTRUCTED_BDD, resolved = false),
+                )
+            )
+
+            assertThat(dao.countsForAlgorithm(HOST, 0L).samples).isEqualTo(1)
+            assertThat(dao.contextCountsForAlgorithm(HOST)).containsExactly(AimiMlContextCounts("OTHER", 1, 1, 1))
+            assertThat(dao.countPendingForAlgorithm(HOST)).isEqualTo(2)
+            assertThat(dao.oldestPendingForAlgorithm(HOST)).isEqualTo(T0 + 6 * MIN)
+            assertThat(dao.oldestPendingForAlgorithm("AIMI")).isNull()
+            // The regime timeline sees pending rows: they are real ticks of the host.
+            assertThat(dao.regimeRowsBetween(T0, T0 + DAY)).hasSize(4)
+
+            val firstPage = dao.pendingAfter(Long.MIN_VALUE, Long.MIN_VALUE, 1)
+            assertThat(firstPage.map { it.timestamp }).containsExactly(T0 + 6 * MIN)
+            val secondPage = dao.pendingAfter(firstPage.last().timestamp, firstPage.last().id, 10)
+            assertThat(secondPage.map { it.timestamp }).containsExactly(T0 + 11 * MIN)
+
+            // A null delivered SMB keeps the stored one.
+            val pendingId = ids[1]
+            val done = dao.complete(
+                id = pendingId, resolvedAtMs = T0 + DAY, deliveredSmbU = null, outcomeBg30Mgdl = 140.0, outcomeTimestampMs = T0 + 36 * MIN,
+                labelSmbU = 0.3, tdd7dPerHour = 1.0, tdd2dPerHour = 1.0, tddDailyPerHour = 1.0, tdd24hPerHour = 1.0, lastCarbAgeMin = 90,
+                contextCode = "NIGHT", regimeFlags = 0, exclusionFlags = 0, inResidualCorpus = 1,
+            )
+            assertThat(done).isEqualTo(1)
+            // A second completion of the same row changes nothing.
+            val again = dao.complete(
+                id = pendingId, resolvedAtMs = T0 + 2 * DAY, deliveredSmbU = 9.0, outcomeBg30Mgdl = 40.0, outcomeTimestampMs = null,
+                labelSmbU = null, tdd7dPerHour = null, tdd2dPerHour = null, tddDailyPerHour = null, tdd24hPerHour = null, lastCarbAgeMin = null,
+                contextCode = null, regimeFlags = 0, exclusionFlags = 2, inResidualCorpus = 0,
+            )
+            assertThat(again).isEqualTo(0)
+
+            val row = dao.hostSamplesAfter(HOST, T0 + 6 * MIN, Long.MIN_VALUE, T0 + 6 * MIN, 10).single()
+            assertThat(row.resolvedAtMs).isEqualTo(T0 + DAY)
+            assertThat(row.deliveredSmbU).isEqualTo(0.3)
+            assertThat(row.outcomeBg30Mgdl).isEqualTo(140.0)
+            assertThat(row.contextCode).isEqualTo(AimiMlSample.ContextCode.NIGHT)
+            assertThat(dao.countsForAlgorithm(HOST, 0L).samples).isEqualTo(2)
+            assertThat(dao.countPendingForAlgorithm(HOST)).isEqualTo(1)
+        } finally {
+            database.close()
+        }
+    }
+
     private fun sample(
         timestamp: Long,
         usable: Boolean,
@@ -214,6 +271,7 @@ class AimiMlSampleCountsQueryTest {
         utcOffset: Long = 0L,
         mealSignalAgeMin: Int? = null,
         mealSignal: AimiMlSample.MealSignal? = null,
+        resolved: Boolean = true,
     ) = AimiMlSample(
         timestamp = timestamp,
         utcOffset = utcOffset,
@@ -223,6 +281,7 @@ class AimiMlSampleCountsQueryTest {
         decisionOrigin = AimiMlSample.DecisionOrigin.BASELINE,
         contextCode = context,
         createdAtMs = timestamp,
+        resolvedAtMs = if (resolved) timestamp else null,
         bgMgdl = 120.0,
         hourOfDay = 12,
         isWeekend = 0,

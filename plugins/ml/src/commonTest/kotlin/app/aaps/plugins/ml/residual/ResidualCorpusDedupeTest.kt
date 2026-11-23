@@ -10,6 +10,7 @@ import app.aaps.plugins.ml.residual.ResidualFixtures.MINUTE
 import app.aaps.plugins.ml.residual.ResidualFixtures.T0
 import app.aaps.plugins.ml.training.firstNativeMs
 import app.aaps.plugins.ml.training.isImportedTwin
+import app.aaps.plugins.ml.training.isPending
 import app.aaps.plugins.ml.training.readResidualCorpus
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -49,6 +50,29 @@ class ResidualCorpusDedupeTest {
         val reference = assertNotNull(corpus.residualReference)
         // Labels 0.4 0.4 0.1 0.1 0.1: an imported twin left in would add another 0.1 and change the mean.
         assertEquals(1.1 / 5.0, reference.meanLabelU, 1e-9)
+    }
+
+    @Test
+    fun a_pending_row_is_left_out_even_with_an_outcome_and_no_exclusion() = runTest {
+        // The pending row looks complete (outcome set, flags 0): only resolvedAtMs says it is not.
+        val pending = MlSampleRow(3, ResidualFixtures.smbSample(T0 - 40 * MINUTE, 5.0).copy(resolvedAtMs = null))
+        val rows = listOf(native(1, T0 - 50 * MINUTE), native(2, T0 - 45 * MINUTE), pending)
+        val corpus = readResidualCorpus(PagingSamples(rows), NoRegimeEvents(), HOST, T0 - DAY, T0, pageRows = 2)
+
+        assertEquals(2, corpus.labelledRows)
+        assertTrue(pending.isPending())
+        assertFalse(rows[0].isPending())
+    }
+
+    @Test
+    fun a_pending_native_row_starts_the_cut_of_imported_twins() = runTest {
+        // The first live tick is still pending: from it on, the phone records live.
+        val pending = MlSampleRow(10, ResidualFixtures.smbSample(T0 - 50 * MINUTE, 5.0).copy(resolvedAtMs = null))
+        val rows = listOf(imported(1, T0 - 55 * MINUTE), imported(2, T0 - 50 * MINUTE), pending, native(11, T0 - 45 * MINUTE))
+        val corpus = readResidualCorpus(PagingSamples(rows), NoRegimeEvents(), HOST, T0 - DAY, T0, pageRows = 2)
+
+        // Imported row 1 and native row 11. Imported row 2 is the twin of the pending row.
+        assertEquals(2, corpus.labelledRows)
     }
 
     @Test

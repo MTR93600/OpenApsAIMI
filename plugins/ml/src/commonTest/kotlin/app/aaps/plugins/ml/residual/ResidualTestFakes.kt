@@ -4,6 +4,7 @@ package app.aaps.plugins.ml.residual
 import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
 import app.aaps.core.interfaces.aps.ml.MlSample
+import app.aaps.core.interfaces.aps.ml.MlSampleCompletion
 import app.aaps.core.interfaces.aps.ml.MlSampleRegimeRow
 import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
@@ -53,6 +54,7 @@ internal object ResidualFixtures {
         phase = MlSample.Phase.BASELINE,
         decisionOrigin = MlSample.DecisionOrigin.BASELINE,
         createdAtMs = timestamp,
+        resolvedAtMs = timestamp,
         bgMgdl = 150.0,
         deltaMgdl5m = 2.0,
         shortAvgDeltaMgdl5m = 1.5,
@@ -126,6 +128,10 @@ internal class PagingSamples(var rows: List<MlSampleRow> = emptyList()) : MlSamp
         }.take(limit)
 
     override suspend fun insertSamples(samples: List<MlSample>): Int = throw UnsupportedOperationException("not used here")
+    override suspend fun insertPendingSamples(samples: List<MlSample>): List<Long?> = throw UnsupportedOperationException("not used here")
+    override suspend fun completeSamples(completions: List<MlSampleCompletion>): Int = throw UnsupportedOperationException("not used here")
+    override suspend fun loadPendingSamples(after: MlSampleRow?, limit: Int): List<MlSampleRow> = throw UnsupportedOperationException("not used here")
+    override suspend fun oldestPendingMs(hostId: String): Long? = throw UnsupportedOperationException("not used here")
     override suspend fun countSamples(hostId: String): Int = throw UnsupportedOperationException("not used here")
     override suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats = throw UnsupportedOperationException("not used here")
 }

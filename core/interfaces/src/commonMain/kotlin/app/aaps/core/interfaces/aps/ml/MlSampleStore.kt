@@ -9,12 +9,39 @@ interface MlSampleStore {
     /** Writes the samples. One already stored for the same (timestamp, provenance) is skipped. Returns how many were new. */
     suspend fun insertSamples(samples: List<MlSample>): Int
 
+    /**
+     * Writes the samples as pending rows: the tick is known, its result is not (`resolvedAtMs` null).
+     * Returns the row id of each sample, in the same order, or null for a sample that was skipped
+     * because a row with the same (timestamp, provenance) is already stored. A pending row is
+     * completed later, once, with [completeSamples].
+     */
+    suspend fun insertPendingSamples(samples: List<MlSample>): List<Long?>
+
+    /**
+     * Completes pending rows, each once: only the result fields of [MlSampleCompletion] are written,
+     * and only on a row that is still pending. A row that is already resolved, or that does not
+     * exist, is left as it is. All in one transaction. Returns how many rows were completed.
+     */
+    suspend fun completeSamples(completions: List<MlSampleCompletion>): Int
+
+    /**
+     * One page of the pending native rows (`resolvedAtMs` null, provenance NATIVE) of every host,
+     * sorted by timestamp, then by row id: at most [limit] rows, all after [after] in that order
+     * (from the start when [after] is null). For the capture, which completes the rows it lost from
+     * memory. Off the loop tick.
+     */
+    suspend fun loadPendingSamples(after: MlSampleRow?, limit: Int): List<MlSampleRow>
+
+    /** The time of the oldest pending native row of [hostId], or null when none is pending. */
+    suspend fun oldestPendingMs(hostId: String): Long?
+
     suspend fun countSamples(hostId: String): Int
 
     /**
      * Counters for the status screen of the plugin (spec 6 section 5 bis.2), over the samples of
      * [hostId] with provenance [MlSample.Provenance.NATIVE] only: the rows recorded live by this
-     * phone. Imported rows (bootstrap, `MlBootstrapRunner`) are not counted here.
+     * phone. Imported rows (bootstrap, `MlBootstrapRunner`) are not counted here. Pending rows
+     * (`resolvedAtMs` null) are not counted either: they are only in [MlHostSampleStats.pendingSamples].
      * [MlHostSampleStats.recent] counts the same things over the samples taken at or after [recentSinceMs].
      */
     suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats
@@ -84,13 +111,40 @@ data class MlContextCounts(
 
 /**
  * Everything the status screen reads for one host. [contexts] has one entry per context that has at
- * least one sample; a context that is missing has no sample at all.
+ * least one sample; a context that is missing has no sample at all. [pendingSamples] is the number
+ * of native rows of the host that wait for their result (the BG 30 minutes later): they are in no
+ * other counter.
  */
 data class MlHostSampleStats(
     val hostId: String,
     val all: MlSampleCounts,
     val recent: MlSampleCounts,
     val contexts: List<MlContextCounts>,
+    val pendingSamples: Int = 0,
+)
+
+/**
+ * The result fields of a pending row (see [MlSampleStore.completeSamples]). Every other column keeps
+ * what was written with the tick. A null value means "unknown", like in [MlSample], with one
+ * exception: a null [deliveredSmbU] keeps the value already stored, so a delivered SMB written with
+ * the tick is never erased by a completion that does not know it.
+ */
+data class MlSampleCompletion(
+    val rowId: Long,
+    val resolvedAtMs: Long,
+    val deliveredSmbU: Double?,
+    val outcomeBg30Mgdl: Double?,
+    val outcomeTimestampMs: Long?,
+    val labelSmbU: Double?,
+    val tdd7dPerHour: Double?,
+    val tdd2dPerHour: Double?,
+    val tddDailyPerHour: Double?,
+    val tdd24hPerHour: Double?,
+    val lastCarbAgeMin: Int?,
+    val contextCode: MlSample.ContextCode?,
+    val regimeFlags: Int,
+    val exclusionFlags: Int,
+    val inResidualCorpus: Int,
 )
 
 /**
@@ -110,6 +164,7 @@ data class MlSample(
     val decisionOrigin: DecisionOrigin,
     val contextCode: ContextCode? = null,
     val createdAtMs: Long,
+    /** When the result of the tick was written. Null = pending row: the tick is stored, its result is not known yet. */
     val resolvedAtMs: Long? = null,
     val bgMgdl: Double,
     val deltaMgdl5m: Double? = null,

@@ -4,6 +4,7 @@ package app.aaps.plugins.ml.value
 import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
 import app.aaps.core.interfaces.aps.ml.MlSample
+import app.aaps.core.interfaces.aps.ml.MlSampleCompletion
 import app.aaps.core.interfaces.aps.ml.MlSampleRegimeRow
 import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
@@ -134,6 +135,10 @@ class MlShadowEvaluatorTest {
 
         override suspend fun loadRegimeRows(fromMs: Long, toMs: Long): List<MlSampleRegimeRow> = throw UnsupportedOperationException("not used here")
         override suspend fun insertSamples(samples: List<MlSample>): Int = throw UnsupportedOperationException("not used here")
+        override suspend fun insertPendingSamples(samples: List<MlSample>): List<Long?> = throw UnsupportedOperationException("not used here")
+        override suspend fun completeSamples(completions: List<MlSampleCompletion>): Int = throw UnsupportedOperationException("not used here")
+        override suspend fun loadPendingSamples(after: MlSampleRow?, limit: Int): List<MlSampleRow> = throw UnsupportedOperationException("not used here")
+        override suspend fun oldestPendingMs(hostId: String): Long? = throw UnsupportedOperationException("not used here")
         override suspend fun countSamples(hostId: String): Int = throw UnsupportedOperationException("not used here")
         override suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats = throw UnsupportedOperationException("not used here")
     }
@@ -201,6 +206,7 @@ class MlShadowEvaluatorTest {
             phase = MlSample.Phase.SHADOW,
             decisionOrigin = MlSample.DecisionOrigin.SHADOW_BASELINE,
             createdAtMs = at,
+            resolvedAtMs = at,
             bgMgdl = 120.0,
             sensUsedMgdlPerU = 50.0,
             hourOfDay = 0,
@@ -512,6 +518,8 @@ class MlShadowEvaluatorTest {
         assertNull(own.copy(provenance = MlSample.Provenance.RECONSTRUCTED_BDD).toShadowTick("s1"))
         assertNull(own.copy(headMode = MlHeadMode.RESIDUAL).toShadowTick("s1"))
         assertNull(own.copy(predictedShadowU = null).toShadowTick("s1"))
+        // A pending row has no result yet, even when a test gives it one.
+        assertNull(own.copy(resolvedAtMs = null).toShadowTick("s1"))
     }
 
     private companion object {

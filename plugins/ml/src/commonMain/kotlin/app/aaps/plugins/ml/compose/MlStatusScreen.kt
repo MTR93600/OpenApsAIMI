@@ -134,6 +134,7 @@ internal fun MlStatusScreenContent(
                 importPart = if (host.hostId == BootstrapHosts.OPENAPS_SMB) smbImport else null
             )
         }
+        state.captureHealth?.let { CaptureHealthCard(card = it, formatDateTime = formatDateTime) }
         // The model sections of the two hosts. The "not medical advice" note is also in the About card below.
         val smbModel = state.smbModel
         if (smbModel != null) {
@@ -205,7 +206,7 @@ private fun HostCard(
             )
             when {
                 host.liveLoopOnly -> LiveLoopOnlyDetails(host = host, formatDateTime = formatDateTime)
-                host.samples == 0 -> BodyText(stringResource(MlStrings.ml_no_samples))
+                host.samples == 0 -> NoSamplesText(host)
                 else              -> HostDetails(host = host, formatDateTime = formatDateTime, formatDate = formatDate)
             }
             importPart?.invoke()
@@ -225,7 +226,7 @@ private fun LiveLoopOnlyDetails(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(AapsSpacing.small)) {
         BodyText(stringResource(MlStrings.ml_live_only_text))
-        if (host.samples == 0) BodyText(stringResource(MlStrings.ml_no_samples))
+        if (host.samples == 0) NoSamplesText(host)
         else {
             SmallText(stringResource(MlStrings.ml_total_samples, host.samples))
             val first = host.firstSampleMs
@@ -236,6 +237,13 @@ private fun LiveLoopOnlyDetails(
         }
         SmallText(stringResource(MlStrings.ml_live_only_see_model))
     }
+}
+
+/** No resolved row yet: says when rows are saved but still wait for the BG 30 minutes later. */
+@Composable
+private fun NoSamplesText(host: MlHostCard) {
+    if (host.pendingSamples > 0) BodyText(stringResource(MlStrings.ml_pending_waiting, host.pendingSamples))
+    else BodyText(stringResource(MlStrings.ml_no_samples))
 }
 
 @Composable

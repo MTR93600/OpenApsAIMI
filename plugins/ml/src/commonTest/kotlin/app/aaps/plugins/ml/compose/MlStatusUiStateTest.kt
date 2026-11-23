@@ -11,6 +11,7 @@ import app.aaps.plugins.aimilearning.progress.LearningStage
 import app.aaps.plugins.aimilearning.progress.ProgressCounter
 import app.aaps.plugins.aimilearning.progress.SlowPathProgress.DAY_MS
 import app.aaps.plugins.ml.MlCapture
+import app.aaps.plugins.ml.MlCaptureHealth
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -44,6 +45,35 @@ class MlStatusUiStateTest {
         assertTrue(aimi.liveLoopOnly)
         assertEquals(500, aimi.samples)
         assertFalse(smb.liveLoopOnly)
+    }
+
+    @Test
+    fun pending_rows_are_shown_apart_from_the_samples() {
+        val aimi = MlHostSampleStats("AIMI", empty, empty, emptyList(), pendingSamples = 7).toHostCard(now)
+        val smb = MlHostSampleStats("OPENAPS_SMB", empty, empty, emptyList(), pendingSamples = 2).toHostCard(now)
+
+        assertEquals(0, aimi.samples)
+        assertEquals(7, aimi.pendingSamples)
+
+        val health = MlCaptureHealth(
+            lastWriteOkMs = now - 60_000L, consecutiveFailures = 1, failuresSinceStart = 4, pausedUntilMs = null, droppedFromMemory = 3,
+        )
+        assertEquals(
+            MlCaptureHealthCard(pendingRows = 9, lastWriteOkMs = now - 60_000L, consecutiveFailures = 1, pausedUntilMs = null, droppedFromMemory = 3),
+            health.toCard(listOf(smb, aimi)),
+        )
+    }
+
+    @Test
+    fun a_paused_capture_keeps_its_end_time_on_the_card() {
+        val health = MlCaptureHealth(
+            lastWriteOkMs = null, consecutiveFailures = 0, failuresSinceStart = 3, pausedUntilMs = now + MlCapture.SUSPEND_MS, droppedFromMemory = 0,
+        )
+        val card = health.toCard(emptyList())
+
+        assertEquals(now + MlCapture.SUSPEND_MS, card.pausedUntilMs)
+        assertNull(card.lastWriteOkMs)
+        assertEquals(0, card.pendingRows)
     }
 
     @Test

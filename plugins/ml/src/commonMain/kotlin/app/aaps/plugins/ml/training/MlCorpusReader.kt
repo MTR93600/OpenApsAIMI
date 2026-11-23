@@ -33,7 +33,7 @@ internal class EncodedCorpus(val labelledRows: Int, val bytes: ByteArray, val re
 
 /**
  * Reads the samples of [hostId] in [fromMs]..[toMs] and builds the encoded VALUE corpus (AIMI host)
- * with [readCorpusPages].
+ * with [readCorpusPages]. Pending rows are left out ([isPending]).
  */
 internal suspend fun readValueCorpus(
     samples: MlSampleStore,
@@ -45,7 +45,9 @@ internal suspend fun readValueCorpus(
 ): EncodedCorpus {
     // The AIMI host has no imported rows (live loop only), so the first native row is not needed here.
     val pages = readCorpusPages(samples, regimeEvents, hostId, fromMs, toMs, pageRows) { page, regimes, _ ->
-        val corpusSamples = page.mapNotNull { row -> regimes.regimeOf(row.rowId)?.let { row.toValueCorpusSample(it) } }
+        val corpusSamples = page.mapNotNull { row ->
+            if (row.isPending()) null else regimes.regimeOf(row.rowId)?.let { row.toValueCorpusSample(it) }
+        }
         val built = ValueCorpusBuilder.build(corpusSamples)
         PagePart(labelledRows = built.rows.size, bytes = CorpusEncoder.encodeRows(CorpusSchema.AIMI_UAM_V1, built.rows))
     }
@@ -64,7 +66,7 @@ internal suspend fun readValueCorpus(
  * CGM. Their median and mean are [EncodedCorpus.residualReference].
  *
  * Each tick counts once: an imported row (`RECONSTRUCTED_BDD`) at or after the first native row of
- * the host in the window is left out ([isImportedTwin]). The table is unique on (timestamp,
+ * the host in the window is left out ([isImportedTwin]). Pending rows are left out ([isPending]). The table is unique on (timestamp,
  * provenance), so the import can store a second row for a tick the phone already recorded live.
  * The live row wins.
  */
@@ -79,7 +81,7 @@ internal suspend fun readResidualCorpus(
     val labels = LabelList()
     val pages = readCorpusPages(samples, regimeEvents, hostId, fromMs, toMs, pageRows) { page, regimes, firstNativeMs ->
         val corpusSamples = page.mapNotNull { row ->
-            if (row.isImportedTwin(firstNativeMs)) null else regimes.regimeOf(row.rowId)?.let { row.toResidualCorpusSample(it) }
+            if (row.isPending() || row.isImportedTwin(firstNativeMs)) null else regimes.regimeOf(row.rowId)?.let { row.toResidualCorpusSample(it) }
         }
         val built = ResidualCorpusBuilder.build(corpusSamples)
         built.rows.forEach { if (ResidualTrainingReference.countsRow(it)) labels.add(it.label) }
@@ -93,6 +95,14 @@ internal suspend fun readResidualCorpus(
 }
 
 /**
+ * True for a pending row: the tick is stored, its result is not (`resolvedAtMs` null). Its outcome,
+ * delivered SMB, label and filters are not known yet, so both corpora leave it out. Checked on its
+ * own, not through a missing outcome: a pending row has exclusion flags 0, which would read as
+ * "passed every filter".
+ */
+internal fun MlSampleRow.isPending(): Boolean = sample.resolvedAtMs == null
+
+/**
  * True for an imported row (`RECONSTRUCTED_BDD`) with a timestamp at or after [firstNativeMs], the
  * first native row of the host in the window. From that moment the phone records the ticks live, so
  * an imported row there would count a tick twice. Null [firstNativeMs] (no native row): every
@@ -101,7 +111,11 @@ internal suspend fun readResidualCorpus(
 internal fun MlSampleRow.isImportedTwin(firstNativeMs: Long?): Boolean =
     firstNativeMs != null && sample.provenance == MlSample.Provenance.RECONSTRUCTED_BDD && sample.timestamp >= firstNativeMs
 
-/** The timestamp of the first native row of [hostId] in [rows] (sorted by timestamp), or null. */
+/**
+ * The timestamp of the first native row of [hostId] in [rows] (sorted by timestamp), or null. A
+ * pending native row counts: from that tick on the phone records live, and the row is completed
+ * later. So the start of the native period does not move when the row is completed.
+ */
 internal fun firstNativeMs(rows: List<MlSampleRegimeRow>, hostId: String): Long? =
     rows.firstOrNull { it.hostId == hostId && it.provenance == MlSample.Provenance.NATIVE }?.timestamp
 
