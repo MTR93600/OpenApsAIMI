@@ -69,7 +69,7 @@ class MlImportControllerTest {
     private class FakeRunner(val histories: List<HostHistory>, var failDetect: Boolean = false, var failRun: Boolean = false) {
 
         val finish = CompletableDeferred<BootstrapReport>()
-        val hostsAsked = mutableListOf<Set<String>>()
+        var runs = 0
         var progress: ((BootstrapProgress) -> Unit)? = null
         var cancels = 0
 
@@ -78,15 +78,20 @@ class MlImportControllerTest {
             return histories
         }
 
-        suspend fun run(hosts: Set<String>, onProgress: (BootstrapProgress) -> Unit): BootstrapReport {
-            hostsAsked += hosts
+        suspend fun run(onProgress: (BootstrapProgress) -> Unit): BootstrapReport {
+            runs++
             progress = onProgress
             if (failRun) error("synthetic write error")
             return finish.await()
         }
     }
 
-    private fun CoroutineScope.controller(runner: FakeRunner, pluginOn: () -> Boolean = { true }, errors: MutableList<String> = mutableListOf()) =
+    private fun CoroutineScope.controller(
+        runner: FakeRunner,
+        pluginOn: () -> Boolean = { true },
+        errors: MutableList<String> = mutableListOf(),
+        onFinished: () -> Unit = {},
+    ) =
         MlImportController(
             scope = this,
             detect = runner::detect,
@@ -94,7 +99,9 @@ class MlImportControllerTest {
             cancelImport = { runner.cancels++ },
             pluginEnabled = pluginOn,
             logError = { errors += it },
+            onFinished = onFinished,
         )
+
 
     @Test
     fun detect_shows_the_openaps_smb_history_only() = runTest {
@@ -124,7 +131,7 @@ class MlImportControllerTest {
         assertEquals(MlImportHistory.Found(0, 0, StartSituation.START_FROM_ZERO), controller.state.value.history)
         controller.askImport()
         assertFalse(controller.state.value.dialogOpen)
-        assertTrue(runner.hostsAsked.isEmpty())
+        assertEquals(0, runner.runs)
     }
 
     @Test
@@ -151,11 +158,11 @@ class MlImportControllerTest {
         advanceUntilIdle()
         assertFalse(controller.state.value.dialogOpen)
         assertFalse(controller.state.value.running)
-        assertTrue(runner.hostsAsked.isEmpty())
+        assertEquals(0, runner.runs)
     }
 
     @Test
-    fun a_confirmed_import_runs_for_openaps_smb_only_shows_progress_then_the_report() = runTest {
+    fun a_confirmed_import_runs_once_shows_progress_then_the_report() = runTest {
         val runner = FakeRunner(listOf(smbHistory, aimiHistory))
         val controller = controller(runner)
         controller.detectStart()
@@ -166,7 +173,7 @@ class MlImportControllerTest {
 
         assertTrue(controller.state.value.running)
         assertFalse(controller.state.value.dialogOpen)
-        assertEquals(listOf(setOf(BootstrapHosts.OPENAPS_SMB)), runner.hostsAsked)
+        assertEquals(1, runner.runs)
         // No second import while one runs.
         controller.askImport()
         assertFalse(controller.state.value.dialogOpen)
@@ -207,6 +214,32 @@ class MlImportControllerTest {
         assertFalse(controller.state.value.stopRequested)
         assertEquals(BootstrapStatus.CANCELLED, assertNotNull(controller.state.value.report).status)
         assertEquals(288, assertNotNull(controller.state.value.report).rowsImported)
+    }
+
+    @Test
+    fun the_screen_reads_again_after_an_import_that_may_have_written_rows() = runTest {
+        // null: the runner throws, which the controller shows as FAILED.
+        val ends = listOf(BootstrapStatus.COMPLETED, BootstrapStatus.CANCELLED, null, BootstrapStatus.ALREADY_RUNNING, BootstrapStatus.NOTHING_TO_IMPORT)
+        for (end in ends) {
+            val runner = FakeRunner(listOf(smbHistory), failRun = end == null)
+            val reportsSeen = mutableListOf<MlImportReport?>()
+            lateinit var imports: MlImportController
+            imports = controller(runner, onFinished = { reportsSeen += imports.state.value.report })
+            imports.detectStart()
+            advanceUntilIdle()
+            imports.askImport()
+            imports.confirmImport()
+            advanceUntilIdle()
+            // A failing runner throws at once, so that import is already over here.
+            if (end != null) assertTrue(reportsSeen.isEmpty(), "not while the import runs: $end")
+            if (end != null) runner.finish.complete(report(end, hostReport(inserted = 1)))
+            advanceUntilIdle()
+            // Nothing was written when another import ran or there was nothing to import.
+            val expected = if (end == BootstrapStatus.ALREADY_RUNNING || end == BootstrapStatus.NOTHING_TO_IMPORT) 0 else 1
+            assertEquals(expected, reportsSeen.size, "$end")
+            // The report is already in the state when the screen reads again.
+            reportsSeen.forEach { assertNotNull(it, "$end") }
+        }
     }
 
     @Test

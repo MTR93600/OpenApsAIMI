@@ -56,10 +56,13 @@ class MlStatusUiStateTest {
         assertEquals(7, aimi.pendingSamples)
 
         val health = MlCaptureHealth(
-            lastWriteOkMs = now - 60_000L, consecutiveFailures = 1, failuresSinceStart = 4, pausedUntilMs = null, droppedFromMemory = 3,
+            lastWriteOkMs = now - 60_000L, consecutiveFailures = 1, failuresSinceStart = 4, pausedUntilMs = null, droppedFromMemory = 3, lostFromMemory = 2,
         )
         assertEquals(
-            MlCaptureHealthCard(pendingRows = 9, lastWriteOkMs = now - 60_000L, consecutiveFailures = 1, pausedUntilMs = null, droppedFromMemory = 3),
+            MlCaptureHealthCard(
+                pendingRows = 9, lastWriteOkMs = now - 60_000L, consecutiveFailures = 1, failuresSinceStart = 4, pausedUntilMs = null,
+                droppedFromMemory = 3, lostFromMemory = 2,
+            ),
             health.toCard(listOf(smb, aimi)),
         )
     }
@@ -67,7 +70,7 @@ class MlStatusUiStateTest {
     @Test
     fun a_paused_capture_keeps_its_end_time_on_the_card() {
         val health = MlCaptureHealth(
-            lastWriteOkMs = null, consecutiveFailures = 0, failuresSinceStart = 3, pausedUntilMs = now + MlCapture.SUSPEND_MS, droppedFromMemory = 0,
+            lastWriteOkMs = null, consecutiveFailures = 0, failuresSinceStart = 3, pausedUntilMs = now + MlCapture.SUSPEND_MS, droppedFromMemory = 0, lostFromMemory = 0,
         )
         val card = health.toCard(emptyList())
 

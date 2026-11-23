@@ -25,8 +25,10 @@ data class StoredApsRun(
 data class StoredApsSpan(val algorithm: String, val firstMs: Long, val lastMs: Long, val count: Int)
 
 /**
- * The hosts the bootstrap imports (spec 6 sections 2.3 and 5.1, step R4), with the reader of each.
- * Runs of other algorithms (AMA, AutoISF) are counted and skipped.
+ * The V1 hosts whose stored runs the bootstrap knows (spec 6 sections 2.3 and 5.1, step R4). Only
+ * OpenAPS SMB is imported (`MlBootstrapRunner` in `:plugins:ml`, with [SmbRunReader]); runs of every
+ * other algorithm (AMA, AutoISF, and AIMI, whose model learns from the live loop only) are counted
+ * and skipped.
  */
 object BootstrapHosts {
 
@@ -38,13 +40,6 @@ object BootstrapHosts {
         "AIMI" -> AIMI
         "SMB"  -> OPENAPS_SMB
         else   -> null
-    }
-
-    /** The JSON reader of [hostId]: one reader per host (spec 6 section 7). */
-    fun readerFor(hostId: String): HostRunReader? = when (hostId) {
-        AIMI        -> AimiRunReader
-        OPENAPS_SMB -> SmbRunReader
-        else        -> null
     }
 
     val ALL: List<String> = listOf(OPENAPS_SMB, AIMI)

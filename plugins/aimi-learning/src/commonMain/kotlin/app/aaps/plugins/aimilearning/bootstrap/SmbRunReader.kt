@@ -1,6 +1,7 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.aimilearning.bootstrap
 
+import app.aaps.plugins.aimilearning.training.TrainRunConstants
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -12,7 +13,7 @@ import kotlin.math.roundToLong
  * that a rebuilt row and the native row of the same tick (`SmbMlTick`, `MlCapture`) carry the same
  * features, prediction and baseline, so that both can be in one RESIDUAL run.
  *
- * Baseline (decision of 2026-11-22, version [BootstrapVersions.OPENAPS_SMB_HOST_BASELINE_VERSION]):
+ * Baseline (decision of 2026-11-22, version [TrainRunConstants.SMB_RESIDUAL_BASELINE_VERSION]):
  * the live host sends insulinReq / 2 (before maxBolus and the rounding) when the run reaches the
  * SMB block of DetermineBasalSMB (`microBolusAllowed && enableSMB && bg > threshold`, after the
  * max IOB check) and insulinReq / 2 > 0; in every other case it sends 0.0. The stored run does not
@@ -77,14 +78,14 @@ object SmbRunReader : HostRunReader(BootstrapHosts.OPENAPS_SMB) {
     override fun readBaseline(run: RunJson, eventualBgMgdl: Double?, targetBgMgdl: Double?, sensMgdlPerU: Double?): BaselineRead {
         val reason = run.result.text("reason")?.takeIf { it.isNotBlank() } ?: return BaselineRead.NotExact
         val marks = smbBlockMark.findAll(reason).toList()
-        if (marks.isEmpty()) return BaselineRead.Known(0.0, BootstrapVersions.OPENAPS_SMB_HOST_BASELINE_VERSION)
+        if (marks.isEmpty()) return BaselineRead.Known(0.0, TrainRunConstants.SMB_RESIDUAL_BASELINE_VERSION)
         if (marks.size > 1) return BaselineRead.NotExact
         val stored = run.result.finiteDouble("insulinReq") ?: return BaselineRead.NotExact
         val written = marks.single().groupValues[1].toDoubleOrNull() ?: return BaselineRead.NotExact
         if (written != stored) return BaselineRead.NotExact
         // Rule A5 of the host: no SMB wanted (insulinReq / 2 not above 0) is sent as 0.0.
         val half = stored / 2
-        return BaselineRead.Known(if (half > 0.0) half else 0.0, BootstrapVersions.OPENAPS_SMB_HOST_BASELINE_VERSION)
+        return BaselineRead.Known(if (half > 0.0) half else 0.0, TrainRunConstants.SMB_RESIDUAL_BASELINE_VERSION)
     }
 
     override fun mlUse(run: RunJson): RebuiltMlUse {

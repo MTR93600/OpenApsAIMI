@@ -1,6 +1,7 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.aimilearning.bootstrap
 
+import app.aaps.plugins.aimilearning.training.TrainRunConstants
 
 /** The curve the +30 min prediction was read on. Same names as `MlPredCurve` in core:interfaces. */
 enum class RebuiltPredCurve { IOB, COB, UAM, ZT, HOST_DEFINED }
@@ -64,7 +65,7 @@ data class RebuiltTick(
     val predCurve: RebuiltPredCurve?,
     /**
      * The baseline of the row, with its version in [baselineFormulaVersion]: the exact host baseline
-     * for OpenAPS SMB ([BootstrapVersions.OPENAPS_SMB_HOST_BASELINE_VERSION]), the proxy formula of
+     * for OpenAPS SMB ([TrainRunConstants.SMB_RESIDUAL_BASELINE_VERSION]), the proxy formula of
      * spec 1 section 3.6 for AIMI ([BootstrapVersions.PROXY_BASELINE_FORMULA_VERSION]). The RESIDUAL
      * label does not use it: it is for the cap and the hypo veto.
      */
@@ -93,7 +94,7 @@ enum class RejectReason {
 
     /**
      * The host baseline of this run cannot be rebuilt exactly (`rowsRejectedNoHostBaseline`). Only for a
-     * host whose rows carry the host baseline version ([BootstrapVersions.OPENAPS_SMB_HOST_BASELINE_VERSION]).
+     * host whose rows carry the host baseline version ([TrainRunConstants.SMB_RESIDUAL_BASELINE_VERSION]).
      * The row is dropped, not given the proxy formula: a row of another baseline version in the
      * middle of the host rows would cut the regime (D7-16) at every such row, and the training drops
      * it anyway.

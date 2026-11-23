@@ -837,7 +837,7 @@ class MlValuePathTest {
         assertTrue(status.activeBound)
         assertTrue(status.activeServed)
         // Ten minutes later the read is stale: the tick would block the model, so the screen must not say served.
-        val stale = assertIs<RegistryStatus.Known>(s.holder.readForStatus(clock + MlValueModelHolder.ACTIVE_MAX_AGE_MS))
+        val stale = assertIs<RegistryStatus.Known>(s.holder.readForStatus(clock + ServedModelHolder.ACTIVE_MAX_AGE_MS))
         assertFalse(stale.activeServed)
     }
 
@@ -858,7 +858,7 @@ class MlValuePathTest {
         shadowOnly(s)
         loadThenAnswer(s)
         val readsBefore = s.store.reads
-        val status = assertIs<RegistryStatus.Known>(s.holder.readForStatus(clock + MlValueModelHolder.ACTIVE_MAX_AGE_MS))
+        val status = assertIs<RegistryStatus.Known>(s.holder.readForStatus(clock + ServedModelHolder.ACTIVE_MAX_AGE_MS))
         assertTrue(s.store.reads > readsBefore)
         assertFalse(status.activeServed)
     }

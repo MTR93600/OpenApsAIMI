@@ -8,6 +8,7 @@ import app.aaps.plugins.aimilearning.bootstrap.BootstrapFixtures.UAM_CURVE
 import app.aaps.plugins.aimilearning.bootstrap.BootstrapFixtures.history
 import app.aaps.plugins.aimilearning.bootstrap.BootstrapFixtures.run
 import app.aaps.plugins.aimilearning.bootstrap.BootstrapFixtures.smbResult
+import app.aaps.plugins.aimilearning.training.TrainRunConstants
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -32,7 +33,7 @@ class SmbRunReaderHostBaselineTest {
     fun the_smb_block_mark_gives_half_of_the_stored_insulin_req() {
         val t = rebuilt(run(result = smbResult(insulinReq = "0.75", reason = "Eventual BG 144 >= 120;  insulinReq 0.75. Microbolusing 0.35U. ")))
         assertEquals(0.375, t.baselineSmbU)
-        assertEquals(BootstrapVersions.OPENAPS_SMB_HOST_BASELINE_VERSION, t.baselineFormulaVersion)
+        assertEquals(TrainRunConstants.SMB_RESIDUAL_BASELINE_VERSION, t.baselineFormulaVersion)
     }
 
     @Test
@@ -46,7 +47,7 @@ class SmbRunReaderHostBaselineTest {
         // insulinReq is stored also when SMB is off or BG is under the threshold: the block was not reached.
         val t = rebuilt(run(result = smbResult(insulinReq = "0.6", reason = "Eventual BG 144 >= 120, no temp, setting 1.6U/hr. ")))
         assertEquals(0.0, t.baselineSmbU)
-        assertEquals(BootstrapVersions.OPENAPS_SMB_HOST_BASELINE_VERSION, t.baselineFormulaVersion)
+        assertEquals(TrainRunConstants.SMB_RESIDUAL_BASELINE_VERSION, t.baselineFormulaVersion)
         assertEquals(0.0, t.adjustmentCapU)
     }
 

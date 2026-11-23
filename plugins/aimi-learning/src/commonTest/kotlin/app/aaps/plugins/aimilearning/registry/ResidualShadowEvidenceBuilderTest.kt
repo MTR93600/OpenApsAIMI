@@ -2,6 +2,8 @@
 package app.aaps.plugins.aimilearning.registry
 
 import app.aaps.plugins.aimilearning.corpus.CorpusProvenance
+import app.aaps.plugins.aimilearning.corpus.residual.ResidualCorpusBuilder
+import app.aaps.plugins.aimilearning.corpus.value.SampleDecisionOrigin
 import app.aaps.plugins.aimilearning.enrich.ExclusionFlags
 import app.aaps.plugins.aimilearning.history.GlucoseEntry
 import kotlin.math.sqrt
@@ -30,7 +32,8 @@ class ResidualShadowEvidenceBuilderTest {
         baseline: Double? = 1.0,
         outcome: Double? = 130.0,
         flags: Int = 0,
-        served: Double? = null,
+        origin: SampleDecisionOrigin = SampleDecisionOrigin.BASELINE,
+        applied: Double? = null,
         provenance: CorpusProvenance = CorpusProvenance.NATIVE,
     ) = ResidualShadowTick(
         tickMs = at,
@@ -41,7 +44,8 @@ class ResidualShadowEvidenceBuilderTest {
         predBg30Mgdl = 100.0,
         sensUsedMgdlPerU = 50.0,
         exclusionFlags = flags,
-        servedAdjustmentU = served,
+        decisionOrigin = origin,
+        appliedAdjustmentU = applied,
     )
 
     private fun flat(from: Long, to: Long, mgdl: Double = 120.0) =
@@ -94,9 +98,9 @@ class ResidualShadowEvidenceBuilderTest {
                 tick(t + 20 * minute, residual = 0.1, baseline = null),
                 tick(t + 25 * minute, residual = 0.1, flags = ExclusionFlags.F6_SMB_SHADOW),
                 tick(t + 30 * minute, residual = 0.1, flags = ExclusionFlags.F11_LABEL_WINDOW_DISTURBED),
-                tick(t + 35 * minute, residual = 0.1, served = 0.01),
-                tick(t + 40 * minute, residual = 0.1, served = -0.01),
-                tick(t + 45 * minute, residual = 0.1, served = 0.005),
+                tick(t + 35 * minute, residual = 0.1, origin = SampleDecisionOrigin.ML, applied = 0.01),
+                tick(t + 40 * minute, residual = 0.1, origin = SampleDecisionOrigin.ML, applied = -0.01),
+                tick(t + 45 * minute, residual = 0.1, origin = SampleDecisionOrigin.ML, applied = 0.005),
             ),
             flat(t, t + 2 * 60 * minute),
         )
@@ -104,8 +108,28 @@ class ResidualShadowEvidenceBuilderTest {
         val e = b.build(end)
 
         assertEquals(10, b.answeredTicks)
-        // Kept: +1.0 U, -1.0 U, and the served adjustment of 0.005 U.
+        // Kept: +1.0 U, -1.0 U, and the applied adjustment of 0.005 U.
         assertEquals(3, e.predictions)
+    }
+
+    @Test
+    fun the_ml_influenced_rule_is_the_rule_of_the_corpus() {
+        val b = builder()
+        val t = start + day
+        val ticks = listOf(
+            tick(t, residual = 0.1, origin = SampleDecisionOrigin.ML, applied = null),
+            tick(t + 5 * minute, residual = 0.1, origin = SampleDecisionOrigin.ML, applied = Double.NaN),
+            tick(t + 10 * minute, residual = 0.1, origin = SampleDecisionOrigin.UNKNOWN),
+            tick(t + 15 * minute, residual = 0.1, origin = SampleDecisionOrigin.ML, applied = 0.5),
+            // Not ML: a value here was not used by the host, so the tick is kept.
+            tick(t + 20 * minute, residual = 0.1, origin = SampleDecisionOrigin.BASELINE, applied = 0.5),
+            tick(t + 25 * minute, residual = 0.1, origin = SampleDecisionOrigin.HISTORICAL_LOOP),
+        )
+        b.add(ticks, flat(t, t + 2 * 60 * minute))
+
+        val kept = ticks.count { !ResidualCorpusBuilder.isMlInfluenced(it.decisionOrigin, it.appliedAdjustmentU) }
+        assertEquals(2, kept)
+        assertEquals(kept, b.build(end).predictions)
     }
 
     @Test

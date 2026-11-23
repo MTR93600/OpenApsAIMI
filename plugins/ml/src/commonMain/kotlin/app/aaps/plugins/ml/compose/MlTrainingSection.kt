@@ -8,7 +8,7 @@ import app.aaps.plugins.aimilearning.training.TrainingOutcomeText
 import app.aaps.plugins.aimilearning.training.TrainingRules
 import app.aaps.plugins.ml.residual.MlSmbTrainingStatus
 import app.aaps.plugins.ml.training.MlTrainingRecord
-import app.aaps.plugins.ml.value.MlValueStatus
+import app.aaps.plugins.ml.value.MlServingStatus
 import app.aaps.plugins.ml.value.RegistryStatus
 
 /**
@@ -179,7 +179,7 @@ internal fun trainingSection(pluginOn: Boolean, kernelAvailable: Boolean, regist
     )
 
 /** The training part of the AIMI model card. */
-internal fun MlValueStatus.toTrainingSection(record: MlTrainingRecord, nowMs: Long): MlTrainingSection =
+internal fun MlServingStatus.toTrainingSection(record: MlTrainingRecord, nowMs: Long): MlTrainingSection =
     trainingSection(pluginOn, kernelAvailable, registry, record, nowMs)
 
 /** The training part of the OpenAPS SMB host card. */

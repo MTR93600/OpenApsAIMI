@@ -4,6 +4,7 @@ package app.aaps.plugins.ml.residual
 import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlSample
 import app.aaps.core.interfaces.aps.ml.MlSampleRow
+import app.aaps.plugins.aimilearning.corpus.value.SampleDecisionOrigin
 import app.aaps.plugins.aimilearning.history.GlucoseEntry
 import app.aaps.plugins.aimilearning.registry.HeadMode
 import app.aaps.plugins.aimilearning.registry.HostModelKind
@@ -247,5 +248,17 @@ class MlResidualShadowEvaluatorTest {
         assertEquals("s1", status.registry.challenger?.modelId)
         assertFalse(status.activeBound)
         assertFalse(status.activeServed)
+    }
+
+    @Test
+    fun the_shadow_tick_carries_the_origin_and_the_applied_adjustment_of_the_corpus() {
+        val ml = ResidualFixtures.smbSample(T0).copy(decisionOrigin = MlSample.DecisionOrigin.ML, predictedActiveU = 0.02)
+        val tick = assertNotNull(ml.toResidualShadowTick { 0.1 })
+        assertEquals(SampleDecisionOrigin.ML, tick.decisionOrigin)
+        assertEquals(0.02, tick.appliedAdjustmentU)
+
+        val unknown = assertNotNull(ResidualFixtures.smbSample(T0).copy(decisionOrigin = MlSample.DecisionOrigin.UNKNOWN).toResidualShadowTick { 0.1 })
+        assertEquals(SampleDecisionOrigin.UNKNOWN, unknown.decisionOrigin)
+        assertNull(unknown.appliedAdjustmentU)
     }
 }

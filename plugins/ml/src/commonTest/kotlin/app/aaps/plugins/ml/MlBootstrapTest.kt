@@ -2,12 +2,8 @@
 package app.aaps.plugins.ml
 
 import app.aaps.core.interfaces.aps.ml.MlHeadMode
-import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
 import app.aaps.core.interfaces.aps.ml.MlPredCurve
 import app.aaps.core.interfaces.aps.ml.MlSample
-import app.aaps.core.interfaces.aps.ml.MlSampleCompletion
-import app.aaps.core.interfaces.aps.ml.MlSampleRegimeRow
-import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.plugins.aimilearning.bootstrap.BootstrapVersions
 import app.aaps.plugins.aimilearning.bootstrap.StartSituation
@@ -19,6 +15,7 @@ import app.aaps.plugins.aimilearning.history.HistoryWindow
 import app.aaps.plugins.aimilearning.history.ProfileEntry
 import app.aaps.plugins.aimilearning.history.TreatmentHistory
 import app.aaps.plugins.aimilearning.schema.SmbFeatureSchemaV1
+import app.aaps.plugins.aimilearning.training.TrainRunConstants
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -63,7 +60,7 @@ class MlBootstrapTest {
     }
 
     /** Same rule as the table: one row per (timestamp, provenance), a second one is ignored. */
-    private class FakeStore : MlSampleStore {
+    private class FakeStore : NotUsedSampleStore() {
         val rows = linkedMapOf<Pair<Long, MlSample.Provenance>, MlSample>()
         var inserts = 0
         override suspend fun insertSamples(samples: List<MlSample>): Int {
@@ -78,16 +75,6 @@ class MlBootstrapTest {
             }
             return added
         }
-
-        override suspend fun insertPendingSamples(samples: List<MlSample>): List<Long?> = throw UnsupportedOperationException("not used here")
-        override suspend fun completeSamples(completions: List<MlSampleCompletion>): Int = throw UnsupportedOperationException("not used here")
-        override suspend fun loadPendingSamples(after: MlSampleRow?, limit: Int): List<MlSampleRow> = throw UnsupportedOperationException("not used here")
-        override suspend fun oldestPendingMs(hostId: String): Long? = throw UnsupportedOperationException("not used here")
-        override suspend fun countSamples(hostId: String): Int = rows.values.count { it.hostId == hostId }
-        override suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats = throw UnsupportedOperationException("not used")
-        override suspend fun loadRegimeRows(fromMs: Long, toMs: Long): List<MlSampleRegimeRow> = throw UnsupportedOperationException("not used here")
-        override suspend fun loadHostSamples(hostId: String, fromMs: Long, toMs: Long, after: MlSampleRow?, limit: Int): List<MlSampleRow> =
-            throw UnsupportedOperationException("not used here")
     }
 
     private inner class FakeHistory : MlHistorySource {
@@ -132,7 +119,7 @@ class MlBootstrapTest {
         assertEquals(0, smb.rowsAlreadyPresent)
         assertEquals(StartSituation.SHORT_HISTORY, smb.history.start)
         assertTrue(smb.insufficientDepth)
-        assertEquals(StartSituation.START_FROM_ZERO, report.hosts.single { it.hostId == "AIMI" }.history.start)
+        assertEquals(listOf("OPENAPS_SMB"), report.hosts.map { it.hostId })
         // One batch, one host: one write.
         assertEquals(1, store.inserts)
 
@@ -143,7 +130,7 @@ class MlBootstrapTest {
         assertEquals(MlSample.LabelKind.DECIDED, row.labelKind)
         assertEquals(MlSample.Phase.BASELINE, row.phase)
         // The exact host baseline, the same version as the native rows of the host.
-        assertEquals(BootstrapVersions.OPENAPS_SMB_HOST_BASELINE_VERSION, row.baselineFormulaVersion)
+        assertEquals(TrainRunConstants.SMB_RESIDUAL_BASELINE_VERSION, row.baselineFormulaVersion)
         assertEquals(0.2, row.baselineSmbU)
         assertEquals(0.05, row.adjustmentCapU)
         assertNull(row.predictedActiveU)
@@ -255,28 +242,50 @@ class MlBootstrapTest {
     }
 
     @Test
-    fun a_host_filter_imports_only_that_host_and_never_writes_aimi_rows() = runTest {
+    fun only_openaps_smb_is_imported_and_aimi_runs_are_skipped() = runTest {
         val store = FakeStore()
         // AIMI history is older and longer: it must not move the window start either.
         val mixedSpans = listOf(StoredApsSpan("AIMI", tick - 40 * day, tick - day, 9000), StoredApsSpan("SMB", tick, tick + 10 * minute, 3))
         val mixedRuns = listOf(smbRun(1, tick - 2 * day, algorithm = "AIMI"), smbRun(2, tick), smbRun(3, tick + 5 * minute, algorithm = "AIMI"), smbRun(4, tick + 10 * minute))
         val source = FakeSource(mixedSpans, mixedRuns)
-        val report = runner(source, store).run(hosts = setOf("OPENAPS_SMB"))
+        val report = runner(source, store).run()
 
         assertEquals(BootstrapStatus.COMPLETED, report.status)
         assertEquals(listOf("OPENAPS_SMB"), report.hosts.map { it.hostId })
         assertEquals(2, report.hosts.single().rowsInserted)
-        assertEquals(0, report.runsSkippedOtherAlgorithm)
+        // Run 3 is an AIMI run inside the window: skipped and counted. Run 1 is before the window.
+        assertEquals(1, report.runsSkippedOtherAlgorithm)
         assertEquals(tick, report.windowStartMs)
         assertTrue(store.rows.values.none { it.hostId == "AIMI" })
         assertTrue(store.rows.values.all { it.hostId == "OPENAPS_SMB" })
     }
 
     @Test
-    fun a_host_filter_without_history_of_that_host_is_nothing_to_import() = runTest {
+    fun an_aimi_run_is_never_written() = runTest {
+        val store = FakeStore()
+        // AIMI and SMB history over the same hours: every AIMI run is in the import window.
+        val bothSpans = listOf(StoredApsSpan("AIMI", tick, tick + 20 * minute, 3), StoredApsSpan("SMB", tick, tick + 20 * minute, 2))
+        val bothRuns = listOf(
+            smbRun(1, tick, algorithm = "AIMI"),
+            smbRun(2, tick + 5 * minute),
+            smbRun(3, tick + 10 * minute, algorithm = "AIMI"),
+            smbRun(4, tick + 15 * minute),
+            smbRun(5, tick + 20 * minute, algorithm = "AIMI"),
+        )
+        val report = runner(FakeSource(bothSpans, bothRuns), store).run()
+
+        assertEquals(BootstrapStatus.COMPLETED, report.status)
+        assertEquals(3, report.runsSkippedOtherAlgorithm)
+        assertEquals(2, report.hosts.single().runsRead)
+        assertEquals(setOf(tick + 5 * minute, tick + 15 * minute), store.rows.values.map { it.timestamp }.toSet())
+        assertTrue(store.rows.values.all { it.hostId == "OPENAPS_SMB" })
+    }
+
+    @Test
+    fun aimi_history_alone_is_nothing_to_import() = runTest {
         val source = FakeSource(listOf(StoredApsSpan("AIMI", tick - 40 * day, tick, 9000)), listOf(smbRun(1, tick, algorithm = "AIMI")))
         val store = FakeStore()
-        val report = runner(source, store).run(hosts = setOf("OPENAPS_SMB"))
+        val report = runner(source, store).run()
         assertEquals(BootstrapStatus.NOTHING_TO_IMPORT, report.status)
         assertEquals(StartSituation.START_FROM_ZERO, report.hosts.single().history.start)
         assertTrue(source.reads.isEmpty())

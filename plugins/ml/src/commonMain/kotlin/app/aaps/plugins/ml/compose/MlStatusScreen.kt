@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -51,12 +52,14 @@ import app.aaps.plugins.ml.value.ModelGestureResult
 internal fun MlStatusScreen(
     viewModel: MlStatusViewModel,
     setToolbarConfig: (ToolbarConfig) -> Unit,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onSettings: (() -> Unit)?
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val title = stringResource(MlStrings.ml_plugin_name)
     val backDesc = stringResource(CoreUiStrings.back)
     val refreshDesc = stringResource(MlStrings.ml_refresh)
+    val settingsDesc = stringResource(CoreUiStrings.nav_plugin_preferences)
 
     LaunchedEffect(Unit) {
         setToolbarConfig(
@@ -70,6 +73,12 @@ internal fun MlStatusScreen(
                 actions = {
                     IconButton(onClick = viewModel::refresh) {
                         Icon(Icons.Default.Refresh, contentDescription = refreshDesc)
+                    }
+                    // The switches named in the texts of this screen are in the plugin settings.
+                    if (onSettings != null) {
+                        IconButton(onClick = onSettings) {
+                            Icon(Icons.Default.Settings, contentDescription = settingsDesc)
+                        }
                     }
                 }
             )

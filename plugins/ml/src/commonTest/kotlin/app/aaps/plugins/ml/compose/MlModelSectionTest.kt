@@ -4,10 +4,9 @@ package app.aaps.plugins.ml.compose
 import app.aaps.plugins.aimilearning.registry.ModelEntry
 import app.aaps.plugins.aimilearning.registry.ModelState
 import app.aaps.plugins.ml.residual.MlResidualPath
-import app.aaps.plugins.ml.residual.MlSmbStatus
 import app.aaps.plugins.ml.value.MlModelLocation
 import app.aaps.plugins.ml.value.MlValuePath
-import app.aaps.plugins.ml.value.MlValueStatus
+import app.aaps.plugins.ml.value.MlServingStatus
 import app.aaps.plugins.ml.value.RegistryStatus
 import app.aaps.plugins.ml.value.ModelSnapshot
 import kotlin.test.Test
@@ -36,7 +35,7 @@ class MlModelSectionTest {
         counts: Map<String, Long> = emptyMap(),
         last: String? = null,
         folder: MlModelLocation = docs,
-    ) = MlValueStatus(kernel, pluginOn, switchOn, registry, counts, last, folder)
+    ) = MlServingStatus(MlModelHost.AIMI, kernel, pluginOn, switchOn, registry, counts, last, folder)
 
     @Test
     fun every_known_outcome_constant_has_its_own_kind() {
@@ -74,7 +73,7 @@ class MlModelSectionTest {
         pluginOn: Boolean = true,
         switchOn: Boolean = true,
         registry: RegistryStatus,
-    ) = MlSmbStatus(kernel, pluginOn, switchOn, registry, emptyMap(), null, docs)
+    ) = MlServingStatus(MlModelHost.OPENAPS_SMB, kernel, pluginOn, switchOn, registry, emptyMap(), null, docs)
 
     @Test
     fun the_smb_section_says_in_use_only_under_the_tick_rule() {

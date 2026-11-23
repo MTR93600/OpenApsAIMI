@@ -10,7 +10,7 @@ import app.aaps.plugins.aimilearning.training.TrainingOutcomeText
 import app.aaps.plugins.aimilearning.training.TrainingRules
 import app.aaps.plugins.ml.training.MlTrainingRecord
 import app.aaps.plugins.ml.value.MlModelLocation
-import app.aaps.plugins.ml.value.MlValueStatus
+import app.aaps.plugins.ml.value.MlServingStatus
 import app.aaps.plugins.ml.value.RegistryStatus
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -204,7 +204,8 @@ class MlTrainingSectionTest {
 
     @Test
     fun the_section_uses_the_status_of_the_model_path() {
-        val status = MlValueStatus(
+        val status = MlServingStatus(
+            host = MlModelHost.AIMI,
             kernelAvailable = false,
             pluginOn = true,
             switchOn = false,

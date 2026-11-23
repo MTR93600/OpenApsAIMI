@@ -86,7 +86,7 @@ enum class MlTurnOnLine {
  * how to undo it, the automatic rollback and the medical note. The OpenAPS SMB dialog also says how
  * much the model can change, that it never gives an SMB alone, and that every limit still applies.
  */
-internal fun turnOnDialogLines(switch: MlSwitchState, activeShortId: String?, host: MlModelHost = MlModelHost.AIMI): List<MlTurnOnLine> = buildList {
+internal fun turnOnDialogLines(switch: MlSwitchState, activeShortId: String?, host: MlModelHost): List<MlTurnOnLine> = buildList {
     add(MlTurnOnLine.WHAT_CHANGES)
     if (host == MlModelHost.OPENAPS_SMB) {
         add(MlTurnOnLine.SMB_LIMITS)
@@ -116,11 +116,11 @@ sealed interface MlModelDialog {
         val shortId: String,
         val activeShortId: String?,
         val lines: List<MlTurnOnLine>,
-        override val host: MlModelHost = MlModelHost.AIMI,
+        override val host: MlModelHost,
     ) : MlModelDialog
 
     /** Turn off the active model [shortId]. */
-    data class TurnOff(val shortId: String, override val host: MlModelHost = MlModelHost.AIMI) : MlModelDialog
+    data class TurnOff(val shortId: String, override val host: MlModelHost) : MlModelDialog
 }
 
 /** The dialog for [action] on [row], or null when the row has no such gesture. */
@@ -137,7 +137,7 @@ internal fun dialogFor(action: MlModelAction, row: MlModelRow, model: MlModelSec
 
 /** The message shown after a gesture: what was asked, on which host, and what happened. */
 @Immutable
-data class MlGestureNotice(val action: MlModelAction, val result: ModelGestureResult, val host: MlModelHost = MlModelHost.AIMI) {
+data class MlGestureNotice(val action: MlModelAction, val result: ModelGestureResult, val host: MlModelHost) {
 
     /** Shown in the error color: the change was not done as asked. */
     val isError: Boolean get() = result != ModelGestureResult.DONE

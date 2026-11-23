@@ -12,6 +12,8 @@ import app.aaps.plugins.aimilearning.registry.ResidualShadowEvidenceBuilder
 import app.aaps.plugins.aimilearning.registry.ResidualShadowTick
 import app.aaps.plugins.aimilearning.schema.SmbFeatureSchemaV1
 import app.aaps.plugins.ml.MlHistorySource
+import app.aaps.plugins.ml.kernel.KernelResult
+import app.aaps.plugins.ml.toSampleDecisionOrigin
 import app.aaps.plugins.ml.toSmbTickValues
 import app.aaps.plugins.ml.value.MlShadowEvaluator
 import app.aaps.plugins.ml.value.MlShadowSkip
@@ -111,7 +113,10 @@ class MlResidualShadowEvaluator(
                 fromMs = range.fromMs,
                 toMs = range.toMs,
                 isPluginEnabled = isPluginEnabled,
-                toTicks = { page -> page.mapNotNull { row -> row.sample.toResidualShadowTick { features -> holder.predictResidual(model, features) } } },
+                // A kernel failure is no answer; a value that is not finite is left out by toResidualShadowTick.
+                toTicks = { page ->
+                    page.mapNotNull { row -> row.sample.toResidualShadowTick { features -> (holder.predictResidual(model, features) as? KernelResult.Ok<Float>)?.value?.toDouble() } }
+                },
                 tickMs = { it.tickMs },
                 add = builder::add,
             )
@@ -143,9 +148,10 @@ class MlResidualShadowEvaluator(
  * host, RESIDUAL head, feature schema 1, where [SmbFeatureVector.prepare] says to call the model and
  * [predict] gives a finite raw output `r(t)` in U.
  *
- * The served adjustment is `predictedActiveU`, only on a tick where an ACTIVE model decided the dose
- * (origin ML). An ML tick without a value, and a tick of unknown origin, get a value that is not
- * finite, so the builder leaves them out of the error part (on the safe side, like the corpus).
+ * The applied adjustment is `predictedActiveU`, the same value as in the corpus
+ * (`toResidualCorpusSample`): the capture sets it only on a tick where an ACTIVE model decided the
+ * dose (origin ML). The builder reads it with the origin through the rule of the corpus
+ * (`ResidualCorpusBuilder.isMlInfluenced`).
  */
 internal fun MlSample.toResidualShadowTick(predict: (List<Double>) -> Double?): ResidualShadowTick? {
     // A pending row has no result yet.
@@ -163,10 +169,7 @@ internal fun MlSample.toResidualShadowTick(predict: (List<Double>) -> Double?): 
         predBg30Mgdl = predBg30Mgdl,
         sensUsedMgdlPerU = sensUsedMgdlPerU,
         exclusionFlags = exclusionFlags,
-        servedAdjustmentU = when (decisionOrigin) {
-            MlSample.DecisionOrigin.ML      -> predictedActiveU ?: Double.NaN
-            MlSample.DecisionOrigin.UNKNOWN -> Double.NaN
-            else                            -> null
-        },
+        decisionOrigin = decisionOrigin.toSampleDecisionOrigin(),
+        appliedAdjustmentU = predictedActiveU,
     )
 }

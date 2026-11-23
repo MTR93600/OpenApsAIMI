@@ -22,14 +22,6 @@ object BootstrapVersions {
      * host baseline version, spec 6 section 3.1, A2), and the two must never look the same.
      */
     const val PROXY_BASELINE_FORMULA_VERSION = 0
-
-    /**
-     * `baselineFormulaVersion` of an OpenAPS SMB bootstrap row: the exact host baseline
-     * (insulinReq / 2 before the caps, or 0.0), rebuilt from the stored run (decision of 2026-11-22).
-     * Must always be equal to `SmbMlTick.HOST_BASELINE_VERSION` in `:plugins:aps`: when the host raises
-     * its version, [SmbRunReader] must change too, and this value with it.
-     */
-    const val OPENAPS_SMB_HOST_BASELINE_VERSION = 1
 }
 
 /**

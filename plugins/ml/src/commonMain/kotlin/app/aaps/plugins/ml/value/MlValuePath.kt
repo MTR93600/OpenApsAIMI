@@ -31,7 +31,7 @@ import kotlin.time.Instant
  *    off also empties the holder ([MlValueModelHolder.onSwitchOff]).
  * 2. [TickModelSelector.choose] on the snapshot of [holder]. NONE: no answer (the host keeps TFLite).
  *    An ACTIVE model that was not turned on on this phone, or whose registry was not read with
- *    success for [MlValueModelHolder.ACTIVE_MAX_AGE_MS], gives no answer
+ *    success for [ServedModelHolder.ACTIVE_MAX_AGE_MS], gives no answer
  *    ([ModelSnapshot.activeBlock]); the challenger is still recorded.
  * 3. [ValueModelInputPlan.fromModelFile] with the block mask and per mille the kernel read from the
  *    file; a plan that is not valid gives no answer.

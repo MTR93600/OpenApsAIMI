@@ -35,8 +35,6 @@ interface MlSampleStore {
     /** The time of the oldest pending native row of [hostId], or null when none is pending. */
     suspend fun oldestPendingMs(hostId: String): Long?
 
-    suspend fun countSamples(hostId: String): Int
-
     /**
      * Counters for the status screen of the plugin (spec 6 section 5 bis.2), over the samples of
      * [hostId] with provenance [MlSample.Provenance.NATIVE] only: the rows recorded live by this

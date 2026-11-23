@@ -123,8 +123,7 @@ class MlResidualPath(
             is SmbInput.BaselineOnly -> return keep(noAnswer, "$OUTCOME_FALLBACK${input.reason}:${input.featureId}")
             is SmbInput.UseModel     -> input.features
         }
-        val floats = FloatArray(features.size) { features[it].toFloat() }
-        val residualU = when (val r = holder.kernelForTick().predictResidual(active.bytes, HOST, floats)) {
+        val residualU = when (val r = holder.predictResidual(active, features)) {
             is KernelResult.Ok     -> r.value.toDouble()
             is KernelResult.Failed -> {
                 if (r.failure == KernelFailure.NUMERIC_FAILURE) {

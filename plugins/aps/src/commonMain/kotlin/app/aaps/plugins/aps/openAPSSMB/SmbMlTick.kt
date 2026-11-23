@@ -209,7 +209,7 @@ class SmbMlTick(
         /**
          * Rule A2. Raise it each time the definition of the baseline (insulinReq / 2) changes. The history
          * import rebuilds this baseline from the stored run (`SmbRunReader`) and writes
-         * `BootstrapVersions.OPENAPS_SMB_HOST_BASELINE_VERSION`: change both together.
+         * `TrainRunConstants.SMB_RESIDUAL_BASELINE_VERSION`: change both together.
          */
         const val HOST_BASELINE_VERSION = 1
 

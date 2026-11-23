@@ -4,13 +4,10 @@ package app.aaps.plugins.ml.residual
 import app.aaps.core.interfaces.aps.ml.MlContextCounts
 import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
 import app.aaps.core.interfaces.aps.ml.MlSample
-import app.aaps.core.interfaces.aps.ml.MlSampleCompletion
 import app.aaps.core.interfaces.aps.ml.MlSampleCounts
-import app.aaps.core.interfaces.aps.ml.MlSampleRegimeRow
-import app.aaps.core.interfaces.aps.ml.MlSampleRow
-import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.plugins.aimilearning.enrich.SampleContext
 import app.aaps.plugins.aimilearning.progress.CoverageLevel
+import app.aaps.plugins.ml.NotUsedSampleStore
 import app.aaps.plugins.ml.residual.ResidualFixtures.HOUR
 import app.aaps.plugins.ml.residual.ResidualFixtures.T0
 import kotlinx.coroutines.test.runCurrent
@@ -26,7 +23,7 @@ class MlSmbContextCoverageTest {
 
     private fun stats(vararg contexts: MlContextCounts) = MlHostSampleStats(HOST_ID, noSamples, noSamples, contexts.toList())
 
-    private class StatsStore(var stats: MlHostSampleStats) : MlSampleStore {
+    private class StatsStore(var stats: MlHostSampleStats) : NotUsedSampleStore() {
 
         var reads = 0
 
@@ -34,16 +31,6 @@ class MlSmbContextCoverageTest {
             reads++
             return stats
         }
-
-        override suspend fun insertSamples(samples: List<MlSample>): Int = throw UnsupportedOperationException("not used here")
-        override suspend fun insertPendingSamples(samples: List<MlSample>): List<Long?> = throw UnsupportedOperationException("not used here")
-        override suspend fun completeSamples(completions: List<MlSampleCompletion>): Int = throw UnsupportedOperationException("not used here")
-        override suspend fun loadPendingSamples(after: MlSampleRow?, limit: Int): List<MlSampleRow> = throw UnsupportedOperationException("not used here")
-        override suspend fun oldestPendingMs(hostId: String): Long? = throw UnsupportedOperationException("not used here")
-        override suspend fun countSamples(hostId: String): Int = throw UnsupportedOperationException("not used here")
-        override suspend fun loadRegimeRows(fromMs: Long, toMs: Long): List<MlSampleRegimeRow> = throw UnsupportedOperationException("not used here")
-        override suspend fun loadHostSamples(hostId: String, fromMs: Long, toMs: Long, after: MlSampleRow?, limit: Int): List<MlSampleRow> =
-            throw UnsupportedOperationException("not used here")
     }
 
     @Test

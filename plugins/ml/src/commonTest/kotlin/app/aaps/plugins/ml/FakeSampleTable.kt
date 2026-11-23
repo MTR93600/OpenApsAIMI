@@ -1,20 +1,17 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.ml
 
-import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
 import app.aaps.core.interfaces.aps.ml.MlSample
 import app.aaps.core.interfaces.aps.ml.MlSampleCompletion
-import app.aaps.core.interfaces.aps.ml.MlSampleRegimeRow
 import app.aaps.core.interfaces.aps.ml.MlSampleRow
-import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import kotlinx.coroutines.awaitCancellation
 
 /**
  * A fake sample table with the rules of the real one: unique on (timestamp, provenance), row ids,
  * pending rows, and a completion that changes a row only while it is pending. Writes can fail
- * ([failWith], [failNextWrites]) or never end ([blockWrites]); reads never fail.
+ * ([failWith], [failNextWrites]) or never end ([blockWrites], [blockCompletions]); reads never fail.
  */
-internal class FakeSampleTable : MlSampleStore {
+internal class FakeSampleTable : NotUsedSampleStore() {
 
     private val rows = mutableListOf<MlSampleRow>()
     private var nextId = 1L
@@ -25,15 +22,23 @@ internal class FakeSampleTable : MlSampleStore {
     var failNextWrites = 0
     var blockWrites = false
 
+    /** Completions never end; inserts still work. */
+    var blockCompletions = false
+
     var pendingInsertCalls = 0
         private set
     var wholeInsertCalls = 0
         private set
     var completeCalls = 0
         private set
+    var pendingReads = 0
+        private set
 
-    /** The row id of every completion that really changed a row, in order. */
-    val completedIds = mutableListOf<Long>()
+    /**
+     * The row id of every completion the capture asked for in a write that worked, in order, also when
+     * the row was already resolved and the table left it as it was.
+     */
+    val completionRequests = mutableListOf<Long>()
 
     val all: List<MlSample> get() = rows.map { it.sample }
     val pending: List<MlSample> get() = all.filter { it.resolvedAtMs == null }
@@ -83,7 +88,9 @@ internal class FakeSampleTable : MlSampleStore {
 
     override suspend fun completeSamples(completions: List<MlSampleCompletion>): Int {
         completeCalls++
+        if (blockCompletions) awaitCancellation()
         write()
+        completionRequests += completions.map { it.rowId }
         return completions.count { complete(it) }
     }
 
@@ -110,7 +117,6 @@ internal class FakeSampleTable : MlSampleStore {
                 inResidualCorpus = c.inResidualCorpus,
             )
         )
-        completedIds += c.rowId
         return true
     }
 
@@ -118,19 +124,13 @@ internal class FakeSampleTable : MlSampleStore {
 
     private fun MlSampleRow.isAfter(after: MlSampleRow?) = after == null || order.compare(this, after) > 0
 
-    override suspend fun loadPendingSamples(after: MlSampleRow?, limit: Int): List<MlSampleRow> =
-        rows.filter { it.sample.provenance == MlSample.Provenance.NATIVE && it.sample.resolvedAtMs == null && it.isAfter(after) }
+    override suspend fun loadPendingSamples(after: MlSampleRow?, limit: Int): List<MlSampleRow> {
+        pendingReads++
+        return rows.filter { it.sample.provenance == MlSample.Provenance.NATIVE && it.sample.resolvedAtMs == null && it.isAfter(after) }
             .sortedWith(order).take(limit)
+    }
 
     override suspend fun oldestPendingMs(hostId: String): Long? =
         rows.filter { it.sample.hostId == hostId && it.sample.provenance == MlSample.Provenance.NATIVE && it.sample.resolvedAtMs == null }
             .minOfOrNull { it.sample.timestamp }
-
-    override suspend fun loadHostSamples(hostId: String, fromMs: Long, toMs: Long, after: MlSampleRow?, limit: Int): List<MlSampleRow> =
-        rows.filter { it.sample.hostId == hostId && it.sample.timestamp in fromMs..toMs && it.isAfter(after) }.sortedWith(order).take(limit)
-
-    override suspend fun countSamples(hostId: String): Int = written.count { it.hostId == hostId }
-
-    override suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats = throw UnsupportedOperationException("not used here")
-    override suspend fun loadRegimeRows(fromMs: Long, toMs: Long): List<MlSampleRegimeRow> = throw UnsupportedOperationException("not used here")
 }

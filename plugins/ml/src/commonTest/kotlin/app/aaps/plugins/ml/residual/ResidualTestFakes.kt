@@ -2,12 +2,9 @@
 package app.aaps.plugins.ml.residual
 
 import app.aaps.core.interfaces.aps.ml.MlHeadMode
-import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
 import app.aaps.core.interfaces.aps.ml.MlSample
-import app.aaps.core.interfaces.aps.ml.MlSampleCompletion
 import app.aaps.core.interfaces.aps.ml.MlSampleRegimeRow
 import app.aaps.core.interfaces.aps.ml.MlSampleRow
-import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.plugins.aimilearning.history.GlucoseEntry
 import app.aaps.plugins.aimilearning.history.HistoryWindow
 import app.aaps.plugins.aimilearning.history.TreatmentHistory
@@ -21,6 +18,7 @@ import app.aaps.plugins.aimilearning.schema.SmbFeatureSchemaV1
 import app.aaps.plugins.aimilearning.training.TrainingOutcome
 import app.aaps.plugins.ml.MlHistorySource
 import app.aaps.plugins.ml.MlRegimeEventSource
+import app.aaps.plugins.ml.NotUsedSampleStore
 import app.aaps.plugins.ml.kernel.AimiMlKernel
 import app.aaps.plugins.ml.kernel.KernelAbi
 import app.aaps.plugins.ml.kernel.KernelFailure
@@ -111,7 +109,7 @@ internal class MemoryFileStore : ModelFileStore {
 }
 
 /** Pages like the database: (timestamp, row id) order, keyset after `after`. */
-internal class PagingSamples(var rows: List<MlSampleRow> = emptyList()) : MlSampleStore {
+internal class PagingSamples(var rows: List<MlSampleRow> = emptyList()) : NotUsedSampleStore() {
 
     private fun inWindow(fromMs: Long, toMs: Long): List<MlSampleRow> =
         rows.filter { it.sample.timestamp in fromMs..toMs }.sortedWith(compareBy<MlSampleRow>({ it.sample.timestamp }, { it.rowId }))
@@ -126,14 +124,6 @@ internal class PagingSamples(var rows: List<MlSampleRow> = emptyList()) : MlSamp
             row.sample.hostId == hostId && (after == null || row.sample.timestamp > after.sample.timestamp ||
                 (row.sample.timestamp == after.sample.timestamp && row.rowId > after.rowId))
         }.take(limit)
-
-    override suspend fun insertSamples(samples: List<MlSample>): Int = throw UnsupportedOperationException("not used here")
-    override suspend fun insertPendingSamples(samples: List<MlSample>): List<Long?> = throw UnsupportedOperationException("not used here")
-    override suspend fun completeSamples(completions: List<MlSampleCompletion>): Int = throw UnsupportedOperationException("not used here")
-    override suspend fun loadPendingSamples(after: MlSampleRow?, limit: Int): List<MlSampleRow> = throw UnsupportedOperationException("not used here")
-    override suspend fun oldestPendingMs(hostId: String): Long? = throw UnsupportedOperationException("not used here")
-    override suspend fun countSamples(hostId: String): Int = throw UnsupportedOperationException("not used here")
-    override suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats = throw UnsupportedOperationException("not used here")
 }
 
 /** The private record of the model turned on here, in memory. */

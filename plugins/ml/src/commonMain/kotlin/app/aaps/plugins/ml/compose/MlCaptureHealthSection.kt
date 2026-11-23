@@ -22,16 +22,20 @@ import app.aaps.plugins.ml.MlStrings
  * @property pendingRows rows saved and waiting for their result (the BG 30 minutes later), all hosts
  * @property lastWriteOkMs last successful save, null when none since the app started
  * @property consecutiveFailures failed saves in a row
+ * @property failuresSinceStart failed saves and reads since the app started
  * @property pausedUntilMs end of the pause after failed saves, null when the recording runs
- * @property droppedFromMemory rows taken out of memory because too many were waiting
+ * @property droppedFromMemory loop runs taken out of memory because too many were waiting, already saved
+ * @property lostFromMemory loop runs taken out of memory because too many were waiting, never saved
  */
 @Immutable
 data class MlCaptureHealthCard(
     val pendingRows: Int,
     val lastWriteOkMs: Long?,
     val consecutiveFailures: Int,
+    val failuresSinceStart: Long,
     val pausedUntilMs: Long?,
     val droppedFromMemory: Long,
+    val lostFromMemory: Long,
 )
 
 /** The pure part of the card: the state of the writer, with the pending rows counted in the table for [hosts]. */
@@ -39,8 +43,10 @@ internal fun MlCaptureHealth.toCard(hosts: List<MlHostCard>) = MlCaptureHealthCa
     pendingRows = hosts.sumOf { it.pendingSamples },
     lastWriteOkMs = lastWriteOkMs,
     consecutiveFailures = consecutiveFailures,
+    failuresSinceStart = failuresSinceStart,
     pausedUntilMs = pausedUntilMs,
     droppedFromMemory = droppedFromMemory,
+    lostFromMemory = lostFromMemory,
 )
 
 @Composable
@@ -53,10 +59,12 @@ internal fun CaptureHealthCard(card: MlCaptureHealthCard, formatDateTime: (Long)
             Text(text = stringResource(MlStrings.ml_capture_title), style = MaterialTheme.typography.titleSmall)
             card.pausedUntilMs?.let { HealthText(stringResource(MlStrings.ml_capture_paused, formatDateTime(it)), isError = true) }
             if (card.consecutiveFailures > 0) HealthText(stringResource(MlStrings.ml_capture_failures, card.consecutiveFailures), isError = true)
+            if (card.failuresSinceStart > 0) HealthText(stringResource(MlStrings.ml_capture_failures_since_start, card.failuresSinceStart))
             HealthText(stringResource(MlStrings.ml_capture_pending, card.pendingRows))
             val lastWrite = card.lastWriteOkMs
             HealthText(if (lastWrite != null) stringResource(MlStrings.ml_capture_last_write, formatDateTime(lastWrite)) else stringResource(MlStrings.ml_capture_no_write))
             if (card.droppedFromMemory > 0) HealthText(stringResource(MlStrings.ml_capture_dropped, card.droppedFromMemory))
+            if (card.lostFromMemory > 0) HealthText(stringResource(MlStrings.ml_capture_lost, card.lostFromMemory), isError = true)
             Text(
                 text = stringResource(MlStrings.ml_capture_memory_note),
                 style = MaterialTheme.typography.bodySmall,

@@ -5,10 +5,8 @@ import androidx.compose.runtime.Immutable
 import app.aaps.plugins.aimilearning.registry.ModelEntry
 import app.aaps.plugins.aimilearning.registry.ModelState
 import app.aaps.plugins.ml.residual.MlResidualPath
-import app.aaps.plugins.ml.residual.MlSmbStatus
-import app.aaps.plugins.ml.value.MlModelLocation
+import app.aaps.plugins.ml.value.MlServingStatus
 import app.aaps.plugins.ml.value.MlValuePath
-import app.aaps.plugins.ml.value.MlValueStatus
 import app.aaps.plugins.ml.value.ModelSnapshot
 import app.aaps.plugins.ml.value.RegistryStatus
 
@@ -24,8 +22,7 @@ enum class MlModelHost {
 
 /**
  * The "Model" section of one host on the status screen (spec 6 section 5 bis, spec 7). Made from
- * [MlValueStatus] (AIMI) or [MlSmbStatus] (OpenAPS SMB) by `toModelSection`. Only real state, never
- * an invented value.
+ * [MlServingStatus] by `toModelSection`. Only real state, never an invented value.
  */
 @Immutable
 data class MlModelSection(
@@ -39,7 +36,7 @@ data class MlModelSection(
     /** The full model folder, or null when this device has none. */
     val folderPath: String?,
     val folderIsFallback: Boolean,
-    val host: MlModelHost = MlModelHost.AIMI,
+    val host: MlModelHost,
 )
 
 /** The switch of the host (`aimi_ml_aimi_inference` or `aimi_ml_smb_adjustment`) as the model sees it. */
@@ -218,24 +215,8 @@ internal fun RegistryStatus.toView(switch: MlSwitchState, kernelAvailable: Boole
     }
 }
 
-/** The pure part of the AIMI section: from the real state to what the screen shows. */
-internal fun MlValueStatus.toModelSection(): MlModelSection =
-    modelSection(MlModelHost.AIMI, kernelAvailable, pluginOn, switchOn, registry, outcomeCounts, lastOutcome, folder)
-
-/** The pure part of the OpenAPS SMB section, with the same rules as the AIMI one. */
-internal fun MlSmbStatus.toModelSection(): MlModelSection =
-    modelSection(MlModelHost.OPENAPS_SMB, kernelAvailable, pluginOn, switchOn, registry, outcomeCounts, lastOutcome, folder)
-
-private fun modelSection(
-    host: MlModelHost,
-    kernelAvailable: Boolean,
-    pluginOn: Boolean,
-    switchOn: Boolean,
-    registry: RegistryStatus,
-    outcomeCounts: Map<String, Long>,
-    lastOutcome: String?,
-    folder: MlModelLocation,
-): MlModelSection {
+/** The pure part of the model section of one host: from the real state to what the screen shows. Same rules for both hosts. */
+internal fun MlServingStatus.toModelSection(): MlModelSection {
     val rows = outcomeRows(outcomeCounts)
     val last = lastOutcome?.let { MlOutcomeRow(outcomeKind(it), outcomeCounts[it] ?: 0L, listOf(MlOutcomeCode(it, outcomeCounts[it] ?: 0L))) }
     val switch = when {

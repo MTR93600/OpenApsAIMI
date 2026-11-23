@@ -99,16 +99,19 @@ internal fun List<HostHistory>.toImportHistory(): MlImportHistory {
  *   unique on timestamp and provenance). This is on purpose: the simplest safe choice, with no work
  *   left running that no screen shows.
  *
- * @param runImport runs the import of the given hosts and reports progress
+ * @param runImport runs the import (OpenAPS SMB only, `MlBootstrapRunner.run`) and reports progress
  * @param pluginEnabled when false, no import can start: a plugin that is off records nothing
+ * @param onFinished called once after an import that may have written rows ended (completed,
+ *   stopped or failed), after the report is in [state]. The screen reads its counts again there.
  */
 internal class MlImportController(
     private val scope: CoroutineScope,
     private val detect: suspend () -> List<HostHistory>,
-    private val runImport: suspend (hosts: Set<String>, onProgress: (BootstrapProgress) -> Unit) -> BootstrapReport,
+    private val runImport: suspend (onProgress: (BootstrapProgress) -> Unit) -> BootstrapReport,
     private val cancelImport: () -> Unit,
     private val pluginEnabled: () -> Boolean,
     private val logError: (String) -> Unit,
+    private val onFinished: () -> Unit,
 ) {
 
     private val _state = MutableStateFlow(MlImportState())
@@ -152,7 +155,7 @@ internal class MlImportController(
         _state.update { it.copy(dialogOpen = false, running = true, progress = null, stopRequested = false, report = null) }
         scope.launch {
             val report = try {
-                runImport(IMPORT_HOSTS) { progress ->
+                runImport { progress ->
                     _state.update { it.copy(progress = progress) }
                     // A Stop pressed before the runner started is cleared by the runner: ask again.
                     if (_state.value.stopRequested) cancelImport()
@@ -164,6 +167,7 @@ internal class MlImportController(
                 MlImportReport(BootstrapStatus.FAILED, rowsImported = 0, rowsAlreadyThere = 0, rejected = emptyList())
             }
             _state.update { it.copy(running = false, progress = null, stopRequested = false, report = report) }
+            if (report.status in WROTE_ROWS) onFinished()
         }
     }
 
@@ -176,8 +180,8 @@ internal class MlImportController(
 
     internal companion object {
 
-        /** The only host this screen imports. */
-        val IMPORT_HOSTS = setOf(BootstrapHosts.OPENAPS_SMB)
+        /** The end states after which rows may have been written, so the screen must read again. */
+        val WROTE_ROWS = setOf(BootstrapStatus.COMPLETED, BootstrapStatus.CANCELLED, BootstrapStatus.FAILED)
 
         /** An import can start when none runs, the plugin is on and some OpenAPS SMB history was found. */
         fun canStart(state: MlImportState, pluginEnabled: Boolean): Boolean {

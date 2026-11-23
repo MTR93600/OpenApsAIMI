@@ -21,10 +21,10 @@ import app.aaps.plugins.aimilearning.bootstrap.RebuiltMlUse
 import app.aaps.plugins.aimilearning.bootstrap.RebuiltPredCurve
 import app.aaps.plugins.aimilearning.bootstrap.RebuiltTick
 import app.aaps.plugins.aimilearning.bootstrap.RejectReason
+import app.aaps.plugins.aimilearning.bootstrap.SmbRunReader
 import app.aaps.plugins.aimilearning.bootstrap.StoredApsRun
 import app.aaps.plugins.aimilearning.enrich.NativeSampleEnricher
 import app.aaps.plugins.aimilearning.history.HistoryWindow
-import app.aaps.plugins.aimilearning.schema.AimiUamFeatureSchemaV1
 import app.aaps.plugins.aimilearning.schema.SmbFeatureSchemaV1
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -53,7 +53,7 @@ enum class BootstrapStatus {
     /** Another import was running. Nothing was done. */
     ALREADY_RUNNING,
 
-    /** No run of a V1 host in the database: nothing to import (start from zero). */
+    /** No OpenAPS SMB run in the database: nothing to import (start from zero). */
     NOTHING_TO_IMPORT,
 }
 
@@ -62,8 +62,9 @@ data class BootstrapProgress(val batchesDone: Int, val batchesPlanned: Int)
 
 /**
  * The result of one import (spec 1 section 6.1, spec 5 section 2.3 screen 3).
- * [hosts] has one report per V1 host, also for a host without history (its start situation is then
- * "start from zero"). [runsSkippedOtherAlgorithm] counts AMA and AutoISF runs (R4).
+ * [hosts] has one report, for OpenAPS SMB, also without history (its start situation is then
+ * "start from zero"). [runsSkippedOtherAlgorithm] counts the runs of every other algorithm in the
+ * window: AMA and AutoISF (R4), and AIMI, which is never imported.
  */
 data class BootstrapReport(
     val status: BootstrapStatus,
@@ -78,18 +79,18 @@ data class BootstrapReport(
 
 /**
  * The bootstrap of lot L7 (spec 1 section 3, spec 6 section 4.5): rebuilds samples from the stored
- * APS results of both hosts and writes them as `RECONSTRUCTED_BDD` rows. Never started by itself:
+ * APS results of OpenAPS SMB and writes them as `RECONSTRUCTED_BDD` rows. AIMI history is never
+ * imported, whoever calls [run]: the AIMI model learns from the live loop only, so AIMI runs are
+ * skipped and counted like the runs of any other algorithm. Never started by itself:
  * the status screen calls [detectStart] and, after an explicit gesture of the user, [run]
  * (consent rule of spec 5 section 2.3).
  *
  * - Off the loop: everything runs on [dispatcher] (the IO dispatcher in the app), from the caller's
  *   coroutine. Nothing here is called by a host.
- * - Batches: one day of runs at a time. For each batch and host the history is read once, the rows
- *   are built with the host reader and the same enrichment as the native capture
- *   ([NativeSampleEnricher]), and written with one [MlSampleStore.insertSamples] call, which is one
- *   database transaction per host. The counts of a host are added only after its write succeeded.
- *   On the day the user changed algorithm, a batch holds two hosts and two writes: if the second
- *   write fails, the rows of the first host stay. This is safe, because a second run is idempotent.
+ * - Batches: one day of runs at a time. For each batch the history is read once, the rows are built
+ *   with [SmbRunReader] and the same enrichment as the native capture ([NativeSampleEnricher]), and
+ *   written with one [MlSampleStore.insertSamples] call, which is one database transaction. The
+ *   counts are added only after the write succeeded.
  * - Cancellable: [cancel] stops before the next batch and returns a report; a cancelled coroutine
  *   stops the same way (it throws, as coroutines must).
  * - Idempotent: the table has a unique (timestamp, provenance) index with IGNORE. Run twice, the
@@ -112,7 +113,10 @@ class MlBootstrapRunner(
     @Volatile
     private var cancelRequested = false
 
-    /** The start situation of each V1 host (spec 6 section 5 bis.1). Cheap: reads only the spans. */
+    /**
+     * The start situation of each V1 host (spec 6 section 5 bis.1), for the status screen. Cheap: reads
+     * only the spans. Only OpenAPS SMB can be imported ([run]).
+     */
     suspend fun detectStart(): List<HostHistory> = withContext(dispatcher) { BootstrapPlan.hostHistories(source.spans()) }
 
     /** Asks a running import to stop before its next batch. */
@@ -121,59 +125,49 @@ class MlBootstrapRunner(
     }
 
     /**
-     * Imports the runs of the V1 hosts in [hosts] only. The runs of another V1 host are not read into
-     * rows and are not counted; the window starts at the first run of a host in [hosts], and the
-     * report has one entry per host in [hosts]. The status screen passes OpenAPS SMB only: the AIMI
-     * model learns from the live loop only.
+     * Imports the runs of OpenAPS SMB. The window starts at the first OpenAPS SMB run, so an older
+     * AIMI history does not move it. Every other run in the window, AIMI included, is not read into a
+     * row and is counted in [BootstrapReport.runsSkippedOtherAlgorithm].
      */
-    suspend fun run(hosts: Set<String> = BootstrapHosts.ALL.toSet(), onProgress: (BootstrapProgress) -> Unit = {}): BootstrapReport {
+    suspend fun run(onProgress: (BootstrapProgress) -> Unit = {}): BootstrapReport {
         if (!running.tryLock()) return BootstrapReport(BootstrapStatus.ALREADY_RUNNING, null, null, 0, 0, 0, emptyList())
         try {
             cancelRequested = false
-            return withContext(dispatcher) { importAll(hosts, onProgress) }
+            return withContext(dispatcher) { importAll(onProgress) }
         } finally {
             running.unlock()
         }
     }
 
-    private suspend fun importAll(hosts: Set<String>, onProgress: (BootstrapProgress) -> Unit): BootstrapReport {
-        val histories = BootstrapPlan.hostHistories(source.spans()).filter { it.hostId in hosts }
-        val tallies = BootstrapHosts.ALL.associateWith { HostTally(it) }
+    private suspend fun importAll(onProgress: (BootstrapProgress) -> Unit): BootstrapReport {
+        val histories = BootstrapPlan.hostHistories(source.spans()).filter { it.hostId == IMPORT_HOST }
+        val tally = HostTally(IMPORT_HOST)
         val window = BootstrapPlan.window(histories, now())
-            ?: return report(BootstrapStatus.NOTHING_TO_IMPORT, null, 0, 0, histories, tallies)
+            ?: return report(BootstrapStatus.NOTHING_TO_IMPORT, null, 0, 0, histories, tally)
         var skippedOther = 0
         var done = 0
         val zone = timeZone()
         for (batch in window.batches) {
             currentCoroutineContext().ensureActive()
-            if (cancelRequested) return report(BootstrapStatus.CANCELLED, window, done, skippedOther, histories, tallies)
+            if (cancelRequested) return report(BootstrapStatus.CANCELLED, window, done, skippedOther, histories, tally)
             try {
-                val runs = source.runs(batch.fromMs, batch.toMs)
-                val byHost = mutableMapOf<String, MutableList<StoredApsRun>>()
-                for (run in runs) {
-                    val hostId = BootstrapHosts.hostIdFor(run.algorithm)
-                    when {
-                        hostId == null   -> skippedOther++
-                        hostId !in hosts -> Unit // a V1 host that was not asked for: left alone
-                        else             -> byHost.getOrPut(hostId) { mutableListOf() } += run
-                    }
-                }
-                for ((hostId, hostRuns) in byHost) importHostBatch(hostId, hostRuns, tallies.getValue(hostId), zone)
+                val (smbRuns, otherRuns) = source.runs(batch.fromMs, batch.toMs).partition { BootstrapHosts.hostIdFor(it.algorithm) == IMPORT_HOST }
+                skippedOther += otherRuns.size
+                if (smbRuns.isNotEmpty()) importBatch(smbRuns, tally, zone)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 logError("AIMI_ML bootstrap failed: from=${batch.fromMs} to=${batch.toMs} cause=${e.message}")
-                return report(BootstrapStatus.FAILED, window, done, skippedOther, histories, tallies, e.message ?: e::class.simpleName)
+                return report(BootstrapStatus.FAILED, window, done, skippedOther, histories, tally, e.message ?: e::class.simpleName)
             }
             done++
             onProgress(BootstrapProgress(done, window.batches.size))
         }
-        return report(BootstrapStatus.COMPLETED, window, done, skippedOther, histories, tallies)
+        return report(BootstrapStatus.COMPLETED, window, done, skippedOther, histories, tally)
     }
 
-    /** One host, one batch: one history read, then one write (one transaction). */
-    private suspend fun importHostBatch(hostId: String, hostRuns: List<StoredApsRun>, tally: HostTally, zone: TimeZone) {
-        val reader = BootstrapHosts.readerFor(hostId) ?: return
+    /** One batch: one history read, then one write (one transaction). */
+    private suspend fun importBatch(hostRuns: List<StoredApsRun>, tally: HostTally, zone: TimeZone) {
         // Every count is kept here and added to the tally only after the write succeeded.
         val counts = mutableListOf<(HostTally) -> Unit>()
         counts += { it.runsRead += hostRuns.size }
@@ -189,7 +183,7 @@ class MlBootstrapRunner(
         for (run in kept) {
             // A reader never throws by contract; one bad row must still not stop the batch.
             val read = try {
-                reader.read(run, history)
+                SmbRunReader.read(run, history)
             } catch (e: Exception) {
                 logError("AIMI_ML bootstrap: run ${run.id} not readable: ${e.message}")
                 null
@@ -218,7 +212,7 @@ class MlBootstrapRunner(
         done: Int,
         skippedOther: Int,
         histories: List<HostHistory>,
-        tallies: Map<String, HostTally>,
+        tally: HostTally,
         failure: String? = null,
     ) = BootstrapReport(
         status = status,
@@ -227,9 +221,15 @@ class MlBootstrapRunner(
         batchesDone = done,
         batchesPlanned = window?.batches?.size ?: 0,
         runsSkippedOtherAlgorithm = skippedOther,
-        hosts = histories.map { tallies.getValue(it.hostId).report(it) },
+        hosts = histories.map { tally.report(it) },
         failure = failure,
     )
+
+    private companion object {
+
+        /** The only host whose history is imported. */
+        const val IMPORT_HOST = BootstrapHosts.OPENAPS_SMB
+    }
 }
 
 /**
@@ -241,8 +241,7 @@ class MlBootstrapRunner(
  * `predictedActiveU`), so the RESIDUAL corpus leaves the row out as ML influenced.
  *
  * Head RESIDUAL and feature schema 1, like the native OpenAPS SMB rows ([MlCapture] keeps the same
- * defaults). An AIMI row stays out of the VALUE corpus because of this head, and out of the RESIDUAL
- * corpus because of its host.
+ * defaults). Only OpenAPS SMB ticks come here ([MlBootstrapRunner.run]).
  */
 internal fun RebuiltTick.toSample(createdAtMs: Long) = MlSample(
     timestamp = timestamp,
@@ -251,8 +250,7 @@ internal fun RebuiltTick.toSample(createdAtMs: Long) = MlSample(
     hostId = hostId,
     provenance = MlSample.Provenance.RECONSTRUCTED_BDD,
     reconstructionVersion = BootstrapVersions.RECONSTRUCTION_VERSION,
-    // The feature schema of the host head; both are 1 today.
-    schemaVersion = if (hostId == BootstrapHosts.OPENAPS_SMB) SmbFeatureSchemaV1.SCHEMA_VERSION else AimiUamFeatureSchemaV1.SCHEMA_VERSION,
+    schemaVersion = SmbFeatureSchemaV1.SCHEMA_VERSION,
     phase = if (mlUse is RebuiltMlUse.Applied) MlSample.Phase.ACTIVE else MlSample.Phase.BASELINE,
     decisionOrigin = when (mlUse) {
         RebuiltMlUse.None       -> MlSample.DecisionOrigin.HISTORICAL_LOOP

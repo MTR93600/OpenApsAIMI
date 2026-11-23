@@ -5,11 +5,18 @@ import app.aaps.plugins.aimilearning.corpus.CorpusPresence
 import app.aaps.plugins.aimilearning.corpus.CorpusProvenance
 import app.aaps.plugins.aimilearning.corpus.CorpusRow
 import app.aaps.plugins.aimilearning.corpus.residual.ResidualCorpusBuilder
+import app.aaps.plugins.aimilearning.corpus.value.SampleDecisionOrigin
 import app.aaps.plugins.aimilearning.history.GlucoseEntry
 import app.aaps.plugins.aimilearning.label.ResidualLabel
 import app.aaps.plugins.aimilearning.training.TrainRunConstants
 import kotlin.math.abs
 import kotlin.math.sqrt
+
+/**
+ * Spec 6 section 4.3: a label above 1.0 U in size is an outlier, the same bound as the training. Used
+ * by both [ResidualTrainingReference.countsRow] and [ResidualShadowEvidenceBuilder].
+ */
+private const val LABEL_OUTLIER_U = TrainRunConstants.LABEL_OUTLIER_MILLI_UNITS / 1000.0
 
 /**
  * One stored tick of the OpenAPS SMB host where a RESIDUAL challenger answered in shadow (spec 6
@@ -23,8 +30,10 @@ import kotlin.math.sqrt
  * - [outcomeBg30Mgdl], [predBg30Mgdl], [sensUsedMgdlPerU]: the inputs of the label (spec 6
  *   section 4.3).
  * - [exclusionFlags]: the `exclusionFlags` of the row (spec 1 section 4, spec 6 section 4.4).
- * - [servedAdjustmentU]: the adjustment `a(t)` of the ACTIVE model that really reached the dose on
- *   this tick (`decisionOrigin = ML`), or null when no model was served (the host decided alone).
+ * - [decisionOrigin]: who decided the dose of this tick (`decisionOrigin`).
+ * - [appliedAdjustmentU]: the adjustment `a(t)` of the ACTIVE model that the host really used on
+ *   this tick, after the cap (stored `predictedActiveU`). Only read when [decisionOrigin] is ML.
+ *   null = unknown.
  */
 data class ResidualShadowTick(
     val tickMs: Long,
@@ -35,7 +44,8 @@ data class ResidualShadowTick(
     val predBg30Mgdl: Double?,
     val sensUsedMgdlPerU: Double?,
     val exclusionFlags: Int,
-    val servedAdjustmentU: Double?,
+    val decisionOrigin: SampleDecisionOrigin,
+    val appliedAdjustmentU: Double?,
 )
 
 /**
@@ -74,7 +84,7 @@ data class ResidualTrainingReference(
             row.presence and CorpusPresence.REQUIRED_FEATURES != 0 &&
                 row.markers == 0 &&
                 row.label.isFinite() &&
-                abs(row.label) <= TrainRunConstants.LABEL_OUTLIER_MILLI_UNITS / 1000.0
+                abs(row.label) <= LABEL_OUTLIER_U
 
         /**
          * The median and the mean of the first [count] values of [labels]. The median of an even
@@ -132,7 +142,8 @@ data class ResidualShadowEvidence(
  *   section 4.3: the row is left out, never bounded);
  * - the baseline is known (spec 6 section 5.1, it is needed for the cap);
  * - `exclusionFlags` is 0 (spec 1 section 4.11, the rule of the residual corpus);
- * - the tick is not ML influenced: no served adjustment above 0.005 U in size (spec 6 section 4.3).
+ * - the tick is not ML influenced, by the same rule as the corpus
+ *   ([ResidualCorpusBuilder.isMlInfluenced], spec 6 section 4.3).
  *
  * The error uses the raw output `r(t)` before the cap, as spec 6 section 5.4 writes
  * (`MAE_cand = mean |y(t) - r(t)|`). Spec 4 section 0.1 says an error is always measured on the
@@ -215,8 +226,7 @@ class ResidualShadowEvidenceBuilder(
         if (abs(label) > LABEL_OUTLIER_U) return
         if (tick.baselineSmbU == null || !tick.baselineSmbU.isFinite()) return
         if (tick.exclusionFlags != 0) return
-        val served = tick.servedAdjustmentU
-        if (served != null && (!served.isFinite() || abs(served) > ML_INFLUENCED_U)) return
+        if (ResidualCorpusBuilder.isMlInfluenced(tick.decisionOrigin, tick.appliedAdjustmentU)) return
         val modelError = label - tick.residualU
         val medianError = label - reference.medianLabelU
         val meanError = label - reference.meanLabelU
@@ -225,14 +235,5 @@ class ResidualShadowEvidenceBuilder(
         modelSquareSum += modelError * modelError
         constantAbsSumU += abs(medianError)
         constantSquareSum += meanError * meanError
-    }
-
-    private companion object {
-
-        /** Spec 6 section 4.3: a label above 1.0 U in size is an outlier, the same bound as the training. */
-        const val LABEL_OUTLIER_U = TrainRunConstants.LABEL_OUTLIER_MILLI_UNITS / 1000.0
-
-        /** Spec 6 section 4.3: a served adjustment above this size, in U, makes the tick ML influenced. */
-        const val ML_INFLUENCED_U = ResidualCorpusBuilder.ML_INFLUENCE_THRESHOLD_U
     }
 }

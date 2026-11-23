@@ -192,12 +192,14 @@ class MlCaptureTest {
         val firstId = store.idOf(t0)
         val resolvedAt = store.written.first().resolvedAtMs
 
-        // Much later, a scan runs and a new process starts: neither changes a completed row.
+        // Much later, a scan runs and a new process starts: neither asks again for a completed row.
         runTicks(capture, from = 22, until = 40)
+        assertEquals(store.completionRequests.distinct(), store.completionRequests)
         capture(store)
         settle()
 
-        assertEquals(1, store.completedIds.count { it == firstId })
+        assertEquals(1, store.completionRequests.count { it == firstId })
+        assertEquals(store.completionRequests.distinct(), store.completionRequests)
         assertEquals(resolvedAt, store.written.first { it.timestamp == t0 }.resolvedAtMs)
     }
 
@@ -273,6 +275,34 @@ class MlCaptureTest {
         settle()
 
         assertEquals(listOf(young), store.written.map { it.timestamp })
+    }
+
+    @Test
+    fun the_table_is_scanned_every_hour_also_without_ticks() = runTest {
+        val store = FakeSampleTable()
+        capture(store)
+        runCurrent() // the scan at start: the table is empty
+        assertEquals(1, store.pendingReads)
+        // A pending row appears, for example left by a process that died. No tick comes.
+        store.put(pendingRow(t0 - 50 * minute))
+
+        clock = t0 + MlCapture.SCAN_EVERY_MS - minute
+        advanceTimeBy(MlCapture.SCAN_EVERY_MS - minute)
+        runCurrent()
+        assertEquals(1, store.pendingReads)
+        assertEquals(1, store.pending.size)
+
+        clock = t0 + MlCapture.SCAN_EVERY_MS
+        advanceTimeBy(minute)
+        runCurrent()
+        assertEquals(2, store.pendingReads)
+        assertEquals(t0 - 50 * minute, store.written.single().timestamp)
+
+        // The next hour without ticks gives exactly one more scan.
+        clock = t0 + 2 * MlCapture.SCAN_EVERY_MS
+        advanceTimeBy(MlCapture.SCAN_EVERY_MS)
+        runCurrent()
+        assertEquals(3, store.pendingReads)
     }
 
     @Test
@@ -355,15 +385,46 @@ class MlCaptureTest {
     }
 
     @Test
-    fun at_most_256_samples_wait_in_memory_and_the_oldest_are_dropped() = runTest {
-        // The writer never finishes its first insert: every resolved tick stays in memory.
+    fun at_most_256_samples_wait_in_memory_and_a_tick_without_a_row_is_counted_as_lost() = runTest {
+        // The writer never finishes its first insert (tick 0): every resolved tick stays in memory,
+        // and no tick gets a row.
         val store = FakeSampleTable().apply { blockWrites = true }
         val capture = capture(store)
 
-        runTicks(capture, until = 300) // ticks 0 to 289 are resolved: 290 samples
+        runTicks(capture, until = 300) // ticks 0 to 289 are resolved: 290 samples, 34 dropped
         assertEquals(MlCapture.MAX_SAMPLES_IN_MEMORY, capture.samplesInMemory())
-        assertEquals(290L - MlCapture.MAX_SAMPLES_IN_MEMORY, capture.droppedFromQueue)
-        assertEquals(290L - MlCapture.MAX_SAMPLES_IN_MEMORY, capture.health().droppedFromMemory)
+        // Ticks 1 to 43 were cut from the insert queue (at most 256 wait). The drops take tick 0 and
+        // then ticks 12 to 44, which still waited for their insert. Ticks 12 to 43 were cut after
+        // that: they can never be saved, so they are lost. Ticks 0 and 44 still wait for their
+        // insert and are counted when it ends. None had a row, so none counts as dropped.
+        val health = capture.health()
+        assertEquals(0L, health.droppedFromMemory)
+        assertEquals(32L, health.lostFromMemory)
+    }
+
+    @Test
+    fun memory_first_drops_the_ticks_that_have_a_row() = runTest {
+        // The first completion never ends: from then on the writer neither inserts nor completes.
+        val store = FakeSampleTable().apply { blockCompletions = true }
+        val capture = capture(store)
+        runTicks(capture, until = 12)
+        store.failNextWrites = 1 // the insert of tick 12 fails: it has no row
+        // Tick 21 sends ticks 0 to 11 to the writer, which then waits for ever. Ticks 13 to 21 have
+        // a row, ticks 22 and later wait for their insert. From tick 278 on, more than 256
+        // resolved ticks wait in memory.
+        runTicks(capture, from = 12, until = 287)
+
+        // Ticks 13 to 21 went first, although tick 12 is older: their rows wait for a scan.
+        assertEquals(MlCapture.MAX_SAMPLES_IN_MEMORY, capture.samplesInMemory())
+        assertEquals(9L, capture.health().droppedFromMemory)
+        assertEquals(0L, capture.health().lostFromMemory)
+        assertEquals(((0..11) + (13..21)).map { t0 + it * 5 * minute }, store.pending.map { it.timestamp })
+
+        // Then memory drops ticks that still wait for their insert (32 at tick 287, 33 at tick 288).
+        // Tick 32 is also cut from the insert queue at tick 288: it can never be saved.
+        runTicks(capture, from = 287, until = 289)
+        assertEquals(9L, capture.health().droppedFromMemory)
+        assertEquals(1L, capture.health().lostFromMemory)
     }
 
     @Test
@@ -373,7 +434,7 @@ class MlCaptureTest {
 
         runTicks(capture, until = 22) // the insert of tick 0 fails, the others work
 
-        assertEquals(1L, capture.writeFailures)
+        assertEquals(1L, capture.health().failuresSinceStart)
         assertEquals(1, store.wholeInsertCalls)
         val row = store.written.single { it.timestamp == t0 }
         assertEquals(0.3, row.deliveredSmbU)
@@ -452,7 +513,6 @@ class MlCaptureTest {
         // The inserts of ticks 0, 1 and 2 fail: three failed writes in a row.
         runTicks(capture, until = 46)
         assertEquals(3, store.pendingInsertCalls)
-        assertEquals(3L, capture.writeFailures)
         assertTrue(errors.all { it.startsWith("AIMI_ML sample insert failed") })
         val health = capture.health()
         assertEquals(t0 + 10 * minute + MlCapture.SUSPEND_MS, health.pausedUntilMs)

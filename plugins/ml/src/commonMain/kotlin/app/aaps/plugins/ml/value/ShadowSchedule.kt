@@ -4,7 +4,6 @@ package app.aaps.plugins.ml.value
 import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.plugins.aimilearning.history.GlucoseEntry
-import app.aaps.plugins.aimilearning.registry.HypoVetoRule
 import app.aaps.plugins.ml.MlHistorySource
 import kotlinx.coroutines.sync.Mutex
 import kotlin.concurrent.Volatile
@@ -104,7 +103,7 @@ internal suspend fun <T> readShadowPages(
         if (ticks.isNotEmpty()) {
             val first = ticks.minOf(tickMs)
             val last = ticks.maxOf(tickMs)
-            val glucose = history.loadGlucose(fromMs = first, toMs = last + HORIZON_MS)
+            val glucose = history.loadGlucose(fromMs = first, toMs = last + ServedModelHolder.HORIZON_MS)
             add(ticks, glucose)
         }
         if (!isPluginEnabled()) return false
@@ -112,5 +111,3 @@ internal suspend fun <T> readShadowPages(
         after = page.last()
     }
 }
-
-private const val HORIZON_MS = HypoVetoRule.HORIZON_MIN * 60_000L

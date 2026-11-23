@@ -15,12 +15,12 @@ internal class MlComposeContent : ComposablePluginContent {
         onNavigateBack: () -> Unit,
         onSettings: (() -> Unit)?
     ) {
-        // onSettings intentionally unused: the ML plugin has no preferences screen yet.
         val viewModel: MlStatusViewModel = metroViewModel()
         MlStatusScreen(
             viewModel = viewModel,
             setToolbarConfig = setToolbarConfig,
-            onNavigateBack = onNavigateBack
+            onNavigateBack = onNavigateBack,
+            onSettings = onSettings
         )
     }
 }

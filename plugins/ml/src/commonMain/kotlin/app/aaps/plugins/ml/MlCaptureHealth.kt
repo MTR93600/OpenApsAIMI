@@ -10,7 +10,10 @@ package app.aaps.plugins.ml
  * @property failuresSinceStart failed reads and writes since start
  * @property pausedUntilMs end of the pause after [MlCapture.MAX_CONSECUTIVE_FAILURES] failures in a
  *   row, null when the capture is not paused now
- * @property droppedFromMemory resolved ticks taken out of memory because too many were waiting
+ * @property droppedFromMemory resolved ticks taken out of memory because too many were waiting, whose
+ *   pending row is in the table: a table scan completes it
+ * @property lostFromMemory resolved ticks taken out of memory because too many were waiting, with no
+ *   row in the table: they are never saved
  */
 data class MlCaptureHealth(
     val lastWriteOkMs: Long?,
@@ -18,4 +21,5 @@ data class MlCaptureHealth(
     val failuresSinceStart: Long,
     val pausedUntilMs: Long?,
     val droppedFromMemory: Long,
+    val lostFromMemory: Long,
 )

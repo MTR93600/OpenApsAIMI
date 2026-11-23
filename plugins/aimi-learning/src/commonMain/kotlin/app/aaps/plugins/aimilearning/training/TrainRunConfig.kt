@@ -58,10 +58,16 @@ object TrainRunConstants {
     const val AIMI_VALUE_BASELINE_VERSION = 3
 
     /**
-     * The `baselineFormulaVersion` of an OpenAPS SMB RESIDUAL run (spec 6 section 3.3): the baseline
-     * is the SMB of oref. Same value as `SmbMlTick.HOST_BASELINE_VERSION` in `:plugins:aps`, which
-     * this module cannot see (so no test can compare them: keep both the same by hand). The
-     * training keeps only the rows of this version (step 5).
+     * The `baselineFormulaVersion` of every OpenAPS SMB row (spec 6 section 3.3), and the single
+     * baseline version of an OpenAPS SMB RESIDUAL run: the baseline is the SMB of oref (insulinReq / 2
+     * before the caps, or 0.0). The live rows get it from `SmbMlTick.HOST_BASELINE_VERSION` in
+     * `:plugins:aps`; the history import (`SmbRunReader`) writes this value on the rows it rebuilds
+     * from the stored runs (decision of 2026-11-22). The training keeps only the rows of this
+     * version (step 5), so a difference would silently drop every row of one side.
+     *
+     * No module sees both values, so no test compares them directly. Two tests pin each side to the
+     * literal 1: `SmbMlTickTest` in `:plugins:aps` and `MlSmbTrainingTest` in `:plugins:ml`. When the
+     * host raises its version, change `SmbRunReader`, this value and both tests together.
      */
     const val SMB_RESIDUAL_BASELINE_VERSION = 1
 }

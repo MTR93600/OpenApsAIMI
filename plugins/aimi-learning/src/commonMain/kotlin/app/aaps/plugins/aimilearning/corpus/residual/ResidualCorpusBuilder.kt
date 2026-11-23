@@ -15,6 +15,7 @@ import app.aaps.plugins.aimilearning.inference.SmbFallBackReason
 import app.aaps.plugins.aimilearning.inference.SmbFeatureVector
 import app.aaps.plugins.aimilearning.inference.SmbTickValues
 import app.aaps.plugins.aimilearning.label.ResidualLabel
+import app.aaps.plugins.aimilearning.registry.ResidualShadowEvidenceBuilder
 import app.aaps.plugins.aimilearning.schema.SmbFeatureSchemaV1
 import kotlin.math.abs
 
@@ -171,13 +172,17 @@ object ResidualCorpusBuilder {
      *
      * Any other origin is not influenced: there `a(t)` is 0 by construction (no model answer was used).
      */
-    fun isMlInfluenced(sample: ResidualCorpusSample): Boolean = when (sample.decisionOrigin) {
-        SampleDecisionOrigin.UNKNOWN -> true
-        SampleDecisionOrigin.ML      -> {
-            val a = sample.appliedAdjustmentU
-            a == null || !a.isFinite() || abs(a) > ML_INFLUENCE_THRESHOLD_U
-        }
+    fun isMlInfluenced(sample: ResidualCorpusSample): Boolean = isMlInfluenced(sample.decisionOrigin, sample.appliedAdjustmentU)
 
+    /**
+     * The rule of [isMlInfluenced] for a tick that is not a corpus sample: [origin] is who decided the
+     * dose, [appliedAdjustmentU] is the adjustment `a(t)` of the ACTIVE model that the host really
+     * used, in U (null = unknown). The shadow evaluation ([ResidualShadowEvidenceBuilder]) uses it too,
+     * so the corpus and the shadow error leave out the same ticks.
+     */
+    fun isMlInfluenced(origin: SampleDecisionOrigin, appliedAdjustmentU: Double?): Boolean = when (origin) {
+        SampleDecisionOrigin.UNKNOWN -> true
+        SampleDecisionOrigin.ML      -> appliedAdjustmentU == null || !appliedAdjustmentU.isFinite() || abs(appliedAdjustmentU) > ML_INFLUENCE_THRESHOLD_U
         else                         -> false
     }
 

@@ -11,6 +11,7 @@ import app.aaps.plugins.aimilearning.bootstrap.BootstrapFixtures.run
 import app.aaps.plugins.aimilearning.bootstrap.BootstrapFixtures.smbResult
 import app.aaps.plugins.aimilearning.history.GlucoseEntry
 import app.aaps.plugins.aimilearning.history.TreatmentHistory
+import app.aaps.plugins.aimilearning.training.TrainRunConstants
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -49,7 +50,7 @@ class SmbRunReaderTest {
         assertEquals(136.0, t.predBg30Mgdl)
         // The exact host baseline: insulinReq 0.6 / 2.
         assertEquals(0.3, t.baselineSmbU!!, 1e-12)
-        assertEquals(BootstrapVersions.OPENAPS_SMB_HOST_BASELINE_VERSION, t.baselineFormulaVersion)
+        assertEquals(TrainRunConstants.SMB_RESIDUAL_BASELINE_VERSION, t.baselineFormulaVersion)
         assertEquals(0.05, t.adjustmentCapU!!, 1e-9)
         assertEquals(RebuiltMlUse.None, t.mlUse)
         assertEquals(0.3, t.labelSmbU)

@@ -2,9 +2,7 @@
 package app.aaps.plugins.ml.training
 
 import app.aaps.core.interfaces.aps.ml.MlHeadMode
-import app.aaps.core.interfaces.aps.ml.MlHostSampleStats
 import app.aaps.core.interfaces.aps.ml.MlSample
-import app.aaps.core.interfaces.aps.ml.MlSampleCompletion
 import app.aaps.core.interfaces.aps.ml.MlSampleRegimeRow
 import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
@@ -31,6 +29,7 @@ import app.aaps.plugins.aimilearning.schema.AimiUamFeatureSchemaV1
 import app.aaps.plugins.aimilearning.training.TrainingOutcome
 import app.aaps.plugins.aimilearning.training.TrainingOutcomeKind
 import app.aaps.plugins.ml.MlRegimeEventSource
+import app.aaps.plugins.ml.NotUsedSampleStore
 import app.aaps.plugins.ml.hostRegimeIds
 import app.aaps.plugins.ml.kernel.AimiMlKernel
 import app.aaps.plugins.ml.kernel.KernelAbi
@@ -96,7 +95,7 @@ class MlTrainingWorkerTest {
     }
 
     /** A store in memory that pages like the database: (timestamp, row id) order, keyset after [after]. */
-    private class FakeSamples(var rows: List<MlSampleRow> = emptyList()) : MlSampleStore {
+    private class FakeSamples(var rows: List<MlSampleRow> = emptyList()) : NotUsedSampleStore() {
         var loads = 0
         var pageReads = 0
 
@@ -117,14 +116,6 @@ class MlTrainingWorkerTest {
                     (row.sample.timestamp == after.sample.timestamp && row.rowId > after.rowId))
             }.take(limit)
         }
-
-        override suspend fun insertSamples(samples: List<MlSample>): Int = throw UnsupportedOperationException("not used here")
-        override suspend fun insertPendingSamples(samples: List<MlSample>): List<Long?> = throw UnsupportedOperationException("not used here")
-        override suspend fun completeSamples(completions: List<MlSampleCompletion>): Int = throw UnsupportedOperationException("not used here")
-        override suspend fun loadPendingSamples(after: MlSampleRow?, limit: Int): List<MlSampleRow> = throw UnsupportedOperationException("not used here")
-        override suspend fun oldestPendingMs(hostId: String): Long? = throw UnsupportedOperationException("not used here")
-        override suspend fun countSamples(hostId: String): Int = throw UnsupportedOperationException("not used here")
-        override suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats = throw UnsupportedOperationException("not used here")
     }
 
     private class NoRegimeEvents : MlRegimeEventSource {

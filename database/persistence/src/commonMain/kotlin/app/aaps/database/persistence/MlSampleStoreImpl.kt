@@ -51,10 +51,6 @@ class MlSampleStoreImpl(
         repository.getOldestPendingAimiMlSampleTime(hostId)
     }
 
-    override suspend fun countSamples(hostId: String): Int = withContext(aapsIoDispatcher) {
-        repository.countAimiMlSamples(hostId)
-    }
-
     override suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats = withContext(aapsIoDispatcher) {
         MlHostSampleStats(
             hostId = hostId,

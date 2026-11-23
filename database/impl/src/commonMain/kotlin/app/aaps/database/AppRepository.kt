@@ -1035,9 +1035,6 @@ class AppRepository internal constructor(
     suspend fun insertAimiMlSamples(samples: List<AimiMlSample>): List<Long> =
         database.aimiMlSampleDao.insertAll(samples)
 
-    suspend fun countAimiMlSamples(algorithm: String): Int =
-        database.aimiMlSampleDao.countForAlgorithm(algorithm)
-
     suspend fun getAimiMlSampleCounts(algorithm: String, since: Long): AimiMlSampleCounts =
         database.aimiMlSampleDao.countsForAlgorithm(algorithm, since)
 

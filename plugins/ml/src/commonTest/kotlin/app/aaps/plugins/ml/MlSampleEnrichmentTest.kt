@@ -160,7 +160,7 @@ class MlSampleEnrichmentTest {
         assertTrue(store.written.isEmpty())
         // The rows stay pending in the table: a later scan completes them.
         assertEquals(22, store.pending.size)
-        assertEquals(1L, capture.writeFailures)
+        assertEquals(1L, capture.health().failuresSinceStart)
         assertEquals(1, errors.size)
     }
 

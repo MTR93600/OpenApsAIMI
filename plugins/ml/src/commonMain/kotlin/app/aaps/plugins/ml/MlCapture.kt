@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -47,10 +48,15 @@ import kotlin.time.Instant
  *    again. A resolved tick that has no row (its insert failed) is written whole, already resolved.
  *
  * At most [MAX_SAMPLES_IN_MEMORY] resolved ticks wait in memory (held and queued together); when
- * there are more, the oldest is dropped and counted in [droppedFromQueue]. Its pending row stays in
- * the table and the next table scan completes it.
+ * there are more, one is dropped. The writer first drops the oldest tick that has a pending row:
+ * the row stays in the table, the next table scan completes it, and the tick is counted in
+ * [droppedFromQueue]. Only when no tick in memory has a row does it drop the oldest tick without
+ * one. If that tick still waits for its insert, the insert decides: a row written makes it a
+ * dropped tick, a failed insert makes it lost. A tick that cannot get a row any more (its insert
+ * failed, or it was cut from [toInsert]) is lost for good and counted in [lostFromMemory].
  *
- * Table scan: when the writer starts, and then at least every [SCAN_EVERY_MS], it reads the pending
+ * Table scan: when the writer starts, and then at least every [SCAN_EVERY_MS], even when no tick
+ * comes (the writer sleeps until a tick wakes it or the scan is due), it reads the pending
  * native rows that memory does not hold (left by a process that died, by a failed completion, or by
  * the memory bound). A row whose outcome window is closed is completed with the outcome rule of the
  * live path ([PendingSampleBuffer], fed with the stored CGM readings) and the same enrichment. A row
@@ -110,13 +116,14 @@ class MlCapture(
     private var suspendedUntilMs = 0L
     private var lastWriteOkMs: Long? = null
 
-    /** Failed reads and writes since start. Shown on the status screen. */
-    var writeFailures: Long = 0
-        private set
+    /** Failed reads and writes since start. Under [lock]. Shown on the status screen ([health]). */
+    private var writeFailures = 0L
 
-    /** Resolved ticks taken out of memory because too many were waiting. A table scan completes their rows. */
-    var droppedFromQueue: Long = 0
-        private set
+    /** Resolved ticks taken out of memory because too many were waiting, with a pending row that a table scan completes. Under [lock]. */
+    private var droppedFromQueue = 0L
+
+    /** Resolved ticks taken out of memory because too many were waiting, with no row: never saved. Under [lock]. */
+    private var lostFromMemory = 0L
 
     init {
         scope.launch { writeLoop() }
@@ -167,6 +174,7 @@ class MlCapture(
                 failuresSinceStart = writeFailures,
                 pausedUntilMs = suspendedUntilMs.takeIf { it > nowMs },
                 droppedFromMemory = droppedFromQueue,
+                lostFromMemory = lostFromMemory,
             )
         }
     }
@@ -193,8 +201,13 @@ class MlCapture(
                 buffer.offerReading(request.bgTimestamp, request.bgMgdl)
                 buffer.add(request.timestamp, tick)
                 toInsert.addLast(tick)
-                // A tick dropped here gets no pending row: it is written whole once it is resolved.
-                while (toInsert.size > MAX_SAMPLES_IN_MEMORY) toInsert.removeFirst()
+                // A tick cut here gets no pending row: it is written whole once it is resolved, and
+                // it is lost if memory must drop it before that (or has dropped it already).
+                while (toInsert.size > MAX_SAMPLES_IN_MEMORY) {
+                    val cut = toInsert.removeFirst()
+                    cut.insertDone = true
+                    if (cut.droppedFromMemory) lostFromMemory++
+                }
                 buffer.drainResolved(request.timestamp)
             }
             val resolved = ready.map {
@@ -235,16 +248,25 @@ class MlCapture(
 
     private fun samplesInMemoryLocked(): Int = held.size + queued.sumOf { it.size }
 
-    /** Under [lock]. The oldest ticks are in the oldest queued batch, then in [held]. Their rows wait for the next scan. */
+    /**
+     * Under [lock]. Drops one resolved tick from memory. The oldest ticks are in the oldest queued
+     * batch, then in [held]. The oldest tick with a pending row goes first: the next scan completes
+     * its row. Without one, the oldest tick that still waits for its insert goes, then the oldest one.
+     */
     private fun dropOldestLocked(nowMs: Long) {
-        val first = queued.firstOrNull()
-        if (first != null) {
-            first.removeFirst()
-            if (first.isEmpty()) queued.removeFirst()
-        } else {
-            held.removeFirst()
+        val lists = queued + listOf(held)
+        val victim = lists.firstNotNullOfOrNull { list -> list.firstOrNull { it.tick.rowId != null } }
+            ?: lists.firstNotNullOfOrNull { list -> list.firstOrNull { !it.tick.insertDone } }
+            ?: lists.first { it.isNotEmpty() }.first()
+        lists.first { victim in it }.remove(victim)
+        queued.removeAll { it.isEmpty() }
+        val tick = victim.tick
+        when {
+            tick.rowId != null -> droppedFromQueue++
+            // Its insert runs or waits: it is counted when the insert ends, or as lost when it is cut from toInsert.
+            !tick.insertDone   -> tick.droppedFromMemory = true
+            else               -> lostFromMemory++
         }
-        droppedFromQueue++
         nextScanMs = minOf(nextScanMs, nowMs + RETRY_SCAN_MS)
     }
 
@@ -252,9 +274,12 @@ class MlCapture(
         // First what the last process left pending.
         runStep { scanTable() }
         while (true) {
-            wakeUp.receive()
+            // Sleeps until a tick wakes the writer or the next scan is due, so the scan also runs
+            // when no tick comes. The shortest sleep is INSERT_GROUP_MS: never a busy loop.
+            val untilScanMs = lock.withLock { nextScanMs } - now()
+            val woken = withTimeoutOrNull(untilScanMs.coerceAtLeast(INSERT_GROUP_MS)) { wakeUp.receive() } != null
             // Groups the small writes of one tick, and lets the final SMB of the host come first.
-            delay(INSERT_GROUP_MS)
+            if (woken) delay(INSERT_GROUP_MS)
             runStep { insertPending() }
             runStep { completeQueued() }
             runStep { if (now() >= lock.withLock { nextScanMs }) scanTable() }
@@ -272,18 +297,31 @@ class MlCapture(
         }
     }
 
-    /** Writes the ticks taken since the last insert as pending rows, and keeps their row ids. */
+    /**
+     * Writes the ticks taken since the last insert as pending rows, and keeps their row ids. A tick
+     * that memory dropped while it waited for this insert is counted here: dropped when its row was
+     * written, lost when it was not.
+     */
     private suspend fun insertPending() {
         val ticks = lock.withLock { toInsert.toList().also { toInsert.clear(); inserting = it } }
+        var ids: List<Long?>? = null
         try {
             if (ticks.isEmpty()) return
             val finals = lock.withLock { ticks.map { it.finalSmbU } }
             val nowMs = now()
             val samples = ticks.mapIndexed { i, tick -> tick.toSample(finals[i], null, null, createdAtMs = nowMs, resolvedAtMs = null) }
-            val ids = countFailure("insert", ticks.size, ticks.first().request.timestamp, isWrite = true) { store.insertPendingSamples(samples) }
-            if (ids != null) lock.withLock { ticks.forEachIndexed { i, tick -> tick.rowId = ids.getOrNull(i) } }
+            ids = countFailure("insert", ticks.size, ticks.first().request.timestamp, isWrite = true) { store.insertPendingSamples(samples) }
         } finally {
-            lock.withLock { inserting = null }
+            lock.withLock {
+                inserting = null
+                ticks.forEachIndexed { i, tick ->
+                    tick.rowId = ids?.getOrNull(i)
+                    tick.insertDone = true
+                    if (tick.droppedFromMemory) {
+                        if (tick.rowId != null) droppedFromQueue++ else lostFromMemory++
+                    }
+                }
+            }
         }
     }
 
@@ -528,12 +566,16 @@ class MlCapture(
     /**
      * One tick as the host sent it, with what decided its dose. [rowId] is the id of its pending row
      * once it is written; [finalSmbU] is the final SMB of the host when it came before that write.
-     * Both are read and written under [lock].
+     * [insertDone] is true once the tick cannot get a pending row any more (its insert ended, or it
+     * was cut from `toInsert`); [droppedFromMemory] is true when memory dropped the tick before that.
+     * All are read and written under `lock`.
      */
     private class CapturedTick(val request: MlSmbRequest, val decision: MlTickDecision) {
 
         var rowId: Long? = null
         var finalSmbU: Double? = null
+        var insertDone = false
+        var droppedFromMemory = false
     }
 
     /** A tick whose outcome window is closed, with its sample (outcome and final SMB set, not enriched yet). */

@@ -60,13 +60,20 @@ class MlStatusViewModel(
     internal val historyImport = MlImportController(
         scope = viewModelScope,
         detect = { bootstrap.runner.detectStart() },
-        runImport = { hosts, onProgress -> bootstrap.runner.run(hosts, onProgress) },
+        runImport = { onProgress -> bootstrap.runner.run(onProgress) },
         cancelImport = bootstrap.runner::cancel,
         pluginEnabled = plugin::isEnabled,
         logError = { aapsLogger.error(LTag.APS, it) },
+        onFinished = ::onImportFinished,
     )
 
     init {
+        refresh()
+        historyImport.detectStart()
+    }
+
+    /** An import ended: the host cards, the capture card and the found history change, so read them again. */
+    private fun onImportFinished() {
         refresh()
         historyImport.detectStart()
     }
@@ -185,7 +192,7 @@ class MlStatusViewModel(
     private suspend fun readAimi(): AimiRead? =
         try {
             val now = dateUtil.now()
-            val (status, record) = withContext(aapsIoDispatcher) { adjuster.readValueStatus() to adjuster.readTrainingRecord() }
+            val (status, record) = withContext(aapsIoDispatcher) { adjuster.readServingStatus(MlModelHost.AIMI) to adjuster.readTrainingRecord() }
             AimiRead(model = status.toModelSection(), training = status.toTrainingSection(record, now))
         } catch (e: CancellationException) {
             throw e
@@ -197,7 +204,7 @@ class MlStatusViewModel(
     /** The "Model" section of the OpenAPS SMB host, or null when it could not be read. */
     private suspend fun readSmbModel(): MlModelSection? =
         try {
-            withContext(aapsIoDispatcher) { adjuster.readSmbStatus() }.toModelSection()
+            withContext(aapsIoDispatcher) { adjuster.readServingStatus(MlModelHost.OPENAPS_SMB) }.toModelSection()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

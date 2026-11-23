@@ -12,6 +12,7 @@ import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.ml.compose.MlModelHost
 import app.aaps.plugins.ml.kernel.platformAimiMlKernel
 import app.aaps.plugins.ml.keys.MlBooleanKey
 import app.aaps.plugins.ml.keys.MlStringKey
@@ -19,7 +20,6 @@ import app.aaps.plugins.ml.residual.MlResidualModelHolder
 import app.aaps.plugins.ml.residual.MlResidualPath
 import app.aaps.plugins.ml.residual.MlResidualShadowEvaluator
 import app.aaps.plugins.ml.residual.MlSmbContextCoverage
-import app.aaps.plugins.ml.residual.MlSmbStatus
 import app.aaps.plugins.ml.residual.MlSmbTrainingStatus
 import app.aaps.plugins.ml.training.MlTrainingHost
 import app.aaps.plugins.ml.training.MlTrainingRecord
@@ -27,10 +27,10 @@ import app.aaps.plugins.ml.training.MlTrainingWorker
 import app.aaps.plugins.ml.training.PreferenceMlTrainingState
 import app.aaps.plugins.ml.training.platformSecureSeed
 import app.aaps.plugins.ml.value.MlModelFolder
+import app.aaps.plugins.ml.value.MlServingStatus
 import app.aaps.plugins.ml.value.MlShadowEvaluator
 import app.aaps.plugins.ml.value.MlValueModelHolder
 import app.aaps.plugins.ml.value.MlValuePath
-import app.aaps.plugins.ml.value.MlValueStatus
 import app.aaps.plugins.ml.value.MlValueTickContext
 import app.aaps.plugins.ml.value.ModelGestureResult
 import app.aaps.plugins.ml.value.PreferenceActiveModelBinding
@@ -269,20 +269,6 @@ class MlSmbAdjusterImpl(
         record = smbTrainingState.record(),
     )
 
-    /**
-     * The state of the OpenAPS SMB serving path for the status screen. Read only. It may touch the
-     * disk and load the native library: call it off the main thread, never from the tick.
-     */
-    internal fun readSmbStatus(): MlSmbStatus = MlSmbStatus(
-        kernelAvailable = residualHolder.kernelAvailable(),
-        pluginOn = plugin.isEnabled(),
-        switchOn = preferences.get(MlBooleanKey.SmbAdjustment),
-        registry = residualHolder.readForStatus(dateUtil.now()),
-        outcomeCounts = residualPath.outcomeCounts(),
-        lastOutcome = residualPath.lastOutcome(),
-        folder = modelFolder.location(),
-    )
-
     /** The user turns on the READY OpenAPS SMB model [modelId]. Off the main thread, never from the tick. */
     internal fun turnOnSmbModel(modelId: String): ModelGestureResult = residualHolder.turnOnByUser(modelId)
 
@@ -290,19 +276,36 @@ class MlSmbAdjusterImpl(
     internal fun turnOffSmbModel(): ModelGestureResult = residualHolder.turnOffByUser()
 
     /**
-     * The state of the AIMI VALUE path for the status screen. Read only. It may touch the disk (the
-     * model folder, the registry file) and load the native library: call it off the main thread,
-     * never from the tick.
+     * The state of the serving path of [host] for the status screen. Read only. It may touch the disk
+     * (the model folder, the registry file) and load the native library: call it off the main
+     * thread, never from the tick.
      */
-    internal fun readValueStatus(): MlValueStatus = MlValueStatus(
-        kernelAvailable = holder.kernelAvailable(),
-        pluginOn = plugin.isEnabled(),
-        switchOn = preferences.get(MlBooleanKey.AimiInference),
-        registry = holder.readForStatus(dateUtil.now()),
-        outcomeCounts = valuePath.outcomeCounts(),
-        lastOutcome = valuePath.lastOutcome(),
-        folder = modelFolder.location(),
-    )
+    internal fun readServingStatus(host: MlModelHost): MlServingStatus {
+        val now = dateUtil.now()
+        return when (host) {
+            MlModelHost.AIMI        -> MlServingStatus(
+                host = host,
+                kernelAvailable = holder.kernelAvailable(),
+                pluginOn = plugin.isEnabled(),
+                switchOn = preferences.get(MlBooleanKey.AimiInference),
+                registry = holder.readForStatus(now),
+                outcomeCounts = valuePath.outcomeCounts(),
+                lastOutcome = valuePath.lastOutcome(),
+                folder = modelFolder.location(),
+            )
+
+            MlModelHost.OPENAPS_SMB -> MlServingStatus(
+                host = host,
+                kernelAvailable = residualHolder.kernelAvailable(),
+                pluginOn = plugin.isEnabled(),
+                switchOn = preferences.get(MlBooleanKey.SmbAdjustment),
+                registry = residualHolder.readForStatus(now),
+                outcomeCounts = residualPath.outcomeCounts(),
+                lastOutcome = residualPath.lastOutcome(),
+                folder = modelFolder.location(),
+            )
+        }
+    }
 
     /**
      * The user turns on the READY model [modelId] on the status screen. Reads files and writes the
