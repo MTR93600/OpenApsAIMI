@@ -23,7 +23,8 @@ import dev.zacsweers.metro.SingleIn
 class IosNsAppLifecycle(
     private val aapsLogger: AAPSLogger,
     dateUtil: DateUtil,
-    private val nsClientV3Plugin: () -> NSClientV3Plugin
+    private val nsClientV3Plugin: () -> NSClientV3Plugin,
+    private val keepAwake: IosNsKeepAwake,
 ) {
 
     private val timer = BackgroundTimer(dateUtil::now)
@@ -31,6 +32,7 @@ class IosNsAppLifecycle(
 
     fun start() {
         if (watcher != null) return
+        keepAwake.start()
         watcher = IosForegroundWatcher(
             aapsLogger = aapsLogger,
             onForeground = { timer.cameToForeground()?.let { awayMs -> nsClientV3Plugin().onAppForeground(awayMs) } },

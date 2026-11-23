@@ -77,6 +77,7 @@ import app.aaps.plugins.sync.nsclientV3.extensions.toNSTemporaryBasal
 import app.aaps.plugins.sync.nsclientV3.extensions.toNSTemporaryTarget
 import app.aaps.plugins.sync.nsclientV3.extensions.toNSTherapyEvent
 import app.aaps.plugins.sync.nsclientV3.keys.NsclientBooleanKey
+import app.aaps.plugins.sync.nsclientV3.keys.NsclientIosBooleanKey
 import app.aaps.plugins.sync.nsclientV3.keys.NsclientLongKey
 import app.aaps.plugins.sync.nsclientV3.keys.NsclientStringKey
 import app.aaps.plugins.sync.nsclientV3.services.RunningConfigurationPublisher
@@ -176,7 +177,7 @@ class NSClientV3Plugin(
                 title = rh.gs(SyncStrings.ns_client_v3_title)
             )
         },
-    ownPreferences = NsclientBooleanKey.entries + NsclientStringKey.entries + NsclientLongKey.entries,
+    ownPreferences = NsclientBooleanKey.entries + NsclientStringKey.entries + NsclientLongKey.entries + NsclientIosBooleanKey.entries,
     aapsLogger, rh, preferences, notificationManager
 ) {
 
@@ -1352,7 +1353,7 @@ class NSClientV3Plugin(
                     StringKey.NsClientWifiSsids,
                     BooleanKey.NsClientUseOnBattery,
                     BooleanKey.NsClientUseOnCharging
-                )
+                ) + nsClientPlatformConnectionItems
             ),
             PreferenceSubScreenDef(
                 key = "ns_client_advanced",
