@@ -1,5 +1,5 @@
 // Plugin ML AIMI - MTRDIAB
-package app.aaps.plugins.ml.value
+package app.aaps.plugins.ml.serving
 
 import app.aaps.plugins.ml.compose.MlModelHost
 
@@ -8,7 +8,7 @@ import app.aaps.plugins.ml.compose.MlModelHost
  * and never on the tick (see `MlSmbAdjusterImpl.readServingStatus`). Nothing here is made up: each
  * field comes from the object that owns it.
  *
- * - [host]: AIMI (VALUE models, [MlValueModelHolder] and [MlValuePath]) or OpenAPS SMB (RESIDUAL
+ * - [host]: AIMI (VALUE models, [app.aaps.plugins.ml.value.MlValueModelHolder] and [app.aaps.plugins.ml.value.MlValuePath]) or OpenAPS SMB (RESIDUAL
  *   models, `MlResidualModelHolder` and `MlResidualPath`).
  * - [kernelAvailable]: `kernelAvailable()` of the holder of [host].
  * - [pluginOn], [switchOn]: the plugin, and the switch of [host] as the user set it

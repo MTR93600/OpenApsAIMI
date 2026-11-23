@@ -26,10 +26,10 @@ import app.aaps.plugins.ml.residual.ResidualFixtures.HOST
 import app.aaps.plugins.ml.residual.ResidualFixtures.HOUR
 import app.aaps.plugins.ml.residual.ResidualFixtures.MINUTE
 import app.aaps.plugins.ml.residual.ResidualFixtures.T0
-import app.aaps.plugins.ml.value.MlShadowEvaluator
-import app.aaps.plugins.ml.value.MlShadowSkip
-import app.aaps.plugins.ml.value.RegistryStatus
-import app.aaps.plugins.ml.value.ShadowEvidenceWrite
+import app.aaps.plugins.ml.serving.MlShadowSkip
+import app.aaps.plugins.ml.serving.RegistryStatus
+import app.aaps.plugins.ml.serving.ShadowEvidenceWrite
+import app.aaps.plugins.ml.serving.ShadowSchedule
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -47,7 +47,7 @@ import kotlin.test.assertNull
 class MlResidualShadowEvaluatorTest {
 
     /** The shadow phase starts at [T0]. */
-    private var clock = T0 + 15 * DAY + MlShadowEvaluator.EVIDENCE_LAG_MS + HOUR
+    private var clock = T0 + 15 * DAY + ShadowSchedule.EVIDENCE_LAG_MS + HOUR
     private var oldestUnwritten: Long? = null
 
     private val store = MemoryFileStore()
@@ -222,7 +222,7 @@ class MlResidualShadowEvaluatorTest {
     @Test
     fun a_check_before_the_lag_is_too_early() = runTest {
         putChallenger()
-        clock = T0 + MlShadowEvaluator.EVIDENCE_LAG_MS - 1
+        clock = T0 + ShadowSchedule.EVIDENCE_LAG_MS - 1
         assertEquals(MlShadowSkip.TOO_EARLY, assertIs<MlResidualShadowCheck.Skipped>(evaluator().evaluateNow()).reason)
     }
 

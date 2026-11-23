@@ -8,10 +8,10 @@ import app.aaps.plugins.aimilearning.training.TrainingOutcome
 import app.aaps.plugins.aimilearning.training.TrainingOutcomeKind
 import app.aaps.plugins.aimilearning.training.TrainingOutcomeText
 import app.aaps.plugins.aimilearning.training.TrainingRules
+import app.aaps.plugins.ml.serving.MlModelLocation
+import app.aaps.plugins.ml.serving.MlServingStatus
+import app.aaps.plugins.ml.serving.RegistryStatus
 import app.aaps.plugins.ml.training.MlTrainingRecord
-import app.aaps.plugins.ml.value.MlModelLocation
-import app.aaps.plugins.ml.value.MlServingStatus
-import app.aaps.plugins.ml.value.RegistryStatus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

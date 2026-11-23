@@ -2,7 +2,7 @@
 package app.aaps.plugins.ml.compose
 
 import app.aaps.plugins.aimilearning.registry.ModelState
-import app.aaps.plugins.ml.value.ModelGestureResult
+import app.aaps.plugins.ml.serving.ModelGestureResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

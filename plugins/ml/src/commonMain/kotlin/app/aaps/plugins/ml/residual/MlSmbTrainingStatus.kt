@@ -1,8 +1,8 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.ml.residual
 
+import app.aaps.plugins.ml.serving.RegistryStatus
 import app.aaps.plugins.ml.training.MlTrainingRecord
-import app.aaps.plugins.ml.value.RegistryStatus
 
 /**
  * The real training state of the OpenAPS SMB model, for the status screen (see

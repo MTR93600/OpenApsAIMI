@@ -32,10 +32,10 @@ import app.aaps.plugins.ml.residual.ResidualFixtures.DAY
 import app.aaps.plugins.ml.residual.ResidualFixtures.HOST
 import app.aaps.plugins.ml.residual.ResidualFixtures.MINUTE
 import app.aaps.plugins.ml.residual.ResidualFixtures.T0
-import app.aaps.plugins.ml.value.BoundModel
-import app.aaps.plugins.ml.value.MlSmbTickFacts
-import app.aaps.plugins.ml.value.ModelGestureResult
-import app.aaps.plugins.ml.value.ModelSnapshot
+import app.aaps.plugins.ml.serving.BoundModel
+import app.aaps.plugins.ml.serving.MlSmbTickFacts
+import app.aaps.plugins.ml.serving.ModelGestureResult
+import app.aaps.plugins.ml.serving.ModelSnapshot
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest

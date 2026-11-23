@@ -1,13 +1,13 @@
 // Plugin ML AIMI - MTRDIAB
-package app.aaps.plugins.ml.value
+package app.aaps.plugins.ml.serving
 
 import app.aaps.plugins.aimilearning.registry.PromotionBlock
 import app.aaps.plugins.aimilearning.registry.RefusalReason
 import app.aaps.plugins.aimilearning.registry.RegistryOutcome
 
 /**
- * What a gesture of the user on the status screen gave: [MlValueModelHolder.turnOnByUser] or
- * [MlValueModelHolder.turnOffByUser]. Only [DONE] means the change is saved.
+ * What a gesture of the user on the status screen gave: [app.aaps.plugins.ml.value.MlValueModelHolder.turnOnByUser] or
+ * [app.aaps.plugins.ml.value.MlValueModelHolder.turnOffByUser]. Only [DONE] means the change is saved.
  */
 enum class ModelGestureResult {
 

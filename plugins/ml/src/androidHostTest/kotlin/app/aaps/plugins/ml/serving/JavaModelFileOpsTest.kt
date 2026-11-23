@@ -1,5 +1,5 @@
 // Plugin ML AIMI - MTRDIAB
-package app.aaps.plugins.ml.value
+package app.aaps.plugins.ml.serving
 
 import app.aaps.plugins.aimilearning.registry.StoreRead
 import java.io.File

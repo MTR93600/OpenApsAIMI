@@ -33,6 +33,11 @@ import app.aaps.plugins.ml.kernel.ModelInfo
 import app.aaps.plugins.ml.kernel.TrainRunId
 import app.aaps.plugins.ml.kernel.TrainRunOutput
 import app.aaps.plugins.ml.kernel.TrainStatus
+import app.aaps.plugins.ml.serving.ActiveModelBinding
+import app.aaps.plugins.ml.serving.BoundModel
+import app.aaps.plugins.ml.serving.MlShadowSkip
+import app.aaps.plugins.ml.serving.ShadowEvidenceWrite
+import app.aaps.plugins.ml.serving.ShadowSchedule
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -57,7 +62,7 @@ class MlShadowEvaluatorTest {
     private val t0 = 1_800_000_000_000L
 
     /** The shadow phase starts at [t0]. */
-    private var clock = t0 + 15 * day + MlShadowEvaluator.EVIDENCE_LAG_MS + hour
+    private var clock = t0 + 15 * day + ShadowSchedule.EVIDENCE_LAG_MS + hour
     private var pluginOn = true
 
     /** What the capture still holds in memory for the AIMI host: the oldest tick, or null. */
@@ -257,7 +262,7 @@ class MlShadowEvaluatorTest {
 
         assertEquals(ShadowEvidenceWrite.PROMOTED, check.write)
         assertEquals(t0, check.evidence.fromMs)
-        assertEquals(clock - MlShadowEvaluator.EVIDENCE_LAG_MS, check.evidence.toMs)
+        assertEquals(clock - ShadowSchedule.EVIDENCE_LAG_MS, check.evidence.toMs)
         assertEquals(15 * 24 * 12, check.evidence.predictions)
         assertEquals(0.0, check.evidence.modelMaeU, 1e-9)
         assertEquals(0.2, check.evidence.tfliteMaeU, 1e-9)
@@ -278,7 +283,7 @@ class MlShadowEvaluatorTest {
         samples.rows = ticks(15, stepMin = 3)
         history.glucose = glucose(16)
         // The evidence ends 13 days after the shadow start.
-        clock = t0 + 13 * day + MlShadowEvaluator.EVIDENCE_LAG_MS
+        clock = t0 + 13 * day + ShadowSchedule.EVIDENCE_LAG_MS
 
         val check = evaluated(evaluator().evaluateNow())
 
@@ -421,11 +426,11 @@ class MlShadowEvaluatorTest {
         assertTrue(reads > 0)
         assertEquals(ModelState.READY, registry().byId("s1")?.state)
 
-        evaluator.onTick(clock + MlShadowEvaluator.CHECK_EVERY_MS - 1)
+        evaluator.onTick(clock + ShadowSchedule.CHECK_EVERY_MS - 1)
         runCurrent()
         assertEquals(reads, samples.pageReads)
 
-        evaluator.onTick(clock + MlShadowEvaluator.CHECK_EVERY_MS)
+        evaluator.onTick(clock + ShadowSchedule.CHECK_EVERY_MS)
         runCurrent()
         assertTrue(samples.pageReads > reads)
     }
@@ -441,7 +446,7 @@ class MlShadowEvaluatorTest {
         val before = store.files[REGISTRY]!!.copyOf()
 
         // Four hours later with no new answer (the switch is off): only the end would move.
-        clock += MlShadowEvaluator.CHECK_EVERY_MS
+        clock += ShadowSchedule.CHECK_EVERY_MS
 
         assertEquals(ShadowEvidenceWrite.UNCHANGED, evaluated(evaluator.evaluateNow()).write)
         assertContentEquals(before, store.files[REGISTRY])
@@ -470,7 +475,7 @@ class MlShadowEvaluatorTest {
         val first = evaluated(evaluator.evaluateNow())
         val before = store.files[REGISTRY]!!.copyOf()
 
-        clock += MlShadowEvaluator.CHECK_EVERY_MS
+        clock += ShadowSchedule.CHECK_EVERY_MS
         oldestUnwritten = first.evidence.toMs - hour
 
         assertEquals(MlShadowCheck.Skipped(MlShadowSkip.SAMPLES_NOT_WRITTEN_YET), evaluator.evaluateNow())
@@ -479,12 +484,12 @@ class MlShadowEvaluatorTest {
 
     @Test
     fun the_hold_of_the_training_leaves_time_for_the_last_evidence() {
-        assertTrue(MlShadowEvaluator.EVIDENCE_LAG_MS + MlShadowEvaluator.CHECK_EVERY_MS <= TrainingRules.EVIDENCE_GRACE_MS)
+        assertTrue(ShadowSchedule.EVIDENCE_LAG_MS + ShadowSchedule.CHECK_EVERY_MS <= TrainingRules.EVIDENCE_GRACE_MS)
     }
 
     @Test
     fun a_shadow_phase_younger_than_the_lag_is_not_evaluated() = runTest {
-        putShadow(start = clock - MlShadowEvaluator.EVIDENCE_LAG_MS + 1)
+        putShadow(start = clock - ShadowSchedule.EVIDENCE_LAG_MS + 1)
 
         assertEquals(MlShadowCheck.Skipped(MlShadowSkip.TOO_EARLY), evaluator().evaluateNow())
         assertNull(registry().byId("s1")?.shadowEvidence)

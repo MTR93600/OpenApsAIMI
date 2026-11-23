@@ -8,12 +8,12 @@ import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.plugins.aimilearning.history.GlucoseEntry
 import app.aaps.plugins.aimilearning.history.HistoryWindow
 import app.aaps.plugins.aimilearning.history.TreatmentHistory
+import app.aaps.plugins.aimilearning.regime.RegimeEvent
 import app.aaps.plugins.aimilearning.registry.HeadMode
 import app.aaps.plugins.aimilearning.registry.HostModelKind
 import app.aaps.plugins.aimilearning.registry.ModelFileStore
 import app.aaps.plugins.aimilearning.registry.Sha256
 import app.aaps.plugins.aimilearning.registry.StoreRead
-import app.aaps.plugins.aimilearning.regime.RegimeEvent
 import app.aaps.plugins.aimilearning.schema.SmbFeatureSchemaV1
 import app.aaps.plugins.aimilearning.training.TrainingOutcome
 import app.aaps.plugins.ml.MlHistorySource
@@ -27,9 +27,9 @@ import app.aaps.plugins.ml.kernel.ModelInfo
 import app.aaps.plugins.ml.kernel.TrainRunId
 import app.aaps.plugins.ml.kernel.TrainRunOutput
 import app.aaps.plugins.ml.kernel.TrainStatus
+import app.aaps.plugins.ml.serving.ActiveModelBinding
+import app.aaps.plugins.ml.serving.BoundModel
 import app.aaps.plugins.ml.training.MlTrainingState
-import app.aaps.plugins.ml.value.ActiveModelBinding
-import app.aaps.plugins.ml.value.BoundModel
 
 /** Fakes for the tests of the OpenAPS SMB (RESIDUAL) training and shadow evaluation. Synthetic only. */
 internal object ResidualFixtures {

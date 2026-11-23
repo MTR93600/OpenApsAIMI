@@ -7,9 +7,9 @@ import app.aaps.plugins.aimilearning.training.TrainingOutcomeKind
 import app.aaps.plugins.aimilearning.training.TrainingOutcomeText
 import app.aaps.plugins.aimilearning.training.TrainingRules
 import app.aaps.plugins.ml.residual.MlSmbTrainingStatus
+import app.aaps.plugins.ml.serving.MlServingStatus
+import app.aaps.plugins.ml.serving.RegistryStatus
 import app.aaps.plugins.ml.training.MlTrainingRecord
-import app.aaps.plugins.ml.value.MlServingStatus
-import app.aaps.plugins.ml.value.RegistryStatus
 
 /**
  * The "Training on this phone" part of the AIMI model card and of the OpenAPS SMB host card. Made by

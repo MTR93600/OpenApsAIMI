@@ -46,7 +46,7 @@ import app.aaps.plugins.aimilearning.progress.LearningStage
 import app.aaps.plugins.aimilearning.progress.ProgressCounter
 import app.aaps.plugins.aimilearning.registry.ModelState
 import app.aaps.plugins.ml.MlStrings
-import app.aaps.plugins.ml.value.ModelGestureResult
+import app.aaps.plugins.ml.serving.ModelGestureResult
 
 @Composable
 internal fun MlStatusScreen(

@@ -19,7 +19,7 @@ import app.aaps.plugins.aimilearning.registry.TickModelSelector
 import app.aaps.plugins.ml.MlTickDecision
 import app.aaps.plugins.ml.kernel.KernelFailure
 import app.aaps.plugins.ml.kernel.KernelResult
-import app.aaps.plugins.ml.value.MlSmbTickFacts
+import app.aaps.plugins.ml.serving.MlSmbTickFacts
 import app.aaps.plugins.ml.value.MlValuePath
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.TimeZone
@@ -48,7 +48,7 @@ interface MlSmbCoverageFacts {
  * 3. [TickModelSelector.choose] on the snapshot of [holder]. Only an ACTIVE model answers: a model in
  *    silent evaluation is never run here (the silent evaluation runs it on the stored ticks, off the
  *    tick). An ACTIVE model that was not turned on on this phone, or whose registry was not read
- *    with success recently, gives null ([app.aaps.plugins.ml.value.ModelSnapshot.activeBlock]).
+ *    with success recently, gives null ([app.aaps.plugins.ml.serving.ModelSnapshot.activeBlock]).
  * 4. A host SMB of 0 (or not a number) gives null: the model never creates an SMB.
  * 5. The cap: [AdjustmentCap.forTick], the stage 0 cap of the host SMB (at most 0.05 U and a quarter
  *    of the host SMB) times the context factor of the tick. The context comes from [facts]

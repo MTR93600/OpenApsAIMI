@@ -1,10 +1,11 @@
 // Plugin ML AIMI - MTRDIAB
-package app.aaps.plugins.ml.value
+package app.aaps.plugins.ml.serving
 
 import android.content.Context
 import android.os.Environment
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
+import app.aaps.plugins.aimilearning.registry.HostModelKind
 import app.aaps.plugins.aimilearning.registry.ModelFileStore
 import app.aaps.plugins.aimilearning.registry.ModelPaths
 import dev.zacsweers.metro.AppScope
@@ -95,7 +96,7 @@ internal object MlModelFolderRule {
         val dir = File(path)
         if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) return false
         if (!dir.canRead() || !dir.canWrite() || dir.list() == null) return false
-        val registry = ModelPaths.registryFile(MlValueModelHolder.HOST)?.let { File(dir, it) } ?: return false
+        val registry = ModelPaths.registryFile(HostModelKind.HOST_AIMI)?.let { File(dir, it) } ?: return false
         return !registry.exists() || registry.canRead()
     }
 }

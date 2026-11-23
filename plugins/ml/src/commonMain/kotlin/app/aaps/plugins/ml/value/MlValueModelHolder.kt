@@ -11,6 +11,10 @@ import app.aaps.plugins.aimilearning.registry.ShadowEvidence
 import app.aaps.plugins.ml.MlHistorySource
 import app.aaps.plugins.ml.kernel.AimiMlKernel
 import app.aaps.plugins.ml.kernel.ModelInfo
+import app.aaps.plugins.ml.serving.ActiveModelBinding
+import app.aaps.plugins.ml.serving.LoadedModel
+import app.aaps.plugins.ml.serving.ServedModelHolder
+import app.aaps.plugins.ml.serving.ShadowEvidenceWrite
 import kotlinx.coroutines.CoroutineScope
 
 /**

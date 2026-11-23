@@ -35,6 +35,12 @@ import app.aaps.plugins.ml.kernel.ModelInfo
 import app.aaps.plugins.ml.kernel.TrainRunId
 import app.aaps.plugins.ml.kernel.TrainRunOutput
 import app.aaps.plugins.ml.kernel.TrainStatus
+import app.aaps.plugins.ml.serving.ActiveModelBinding
+import app.aaps.plugins.ml.serving.BoundModel
+import app.aaps.plugins.ml.serving.MlTickFacts
+import app.aaps.plugins.ml.serving.ModelSnapshot
+import app.aaps.plugins.ml.serving.RegistryStatus
+import app.aaps.plugins.ml.serving.ServedModelHolder
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -133,7 +139,7 @@ class MlValuePathTest {
         private fun no() = KernelResult.Failed(KernelFailure.NOT_IMPLEMENTED, "not used here")
     }
 
-    private class FakeFacts(var tdd: TddFeatures? = TddFeatures(1.7, 1.7, 1.7, 1.7)) : MlValueTickFacts {
+    private class FakeFacts(var tdd: TddFeatures? = TddFeatures(1.7, 1.7, 1.7, 1.7)) : MlTickFacts {
         var ticks = 0
         override fun onTick(nowMs: Long) {
             ticks++

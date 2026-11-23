@@ -1,8 +1,8 @@
 // Plugin ML AIMI - MTRDIAB
-package app.aaps.plugins.ml.value
+package app.aaps.plugins.ml.serving
 
 /**
- * What [MlValueModelHolder.recordShadowEvidence] (AIMI) or
+ * What [app.aaps.plugins.ml.value.MlValueModelHolder.recordShadowEvidence] (AIMI) or
  * [app.aaps.plugins.ml.residual.MlResidualModelHolder.recordResidualEvidence] (OpenAPS SMB) did with
  * the evidence of a challenger.
  */

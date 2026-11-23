@@ -4,11 +4,11 @@ package app.aaps.plugins.ml.compose
 import app.aaps.plugins.aimilearning.registry.ModelEntry
 import app.aaps.plugins.aimilearning.registry.ModelState
 import app.aaps.plugins.ml.residual.MlResidualPath
-import app.aaps.plugins.ml.value.MlModelLocation
+import app.aaps.plugins.ml.serving.MlModelLocation
+import app.aaps.plugins.ml.serving.MlServingStatus
+import app.aaps.plugins.ml.serving.ModelSnapshot
+import app.aaps.plugins.ml.serving.RegistryStatus
 import app.aaps.plugins.ml.value.MlValuePath
-import app.aaps.plugins.ml.value.MlServingStatus
-import app.aaps.plugins.ml.value.RegistryStatus
-import app.aaps.plugins.ml.value.ModelSnapshot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

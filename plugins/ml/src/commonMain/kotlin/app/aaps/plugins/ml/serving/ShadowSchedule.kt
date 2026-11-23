@@ -1,5 +1,5 @@
 // Plugin ML AIMI - MTRDIAB
-package app.aaps.plugins.ml.value
+package app.aaps.plugins.ml.serving
 
 import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
@@ -8,8 +8,25 @@ import app.aaps.plugins.ml.MlHistorySource
 import kotlinx.coroutines.sync.Mutex
 import kotlin.concurrent.Volatile
 
+/** The times and the page size that both shadow evaluations use. */
+object ShadowSchedule {
+
+    /** How often the tick may post a check. Spec: "at most every few hours". */
+    const val CHECK_EVERY_MS = 4L * 60L * 60_000L
+
+    /**
+     * The evidence ends this long before now: the samples of older ticks are in the table and
+     * their 60 minutes of glucose (with late readings) are known (see the documentation of
+     * [app.aaps.plugins.ml.value.MlShadowEvaluator]).
+     */
+    const val EVIDENCE_LAG_MS = 3L * 60L * 60_000L
+
+    /** Samples read per page, so the whole shadow phase is never in memory at once. */
+    const val PAGE_SIZE = 2_000
+}
+
 /**
- * The parts that both shadow evaluations share ([MlShadowEvaluator] for AIMI and
+ * The parts that both shadow evaluations share ([app.aaps.plugins.ml.value.MlShadowEvaluator] for AIMI and
  * `MlResidualShadowEvaluator` for OpenAPS SMB): when a check may be posted from the tick, one check
  * at a time, which ticks a check may judge, and the page by page read of the samples.
  */
@@ -59,15 +76,15 @@ internal sealed interface ShadowRange {
 }
 
 /**
- * The range of ticks a shadow check may judge (see the documentation of [MlShadowEvaluator]): from
- * the shadow start [fromMs] to [MlShadowEvaluator.EVIDENCE_LAG_MS] before [nowMs], and before the
+ * The range of ticks a shadow check may judge (see the documentation of [app.aaps.plugins.ml.value.MlShadowEvaluator]): from
+ * the shadow start [fromMs] to [ShadowSchedule.EVIDENCE_LAG_MS] before [nowMs], and before the
  * oldest tick whose final row is not written yet (in the memory of the capture, or still pending in
  * the table). [storedToMs] is the end of the evidence already
  * stored, or null. [oldestUnwrittenTickMs] is read last, after the challenger was read, so a row the
  * capture writes later is still counted as not written.
  */
 internal suspend fun shadowRange(fromMs: Long, storedToMs: Long?, nowMs: Long, oldestUnwrittenTickMs: suspend () -> Long?): ShadowRange {
-    val lagEndMs = nowMs - MlShadowEvaluator.EVIDENCE_LAG_MS
+    val lagEndMs = nowMs - ShadowSchedule.EVIDENCE_LAG_MS
     if (lagEndMs < fromMs) return ShadowRange.Skip(MlShadowSkip.TOO_EARLY)
     if (storedToMs != null && lagEndMs < storedToMs) return ShadowRange.Skip(MlShadowSkip.CLOCK_WENT_BACK)
     val unwritten = oldestUnwrittenTickMs()
@@ -78,7 +95,7 @@ internal suspend fun shadowRange(fromMs: Long, storedToMs: Long?, nowMs: Long, o
 
 /**
  * Reads the stored samples of [hostId] in `[fromMs ; toMs]` page by page
- * ([MlShadowEvaluator.PAGE_SIZE] rows), turns each page into ticks with [toTicks], reads the CGM
+ * ([ShadowSchedule.PAGE_SIZE] rows), turns each page into ticks with [toTicks], reads the CGM
  * readings that cover them (from the first tick to 60 minutes after the last one) and gives both to
  * [add]. A page with no tick reads no glucose.
  *
@@ -98,7 +115,7 @@ internal suspend fun <T> readShadowPages(
 ): Boolean {
     var after: MlSampleRow? = null
     while (true) {
-        val page = samples.loadHostSamples(hostId, fromMs, toMs, after, MlShadowEvaluator.PAGE_SIZE)
+        val page = samples.loadHostSamples(hostId, fromMs, toMs, after, ShadowSchedule.PAGE_SIZE)
         val ticks = toTicks(page)
         if (ticks.isNotEmpty()) {
             val first = ticks.minOf(tickMs)
@@ -107,7 +124,7 @@ internal suspend fun <T> readShadowPages(
             add(ticks, glucose)
         }
         if (!isPluginEnabled()) return false
-        if (page.size < MlShadowEvaluator.PAGE_SIZE) return true
+        if (page.size < ShadowSchedule.PAGE_SIZE) return true
         after = page.last()
     }
 }

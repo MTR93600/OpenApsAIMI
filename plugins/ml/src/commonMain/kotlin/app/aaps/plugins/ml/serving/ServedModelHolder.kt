@@ -1,5 +1,5 @@
 // Plugin ML AIMI - MTRDIAB
-package app.aaps.plugins.ml.value
+package app.aaps.plugins.ml.serving
 
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
@@ -103,7 +103,7 @@ sealed interface RegistryStatus {
 
 /**
  * Keeps the models of one host in memory (spec 7 section 3) and does every file and registry action
- * of its serving path, off the tick. Shared by the AIMI VALUE path ([MlValueModelHolder]) and the
+ * of its serving path, off the tick. Shared by the AIMI VALUE path ([app.aaps.plugins.ml.value.MlValueModelHolder]) and the
  * OpenAPS SMB RESIDUAL path (`MlResidualModelHolder`): each host has its own registry file, its own
  * private record ([ActiveModelBinding]) and its own instance. The shadow evidence writer is shared
  * ([writeShadowEvidence]); a subclass gives what its head mode stores ([EvidenceKind]) and checks

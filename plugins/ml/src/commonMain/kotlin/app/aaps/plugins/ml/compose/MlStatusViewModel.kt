@@ -14,7 +14,7 @@ import app.aaps.plugins.ml.MlBootstrap
 import app.aaps.plugins.ml.MlCapture
 import app.aaps.plugins.ml.MlPlugin
 import app.aaps.plugins.ml.MlSmbAdjusterImpl
-import app.aaps.plugins.ml.value.ModelGestureResult
+import app.aaps.plugins.ml.serving.ModelGestureResult
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject

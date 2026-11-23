@@ -13,15 +13,15 @@ import app.aaps.plugins.aimilearning.registry.ResidualShadowTick
 import app.aaps.plugins.aimilearning.schema.SmbFeatureSchemaV1
 import app.aaps.plugins.ml.MlHistorySource
 import app.aaps.plugins.ml.kernel.KernelResult
+import app.aaps.plugins.ml.serving.MlShadowSkip
+import app.aaps.plugins.ml.serving.ShadowCheckGate
+import app.aaps.plugins.ml.serving.ShadowEvidenceWrite
+import app.aaps.plugins.ml.serving.ShadowRange
+import app.aaps.plugins.ml.serving.ShadowSchedule
+import app.aaps.plugins.ml.serving.readShadowPages
+import app.aaps.plugins.ml.serving.shadowRange
 import app.aaps.plugins.ml.toSampleDecisionOrigin
 import app.aaps.plugins.ml.toSmbTickValues
-import app.aaps.plugins.ml.value.MlShadowEvaluator
-import app.aaps.plugins.ml.value.MlShadowSkip
-import app.aaps.plugins.ml.value.ShadowCheckGate
-import app.aaps.plugins.ml.value.ShadowEvidenceWrite
-import app.aaps.plugins.ml.value.ShadowRange
-import app.aaps.plugins.ml.value.readShadowPages
-import app.aaps.plugins.ml.value.shadowRange
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -41,9 +41,9 @@ sealed interface MlResidualShadowCheck {
  * ([MlResidualModelHolder.recordResidualEvidence]) makes the challenger READY when the promotion rule
  * passes; only the user can then turn it on.
  *
- * Same schedule and same range of ticks as [MlShadowEvaluator] (a check at most every
- * [MlShadowEvaluator.CHECK_EVERY_MS], ticks from the shadow start to
- * [MlShadowEvaluator.EVIDENCE_LAG_MS] before now and before the oldest tick the capture still holds
+ * Same schedule and same range of ticks as [app.aaps.plugins.ml.value.MlShadowEvaluator] (a check at most every
+ * [ShadowSchedule.CHECK_EVERY_MS], ticks from the shadow start to
+ * [ShadowSchedule.EVIDENCE_LAG_MS] before now and before the oldest tick the capture still holds
  * in memory), driven by the OpenAPS SMB tick ([onTick], memory work only).
  *
  * The difference: the challenger is never run on the tick (the serving path, `MlResidualPath`, runs
@@ -71,9 +71,9 @@ class MlResidualShadowEvaluator(
     private val logError: (String) -> Unit,
 ) {
 
-    private val gate = ShadowCheckGate(MlShadowEvaluator.CHECK_EVERY_MS)
+    private val gate = ShadowCheckGate(ShadowSchedule.CHECK_EVERY_MS)
 
-    /** On the OpenAPS SMB tick: posts a check at most every [MlShadowEvaluator.CHECK_EVERY_MS]. Memory work only. */
+    /** On the OpenAPS SMB tick: posts a check at most every [ShadowSchedule.CHECK_EVERY_MS]. Memory work only. */
     fun onTick(nowMs: Long) {
         if (gate.isRunning || !isPluginEnabled()) return
         if (!gate.takeSlot(nowMs)) return

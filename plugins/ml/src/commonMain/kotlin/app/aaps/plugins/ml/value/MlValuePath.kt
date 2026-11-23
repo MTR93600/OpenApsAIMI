@@ -18,6 +18,10 @@ import app.aaps.plugins.aimilearning.registry.TickModelSelector
 import app.aaps.plugins.ml.MlTickDecision
 import app.aaps.plugins.ml.kernel.KernelFailure
 import app.aaps.plugins.ml.kernel.KernelResult
+import app.aaps.plugins.ml.serving.LoadedModel
+import app.aaps.plugins.ml.serving.MlTickFacts
+import app.aaps.plugins.ml.serving.ModelSnapshot
+import app.aaps.plugins.ml.serving.ServedModelHolder
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -49,7 +53,7 @@ import kotlin.time.Instant
  */
 class MlValuePath(
     private val holder: MlValueModelHolder,
-    private val context: MlValueTickFacts,
+    private val context: MlTickFacts,
     private val isInferenceOn: () -> Boolean,
     private val timeZone: () -> TimeZone,
     private val log: (String) -> Unit,

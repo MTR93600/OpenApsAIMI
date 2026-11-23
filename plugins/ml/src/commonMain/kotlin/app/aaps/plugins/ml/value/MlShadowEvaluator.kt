@@ -8,50 +8,16 @@ import app.aaps.plugins.aimilearning.registry.ShadowEvidence
 import app.aaps.plugins.aimilearning.registry.ShadowEvidenceBuilder
 import app.aaps.plugins.aimilearning.registry.ShadowTick
 import app.aaps.plugins.ml.MlHistorySource
+import app.aaps.plugins.ml.serving.MlShadowSkip
+import app.aaps.plugins.ml.serving.ShadowCheckGate
+import app.aaps.plugins.ml.serving.ShadowEvidenceWrite
+import app.aaps.plugins.ml.serving.ShadowRange
+import app.aaps.plugins.ml.serving.ShadowSchedule
+import app.aaps.plugins.ml.serving.readShadowPages
+import app.aaps.plugins.ml.serving.shadowRange
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-
-/** Why a check did not record evidence. Nothing is written for these; the next check tries again. */
-enum class MlShadowSkip {
-
-    /** The plugin is off. */
-    PLUGIN_OFF,
-
-    /** A check is already going on. */
-    ALREADY_RUNNING,
-
-    /** No SHADOW or READY model, or the registry cannot be read. */
-    NO_CHALLENGER,
-
-    /** The shadow phase started less than [MlShadowEvaluator.EVIDENCE_LAG_MS] ago: no tick is final yet. */
-    TOO_EARLY,
-
-    /** The clock is before the end of the evidence already stored (the clock went back). */
-    CLOCK_WENT_BACK,
-
-    /**
-     * Samples of the capture that are older than the end of the evidence are not in the table yet
-     * as final rows (still in memory, being written, or pending in the table), and no tick after the
-     * stored evidence could be judged.
-     */
-    SAMPLES_NOT_WRITTEN_YET,
-
-    /** The samples or the glucose could not be read. */
-    DATA_NOT_READ,
-
-    /** The plugin was turned off while the samples were read. */
-    PLUGIN_TURNED_OFF,
-
-    /** OpenAPS SMB only: no native kernel, so the challenger cannot be run on the stored ticks. */
-    KERNEL_MISSING,
-
-    /** OpenAPS SMB only: the challenger has no training reference, so no error can be compared. */
-    NO_REFERENCE,
-
-    /** OpenAPS SMB only: the file of the challenger is missing, does not match, or the kernel refuses it. */
-    MODEL_NOT_READABLE,
-}
 
 /** The result of [MlShadowEvaluator.evaluateNow]. */
 sealed interface MlShadowCheck {
@@ -68,19 +34,19 @@ sealed interface MlShadowCheck {
  * turn it on.
  *
  * When it runs: [onTick] is called on each AIMI loop tick, next to the training check. On the tick
- * it only compares two times in memory and, at most every [CHECK_EVERY_MS], posts [evaluateNow] on
+ * it only compares two times in memory and, at most every [ShadowSchedule.CHECK_EVERY_MS], posts [evaluateNow] on
  * [scope] (the IO dispatcher in the app). Nothing heavy runs on the tick thread.
  *
  * What a check does:
  * - only when the plugin is on; else nothing is read or written;
  * - reads the challenger of the registry ([MlValueModelHolder.readChallenger]);
  * - reads every stored native AIMI sample of its shadow phase, page by page, from the shadow start
- *   to [EVIDENCE_LAG_MS] before now. The evidence always starts at the shadow start, so it covers
+ *   to [ShadowSchedule.EVIDENCE_LAG_MS] before now. The evidence always starts at the shadow start, so it covers
  *   the whole shadow phase (a hypo veto event early in the shadow is never forgotten). A tick is
  *   written as a pending row a few seconds after it was taken, and its row is completed up to about
  *   1 h 45 min after the tick (45 min wait for the BG at +30 min, then up to 60 min in the write
  *   batch), or later by a table scan after a restart. The hypo veto needs the 60 min after the
- *   tick plus late CGM readings: [EVIDENCE_LAG_MS] covers both, so the ticks it reads do not
+ *   tick plus late CGM readings: [ShadowSchedule.EVIDENCE_LAG_MS] covers both, so the ticks it reads do not
  *   change any more. The end is also kept before the oldest tick whose final row is not written
  *   yet ([oldestUnwrittenTickMs]: in the memory of the capture, or pending in the table): a row that
  *   is not complete yet (it may be a hypo veto event) is never left out of a check that covers it.
@@ -106,9 +72,9 @@ class MlShadowEvaluator(
     private val logError: (String) -> Unit,
 ) {
 
-    private val gate = ShadowCheckGate(CHECK_EVERY_MS)
+    private val gate = ShadowCheckGate(ShadowSchedule.CHECK_EVERY_MS)
 
-    /** On the AIMI tick: posts a check at most every [CHECK_EVERY_MS]. Memory work only. */
+    /** On the AIMI tick: posts a check at most every [ShadowSchedule.CHECK_EVERY_MS]. Memory work only. */
     fun onTick(nowMs: Long) {
         if (gate.isRunning || !isPluginEnabled()) return
         // A clock that went back (now before the last check) allows a check at once.
@@ -169,18 +135,6 @@ class MlShadowEvaluator(
     companion object {
 
         const val HOST = MlValueModelHolder.HOST
-
-        /** How often the tick may post a check. Spec: "at most every few hours". */
-        const val CHECK_EVERY_MS = 4L * 60L * 60_000L
-
-        /**
-         * The evidence ends this long before now: the samples of older ticks are in the table and
-         * their 60 minutes of glucose (with late readings) are known (see the class documentation).
-         */
-        const val EVIDENCE_LAG_MS = 3L * 60L * 60_000L
-
-        /** Samples read per page, so the whole shadow phase is never in memory at once. */
-        const val PAGE_SIZE = 2_000
     }
 }
 

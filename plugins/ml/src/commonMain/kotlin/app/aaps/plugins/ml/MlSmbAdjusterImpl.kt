@@ -21,20 +21,20 @@ import app.aaps.plugins.ml.residual.MlResidualPath
 import app.aaps.plugins.ml.residual.MlResidualShadowEvaluator
 import app.aaps.plugins.ml.residual.MlSmbContextCoverage
 import app.aaps.plugins.ml.residual.MlSmbTrainingStatus
+import app.aaps.plugins.ml.serving.MlModelFolder
+import app.aaps.plugins.ml.serving.MlServingStatus
+import app.aaps.plugins.ml.serving.MlTickContext
+import app.aaps.plugins.ml.serving.ModelGestureResult
+import app.aaps.plugins.ml.serving.PreferenceActiveModelBinding
+import app.aaps.plugins.ml.serving.platformModelFileStore
 import app.aaps.plugins.ml.training.MlTrainingHost
 import app.aaps.plugins.ml.training.MlTrainingRecord
 import app.aaps.plugins.ml.training.MlTrainingWorker
 import app.aaps.plugins.ml.training.PreferenceMlTrainingState
 import app.aaps.plugins.ml.training.platformSecureSeed
-import app.aaps.plugins.ml.value.MlModelFolder
-import app.aaps.plugins.ml.value.MlServingStatus
 import app.aaps.plugins.ml.value.MlShadowEvaluator
 import app.aaps.plugins.ml.value.MlValueModelHolder
 import app.aaps.plugins.ml.value.MlValuePath
-import app.aaps.plugins.ml.value.MlValueTickContext
-import app.aaps.plugins.ml.value.ModelGestureResult
-import app.aaps.plugins.ml.value.PreferenceActiveModelBinding
-import app.aaps.plugins.ml.value.platformModelFileStore
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -199,7 +199,7 @@ class MlSmbAdjusterImpl(
      * The tick values the hosts do not send (TDD, last carbs, context), read off the tick. One
      * instance for both paths: only one host runs the loop at a time.
      */
-    private val tickContext = MlValueTickContext(
+    private val tickContext = MlTickContext(
         historySource = historySource,
         scope = scope,
         timeZone = { TimeZone.currentSystemDefault() },

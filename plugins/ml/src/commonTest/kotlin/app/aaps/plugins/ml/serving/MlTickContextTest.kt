@@ -1,5 +1,5 @@
 // Plugin ML AIMI - MTRDIAB
-package app.aaps.plugins.ml.value
+package app.aaps.plugins.ml.serving
 
 import app.aaps.plugins.aimilearning.history.GlucoseEntry
 import app.aaps.plugins.aimilearning.history.HistoryWindow
@@ -14,7 +14,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 /** The context of an OpenAPS SMB tick sets the cap of the model: an unknown context gives no adjustment. */
-class MlValueTickContextTest {
+class MlTickContextTest {
 
     private val now = 1_795_219_200_000L
     private val minute = 60_000L
@@ -23,8 +23,8 @@ class MlValueTickContextTest {
         override suspend fun load(window: HistoryWindow): TreatmentHistory = TreatmentHistory(glucose = glucose)
     }
 
-    private fun TestScope.context(history: FakeHistory): MlValueTickContext {
-        val context = MlValueTickContext(historySource = history, scope = backgroundScope, timeZone = { TimeZone.UTC }, logError = {})
+    private fun TestScope.context(history: FakeHistory): MlTickContext {
+        val context = MlTickContext(historySource = history, scope = backgroundScope, timeZone = { TimeZone.UTC }, logError = {})
         context.onTick(now)
         runCurrent()
         return context

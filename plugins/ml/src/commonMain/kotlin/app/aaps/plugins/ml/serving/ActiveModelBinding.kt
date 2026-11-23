@@ -1,5 +1,5 @@
 // Plugin ML AIMI - MTRDIAB
-package app.aaps.plugins.ml.value
+package app.aaps.plugins.ml.serving
 
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.ml.keys.MlStringKey

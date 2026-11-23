@@ -1,5 +1,5 @@
 // Plugin ML AIMI - MTRDIAB
-package app.aaps.plugins.ml.value
+package app.aaps.plugins.ml.serving
 
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
@@ -23,7 +23,7 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
 /** The tick values the host does not send. Memory reads only. */
-interface MlValueTickFacts {
+interface MlTickFacts {
 
     /** On the tick: may ask for a new read, off the tick. */
     fun onTick(nowMs: Long)
@@ -35,8 +35,8 @@ interface MlValueTickFacts {
     fun lastCarbAgeMinAt(tickMs: Long): Int?
 }
 
-/** [MlValueTickFacts] and the context of the tick, for the OpenAPS SMB serving path. Memory reads only. */
-interface MlSmbTickFacts : MlValueTickFacts {
+/** [MlTickFacts] and the context of the tick, for the OpenAPS SMB serving path. Memory reads only. */
+interface MlSmbTickFacts : MlTickFacts {
 
     /**
      * The context of a tick at [tickMs] (spec 1 section 6.3, the same rules as the capture,
@@ -68,7 +68,7 @@ interface MlSmbTickFacts : MlValueTickFacts {
  * [CONTEXT_MAX_AGE_MS]; usually [CARBS_REFRESH_MS]). The reading of the tick itself is always used:
  * a BG under 70 mg/dL at the tick gives the context "after a low".
  */
-class MlValueTickContext(
+class MlTickContext(
     private val historySource: MlHistorySource,
     private val scope: CoroutineScope,
     private val timeZone: () -> TimeZone,

@@ -3,7 +3,7 @@ package app.aaps.plugins.ml.compose
 
 import androidx.compose.runtime.Immutable
 import app.aaps.plugins.aimilearning.registry.ModelState
-import app.aaps.plugins.ml.value.ModelGestureResult
+import app.aaps.plugins.ml.serving.ModelGestureResult
 
 /**
  * The gestures of the user on the model list (spec 7 section 2.2: only a gesture of the user turns a
