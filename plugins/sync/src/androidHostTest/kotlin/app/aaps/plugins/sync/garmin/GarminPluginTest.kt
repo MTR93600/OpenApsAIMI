@@ -35,6 +35,7 @@ import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.atMost
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
@@ -293,6 +294,87 @@ class GarminPluginTest : TestBaseWithProfile() {
             Instant.ofEpochSecond(hr["hrEnd"] as Long).toKotlinInstant(),
             99,
             hr["device"] as String
+        )
+    }
+
+    /** The series tests need a clock after their samples: older samples than 6 h and future ones are refused. */
+    private fun clockAtSecond(sec: Long) {
+        gp.clock = Clock.fixed(Instant.ofEpochSecond(sec), ZoneId.of("UTC"))
+    }
+
+    @Test
+    fun testReceiveHeartRateUri_EachSampleKeepsItsTime() {
+        clockAtSecond(1100)
+        gp.receiveHeartRate(URI("http://127.0.0.1/sgv.json?hrSamples=1000:70,1060:88&device=Garmin-Watchface"))
+        verify(loopHub).storeHeartRate(
+            Instant.ofEpochSecond(1000).toKotlinInstant(),
+            Instant.ofEpochSecond(1001).toKotlinInstant(),
+            70,
+            "Garmin-Watchface"
+        )
+        verify(loopHub).storeHeartRate(
+            Instant.ofEpochSecond(1060).toKotlinInstant(),
+            Instant.ofEpochSecond(1061).toKotlinInstant(),
+            88,
+            "Garmin-Watchface"
+        )
+    }
+
+    @Test
+    fun testReceiveHeartRateUri_SeriesSkipsInvalidBeats() {
+        clockAtSecond(1100)
+        gp.receiveHeartRate(URI("http://127.0.0.1/sgv.json?hrSamples=1000:5,bad,1060:80&device=Garmin-Watchface"))
+        verify(loopHub).storeHeartRate(
+            Instant.ofEpochSecond(1060).toKotlinInstant(),
+            Instant.ofEpochSecond(1061).toKotlinInstant(),
+            80,
+            "Garmin-Watchface"
+        )
+        verify(loopHub, never()).storeHeartRate(
+            Instant.ofEpochSecond(1000).toKotlinInstant(),
+            Instant.ofEpochSecond(1001).toKotlinInstant(),
+            5,
+            "Garmin-Watchface"
+        )
+    }
+
+    /** The watch sends the same samples again when it did not get the answer: stored once. */
+    @Test
+    fun testReceiveHeartRateUri_SeriesSentTwiceIsStoredOnce() {
+        clockAtSecond(1100)
+        val uri = URI("http://127.0.0.1/sgv.json?hrSamples=1000:70,1060:88&device=Garmin-Watchface")
+        gp.receiveHeartRate(uri)
+        gp.receiveHeartRate(uri)
+        verify(loopHub, times(1)).storeHeartRate(
+            Instant.ofEpochSecond(1000).toKotlinInstant(),
+            Instant.ofEpochSecond(1001).toKotlinInstant(),
+            70,
+            "Garmin-Watchface"
+        )
+        verify(loopHub, times(1)).storeHeartRate(
+            Instant.ofEpochSecond(1060).toKotlinInstant(),
+            Instant.ofEpochSecond(1061).toKotlinInstant(),
+            88,
+            "Garmin-Watchface"
+        )
+    }
+
+    @Test
+    fun testParseHeartRateSeries_KeepsOnlyPlausibleSamples() {
+        val now = 100_000L
+        val series = listOf(
+            "${now - 7 * 3600}:70", // older than 6 h
+            "${now - 600}:251", // above 250 bpm
+            "${now - 300}:10", // not above 10 bpm
+            "${now + 120}:80", // 2 min in the future
+            "${now - 60}:90",
+            "${now - 120}:85",
+            "${now - 60}:91", // same second again
+            "${now + 30}:95", // small clock difference
+        ).joinToString(",")
+        assertEquals(
+            listOf(now - 120 to 85, now - 60 to 90, now + 30 to 95),
+            GarminRequests.parseHeartRateSeries(series, now),
         )
     }
 

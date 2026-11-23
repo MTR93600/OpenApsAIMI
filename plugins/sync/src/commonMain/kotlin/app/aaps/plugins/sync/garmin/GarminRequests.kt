@@ -261,15 +261,47 @@ class GarminRequests(
     }
 
     fun receiveHeartRate(query: GarminQuery) {
-        val avg: Int = queryLong(query, "hr", 0L).toInt()
-        val samplingStartSec: Long = queryLong(query, "hrStart", 0L)
-        val samplingEndSec: Long = queryLong(query, "hrEnd", 0L)
         val device: String? = query["device"]
-        receiveHeartRate(
-            Instant.fromEpochSeconds(samplingStartSec), Instant.fromEpochSeconds(samplingEndSec),
-            avg, device, queryBoolean(query, "test", false)
-        )
+        val test = queryBoolean(query, "test", false)
+        val series = query["hrSamples"]
+        if (!series.isNullOrEmpty()) {
+            // Watch face: one row per sample, timestamp = the sample's own time.
+            receiveHeartRateSeries(series, device, test)
+        } else {
+            val avg: Int = queryLong(query, "hr", 0L).toInt()
+            val samplingStartSec: Long = queryLong(query, "hrStart", 0L)
+            val samplingEndSec: Long = queryLong(query, "hrEnd", 0L)
+            receiveHeartRate(
+                Instant.fromEpochSeconds(samplingStartSec), Instant.fromEpochSeconds(samplingEndSec),
+                avg, device, test
+            )
+        }
         receiveSteps(query)
+    }
+
+    /**
+     * The time (epoch seconds) of the newest sample already stored from a series. The watch moves its
+     * own cursor only after it got the answer, so when an answer is lost it sends the same samples
+     * again: those are not stored twice. Kept in memory only, so after a restart one batch can be
+     * stored twice at most.
+     */
+    @Volatile
+    private var newestSeriesSampleSec = 0L
+
+    /**
+     * `hrSamples=epoch:bpm,epoch:bpm`, sent by the watch face: every sample since its last answered
+     * request. Each sample is stored at its own second, see [parseHeartRateSeries] for what is kept.
+     */
+    private fun receiveHeartRateSeries(encoded: String, device: String?, test: Boolean) {
+        val samples = parseHeartRateSeries(encoded, nowMs() / 1000)
+        val fresh = samples.filter { it.first > newestSeriesSampleSec }
+        if (fresh.size < samples.size) {
+            aapsLogger.info(LTag.GARMIN, "heart rate series: ${samples.size - fresh.size} samples already stored, skipped")
+        }
+        for ((sec, bpm) in fresh) {
+            receiveHeartRate(Instant.fromEpochSeconds(sec), Instant.fromEpochSeconds(sec + 1), bpm, device, test)
+        }
+        if (!test && fresh.isNotEmpty()) newestSeriesSampleSec = fresh.last().first
     }
 
     private fun receiveHeartRate(samplingStart: Instant, samplingEnd: Instant, avg: Int, device: String?, test: Boolean) {
@@ -716,6 +748,39 @@ class GarminRequests(
     }
 
     internal companion object {
+
+        /** Oldest heart rate sample of a series that is stored: the watch face never sends more than 6 h. */
+        const val HR_SERIES_MAX_AGE_SEC = 6L * 3600L
+
+        /** A sample may be this far in the future, for a small difference between the two clocks. */
+        const val HR_SERIES_MAX_AHEAD_SEC = 60L
+
+        /** Highest plausible heart rate. The lowest is the old rule of the average: above 10. */
+        const val HR_SERIES_MAX_BPM = 250
+
+        /** More samples than the watch face sends in 6 h: a longer series is cut to its newest part. */
+        const val HR_SERIES_MAX_SAMPLES = 400
+
+        /**
+         * The valid samples of `epoch:bpm,epoch:bpm`, oldest first, one per second. A part that cannot be
+         * read, a heart rate outside 11..[HR_SERIES_MAX_BPM] and a time outside the last
+         * [HR_SERIES_MAX_AGE_SEC] (or more than [HR_SERIES_MAX_AHEAD_SEC] ahead of [nowSec]) are left out:
+         * a watch with a wrong clock must not write a heart rate the loop would take as current.
+         */
+        fun parseHeartRateSeries(encoded: String, nowSec: Long): List<Pair<Long, Int>> =
+            encoded.split(',')
+                .mapNotNull { part ->
+                    val bits = part.trim().split(':')
+                    if (bits.size != 2) return@mapNotNull null
+                    val sec = bits[0].toLongOrNull() ?: return@mapNotNull null
+                    val bpm = bits[1].toIntOrNull() ?: return@mapNotNull null
+                    if (bpm <= 10 || bpm > HR_SERIES_MAX_BPM) return@mapNotNull null
+                    if (sec < nowSec - HR_SERIES_MAX_AGE_SEC || sec > nowSec + HR_SERIES_MAX_AHEAD_SEC) return@mapNotNull null
+                    sec to bpm
+                }
+                .distinctBy { it.first }
+                .sortedBy { it.first }
+                .takeLast(HR_SERIES_MAX_SAMPLES)
 
         const val BOLUS_REFUSED_JSON = "{\"ok\":false}"
 
