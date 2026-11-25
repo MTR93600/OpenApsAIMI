@@ -131,6 +131,52 @@ class AimiMlSampleMigrationTest {
     }
 
     /**
+     * A build at version 36 opened over a version 38 database drops only the tables it knows. The
+     * sample table stays, with all its version 38 columns and rows, while the version is 36. The newer
+     * build must open that database again instead of failing on "duplicate column name".
+     */
+    @Test
+    fun `a version 36 database that kept the version 38 sample table opens again`() = runTest {
+        val path = "$directory/aaps.db"
+        val old = driver.open(path)
+        try {
+            fullSchemaStatements(SCHEMA_36).forEach { old.execSQL(it) }
+            sampleTableStatements(SCHEMA_38).forEach { old.execSQL(it) }
+            old.execSQL(
+                "INSERT INTO `$TABLE_AIMI_ML_SAMPLES` (`timestamp`, `utcOffset`, `algorithm`, `schemaVersion`, `provenance`, `phase`, " +
+                    "`decisionOrigin`, `createdAtMs`, `bgMgdl`, `hourOfDay`, `isWeekend`, `baselineFormulaVersion`, `labelKind`, " +
+                    "`regimeFlags`, `exclusionFlags`, `inResidualCorpus`, `headMode`, `stepsAvailable`, `steps5m`) " +
+                    "VALUES (1000, 0, '$HOST', 1, 'NATIVE', 'BASELINE', 'BASELINE', 1000, 180.0, 12, 0, 1, 'PRE_CAP', 0, 0, 1, 'VALUE', 1, 42)"
+            )
+            old.execSQL("PRAGMA user_version = 36")
+        } finally {
+            old.close()
+        }
+
+        val database = JvmAppDatabaseBuilder().provideAppDatabase(path)
+        try {
+            // Room runs 36 -> 37 -> 38 and checks every table against the entities.
+            assertThat(database.aimiMlSampleDao.countForAlgorithm(HOST)).isEqualTo(1)
+        } finally {
+            database.close()
+        }
+
+        val migrated = driver.open(path)
+        try {
+            // The kept row keeps its version 38 values.
+            migrated.prepare("SELECT `headMode`, `stepsAvailable`, `steps5m` FROM `$TABLE_AIMI_ML_SAMPLES`").use { statement ->
+                assertThat(statement.step()).isTrue()
+                assertThat(statement.getText(0)).isEqualTo("VALUE")
+                assertThat(statement.getLong(1)).isEqualTo(1L)
+                assertThat(statement.getLong(2)).isEqualTo(42L)
+            }
+            assertThat(columnsOf(migrated)).hasSize(54 + MIGRATION_37_TO_38_COLUMNS.size)
+        } finally {
+            migrated.close()
+        }
+    }
+
+    /**
      * 38.json was first written by hand, with a placeholder identity hash, because the hash is
      * computed by the Room compiler. The build exports the real file (room.schemaLocation). If this
      * test fails, delete 38.json, build the module again and commit the file Room writes.
@@ -226,7 +272,8 @@ class AimiMlSampleMigrationTest {
     private companion object {
 
         const val HOST = "OPENAPS_SMB"
-        const val SCHEMA_37 = "src/androidDeviceTest/assets/app.aaps.database.AppDatabase/37.json"
+        const val SCHEMA_36 = "src/androidDeviceTest/assets/app.aaps.database.AppDatabase/36.json"
+        const val SCHEMA_37 ="src/androidDeviceTest/assets/app.aaps.database.AppDatabase/37.json"
         const val SCHEMA_38 = "src/androidDeviceTest/assets/app.aaps.database.AppDatabase/38.json"
     }
 }

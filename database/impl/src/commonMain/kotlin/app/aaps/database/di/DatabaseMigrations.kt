@@ -436,14 +436,31 @@ internal val MIGRATION_37_TO_38_COLUMNS: List<String> = listOf(
     "`mealSignalAgeMin` INTEGER",
 )
 
+/**
+ * Adds only the columns that are not there yet.
+ *
+ * Normally none of them is there. But a build with an older database version (36) opened over a
+ * version 38 database falls back to a destructive migration, and that drops only the tables the old
+ * build knows. The sample table is not one of them, so it stays with all its version 38 columns while
+ * the version goes back to 36. When the newer build comes back, 36 to 37 keeps that table
+ * (`CREATE TABLE IF NOT EXISTS`) and a plain `ADD COLUMN` here failed with "duplicate column name",
+ * so the app could not open its database any more.
+ */
 private val migration37to38 = object : Migration(37, 38) {
     override fun migrate(connection: SQLiteConnection) {
-        MIGRATION_37_TO_38_COLUMNS.forEach { column ->
-            connection.execSQL("ALTER TABLE `$TABLE_AIMI_ML_SAMPLES` ADD COLUMN $column")
-        }
+        val existing = columnNames(connection, TABLE_AIMI_ML_SAMPLES)
+        MIGRATION_37_TO_38_COLUMNS
+            .filter { column -> column.substringAfter('`').substringBefore('`') !in existing }
+            .forEach { column -> connection.execSQL("ALTER TABLE `$TABLE_AIMI_ML_SAMPLES` ADD COLUMN $column") }
         dropCustomIndexes(connection)
     }
 }
+
+/** The column names of [table], or an empty set when the table does not exist. */
+private fun columnNames(connection: SQLiteConnection, table: String): Set<String> =
+    connection.prepare("PRAGMA table_info(`$table`)").use { statement ->
+        buildSet { while (statement.step()) add(statement.getText(1)) }
+    }
 
 /** Every migration, in order. Passed to the Room builder by each platform. */
 internal val databaseMigrations: Array<Migration> = arrayOf(
