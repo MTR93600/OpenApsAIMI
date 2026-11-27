@@ -1844,7 +1844,17 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
 
             // The replay recorder watches this one call. It must stay the only thing in the block,
             // and `endTick` must be the first thing after it. See AimiReplayRecorder.
-            replayRecorder.recordTick(preferences) {
+            // The tick changes the profile and the meal data in place. A replay needs them as they
+            // were before the tick, so they are copied, but only when this tick is recorded.
+            var profileBeforeTick = oapsProfile
+            var mealDataBeforeTick = mealData
+            replayRecorder.recordTick(
+                preferences,
+                whenRecording = {
+                    profileBeforeTick = oapsProfile.copy()
+                    mealDataBeforeTick = mealData.copy()
+                },
+            ) {
                 determineBasalaimiSMB2.determine_basal(
                     glucose_status = glucoseStatusAimi,
                     currenttemp = currentTemp,
@@ -1872,9 +1882,9 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     glucoseStatusAimi = glucoseStatusAimi,
                     currentTemp = currentTemp,
                     iobArray = iobArray,
-                    profile = oapsProfile,
+                    profile = profileBeforeTick,
                     autosensResult = autosensResult,
-                    mealData = mealData,
+                    mealData = mealDataBeforeTick,
                     microBolusAllowed = microBolusAllowed,
                     currentTime = now,
                     flatBGsDetected = flatBGsDetected,

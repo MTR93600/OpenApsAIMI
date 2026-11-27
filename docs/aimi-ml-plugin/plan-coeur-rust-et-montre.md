@@ -408,8 +408,8 @@ modules `aimi-contracts` et `aimi-testkit` ne sont pas touchés pour l'instant.
 | C1.a | Enveloppe de capture, objets de transfert pour les types de la base, décorateurs d'enregistrement | fait (27/11), tests verts sur JVM, Android hôte et simulateur iOS |
 | C1.b | Copie des réglages et `ReplayPreferences` | fait (27/11), idem |
 | C1.c | Source d'horloge, observateur et mode figé des caches, photo de diagnostic de `AimiCausalState` | fait (27/11), idem |
-| C1.d | Enregistreur de session branché autour de `determine_basal` | après a, b, c |
-| C1.e | Banc de rejeu dans `androidHostTest` et comparateur | après d |
+| C1.d | Enregistreur de session branché autour de `determine_basal` | fait (27/11), tests verts sur JVM, Android hôte et simulateur iOS |
+| C1.e | Banc de rejeu dans `androidHostTest` et comparateur | fait (28/11) : voir 12 ter |
 | C1.f | Jeux de ticks : scénarios synthétiques dans le dépôt, sessions réelles hors dépôt | après e |
 
 Les captures contiennent des données de santé. Elles restent dans le stockage de l'app
@@ -432,9 +432,67 @@ ou un test de nullité en plus, et les mêmes valeurs.
 - les notes (bolus, glucides, événements) sont gardées, car le chemin de dose y cherche
   des mots-clés : une capture contient du texte libre.
 
+Constats de C1.d, à traiter en C1.e ou en C2 :
+- les arguments sont enregistrés après le tick, alors que `applyGestationalAutopilot`
+  modifie le profil en place (basal, sensibilité, ratio glucides) ; la capture version 1
+  a le même défaut. Il faut une copie avant le tick ;
+- les chargeurs de cache passent par les mêmes décorateurs sur d'autres fils : leurs
+  lectures se mêlent à celles du tick, dans un ordre qui varie ;
+- quatre valeurs de cache n'ont pas d'objet de transfert et sont écrites comme du texte :
+  instantané TIR, contexte glucides, profil effectif, historique de trajectoire ;
+- une vingtaine de classes gardent leur propre accès à la base (`ContextManager`,
+  `HealthContextRepository`, `UnifiedReactivityLearner`, fournisseurs de pas,
+  `TrajectoryHistoryProvider`...) et ne sont pas enregistrées ;
+- une vingtaine de fichiers lisent l'horloge sans passer par `aimiWallClockMs()`, dont
+  `GestationalAutopilot` qui lit la date du jour ;
+- les clés composées et l'argument `mlTick` ne sont pas capturés.
+
+Test instable vu le 27/11 sur le simulateur iOS, sans lien avec C1 :
+`AimiHormonitorStudyExporterTest.anEventIsWrittenAsOneJsonLineWithTheHashedDatasetId`
+(une exception de pointeur nul dans l'attente du fichier ; passe quand on relance).
+
 Vu au passage, non modifié : `AimiSingleFlightCache.refresh` protège contre un double
 chargement par un test suivi d'une écriture, pas par une opération atomique. À mesurer
 et traiter à part.
+
+## 12 ter. Premier résultat de l'oracle (28/11/2026)
+
+Banc : `androidHostTest/.../openAPSAIMI/parity/` (`AimiReplayRig`, `AimiReplayDiff`,
+`AimiReplayScenarios`, `AimiG1ReplayTest`). Trois scénarios synthétiques, 20 ticks :
+stable à la cible, montée de 120 à 220 mg/dL, descente de 130 à 70 mg/dL.
+
+**L'enregistreur ne change pas la dose.** Capture éteinte, allumée, puis éteinte : les
+20 ticks donnent le même `RT` au bit près, textes compris. Ce test doit rester vert.
+
+**Porte G1 : 0 tick sur 20.** Tous s'arrêtent au même premier écart : le tick ne se sert
+pas seulement de son argument `glucose_status`. Il appelle
+`glucoseStatusCalculatorAimi.compute(true)`, qui lit la table de glycémies du calculateur
+d'IOB, et rien n'enregistre cette lecture. Le tick rejoué sort en « no GS ».
+
+**Derrière ce premier écart** (la table de glycémies est portée à côté des captures ;
+ce n'est pas G1) : tous les champs numériques du résultat sont identiques au bit près
+sur les 20 ticks. Seuls des textes diffèrent. Les écritures de réglages, les écritures
+en base et les effets sont égaux, et aucune clé de réglage ne manque.
+
+Écarts, par ordre de poids. C'est la liste de travail de C2 :
+
+| # | Écart | Étape |
+|---|---|---|
+| 1 | Table de glycémies lue par le tick, non enregistrée | C1.g, puis C2.4 |
+| 2 | `Therapy.refreshBlocking` : le tick attend une lecture faite sur un autre fil, qui lit l'horloge hors enregistrement | C2.1, C2.4 |
+| 3 | `UnifiedReactivityLearner` a son propre accès à la base ; son facteur agit sur la dose | C2.9 |
+| 4 | `dateUtil.now()` lu 42 à 57 fois par tick, jamais enregistré | C2.1 |
+| 5 | La partie version 1 de la capture perd des champs : état glycémique (dont le capteur), durée du basal temporaire, autosens, glucides | C1.g |
+| 6 | `apsUseSmb` reste faux dans toutes les captures | C1.g |
+| 7 | État global hors du moteur : une dizaine de singletons de plus que la liste de remise à zéro des tests, et l'initialisation de `PhysioContextMTR` qui lit l'horloge une fois par processus | C2.5 |
+| 8 | Non exercé par le banc : `kinetics_view`, `mlTick`, profil effectif, fichiers d'apprentissage | C1.g, C2 |
+
+Angles morts du banc : 21 collaborateurs sont des bouchons à réponse fixe (liste tenue
+dans un test, qui ne doit que raccourcir). Le reste est réel : apprentissages, Autodrive,
+moteur de basal, contexte, trajectoire, calculateur de glycémie.
+
+Étape ajoutée, **C1.g** : fermer les écarts 1, 5 et 6 dans l'enregistreur, puis
+remesurer G1.
 
 ## 13. Modifications d'AIMI à reporter
 

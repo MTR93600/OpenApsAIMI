@@ -24,10 +24,12 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPSAIMI.AimiClockSource
 import app.aaps.plugins.aps.openAPSAIMI.AsyncDataState
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalInvocationCaches
+import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
 import app.aaps.plugins.aps.openAPSAIMI.aimiCurrentThread
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiSingleFlightCache
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.EffectiveKinetics
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.InsulinKineticsView
+import app.aaps.plugins.aps.openAPSAIMI.trajectory.PhaseSpaceState
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
@@ -145,13 +147,30 @@ internal class AimiReplayRecorder(
     /** What [detach] took back from the engine. [log] is null when the read log could not be closed. */
     private class DetachedTick(val tick: OpenTick, val clockReads: List<Long>, val log: AimiTickLog?)
 
+    /** True between a [beginTick] that started to record and the [endTick] or [abortTick] after it. */
+    val isRecording: Boolean
+        get() = openTick != null
+
     /**
      * Runs [tick], which must be the `determine_basal` call, as a recorded tick: [beginTick]
      * before it, and [abortTick] when it throws. The result and the exception of [tick] are passed
      * on unchanged. Call [endTick] with the result right after.
+     *
+     * [whenRecording] runs after [beginTick] and before [tick], and only when this tick is
+     * recorded. The tick changes some of its arguments in place (the profile, the meal data), so
+     * the caller copies them there and gives the copies to [endTick]. With recording off it does
+     * not run, so no copy is made. When it throws, the capture of this tick is dropped and [tick]
+     * still runs.
      */
-    inline fun <T> recordTick(preferences: Preferences, tick: () -> T): T {
+    inline fun <T> recordTick(preferences: Preferences, whenRecording: () -> Unit = {}, tick: () -> T): T {
         beginTick(preferences)
+        if (isRecording) {
+            try {
+                whenRecording()
+            } catch (_: Exception) {
+                dropTick()
+            }
+        }
         try {
             return tick()
         } catch (thrown: Throwable) {
@@ -201,6 +220,8 @@ internal class AimiReplayRecorder(
      *
      * The first twelve arguments and [rt] are the exact values that were passed to, and returned
      * by, `determine_basal`. They go into [AimiReplayCapture.arguments], the version 1 capture.
+     * The tick changes [profile] and [mealData] in place, so pass the copies made in the
+     * `whenRecording` block of [recordTick], not the objects the tick worked on.
      * [kineticsView] and [extraDebug] are not in version 1: they are kept as reads with the seam
      * [AIMI_SEAM_ARGUMENT], at the start of [AimiReplayCapture.reads].
      */
@@ -283,8 +304,11 @@ internal class AimiReplayRecorder(
         }
     }
 
-    /** Counts one failure of the recorder and stops the recording of the open tick, if there is one. */
-    private fun dropTick() {
+    /**
+     * Counts one failure of the recorder and stops the recording of the open tick, if there is one.
+     * Not private only because the inline [recordTick] calls it.
+     */
+    fun dropTick() {
         failures.fetchAndAdd(1)
         abortTick()
     }
@@ -335,6 +359,7 @@ internal class AimiReplayRecorder(
  *
  * A value of any other type has no transfer type yet. It is written as its `toString()` text
  * inside a JSON string, which can be read by a person but cannot be turned back into the value.
+ * Of the cache values of the tick only the effective profile is still written this way.
  */
 internal fun replayValueElement(value: Any?): JsonElement =
     when (value) {
@@ -353,7 +378,10 @@ internal fun replayValueElement(value: Any?): JsonElement =
         is TDD               -> replayJsonElement(AimiTotalDailyDoseDto.serializer(), value.toReplayDto())
         is AverageTDD        -> replayJsonElement(AimiAverageTddDto.serializer(), value.toReplayDto())
         is TIR               -> replayJsonElement(AimiTirDto.serializer(), value.toReplayDto())
-        is List<*>           -> JsonArray(value.map { replayValueElement(it) })
+        is DetermineBasalaimiSMB2.TirWarmupSnapshot -> replayJsonElement(AimiTirWarmupDto.serializer(), value.toReplayDto())
+        is DetermineBasalaimiSMB2.CarbContextSnapshot -> replayJsonElement(AimiCarbContextDto.serializer(), value.toReplayDto())
+        is PhaseSpaceState   -> replayJsonElement(AimiPhaseSpaceStateDto.serializer(), value.toReplayDto())
+        is List<*>         -> JsonArray(value.map { replayValueElement(it) })
         is LongSparseArray<*> -> JsonArray(
             (0 until value.size()).map { index ->
                 JsonObject(mapOf("key" to JsonPrimitive(value.keyAt(index)), "value" to replayValueElement(value.valueAt(index))))

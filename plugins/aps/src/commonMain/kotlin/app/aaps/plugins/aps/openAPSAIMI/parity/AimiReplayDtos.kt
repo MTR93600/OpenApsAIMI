@@ -18,6 +18,9 @@ import app.aaps.core.data.model.UE
 import app.aaps.core.data.ue.Action
 import app.aaps.core.data.ue.Sources
 import app.aaps.core.interfaces.stats.TIR
+import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
+import app.aaps.plugins.aps.openAPSAIMI.pkpd.ActivityStage
+import app.aaps.plugins.aps.openAPSAIMI.trajectory.PhaseSpaceState
 import kotlinx.serialization.Serializable
 
 /*
@@ -623,3 +626,129 @@ fun List<AimiTirEntryDto>.toTirSparseArray(): LongSparseArray<TIR> {
     forEach { entry -> result.put(entry.key, entry.value.toModel()) }
     return result
 }
+
+/** Copy of the TIR snapshot the tick takes from its `tirWarmupCache`. All fields are kept. */
+@Serializable
+data class AimiTirWarmupDto(
+    val tir1DayAbove: Double,
+    val tir1DayInRange: Double,
+    val tir1DayReadings: Int,
+    val currentTirLow: Double,
+    val currentTirRange: Double,
+    val currentTirAbove: Double,
+    val lastHourTirLow: Double,
+    val lastHourTirAbove: Double?,
+    val lastHourTirLow100: Double,
+    val lastHourTirAbove170: Double,
+    val lastHourTirAbove120: Double,
+    val tirBasal3InRange: Double?,
+    val tirBasal3Below: Double?,
+    val tirBasal3Above: Double?,
+    val tirBasalHourAbove: Double?,
+)
+
+internal fun DetermineBasalaimiSMB2.TirWarmupSnapshot.toReplayDto(): AimiTirWarmupDto = AimiTirWarmupDto(
+    tir1DayAbove = tir1DayAbove,
+    tir1DayInRange = tir1DayInRange,
+    tir1DayReadings = tir1DayReadings,
+    currentTirLow = currentTirLow,
+    currentTirRange = currentTirRange,
+    currentTirAbove = currentTirAbove,
+    lastHourTirLow = lastHourTirLow,
+    lastHourTirAbove = lastHourTirAbove,
+    lastHourTirLow100 = lastHourTirLow100,
+    lastHourTirAbove170 = lastHourTirAbove170,
+    lastHourTirAbove120 = lastHourTirAbove120,
+    tirBasal3InRange = tirBasal3InRange,
+    tirBasal3Below = tirBasal3Below,
+    tirBasal3Above = tirBasal3Above,
+    tirBasalHourAbove = tirBasalHourAbove,
+)
+
+internal fun AimiTirWarmupDto.toModel(): DetermineBasalaimiSMB2.TirWarmupSnapshot = DetermineBasalaimiSMB2.TirWarmupSnapshot(
+    tir1DayAbove = tir1DayAbove,
+    tir1DayInRange = tir1DayInRange,
+    tir1DayReadings = tir1DayReadings,
+    currentTirLow = currentTirLow,
+    currentTirRange = currentTirRange,
+    currentTirAbove = currentTirAbove,
+    lastHourTirLow = lastHourTirLow,
+    lastHourTirAbove = lastHourTirAbove,
+    lastHourTirLow100 = lastHourTirLow100,
+    lastHourTirAbove170 = lastHourTirAbove170,
+    lastHourTirAbove120 = lastHourTirAbove120,
+    tirBasal3InRange = tirBasal3InRange,
+    tirBasal3Below = tirBasal3Below,
+    tirBasal3Above = tirBasal3Above,
+    tirBasalHourAbove = tirBasalHourAbove,
+)
+
+/**
+ * Copy of the carbs snapshot the tick takes from its `carbContextCache`. The notes are user
+ * entries, so they are kept as [AimiUserEntryDto] and hold free text.
+ */
+@Serializable
+data class AimiCarbContextDto(
+    val lastCarbTimestamp: Long,
+    val lastCarbAgeMin: Int,
+    val futureCarbs: Float,
+    val effectiveCob: Float,
+    val recentNotes: List<AimiUserEntryDto>,
+)
+
+internal fun DetermineBasalaimiSMB2.CarbContextSnapshot.toReplayDto(): AimiCarbContextDto = AimiCarbContextDto(
+    lastCarbTimestamp = lastCarbTimestamp,
+    lastCarbAgeMin = lastCarbAgeMin,
+    futureCarbs = futureCarbs,
+    effectiveCob = effectiveCob,
+    recentNotes = recentNotes.map { it.toReplayDto() },
+)
+
+internal fun AimiCarbContextDto.toModel(): DetermineBasalaimiSMB2.CarbContextSnapshot = DetermineBasalaimiSMB2.CarbContextSnapshot(
+    lastCarbTimestamp = lastCarbTimestamp,
+    lastCarbAgeMin = lastCarbAgeMin,
+    futureCarbs = futureCarbs,
+    effectiveCob = effectiveCob,
+    recentNotes = recentNotes.map { it.toModel() },
+)
+
+/** Copy of [PhaseSpaceState], one point of the trajectory history. All fields are kept. */
+@Serializable
+data class AimiPhaseSpaceStateDto(
+    val timestamp: Long,
+    val bg: Double,
+    val bgDelta: Double,
+    val bgAccel: Double,
+    val insulinActivity: Double,
+    val iob: Double,
+    val pkpdStage: ActivityStage,
+    val timeSinceLastBolus: Int,
+    val cob: Double,
+    val tissueDelay: Double,
+)
+
+fun PhaseSpaceState.toReplayDto(): AimiPhaseSpaceStateDto = AimiPhaseSpaceStateDto(
+    timestamp = timestamp,
+    bg = bg,
+    bgDelta = bgDelta,
+    bgAccel = bgAccel,
+    insulinActivity = insulinActivity,
+    iob = iob,
+    pkpdStage = pkpdStage,
+    timeSinceLastBolus = timeSinceLastBolus,
+    cob = cob,
+    tissueDelay = tissueDelay,
+)
+
+fun AimiPhaseSpaceStateDto.toModel(): PhaseSpaceState = PhaseSpaceState(
+    timestamp = timestamp,
+    bg = bg,
+    bgDelta = bgDelta,
+    bgAccel = bgAccel,
+    insulinActivity = insulinActivity,
+    iob = iob,
+    pkpdStage = pkpdStage,
+    timeSinceLastBolus = timeSinceLastBolus,
+    cob = cob,
+    tissueDelay = tissueDelay,
+)

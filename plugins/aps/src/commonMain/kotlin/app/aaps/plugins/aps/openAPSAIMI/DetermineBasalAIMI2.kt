@@ -1134,7 +1134,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         )
     }
 
-    private data class TirWarmupSnapshot(
+    internal data class TirWarmupSnapshot(
         val tir1DayAbove: Double = 0.0,
         val tir1DayInRange: Double = 0.0,
         /** Glucose readings behind [tir1DayInRange]. 0 means the TIR is unknown, not 0 %. */
@@ -1153,7 +1153,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val tirBasalHourAbove: Double? = null,
     )
 
-    private data class CarbContextSnapshot(
+    internal data class CarbContextSnapshot(
         val lastCarbTimestamp: Long,
         val lastCarbAgeMin: Int,
         val futureCarbs: Float,
