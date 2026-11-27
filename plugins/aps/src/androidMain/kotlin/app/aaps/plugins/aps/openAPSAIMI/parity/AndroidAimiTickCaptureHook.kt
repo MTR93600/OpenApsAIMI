@@ -73,4 +73,8 @@ class AndroidAimiTickCaptureHook @Inject constructor(
             rt = rt,
         )
     }
+
+    override fun writeReplayCapture(storage: AimiStorage, capture: AimiReplayCapture) {
+        AimiParityCaptureHook.writeReplayCapture(storage, capture)
+    }
 }

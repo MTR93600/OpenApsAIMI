@@ -17,7 +17,17 @@ import app.aaps.core.keys.interfaces.StringNonPreferenceKey
 import app.aaps.core.keys.interfaces.StringPreferenceKey
 import app.aaps.core.keys.interfaces.UnitDoublePreferenceKey
 import app.aaps.plugins.aps.openAPSAIMI.keys.AimiStringKey
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.todayIn
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.time.Clock
 
 /**
  * The value of every preference at one moment, as a real read gives it. Taken at the start and at
@@ -32,6 +42,13 @@ import kotlinx.serialization.Serializable
  *
  * This is health data. It holds no password, token, URL or phone number, see
  * [AIMI_DUMPED_STRING_KEYS], but it must still be treated as private.
+ *
+ * Two string preferences are not copied as they are stored:
+ * - the stored context list (`StringKey.OApsAIMIContextStorage`) is in [strings] with every
+ *   free text emptied, see [contextStorageWithoutFreeText];
+ * - the pregnancy due date (`AimiStringKey.PregnancyDueDateString`) is not in [strings]. Only the
+ *   number of days from the day of the dump to the due date is kept, in [ints] under
+ *   [AIMI_PREGNANCY_DAYS_TO_DUE_KEY].
  *
  * @property unset keys that have no stored value, so `getIfExists` gives null. Their default value
  * is still in the value map. Only key types that have a `getIfExists` call can be here.
@@ -77,17 +94,74 @@ val AIMI_DUMPED_STRING_KEYS: Set<String> = setOf(
 )
 
 /**
+ * Name of the [AimiPreferenceDump.ints] entry that stands in for the pregnancy due date: the
+ * number of days from the day of the dump to the due date. Negative when the due date is past.
+ * It is not the name of a real preference. The entry is missing when no due date is stored or the
+ * stored text is not a date.
+ */
+const val AIMI_PREGNANCY_DAYS_TO_DUE_KEY: String = "aimi_pregnancy_days_to_due"
+
+/**
+ * The fields of a stored context that hold a fixed word: an id made by the app, or the name of a
+ * choice. Every other text field of the stored context list is emptied in a dump.
+ */
+private val CONTEXT_STORAGE_WORD_FIELDS: Set<String> =
+    setOf("id", "type", "intensity", "activityType", "symptomType", "stressType", "phase")
+
+/** A fixed word is short and has only ASCII letters, digits and `_`. A sentence never passes. */
+private const val CONTEXT_STORAGE_WORD_MAX_LENGTH: Int = 64
+
+/**
+ * The stored context list (`StringKey.OApsAIMIContextStorage`, written by `ContextManager`) with
+ * every free text set to `""`. The shape, the times, the numbers and the fixed words stay.
+ *
+ * A text stays only when its field is one of the fixed-word fields and the text looks like one
+ * word. So the description and the strategy of a custom context are emptied, and so is the text
+ * of any field that is added later and is not known here.
+ *
+ * Returns `""` for a blank text, and null when [stored] is not a JSON list. A null must not be
+ * put in a dump.
+ */
+internal fun contextStorageWithoutFreeText(stored: String): String? {
+    if (stored.isBlank()) return ""
+    val parsed = try {
+        Json.parseToJsonElement(stored)
+    } catch (_: Exception) {
+        return null
+    }
+    if (parsed !is JsonArray) return null
+    return withoutFreeText(parsed, fieldName = null).toString()
+}
+
+private fun withoutFreeText(element: JsonElement, fieldName: String?): JsonElement =
+    when (element) {
+        is JsonObject    -> JsonObject(element.mapValues { (name, value) -> withoutFreeText(value, name) })
+        is JsonArray     -> JsonArray(element.map { withoutFreeText(it, fieldName = null) })
+        is JsonPrimitive -> if (element.isString && !isFixedWord(fieldName, element.content)) JsonPrimitive("") else element
+    }
+
+private fun isFixedWord(fieldName: String?, text: String): Boolean =
+    fieldName in CONTEXT_STORAGE_WORD_FIELDS &&
+        text.length <= CONTEXT_STORAGE_WORD_MAX_LENGTH &&
+        text.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '_' }
+
+/** The date of today in the time zone of the phone, as the pregnancy code of the dose path reads it. */
+private fun systemToday(): LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
+
+/**
  * Reads every registered preference into an [AimiPreferenceDump]. Never throws.
  *
  * If the list of keys itself cannot be read, the dump is empty and `failed` holds `getAllKeys`.
+ *
+ * @param today the day the dump is made, for [AIMI_PREGNANCY_DAYS_TO_DUE_KEY].
  */
-fun dumpAimiPreferences(preferences: Preferences): AimiPreferenceDump {
+fun dumpAimiPreferences(preferences: Preferences, today: LocalDate = systemToday()): AimiPreferenceDump {
     val keys = try {
         preferences.getAllKeys()
     } catch (_: Exception) {
         return AimiPreferenceDump(emptyMap(), emptyMap(), emptyMap(), emptyMap(), emptyMap(), emptySet(), setOf("getAllKeys"))
     }
-    return dumpAimiPreferences(preferences, keys)
+    return dumpAimiPreferences(preferences, keys, today)
 }
 
 /**
@@ -101,10 +175,12 @@ fun dumpAimiPreferences(preferences: Preferences): AimiPreferenceDump {
  *   they cannot be listed.
  * - Intent keys. They are actions and have no value.
  * - String keys that are not in [AIMI_DUMPED_STRING_KEYS], and any string key marked as a
- *   password or a PIN.
+ *   password or a PIN. Two string keys have their own rule, see [AimiPreferenceDump].
+ *
+ * @param today the day the dump is made, for [AIMI_PREGNANCY_DAYS_TO_DUE_KEY].
  */
-fun dumpAimiPreferences(preferences: Preferences, keys: List<NonPreferenceKey>): AimiPreferenceDump {
-    val reader = PreferenceDumpReader(preferences)
+fun dumpAimiPreferences(preferences: Preferences, keys: List<NonPreferenceKey>, today: LocalDate = systemToday()): AimiPreferenceDump {
+    val reader = PreferenceDumpReader(preferences, today)
     for (key in keys) {
         try {
             reader.read(key)
@@ -116,7 +192,7 @@ fun dumpAimiPreferences(preferences: Preferences, keys: List<NonPreferenceKey>):
 }
 
 /** Collects the values of one dump. [read] may throw; the caller turns that into a `failed` entry. */
-private class PreferenceDumpReader(private val preferences: Preferences) {
+private class PreferenceDumpReader(private val preferences: Preferences, private val today: LocalDate) {
 
     val booleans = mutableMapOf<String, Boolean>()
     val ints = mutableMapOf<String, Int>()
@@ -133,6 +209,27 @@ private class PreferenceDumpReader(private val preferences: Preferences) {
     private fun <T> keep(into: MutableMap<String, T>, name: String, value: T, stored: Boolean) {
         into[name] = value
         if (!stored) unset += name
+    }
+
+    /**
+     * Keeps the number of days from [today] to the due date and never the date text. The text is
+     * parsed with the same call as in the dose path (`applyGestationalAutopilot`), and the days
+     * are counted as `GestationalAutopilot.calculateState` counts them. Keeps nothing when the
+     * text is not a date.
+     */
+    private fun keepDaysToDueDate(dueDateText: String) {
+        val dueDate = try {
+            LocalDate.parse(dueDateText)
+        } catch (_: Exception) {
+            return
+        }
+        ints[AIMI_PREGNANCY_DAYS_TO_DUE_KEY] = today.daysUntil(dueDate)
+    }
+
+    /** Keeps the stored context list without its free text, or nothing when it cannot be read as a list. */
+    private fun keepContextStorage(key: StringPreferenceKey) {
+        val cleaned = contextStorageWithoutFreeText(preferences.get(key)) ?: return
+        keep(strings, key.key, cleaned, preferences.getIfExists(key) != null)
     }
 
     /** The order matters: a preference key is also a non-preference key, and has its own `get`. */
@@ -152,9 +249,11 @@ private class PreferenceDumpReader(private val preferences: Preferences) {
             // There is no `getIfExists` for a double that is not a preference.
             is DoubleNonPreferenceKey  -> keep(doubles, name, preferences.get(key), stored = true)
 
-            is StringPreferenceKey     -> {
-                if (name !in AIMI_DUMPED_STRING_KEYS || key.isPassword || key.isPin) return
-                keep(strings, name, preferences.get(key), preferences.getIfExists(key) != null)
+            is StringPreferenceKey     -> when {
+                name == AimiStringKey.PregnancyDueDateString.key                -> keepDaysToDueDate(preferences.get(key))
+                name == StringKey.OApsAIMIContextStorage.key                    -> keepContextStorage(key)
+                name !in AIMI_DUMPED_STRING_KEYS || key.isPassword || key.isPin -> return
+                else                                                            -> keep(strings, name, preferences.get(key), preferences.getIfExists(key) != null)
             }
 
             is StringNonPreferenceKey  -> {

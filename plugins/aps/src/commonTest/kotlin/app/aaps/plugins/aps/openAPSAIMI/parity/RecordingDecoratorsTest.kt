@@ -182,12 +182,59 @@ class RecordingDecoratorsTest {
     }
 
     @Test
-    fun aWriteIsPassedOnAndNotRecorded() = runTest {
+    fun aWriteIsPassedOnAndRecordedAsAnEffect() = runTest {
         val log = AimiReadLog()
         val recording = RecordingPersistenceLayer(persistence(), log)
 
         log.begin()
         recording.deleteLastEventMatchingKeyword("sport")
+        val tick = log.endTick()
+
+        assertTrue(tick.reads.isEmpty())
+        assertEquals(
+            listOf(AimiRecordedEffect(AIMI_SEAM_PERSISTENCE_LAYER, "deleteLastEventMatchingKeyword", listOf("sport"))),
+            tick.effects,
+        )
+    }
+
+    @Test
+    fun aWriteThatThrowsIsStillRecordedAndThrownOn() = runTest {
+        val log = AimiReadLog()
+        val recording = RecordingPersistenceLayer(persistence(), log)
+        val event = note(timestamp = 7L, text = "sport")
+
+        log.begin()
+        assertFailsWith<IllegalStateException> { recording.insertOrUpdateTherapyEvent(event) }
+        val effect = log.endTick().effects.single()
+
+        assertEquals("insertOrUpdateTherapyEvent", effect.method)
+        val recorded = aimiReplayJson.decodeFromString(AimiTherapyEventDto.serializer(), effect.arguments.single())
+        assertEquals(event.toReplayDto(), recorded)
+    }
+
+    @Test
+    fun aWriteIsNotRecordedWhenNoTickIsOpen() = runTest {
+        val log = AimiReadLog()
+        val recording = RecordingPersistenceLayer(persistence(), log)
+
+        recording.deleteLastEventMatchingKeyword("sport")
+
+        assertTrue(log.endTick().effects.isEmpty())
+    }
+
+    @Test
+    fun aReadThatComesBackAfterTheTickIsCountedAsLate() {
+        val log = AimiReadLog()
+        val read = AimiRecordedRead("seam", "late", emptyList(), JsonNull)
+
+        log.begin()
+        log.add(read)
+        assertEquals(0, log.lateReads)
+        log.end()
+        log.add(read)
+
+        assertEquals(1, log.lateReads)
+        log.begin()
         assertTrue(log.end().isEmpty())
     }
 

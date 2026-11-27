@@ -134,6 +134,59 @@ class IosAimiParityRecorderTest {
         assertTrue(expected.contains("glucoseMgdl"))
     }
 
+    private fun replayCapture(tickIndex: Int): AimiReplayCapture {
+        val noPreferences = AimiPreferenceDump(emptyMap(), emptyMap(), emptyMap(), emptyMap(), emptyMap(), emptySet())
+        val result = RT(runningDynamicIsf = false)
+        return AimiReplayCapture(
+            sessionId = "0123456789abcdef",
+            tickIndex = tickIndex,
+            ticksSinceEngineCreated = tickIndex,
+            zoneId = "Europe/Paris",
+            arguments = AimiParityCaptureBuilder.buildCapture(
+                generation = tickIndex.toLong(),
+                glucoseStatusAimi = GlucoseStatusAIMI(glucose = 140.0, delta = 2.0),
+                currentTemp = CurrentTemp(duration = 30, rate = 0.5, minutesrunning = null),
+                iobArray = arrayOf(IobTotal(time = 1_000L, iob = 1.2, activity = 0.01)),
+                profile = AimiTestSnapshots.testProfile(),
+                autosensResult = AutosensResult(),
+                mealData = MealData(),
+                microBolusAllowed = true,
+                currentTime = 1_000L,
+                flatBGsDetected = false,
+                dynIsfMode = false,
+                pkpdIobDataArray = null,
+                effectiveDiaHours = 5.0,
+                effectivePeakMinutes = 60.0,
+                rt = result,
+                tickIndex = tickIndex,
+            ),
+            preferencesBefore = noPreferences,
+            preferencesAfter = noPreferences,
+            clockReads = listOf(1_000L, 1_001L),
+            reads = emptyList(),
+            effects = emptyList(),
+            result = result,
+        )
+    }
+
+    @Test
+    fun `a version 2 capture is written to the replay folder of its session and not at the tick limit`() = runBlocking {
+        val storage = newStorage()
+        val recorder = IosAimiParityRecorder(scope, maxTicks = 3)
+        val underLimit = replayCapture(tickIndex = 2)
+
+        recorder.writeReplayCapture(storage, replayCapture(tickIndex = 3))
+        recorder.writeReplayCapture(storage, underLimit)
+        recorder.flush()
+
+        val written = AimiParityCaptureBuilder.replayPath(storage, "0123456789abcdef", 2)
+        assertTrue(written.value.endsWith("replay/0123456789abcdef/tick-000002.json"))
+        assertEquals(underLimit.encodeToString(), storage.readText(written))
+        assertFalse(storage.exists(AimiParityCaptureBuilder.replayPath(storage, "0123456789abcdef", 3)))
+        // Version 1 has its own folder and is not touched.
+        assertFalse(storage.exists(fileOf(storage, 2)))
+    }
+
     @Test
     fun `the hook follows the preference in both directions`() = runBlocking {
         val storage = newStorage()

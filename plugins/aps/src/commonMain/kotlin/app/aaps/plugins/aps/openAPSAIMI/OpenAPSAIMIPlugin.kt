@@ -8,6 +8,7 @@ import app.aaps.plugins.aps.openAPSAIMI.extensions.aimiTickGlucoseStatus
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiKeyValueCache
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiTickCaptureHook
+import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReplayRecorder
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import kotlin.concurrent.Volatile
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiBehaviorProfileSource
@@ -610,6 +611,9 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
 
     /** Last unannounced meal AIMI detected, for the meal signal of the ML plugin only (spec 7 section 5). */
     private val mlUamMemory = AimiMlUamMemory()
+
+    /** Records what each tick read, for a later replay. Does nothing while the parity capture preference is off. */
+    private val replayRecorder = AimiReplayRecorder(seams = { determineBasalaimiSMB2.replaySeams() })
     private var lastPkpdScale: Double = 1.0
     // Dans votre classe principale (ou plugin), vous pouvez d?clarer :
     private val kalmanISFCalculator = KalmanISFCalculator(tddCalculator, preferences, aapsLogger)
@@ -1838,25 +1842,50 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 uamMemory = mlUamMemory,
             )
 
-            determineBasalaimiSMB2.determine_basal(
-                glucose_status = glucoseStatusAimi,
-                currenttemp = currentTemp,
-                iob_data_array = iobArray,
-                profile = oapsProfile,
-                autosens_data = autosensResult,
-                mealData = mealData,
-                microBolusAllowed = microBolusAllowed,
-                currentTime = now,
-                flatBGsDetected = flatBGsDetected,
-                dynIsfMode = dynIsfMode,
-                uiInteraction = uiInteraction,
-                pkpd_iob_data_array = pkpdIobDataArray,
-                effective_dia_hours = kineticsView.effective.diaHours,
-                effective_peak_minutes = kineticsView.effective.peakMinutes,
-                extraDebug = physioMults.detailedReason,
-                kinetics_view = kineticsView,
-                mlTick = mlTick,
-            ).also {
+            // The replay recorder watches this one call. It must stay the only thing in the block,
+            // and `endTick` must be the first thing after it. See AimiReplayRecorder.
+            replayRecorder.recordTick(preferences) {
+                determineBasalaimiSMB2.determine_basal(
+                    glucose_status = glucoseStatusAimi,
+                    currenttemp = currentTemp,
+                    iob_data_array = iobArray,
+                    profile = oapsProfile,
+                    autosens_data = autosensResult,
+                    mealData = mealData,
+                    microBolusAllowed = microBolusAllowed,
+                    currentTime = now,
+                    flatBGsDetected = flatBGsDetected,
+                    dynIsfMode = dynIsfMode,
+                    uiInteraction = uiInteraction,
+                    pkpd_iob_data_array = pkpdIobDataArray,
+                    effective_dia_hours = kineticsView.effective.diaHours,
+                    effective_peak_minutes = kineticsView.effective.peakMinutes,
+                    extraDebug = physioMults.detailedReason,
+                    kinetics_view = kineticsView,
+                    mlTick = mlTick,
+                )
+            }.also {
+                // Replay capture (version 2): the same tick with everything it read. Null when the
+                // preference is off, and then nothing was recorded.
+                replayRecorder.endTick(
+                    preferences = preferences,
+                    glucoseStatusAimi = glucoseStatusAimi,
+                    currentTemp = currentTemp,
+                    iobArray = iobArray,
+                    profile = oapsProfile,
+                    autosensResult = autosensResult,
+                    mealData = mealData,
+                    microBolusAllowed = microBolusAllowed,
+                    currentTime = now,
+                    flatBGsDetected = flatBGsDetected,
+                    dynIsfMode = dynIsfMode,
+                    pkpdIobDataArray = pkpdIobDataArray,
+                    effectiveDiaHours = kineticsView.effective.diaHours,
+                    effectivePeakMinutes = kineticsView.effective.peakMinutes,
+                    kineticsView = kineticsView,
+                    extraDebug = physioMults.detailedReason,
+                    rt = it,
+                )?.let { replayCapture -> tickCaptureHook.writeReplayCapture(storage, replayCapture) }
                 // Parity capture: records this tick's inputs + RT for byte-for-byte
                 // replay. Off by default: the expert preference AimiParityCaptureEnable is false.
                 // Zero behavior change when off: single volatile read.

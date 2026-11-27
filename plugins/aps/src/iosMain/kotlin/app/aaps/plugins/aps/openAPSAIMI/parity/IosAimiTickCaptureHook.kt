@@ -70,4 +70,8 @@ class IosAimiTickCaptureHook @Inject constructor(
             rt = rt,
         )
     }
+
+    override fun writeReplayCapture(storage: AimiStorage, capture: AimiReplayCapture) {
+        recorder.writeReplayCapture(storage, capture)
+    }
 }

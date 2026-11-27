@@ -7,6 +7,7 @@ import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.MealData
 import app.aaps.core.interfaces.aps.OapsProfileAimi
 import app.aaps.core.interfaces.aps.RT
+import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReplayCapture
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 
 /**
@@ -49,4 +50,15 @@ interface AimiTickCaptureHook {
         effectivePeakMinutes: Double?,
         rt: RT,
     )
+
+    /**
+     * Writes one version 2 capture, the one that also holds what the tick read. The file is
+     * `replay/<sessionId>/tick-NNNNNN.json` inside [storage], written on the same background
+     * writer as the version 1 file, so the tick never waits for it.
+     *
+     * The caller is `AimiReplayRecorder`. It has already checked the same preference and counts
+     * the ticks of its session, so an implementation only writes. A capture whose tick index is at
+     * or over the tick limit of the platform recorder is not written.
+     */
+    fun writeReplayCapture(storage: AimiStorage, capture: AimiReplayCapture)
 }

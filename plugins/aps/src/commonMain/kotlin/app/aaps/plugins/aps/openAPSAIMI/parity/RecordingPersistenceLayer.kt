@@ -8,7 +8,10 @@ import app.aaps.core.data.model.SC
 import app.aaps.core.data.model.TB
 import app.aaps.core.data.model.TE
 import app.aaps.core.data.model.UE
+import app.aaps.core.data.ue.Action
+import app.aaps.core.data.ue.Sources
 import app.aaps.core.interfaces.db.PersistenceLayer
+import app.aaps.core.interfaces.db.PersistenceLayer.TransactionResult
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
@@ -24,9 +27,15 @@ import kotlinx.serialization.json.JsonNull
  *
  * Recorded are the reads that the AIMI package calls and that return bolus, carbs, glucose,
  * temporary basal, therapy event, heart rate, steps or user entry data, or a plain number. Every
- * other function goes straight to [delegate] through Kotlin delegation and is not recorded. That
- * includes all writes, and the reads of loop results and temporary targets, which the plugin and
- * the advisor make outside `determine_basal`.
+ * other read goes straight to [delegate] through Kotlin delegation and is not recorded. That
+ * includes the reads of loop results and temporary targets, which the plugin and the advisor make
+ * outside `determine_basal`.
+ *
+ * Four writes are recorded as effects, see [recordEffect]: `deleteLastEventMatchingKeyword`,
+ * `invalidateTherapyEventsWithNote`, `insertOrUpdateTherapyEvent` and `insertOrUpdateStepsCount`.
+ * These are the writes the AIMI package makes outside its screens. The effect is added before the
+ * write is passed on, so a write that throws is in the list too. Every other write is passed on
+ * and not recorded.
  *
  * Two overloads of one function are recorded under the same name. The number of arguments tells
  * them apart.
@@ -171,6 +180,32 @@ class RecordingPersistenceLayer(
             arguments = { emptyList() },
             encode = { replayJsonElement(Double.serializer(), it) },
         ) { delegate.getFutureCob() }
+
+    override suspend fun deleteLastEventMatchingKeyword(noteKeyword: String) {
+        log.recordEffect(AIMI_SEAM_PERSISTENCE_LAYER, "deleteLastEventMatchingKeyword") { listOf(noteKeyword) }
+        delegate.deleteLastEventMatchingKeyword(noteKeyword)
+    }
+
+    override suspend fun invalidateTherapyEventsWithNote(note: String, action: Action, source: Sources): TransactionResult<TE> {
+        log.recordEffect(AIMI_SEAM_PERSISTENCE_LAYER, "invalidateTherapyEventsWithNote") { listOf(note, action.name, source.name) }
+        return delegate.invalidateTherapyEventsWithNote(note, action, source)
+    }
+
+    /** The event is recorded as the JSON text of its [AimiTherapyEventDto], so without `ids` and `enteredBy`. */
+    override suspend fun insertOrUpdateTherapyEvent(therapyEvent: TE): TransactionResult<TE> {
+        log.recordEffect(AIMI_SEAM_PERSISTENCE_LAYER, "insertOrUpdateTherapyEvent") {
+            listOf(aimiReplayJson.encodeToString(AimiTherapyEventDto.serializer(), therapyEvent.toReplayDto()))
+        }
+        return delegate.insertOrUpdateTherapyEvent(therapyEvent)
+    }
+
+    /** The record is recorded as the JSON text of its [AimiStepsCountDto], so without `ids`. */
+    override suspend fun insertOrUpdateStepsCount(stepsCount: SC): TransactionResult<SC> {
+        log.recordEffect(AIMI_SEAM_PERSISTENCE_LAYER, "insertOrUpdateStepsCount") {
+            listOf(aimiReplayJson.encodeToString(AimiStepsCountDto.serializer(), stepsCount.toReplayDto()))
+        }
+        return delegate.insertOrUpdateStepsCount(stepsCount)
+    }
 
     private fun bolusOrNull(bolus: BS?): JsonElement =
         if (bolus == null) JsonNull else replayJsonElement(AimiBolusDto.serializer(), bolus.toReplayDto())

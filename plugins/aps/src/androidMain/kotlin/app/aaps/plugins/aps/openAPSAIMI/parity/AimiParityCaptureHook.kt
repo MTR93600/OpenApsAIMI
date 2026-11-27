@@ -44,7 +44,7 @@ object AimiParityCaptureHook {
 
     /** Maximum captures before the hook stops. Default 100 ticks. */
     @Volatile
-    var maxTicks: Int = 100
+    var maxTicks: Int = AimiParityCaptureBuilder.DEFAULT_MAX_TICKS
 
     private val capturedCount = AtomicInteger(0)
     private val generation = AtomicLong(0)
@@ -116,15 +116,30 @@ object AimiParityCaptureHook {
             tickIndex = tickIndex,
         )
 
-        // Touch the lazy writer thread so it starts on first capture.
-        @Suppress("UNUSED_EXPRESSION")
-        writerThread
-        writeQueue.offer {
+        enqueue {
             val json = capture.encodeToString()
             val path = storage.file(AimiParityCaptureBuilder.DIRECTORY, AimiParityCaptureBuilder.fileName(tickIndex))
             storage.createParentDirectories(path)
             storage.writeText(path, json)
         }
+    }
+
+    /**
+     * Writes one version 2 capture to `replay/<sessionId>/tick-NNNNNN.json` on the background
+     * thread. The capture is already built, by `AimiReplayRecorder`, which also checked the
+     * preference. A capture whose tick index is at or over [maxTicks] is not written.
+     */
+    fun writeReplayCapture(storage: AimiStorage, capture: AimiReplayCapture) {
+        if (capture.tickIndex >= maxTicks) return
+        enqueue { AimiParityCaptureBuilder.writeReplayCapture(storage, capture) }
+    }
+
+    /** Hands one write to the background thread, and starts that thread at the first write. */
+    private fun enqueue(write: () -> Unit) {
+        // Touch the lazy writer thread so it starts on first capture.
+        @Suppress("UNUSED_EXPRESSION")
+        writerThread
+        writeQueue.offer(write)
     }
 
     /** Resets the capture counter and generation. Starts a new batch. */

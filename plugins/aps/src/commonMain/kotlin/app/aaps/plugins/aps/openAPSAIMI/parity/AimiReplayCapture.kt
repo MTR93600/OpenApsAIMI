@@ -99,8 +99,26 @@ data class AimiRecordedEffect(
     val arguments: List<String>,
 )
 
-/** [AimiRecordedRead.seam] of a `PersistenceLayer` read. */
+/** [AimiRecordedRead.seam] of a `PersistenceLayer` read, and [AimiRecordedEffect.target] of a `PersistenceLayer` write. */
 const val AIMI_SEAM_PERSISTENCE_LAYER: String = "persistenceLayer"
+
+/**
+ * [AimiRecordedRead.seam] of a value one of the read-ahead caches of the tick handed out. The
+ * method is the name of the cache and there are no arguments.
+ */
+const val AIMI_SEAM_CACHE: String = "cache"
+
+/**
+ * [AimiRecordedRead.seam] of a state the per-tick statistics caches handed out. The method is one
+ * of the `NAME_` constants of `DetermineBasalInvocationCaches` and there are no arguments.
+ */
+const val AIMI_SEAM_INVOCATION_CACHE: String = "invocationCache"
+
+/**
+ * [AimiRecordedRead.seam] of an argument of `determine_basal` that the version 1 capture does not
+ * hold. The method is the name of the argument, or of one part of it.
+ */
+const val AIMI_SEAM_ARGUMENT: String = "argument"
 
 /** [AimiRecordedRead.seam] of a `TddCalculator` read. */
 const val AIMI_SEAM_TDD_CALCULATOR: String = "tddCalculator"
@@ -136,11 +154,23 @@ internal fun <T> replayJsonElement(serializer: SerializationStrategy<T>, value: 
     aimiReplayJson.encodeToJsonElement(serializer, value)
 
 /**
- * Collects the reads of one tick.
+ * What an [AimiReadLog] collected for one tick.
  *
- * The recording decorators call [recordRead] on every read. The recorder of the tick calls [begin]
- * before `determine_basal` and [end] after it. Between two ticks no tick is open, and then nothing
- * is recorded and nothing is kept, so the decorators cost almost nothing when recording is off.
+ * @property reads the reads, in the order they came back.
+ * @property effects the writes, in the order the tick asked for them.
+ */
+class AimiTickLog(
+    val reads: List<AimiRecordedRead>,
+    val effects: List<AimiRecordedEffect>,
+)
+
+/**
+ * Collects the reads and the writes of one tick.
+ *
+ * The recording decorators call [recordRead] on every read and [recordEffect] on every write. The
+ * recorder of the tick calls [begin] before `determine_basal` and [endTick] after it. Between two
+ * ticks no tick is open, and then nothing is recorded and nothing is kept, so the decorators cost
+ * almost nothing when recording is off.
  *
  * Thread safety: the tick itself runs on one thread, but several of its reads do not. The caches
  * of the tick load their values in coroutines on the IO dispatcher, so a read can come back on
@@ -149,44 +179,77 @@ internal fun <T> replayJsonElement(serializer: SerializationStrategy<T>, value: 
  * "one thread" rule. `kotlinx.atomicfu` is not a dependency of this module and is not needed.
  * The open flag is [Volatile], so the check "is a tick open" needs no lock.
  *
- * A read that comes back after [end] is not recorded: it was not part of what the tick saw.
+ * A read that comes back after the tick was closed is not recorded: it was not part of what the
+ * tick saw. It is counted in [lateReads].
  */
 class AimiReadLog {
 
     private val lock = AapsLock()
     private val reads = mutableListOf<AimiRecordedRead>()
+    private val effects = mutableListOf<AimiRecordedEffect>()
+    private var lateReadCount = 0
 
     @Volatile
     private var open = false
 
-    /** True between [begin] and [end]. */
+    /** True between [begin] and [endTick]. */
     val isOpen: Boolean
         get() = open
 
-    /** Opens a tick. Reads left from a tick that was never ended are dropped. */
+    /**
+     * Number of reads that were handed to [add] while no tick was open, since this log was made.
+     * A decorator only calls [add] for a read that started inside a tick, so this counts the reads
+     * that started inside a tick and came back after it was closed.
+     */
+    val lateReads: Int
+        get() = lock.withLock { lateReadCount }
+
+    /** Opens a tick. Reads and writes left from a tick that was never ended are dropped. */
     fun begin() {
         lock.withLock {
             reads.clear()
+            effects.clear()
             open = true
         }
     }
 
-    /** Adds one read. Does nothing when no tick is open. */
+    /** Adds one read. When no tick is open the read is not kept, only counted in [lateReads]. */
     fun add(read: AimiRecordedRead) {
-        if (!open) return
         lock.withLock {
-            if (open) reads.add(read)
+            if (open) reads.add(read) else lateReadCount += 1
         }
     }
 
-    /** Closes the tick and gives back its reads in the order they were added. */
-    fun end(): List<AimiRecordedRead> =
+    /** Adds one write. Does nothing when no tick is open. */
+    fun addEffect(effect: AimiRecordedEffect) {
+        if (!open) return
+        lock.withLock {
+            if (open) effects.add(effect)
+        }
+    }
+
+    /** Closes the tick and gives back its reads and its writes, each in the order they were added. */
+    fun endTick(): AimiTickLog =
         lock.withLock {
             open = false
-            val result = reads.toList()
+            val result = AimiTickLog(reads.toList(), effects.toList())
             reads.clear()
+            effects.clear()
             result
         }
+
+    /** Closes the tick and gives back its reads in the order they were added. The writes are dropped. */
+    fun end(): List<AimiRecordedRead> = endTick().reads
+}
+
+/**
+ * Adds one [AimiRecordedEffect] to this log, for a write the tick is about to make. Never throws:
+ * when [arguments] fails, the failure text is recorded in place of the arguments. Does nothing
+ * when no tick is open.
+ */
+internal inline fun AimiReadLog.recordEffect(target: String, method: String, arguments: () -> List<String>) {
+    if (!isOpen) return
+    addEffect(AimiRecordedEffect(target, method, argumentsOrFailure(arguments)))
 }
 
 /**

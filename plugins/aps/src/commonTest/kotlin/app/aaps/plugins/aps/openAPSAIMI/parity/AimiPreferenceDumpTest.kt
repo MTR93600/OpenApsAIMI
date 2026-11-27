@@ -15,7 +15,13 @@ import app.aaps.core.keys.interfaces.StringPreferenceKey
 import app.aaps.plugins.aps.openAPSAIMI.MapPreferences
 import app.aaps.plugins.aps.openAPSAIMI.keys.AimiLongKey
 import app.aaps.plugins.aps.openAPSAIMI.keys.AimiStringKey
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -231,6 +237,93 @@ class AimiPreferenceDumpTest {
         assertEquals(setOf(IntKey.OApsAIMIHighBGinterval.key), dump.failed)
         assertFalse(IntKey.OApsAIMIHighBGinterval.key in dump.ints)
         assertEquals(IntKey.OApsAIMImealinterval.defaultValue, dump.ints[IntKey.OApsAIMImealinterval.key])
+    }
+
+    private fun withString(key: StringPreferenceKey, value: String): ScriptedPreferences =
+        ScriptedPreferences(MapPreferences(), listOf(key)).apply { strings[key.key] = value }
+
+    @Test
+    fun `the stored context list keeps its shape and loses its free text`() {
+        val stored = """[{"id":"CTX_1700000000000_3","type":"Custom","start":1700000000000,"duration":3600000,""" +
+            """"intensity":"MEDIUM","confidence":0.8,"desc":"dinner at Anna's place","strat":"long walk after"},""" +
+            """{"id":"CTX_1700000000001_4","type":"Activity","start":1700000000001,"duration":1800000,""" +
+            """"intensity":"HIGH","confidence":1.0,"activityType":"CARDIO"}]"""
+
+        val dump = dumpAimiPreferences(withString(StringKey.OApsAIMIContextStorage, stored))
+        val dumped = dump.strings.getValue(StringKey.OApsAIMIContextStorage.key)
+
+        assertFalse("Anna" in dumped)
+        assertFalse("walk" in dumped)
+        val list = Json.parseToJsonElement(dumped).jsonArray
+        assertEquals(2, list.size)
+        val custom = list[0].jsonObject
+        assertEquals(setOf("id", "type", "start", "duration", "intensity", "confidence", "desc", "strat"), custom.keys)
+        assertEquals("CTX_1700000000000_3", custom.getValue("id").jsonPrimitive.content)
+        assertEquals("Custom", custom.getValue("type").jsonPrimitive.content)
+        assertEquals(1_700_000_000_000L, custom.getValue("start").jsonPrimitive.long)
+        assertEquals(3_600_000L, custom.getValue("duration").jsonPrimitive.long)
+        assertEquals("MEDIUM", custom.getValue("intensity").jsonPrimitive.content)
+        assertEquals(0.8, custom.getValue("confidence").jsonPrimitive.double)
+        assertTrue(custom.getValue("desc").jsonPrimitive.isString)
+        assertEquals("", custom.getValue("desc").jsonPrimitive.content)
+        assertEquals("", custom.getValue("strat").jsonPrimitive.content)
+        assertEquals("CARDIO", list[1].jsonObject.getValue("activityType").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a sentence in a fixed word field and a text in an unknown field are emptied`() {
+        val cleaned = contextStorageWithoutFreeText("""[{"id":"my private note","type":"Custom","later":"new free text","n":{"type":"a b"}}]""")
+
+        assertEquals("""[{"id":"","type":"Custom","later":"","n":{"type":""}}]""", cleaned)
+    }
+
+    @Test
+    fun `a stored context list that is not a JSON list is left out`() {
+        for (broken in listOf("not json {", """{"id":"CTX_1"}""", "\"just a text\"")) {
+            val dump = dumpAimiPreferences(withString(StringKey.OApsAIMIContextStorage, broken))
+
+            assertFalse(StringKey.OApsAIMIContextStorage.key in dump.strings, broken)
+            assertFalse(StringKey.OApsAIMIContextStorage.key in dump.unset, broken)
+        }
+    }
+
+    @Test
+    fun `an empty stored context list stays empty`() {
+        val dump = dumpAimiPreferences(withString(StringKey.OApsAIMIContextStorage, ""))
+
+        assertEquals("", dump.strings[StringKey.OApsAIMIContextStorage.key])
+    }
+
+    @Test
+    fun `the due date is kept as a number of days and never as a date`() {
+        val today = LocalDate(2026, 11, 27)
+        val preferences = withString(AimiStringKey.PregnancyDueDateString, "2027-03-01")
+
+        val dump = dumpAimiPreferences(preferences, today = today)
+
+        assertEquals(94, dump.ints[AIMI_PREGNANCY_DAYS_TO_DUE_KEY])
+        assertTrue(dump.strings.isEmpty())
+        val text = Json.encodeToString(AimiPreferenceDump.serializer(), dump)
+        assertFalse("2027-03-01" in text)
+        assertFalse(AimiStringKey.PregnancyDueDateString.key in text)
+    }
+
+    @Test
+    fun `a due date in the past gives a negative number of days`() {
+        val dump = dumpAimiPreferences(withString(AimiStringKey.PregnancyDueDateString, "2026-11-20"), today = LocalDate(2026, 11, 27))
+
+        assertEquals(-7, dump.ints[AIMI_PREGNANCY_DAYS_TO_DUE_KEY])
+    }
+
+    @Test
+    fun `a due date that is empty or not a date leaves nothing in the dump`() {
+        for (text in listOf("", "soon", "01/03/2027")) {
+            val dump = dumpAimiPreferences(withString(AimiStringKey.PregnancyDueDateString, text), today = LocalDate(2026, 11, 27))
+
+            assertTrue(dump.ints.isEmpty(), text)
+            assertTrue(dump.strings.isEmpty(), text)
+            assertTrue(dump.failed.isEmpty(), text)
+        }
     }
 
     @Test

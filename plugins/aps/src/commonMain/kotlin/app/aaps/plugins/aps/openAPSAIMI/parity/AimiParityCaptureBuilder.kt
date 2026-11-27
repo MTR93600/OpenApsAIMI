@@ -27,6 +27,8 @@ import app.aaps.plugins.aimicontracts.AimiTickCapture
 import app.aaps.plugins.aimicontracts.AimiTickTrigger
 import app.aaps.plugins.aimicontracts.TimedValue
 import app.aaps.plugins.aimicontracts.toAimiTickResult
+import app.aaps.plugins.aps.openAPSAIMI.utils.AimiPath
+import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 
 /**
  * Builds one parity capture from the raw `determine_basal` values. Both phones use this, so a
@@ -40,6 +42,26 @@ object AimiParityCaptureBuilder {
 
     /** The folder inside the AIMI storage where captures are written. */
     const val DIRECTORY: String = "parity"
+
+    /** The folder inside the AIMI storage where version 2 captures are written, one folder per session inside it. */
+    const val REPLAY_DIRECTORY: String = "replay"
+
+    /** The most ticks one batch or one session records. The same on both phones and for both capture versions. */
+    const val DEFAULT_MAX_TICKS: Int = 100
+
+    /** The file of one version 2 capture: `replay/<sessionId>/tick-NNNNNN.json`. */
+    fun replayPath(storage: AimiStorage, sessionId: String, tickIndex: Int): AimiPath =
+        storage.resolve(storage.file(REPLAY_DIRECTORY, sessionId), fileName(tickIndex))
+
+    /**
+     * Writes one version 2 capture to its file, see [replayPath]. This does file I/O, so both
+     * phones call it on their background writer and never on the loop thread.
+     */
+    fun writeReplayCapture(storage: AimiStorage, capture: AimiReplayCapture) {
+        val path = replayPath(storage, capture.sessionId, capture.tickIndex)
+        storage.createParentDirectories(path)
+        storage.writeText(path, capture.encodeToString())
+    }
 
     /** Builds the capture: the input snapshot, the engine state and the expected result of [rt]. */
     fun buildCapture(

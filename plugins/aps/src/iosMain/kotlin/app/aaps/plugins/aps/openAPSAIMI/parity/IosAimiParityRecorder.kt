@@ -105,6 +105,17 @@ internal class IosAimiParityRecorder(
         }
     }
 
+    /**
+     * Writes one version 2 capture to `replay/<sessionId>/tick-NNNNNN.json` on the writer
+     * coroutine. The capture is already built, by `AimiReplayRecorder`, which also checked the
+     * preference. A capture whose tick index is at or over [maxTicks] is not written.
+     */
+    fun writeReplayCapture(storage: AimiStorage, capture: AimiReplayCapture) {
+        if (capture.tickIndex >= maxTicks) return
+        startWriterOnce()
+        writeQueue.trySend { AimiParityCaptureBuilder.writeReplayCapture(storage, capture) }
+    }
+
     /** Resets the counter and generation. Starts a new batch. */
     fun reset() {
         capturedCount.value = 0
@@ -124,7 +135,7 @@ internal class IosAimiParityRecorder(
 
     companion object {
 
-        /** Same default as Android: 100 ticks. */
-        const val DEFAULT_MAX_TICKS: Int = 100
+        /** Same default as Android. */
+        const val DEFAULT_MAX_TICKS: Int = AimiParityCaptureBuilder.DEFAULT_MAX_TICKS
     }
 }

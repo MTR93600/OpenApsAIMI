@@ -1,0 +1,424 @@
+package app.aaps.plugins.aps.openAPSAIMI.parity
+
+import androidx.collection.LongSparseArray
+import app.aaps.core.data.aps.AverageTDD
+import app.aaps.core.data.model.BS
+import app.aaps.core.data.model.CA
+import app.aaps.core.data.model.GV
+import app.aaps.core.data.model.HR
+import app.aaps.core.data.model.SC
+import app.aaps.core.data.model.TB
+import app.aaps.core.data.model.TDD
+import app.aaps.core.data.model.TE
+import app.aaps.core.data.model.UE
+import app.aaps.core.interfaces.aps.AutosensResult
+import app.aaps.core.interfaces.aps.CurrentTemp
+import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
+import app.aaps.core.interfaces.aps.IobTotal
+import app.aaps.core.interfaces.aps.MealData
+import app.aaps.core.interfaces.aps.OapsProfileAimi
+import app.aaps.core.interfaces.aps.RT
+import app.aaps.core.interfaces.stats.TIR
+import app.aaps.core.keys.BooleanKey
+import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.AimiClockSource
+import app.aaps.plugins.aps.openAPSAIMI.AsyncDataState
+import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalInvocationCaches
+import app.aaps.plugins.aps.openAPSAIMI.aimiCurrentThread
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiSingleFlightCache
+import app.aaps.plugins.aps.openAPSAIMI.orchestration.EffectiveKinetics
+import app.aaps.plugins.aps.openAPSAIMI.orchestration.InsulinKineticsView
+import kotlinx.datetime.TimeZone
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.random.Random
+
+/**
+ * The places of the dose engine a recorder needs for one tick.
+ *
+ * @property readLog the log the recording decorators of the engine write to.
+ * @property caches the read-ahead caches of the engine. Each has a name.
+ * @property invocationCaches the per-tick statistics caches of the engine.
+ * @property ticksSinceEngineCreated how many times `determine_basal` ran on this engine so far.
+ */
+internal class AimiReplaySeams(
+    val readLog: AimiReadLog,
+    val caches: List<AimiSingleFlightCache<*>>,
+    val invocationCaches: DetermineBasalInvocationCaches,
+    val ticksSinceEngineCreated: Int,
+)
+
+/** A new session id: 16 hex digits from a random number. It says nothing about the person or the phone. */
+internal fun newReplaySessionId(): String = Random.nextLong().toULong().toString(16).padStart(16, '0')
+
+/**
+ * Records one [AimiReplayCapture] per tick while the expert preference
+ * `BooleanKey.AimiParityCaptureEnable` is on.
+ *
+ * One recorder is one session: it has one [sessionId], made when the app starts, and it numbers
+ * its ticks from 0. It stops after [maxTicks] ticks.
+ *
+ * Use [recordTick] around the `determine_basal` call and [endTick] right after it, on the same
+ * thread, with no other work in between:
+ * - [beginTick] copies the preferences, opens the read log, sets an observer on every cache and
+ *   starts to record the clock;
+ * - [endTick] stops all of that, copies the preferences again and builds the capture;
+ * - [abortTick] stops all of that and builds nothing. [recordTick] calls it when the tick throws.
+ *
+ * When the preference is off, [beginTick] reads that one preference and returns, and [endTick]
+ * and [abortTick] do one volatile read. The engine is not asked for its seams, so nothing of the
+ * dose path is touched.
+ *
+ * The recorder never throws into the dose path. When one of its own steps fails, the capture of
+ * that tick is dropped and the failure is counted in [failedTicks].
+ *
+ * Whenever the clock is recorded an observer is also set on [DetermineBasalInvocationCaches].
+ * That observer makes the caches keep their own clock reads out of the recording. A replay does
+ * not make those reads, so without the observer the number of clock reads would differ.
+ *
+ * Not recorded: the `mlTick` argument of `determine_basal`, and the parts of `kinetics_view`
+ * named in [kineticsViewElement].
+ *
+ * @param seams gives the seams of the engine. Called once per recorded tick, never when recording is off.
+ */
+@OptIn(ExperimentalAtomicApi::class)
+internal class AimiReplayRecorder(
+    private val seams: () -> AimiReplaySeams,
+    private val maxTicks: Int = AimiParityCaptureBuilder.DEFAULT_MAX_TICKS,
+    val sessionId: String = newReplaySessionId(),
+) {
+
+    private val failures = AtomicInt(0)
+
+    @Volatile
+    private var tickIndex = 0
+
+    @Volatile
+    private var openTick: OpenTick? = null
+
+    /** Number of ticks whose capture was dropped because a step of the recorder failed. */
+    val failedTicks: Int
+        get() = failures.load()
+
+    /** Number of captures this session has built so far. */
+    val recordedTicks: Int
+        get() = tickIndex
+
+    /** The state of the tick that is being recorded. */
+    private class OpenTick(
+        val thread: Any,
+        val seams: AimiReplaySeams,
+        val preferencesBefore: AimiPreferenceDump,
+        val zoneId: String,
+    ) {
+
+        /** True once the clock recording was started, so that only a started recording is ended. */
+        @Volatile
+        var clockRecording = false
+
+        /** True when a step of the recorder failed. The capture of this tick is then dropped. */
+        @Volatile
+        var failed = false
+
+        /** Adds one observed value to the read log. Never throws: it runs inside the dose path. */
+        fun addRead(seam: String, method: String, encode: () -> JsonElement) {
+            try {
+                val result = try {
+                    encode()
+                } catch (notEncoded: Exception) {
+                    failureElement(AIMI_READ_NOT_ENCODED_KEY, failureText(notEncoded))
+                }
+                seams.readLog.add(AimiRecordedRead(seam, method, emptyList(), result))
+            } catch (_: Exception) {
+                failed = true
+            }
+        }
+    }
+
+    /** What [detach] took back from the engine. [log] is null when the read log could not be closed. */
+    private class DetachedTick(val tick: OpenTick, val clockReads: List<Long>, val log: AimiTickLog?)
+
+    /**
+     * Runs [tick], which must be the `determine_basal` call, as a recorded tick: [beginTick]
+     * before it, and [abortTick] when it throws. The result and the exception of [tick] are passed
+     * on unchanged. Call [endTick] with the result right after.
+     */
+    inline fun <T> recordTick(preferences: Preferences, tick: () -> T): T {
+        beginTick(preferences)
+        try {
+            return tick()
+        } catch (thrown: Throwable) {
+            abortTick()
+            throw thrown
+        }
+    }
+
+    /** Starts to record a tick. Returns at once when recording is off or the session is full. */
+    fun beginTick(preferences: Preferences) {
+        try {
+            val leftOpen = openTick
+            if (leftOpen != null) {
+                if (leftOpen.thread != aimiCurrentThread()) {
+                    // Another tick is running on another thread and shares the caches with this
+                    // one. Its reads are now mixed, so it is dropped, and this tick is not recorded.
+                    leftOpen.failed = true
+                    return
+                }
+                dropTick()
+            }
+            if (!preferences.get(BooleanKey.AimiParityCaptureEnable)) return
+            if (tickIndex >= maxTicks) return
+            val tickSeams = seams()
+            val tick = OpenTick(
+                thread = aimiCurrentThread(),
+                seams = tickSeams,
+                preferencesBefore = dumpAimiPreferences(preferences),
+                zoneId = TimeZone.currentSystemDefault().id,
+            )
+            openTick = tick
+            tickSeams.readLog.begin()
+            for (cache in tickSeams.caches) observeCache(cache, tick)
+            tickSeams.invocationCaches.observe { name, state ->
+                tick.addRead(AIMI_SEAM_INVOCATION_CACHE, name) { replayStateElement(state) }
+            }
+            AimiClockSource.beginRecording()
+            tick.clockRecording = true
+        } catch (_: Exception) {
+            dropTick()
+        }
+    }
+
+    /**
+     * Ends the tick [beginTick] started and gives back its capture. Returns null when no tick is
+     * being recorded, or when the capture had to be dropped.
+     *
+     * The first twelve arguments and [rt] are the exact values that were passed to, and returned
+     * by, `determine_basal`. They go into [AimiReplayCapture.arguments], the version 1 capture.
+     * [kineticsView] and [extraDebug] are not in version 1: they are kept as reads with the seam
+     * [AIMI_SEAM_ARGUMENT], at the start of [AimiReplayCapture.reads].
+     */
+    fun endTick(
+        preferences: Preferences,
+        glucoseStatusAimi: GlucoseStatusAIMI,
+        currentTemp: CurrentTemp,
+        iobArray: Array<IobTotal>,
+        profile: OapsProfileAimi,
+        autosensResult: AutosensResult,
+        mealData: MealData,
+        microBolusAllowed: Boolean,
+        currentTime: Long,
+        flatBGsDetected: Boolean,
+        dynIsfMode: Boolean,
+        pkpdIobDataArray: Array<IobTotal>?,
+        effectiveDiaHours: Double?,
+        effectivePeakMinutes: Double?,
+        kineticsView: InsulinKineticsView?,
+        extraDebug: String,
+        rt: RT,
+    ): AimiReplayCapture? {
+        if (openTick == null) return null
+        try {
+            val detached = detach() ?: return null
+            val log = detached.log
+            if (log == null || detached.tick.failed || detached.tick.thread != aimiCurrentThread()) {
+                failures.fetchAndAdd(1)
+                return null
+            }
+            val index = tickIndex
+            val capture = AimiReplayCapture(
+                sessionId = sessionId,
+                tickIndex = index,
+                ticksSinceEngineCreated = detached.tick.seams.ticksSinceEngineCreated,
+                zoneId = detached.tick.zoneId,
+                arguments = AimiParityCaptureBuilder.buildCapture(
+                    generation = index.toLong(),
+                    glucoseStatusAimi = glucoseStatusAimi,
+                    currentTemp = currentTemp,
+                    iobArray = iobArray,
+                    profile = profile,
+                    autosensResult = autosensResult,
+                    mealData = mealData,
+                    microBolusAllowed = microBolusAllowed,
+                    currentTime = currentTime,
+                    flatBGsDetected = flatBGsDetected,
+                    dynIsfMode = dynIsfMode,
+                    pkpdIobDataArray = pkpdIobDataArray,
+                    effectiveDiaHours = effectiveDiaHours,
+                    effectivePeakMinutes = effectivePeakMinutes,
+                    rt = rt,
+                    tickIndex = index,
+                ),
+                preferencesBefore = detached.tick.preferencesBefore,
+                preferencesAfter = dumpAimiPreferences(preferences),
+                clockReads = detached.clockReads,
+                reads = argumentReads(kineticsView, extraDebug) + log.reads,
+                effects = log.effects,
+                result = rt,
+            )
+            tickIndex = index + 1
+            return capture
+        } catch (_: Exception) {
+            dropTick()
+            return null
+        }
+    }
+
+    /**
+     * Stops the recording of a tick that did not end well, and builds nothing. Does nothing when
+     * no tick is being recorded. Never throws.
+     */
+    fun abortTick() {
+        if (openTick == null) return
+        try {
+            detach()
+        } catch (_: Exception) {
+            // Nothing more can be done here, and the dose path must not see this.
+        }
+    }
+
+    /** Counts one failure of the recorder and stops the recording of the open tick, if there is one. */
+    private fun dropTick() {
+        failures.fetchAndAdd(1)
+        abortTick()
+    }
+
+    /**
+     * Takes everything back from the engine: ends the clock recording, removes every observer and
+     * closes the read log. Each step runs even when a step before it failed, so a failure cannot
+     * leave the recording on.
+     */
+    private fun detach(): DetachedTick? {
+        val tick = openTick ?: return null
+        openTick = null
+        val clockReads = attempt(tick, emptyList()) {
+            if (tick.clockRecording) AimiClockSource.endRecording() else emptyList()
+        }
+        for (cache in tick.seams.caches) attempt(tick, Unit) { cache.observe(null) }
+        attempt(tick, Unit) { tick.seams.invocationCaches.observe(null) }
+        val log = attempt<AimiTickLog?>(tick, null) { tick.seams.readLog.endTick() }
+        return DetachedTick(tick, clockReads, log)
+    }
+
+    /** Runs [step]. When it throws, marks [tick] as failed and gives [fallback]. */
+    private inline fun <T> attempt(tick: OpenTick, fallback: T, step: () -> T): T =
+        try {
+            step()
+        } catch (_: Exception) {
+            tick.failed = true
+            fallback
+        }
+
+    /** A function with its own type parameter, so that it can be called with a cache of any value type. */
+    private fun <T> observeCache(cache: AimiSingleFlightCache<T>, tick: OpenTick) {
+        cache.observe { name, value -> tick.addRead(AIMI_SEAM_CACHE, name) { replayValueElement(value) } }
+    }
+
+    private fun argumentReads(kineticsView: InsulinKineticsView?, extraDebug: String): List<AimiRecordedRead> = listOf(
+        AimiRecordedRead(AIMI_SEAM_ARGUMENT, "extraDebug", emptyList(), JsonPrimitive(extraDebug)),
+        AimiRecordedRead(AIMI_SEAM_ARGUMENT, "kinetics_view", emptyList(), kineticsViewElement(kineticsView)),
+    )
+}
+
+/**
+ * A value a cache handed out, as JSON.
+ *
+ * Numbers, booleans and texts are written as they are. A database or statistics record is written
+ * with its type of `AimiReplayDtos.kt`. A list is written item by item, and a `LongSparseArray` as
+ * a list of `key` and `value` pairs, the same shape as [AimiTddEntryDto] and [AimiTirEntryDto].
+ *
+ * A value of any other type has no transfer type yet. It is written as its `toString()` text
+ * inside a JSON string, which can be read by a person but cannot be turned back into the value.
+ */
+internal fun replayValueElement(value: Any?): JsonElement =
+    when (value) {
+        null                 -> JsonNull
+        is Boolean           -> JsonPrimitive(value)
+        is Number            -> JsonPrimitive(value)
+        is String            -> JsonPrimitive(value)
+        is BS                -> replayJsonElement(AimiBolusDto.serializer(), value.toReplayDto())
+        is TB                -> replayJsonElement(AimiTemporaryBasalDto.serializer(), value.toReplayDto())
+        is CA                -> replayJsonElement(AimiCarbsDto.serializer(), value.toReplayDto())
+        is TE                -> replayJsonElement(AimiTherapyEventDto.serializer(), value.toReplayDto())
+        is UE                -> replayJsonElement(AimiUserEntryDto.serializer(), value.toReplayDto())
+        is HR                -> replayJsonElement(AimiHeartRateDto.serializer(), value.toReplayDto())
+        is SC                -> replayJsonElement(AimiStepsCountDto.serializer(), value.toReplayDto())
+        is GV                -> replayJsonElement(AimiGlucoseValueDto.serializer(), value.toReplayDto())
+        is TDD               -> replayJsonElement(AimiTotalDailyDoseDto.serializer(), value.toReplayDto())
+        is AverageTDD        -> replayJsonElement(AimiAverageTddDto.serializer(), value.toReplayDto())
+        is TIR               -> replayJsonElement(AimiTirDto.serializer(), value.toReplayDto())
+        is List<*>           -> JsonArray(value.map { replayValueElement(it) })
+        is LongSparseArray<*> -> JsonArray(
+            (0 until value.size()).map { index ->
+                JsonObject(mapOf("key" to JsonPrimitive(value.keyAt(index)), "value" to replayValueElement(value.valueAt(index))))
+            }
+        )
+
+        else                 -> JsonPrimitive(value.toString())
+    }
+
+/**
+ * A state the per-tick statistics caches handed out, as a JSON object. `state` is `Fresh`, `Stale`
+ * or `Missing`. A fresh or stale state has `ageMs` and `value` (see [replayValueElement]); a
+ * missing state has `reason`.
+ */
+internal fun replayStateElement(state: AsyncDataState<*>): JsonElement =
+    when (state) {
+        is AsyncDataState.Fresh<*> -> stateWithValue("Fresh", state.ageMs, state.value)
+        is AsyncDataState.Stale<*> -> stateWithValue("Stale", state.ageMs, state.value)
+        is AsyncDataState.Missing  -> JsonObject(mapOf("state" to JsonPrimitive("Missing"), "reason" to JsonPrimitive(state.reason)))
+    }
+
+private fun stateWithValue(name: String, ageMs: Long, value: Any?): JsonElement =
+    JsonObject(mapOf("state" to JsonPrimitive(name), "ageMs" to JsonPrimitive(ageMs), "value" to replayValueElement(value)))
+
+/**
+ * The `kinetics_view` argument of `determine_basal` as a JSON object, or JSON `null` when the
+ * caller passed none.
+ *
+ * Written are the parts that are plain numbers, texts or IOB arrays: `effective`,
+ * `targetEffective`, `noContextEffective`, `contextReason`, `activity`,
+ * `predictionUsesLearnedKinetics`, `governorsDosed`, `accountingIobArray` and
+ * `predictionIobArray`.
+ *
+ * Not written, because they have no transfer type yet: `structural`, `learning`, `peakGovernor`,
+ * `diaGovernor` and `learningTrace`.
+ */
+internal fun kineticsViewElement(view: InsulinKineticsView?): JsonElement {
+    if (view == null) return JsonNull
+    return JsonObject(
+        mapOf(
+            "effective" to kineticsElement(view.effective),
+            "targetEffective" to kineticsElement(view.targetEffective),
+            "noContextEffective" to kineticsElement(view.noContextEffective),
+            "contextReason" to JsonPrimitive(view.contextReason),
+            "activity" to JsonObject(
+                mapOf(
+                    "tailFraction" to JsonPrimitive(view.activity.tailFraction),
+                    "stage" to JsonPrimitive(view.activity.stage),
+                    "relativeActivity" to JsonPrimitive(view.activity.relativeActivity),
+                )
+            ),
+            "predictionUsesLearnedKinetics" to JsonPrimitive(view.predictionUsesLearnedKinetics),
+            "governorsDosed" to JsonPrimitive(view.governorsDosed),
+            "accountingIobArray" to replayJsonElement(ListSerializer(IobTotal.serializer()), view.accountingIobArray.toList()),
+            "predictionIobArray" to replayJsonElement(ListSerializer(IobTotal.serializer()), view.predictionIobArray.toList()),
+        )
+    )
+}
+
+private fun kineticsElement(kinetics: EffectiveKinetics): JsonElement =
+    JsonObject(
+        mapOf(
+            "diaHours" to JsonPrimitive(kinetics.diaHours),
+            "peakMinutes" to JsonPrimitive(kinetics.peakMinutes),
+            "profileDiaHours" to JsonPrimitive(kinetics.profileDiaHours),
+            "profilePeakMinutes" to JsonPrimitive(kinetics.profilePeakMinutes),
+        )
+    )

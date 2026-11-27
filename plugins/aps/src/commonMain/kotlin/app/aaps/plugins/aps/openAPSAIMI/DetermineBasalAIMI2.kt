@@ -418,6 +418,11 @@ import app.aaps.plugins.aps.openAPSAIMI.orchestration.DoseTerminalSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.DoseTerminalSnapshotBuilder
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.PredictionAuthorityApplier
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.PredictionAuthorityApplyResult
+import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReadLog
+import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReplaySeams
+import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingPersistenceLayer
+import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingTddCalculator
+import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingTirCalculator
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiAuditor
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiBehaviorProfileSource
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiEmergencySos
@@ -917,22 +922,55 @@ class DetermineBasalaimiSMB2 @Inject constructor(
 
     // One read-ahead cache per slow read. Each one owns its value and its own in-flight guard; see
     // [AimiSingleFlightCache] for why the matching read never waits for the refresh it just started.
-    private val pumpAgeDaysCache = AimiSingleFlightCache(0f)
-    private val lastSmbCache = AimiSingleFlightCache<BS?>(null)
-    private val tirWarmupCache = AimiSingleFlightCache<TirWarmupSnapshot?>(null)
-    private val carbContextCache = AimiSingleFlightCache<CarbContextSnapshot?>(null)
-    private val tdd2DaysCache = AimiSingleFlightCache<Float?>(null)
-    private val tdd30DaysCache = AimiSingleFlightCache<Double?>(null)
-    private val sensorInsertionMsCache = AimiSingleFlightCache<Long?>(null)
+    private val pumpAgeDaysCache = AimiSingleFlightCache(0f, name = "pumpAgeDaysCache")
+    private val lastSmbCache = AimiSingleFlightCache<BS?>(null, name = "lastSmbCache")
+    private val tirWarmupCache = AimiSingleFlightCache<TirWarmupSnapshot?>(null, name = "tirWarmupCache")
+    private val carbContextCache = AimiSingleFlightCache<CarbContextSnapshot?>(null, name = "carbContextCache")
+    private val tdd2DaysCache = AimiSingleFlightCache<Float?>(null, name = "tdd2DaysCache")
+    private val tdd30DaysCache = AimiSingleFlightCache<Double?>(null, name = "tdd30DaysCache")
+    private val sensorInsertionMsCache = AimiSingleFlightCache<Long?>(null, name = "sensorInsertionMsCache")
     @Volatile private var lastBasalLearnerHypoNotifyMs: Long = 0L
     @Volatile private var lastBasalLearnerHyperNotifyMs: Long = 0L
-    private val stepsCache = AimiSingleFlightCache<List<SC>>(emptyList())
-    private val heartRatesCache = AimiSingleFlightCache<List<HR>>(emptyList())
-    private val tempBasalsCache = AimiSingleFlightCache<List<TB>>(emptyList())
-    private val bolusCache = AimiSingleFlightCache<List<BS>>(emptyList())
-    private val effectiveProfileCache = AimiSingleFlightCache<EffectiveProfile?>(null)
-    private val trajectoryHistoryCache = AimiSingleFlightCache<List<PhaseSpaceState>>(emptyList())
+    private val stepsCache = AimiSingleFlightCache<List<SC>>(emptyList(), name = "stepsCache")
+    private val heartRatesCache = AimiSingleFlightCache<List<HR>>(emptyList(), name = "heartRatesCache")
+    private val tempBasalsCache = AimiSingleFlightCache<List<TB>>(emptyList(), name = "tempBasalsCache")
+    private val bolusCache = AimiSingleFlightCache<List<BS>>(emptyList(), name = "bolusCache")
+    private val effectiveProfileCache = AimiSingleFlightCache<EffectiveProfile?>(null, name = "effectiveProfileCache")
+    private val trajectoryHistoryCache = AimiSingleFlightCache<List<PhaseSpaceState>>(emptyList(), name = "trajectoryHistoryCache")
     private val determineIoScope = CoroutineScope(SupervisorJob() + aapsIoDispatcher)
+
+    /** The reads of the tick that is being recorded. No tick is open in normal use, see [AimiReadLog]. */
+    private val replayReadLog = AimiReadLog()
+
+    /** How many times [determine_basal] was called on this engine. Only the replay recorder reads it. */
+    internal var ticksSinceEngineCreated: Int = 0
+        private set
+
+    /**
+     * Gives the replay recorder what it needs to record one tick: the read log, the caches and the
+     * per-tick statistics caches. Only `AimiReplayRecorder` calls this, and only while the expert
+     * preference for the parity capture is on.
+     *
+     * The first call puts a recording decorator around [persistenceLayer], [tddCalculator] and
+     * [tirCalculator], and they stay there. A decorator passes every call on unchanged. It adds
+     * one volatile read per call while no tick is recorded. Before the first call there is no
+     * decorator at all.
+     */
+    internal fun replaySeams(): AimiReplaySeams {
+        if (persistenceLayer !is RecordingPersistenceLayer) persistenceLayer = RecordingPersistenceLayer(persistenceLayer, replayReadLog)
+        if (tddCalculator !is RecordingTddCalculator) tddCalculator = RecordingTddCalculator(tddCalculator, replayReadLog)
+        if (tirCalculator !is RecordingTirCalculator) tirCalculator = RecordingTirCalculator(tirCalculator, replayReadLog)
+        return AimiReplaySeams(
+            readLog = replayReadLog,
+            caches = listOf<AimiSingleFlightCache<*>>(
+                pumpAgeDaysCache, lastSmbCache, tirWarmupCache, carbContextCache, tdd2DaysCache, tdd30DaysCache,
+                sensorInsertionMsCache, stepsCache, heartRatesCache, tempBasalsCache, bolusCache,
+                effectiveProfileCache, trajectoryHistoryCache,
+            ),
+            invocationCaches = determineBasalInvocationCaches,
+            ticksSinceEngineCreated = ticksSinceEngineCreated,
+        )
+    }
 
     /** Safe holds in a row, so a long run of them is told to the person (see [AimiSafeHoldStreak]). */
     private val safeHoldStreak = AimiSafeHoldStreak()
@@ -14807,6 +14845,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         kinetics_view: InsulinKineticsView? = null,
         mlTick: AimiMlTick? = null,
     ): RT {
+        ticksSinceEngineCreated++
         // AIMI ML plugin (spec 7, section 2.1): the inputs every request needs, also on a skipped or failed tick.
         mlTick?.begin(currentTime, glucose_status, iob_data_array.firstOrNull()?.iob, mealData, autosens_data.ratio, profile)
         // Sync legacy prebolus latch into causal state for the replay harness.
