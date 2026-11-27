@@ -13,7 +13,7 @@ import app.aaps.plugins.aps.openAPSAIMI.patient.CausalStatePosterior
 import app.aaps.plugins.aps.openAPSAIMI.patient.PatientEventMemory
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioLatentState
 import kotlin.math.abs
-import kotlin.math.exp
+import app.aaps.core.data.math.exp
 import kotlin.math.max
 
 class PkPdIntegration(

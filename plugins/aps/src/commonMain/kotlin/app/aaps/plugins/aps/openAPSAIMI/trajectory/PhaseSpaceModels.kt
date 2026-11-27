@@ -8,8 +8,8 @@ import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.ActivityStage
 import kotlin.math.abs
-import kotlin.math.acos
-import kotlin.math.pow
+import app.aaps.core.data.math.acos
+import app.aaps.core.data.math.pow
 import kotlin.math.sqrt
 
 /**

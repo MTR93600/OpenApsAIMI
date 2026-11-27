@@ -15,8 +15,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.math.abs
-import kotlin.math.ln
-import kotlin.math.pow
+import app.aaps.core.data.math.ln
+import app.aaps.core.data.math.pow
 import kotlin.math.roundToInt
 import kotlin.time.Instant
 import app.aaps.plugins.aps.ApsStrings

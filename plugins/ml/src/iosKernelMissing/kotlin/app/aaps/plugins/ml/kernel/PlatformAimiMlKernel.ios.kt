@@ -7,3 +7,9 @@ package app.aaps.plugins.ml.kernel
  */
 internal actual fun platformAimiMlKernel(): AimiMlKernel =
     UnavailableAimiMlKernel("this iOS build has no AIMI ML kernel (built without Rust)")
+
+/**
+ * No Rust library in this build, so the dose maths stays on the maths library of iOS. Its results can
+ * differ from Android in the last bit.
+ */
+internal actual fun installPlatformDoseMath() = Unit

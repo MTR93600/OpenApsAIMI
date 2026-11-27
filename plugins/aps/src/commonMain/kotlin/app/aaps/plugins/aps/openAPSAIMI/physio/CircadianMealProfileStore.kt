@@ -7,7 +7,7 @@ import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 import kotlin.concurrent.Volatile
 import kotlin.math.abs
-import kotlin.math.exp
+import app.aaps.core.data.math.exp
 import kotlin.math.max
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone

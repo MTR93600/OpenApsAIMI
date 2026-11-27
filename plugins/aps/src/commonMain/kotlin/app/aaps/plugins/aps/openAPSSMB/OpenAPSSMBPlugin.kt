@@ -75,7 +75,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlin.math.floor
-import kotlin.math.ln
+import app.aaps.core.data.math.ln
 
 @SingleIn(AppScope::class)
 @Inject

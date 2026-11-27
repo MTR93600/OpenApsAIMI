@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.smb
 
+import app.aaps.core.data.math.exp
 import app.aaps.core.interfaces.aps.MealData
 import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
@@ -354,8 +355,8 @@ object SmbInstructionExecutor {
         val tdD = td.coerceAtLeast(tpD * 2.1)
         val tau = tpD * (1 - tpD / tdD) / (1 - 2 * tpD / tdD)
         val a = 2 * tau / tdD
-        val s = 1 / (1 - a + (1 + a) * kotlin.math.exp(-tdD / tau))
-        var aimiInsReq = actMissing / (s / (tau * tau) * tpD * (1 - tpD / tdD) * kotlin.math.exp(-tpD / tau))
+        val s = 1 / (1 - a + (1 + a) * exp(-tdD / tau))
+        var aimiInsReq = actMissing / (s / (tau * tau) * tpD * (1 - tpD / tdD) * exp(-tpD / tau))
 
         aimiInsReq = aimiInsReq.coerceAtLeast(0.0)
         aimiInsReq = if (aimiInsReq < smbToGive) aimiInsReq else smbToGive.toDouble()

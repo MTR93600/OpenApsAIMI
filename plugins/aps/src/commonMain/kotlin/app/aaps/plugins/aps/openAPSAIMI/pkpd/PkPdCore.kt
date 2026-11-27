@@ -1,7 +1,7 @@
 package app.aaps.plugins.aps.openAPSAIMI.pkpd
 
 import kotlin.math.abs
-import kotlin.math.exp
+import app.aaps.core.data.math.exp
 import kotlin.math.max
 import kotlin.math.min
 

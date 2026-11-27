@@ -15,7 +15,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.AppScope
 import kotlin.math.abs
-import kotlin.math.exp
+import app.aaps.core.data.math.exp
 import kotlin.math.sqrt
 
 /**

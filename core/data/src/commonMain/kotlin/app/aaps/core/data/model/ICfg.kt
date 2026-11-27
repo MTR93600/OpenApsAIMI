@@ -1,8 +1,8 @@
 package app.aaps.core.data.model
 
 import app.aaps.core.data.iob.Iob
-import kotlin.math.exp
-import kotlin.math.pow
+import app.aaps.core.data.math.exp
+import app.aaps.core.data.math.pow
 import kotlin.math.roundToInt
 
 /**

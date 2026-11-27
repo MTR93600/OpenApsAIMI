@@ -2,8 +2,8 @@ package app.aaps.plugins.aps.openAPSAIMI.patient
 
 import app.aaps.plugins.aps.openAPSAIMI.TimestampedBgSample
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioLatentState
-import kotlin.math.exp
-import kotlin.math.ln
+import app.aaps.core.data.math.exp
+import app.aaps.core.data.math.ln
 import kotlin.math.max
 import kotlin.math.min
 

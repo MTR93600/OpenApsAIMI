@@ -7,10 +7,10 @@ import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkpdSoftFloorPathMin
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkpdSoftFloorTelemetry
 import app.aaps.plugins.aps.openAPSAIMI.safety.CompressionReboundGuard
 import app.aaps.plugins.aps.openAPSAIMI.safety.SafetyDecision
-import kotlin.math.exp
+import app.aaps.core.data.math.exp
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
+import app.aaps.core.data.math.pow
 
 /**
  * Pure helpers lifted out of `DetermineBasalaimiSMB2`.

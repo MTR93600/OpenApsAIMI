@@ -1,6 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.ISF
 
-import kotlin.math.ln
+import app.aaps.core.data.math.ln
 import kotlin.math.min
 
 class IsfAdjustmentEngine(

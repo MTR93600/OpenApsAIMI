@@ -3,8 +3,8 @@ package app.aaps.plugins.aps.openAPSAIMI.advisor
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlin.math.ln
-import kotlin.math.pow
+import app.aaps.core.data.math.ln
+import app.aaps.core.data.math.pow
 import kotlin.math.sqrt
 
 data class ClinicalContext(

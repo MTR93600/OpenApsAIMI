@@ -20,10 +20,10 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.math.floor
-import kotlin.math.ln
+import app.aaps.core.data.math.ln
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
+import app.aaps.core.data.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.time.Instant

@@ -110,6 +110,17 @@ int32_t aimi_ml_train_collect(const uint8_t *run_id,
                               uint8_t *out_journal_ptr, size_t *out_journal_len);
 int32_t aimi_ml_train_cancel(const uint8_t *run_id);
 
+/* Maths functions of the AIMI dose path (crate aimi-num, aimi-ml-ffi/src/num.rs).
+ * Kotlin/Native calls the maths library of the operating system, which does not give the same
+ * last bit as Java. The Kotlin dose path on iOS calls these instead. Pure functions: no state,
+ * no error code. aimi_num_pow follows Java where Java and C differ: a NaN exponent gives NaN,
+ * and a base of 1 or -1 with an infinite exponent gives NaN.
+ * Added without a new ABI version: no older function changed. */
+double aimi_num_exp(double x);
+double aimi_num_ln(double x);
+double aimi_num_pow(double base, double exponent);
+double aimi_num_acos(double x);
+
 #ifdef __cplusplus
 }
 #endif

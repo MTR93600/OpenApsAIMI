@@ -1,6 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI
 
-import kotlin.math.pow
+import app.aaps.core.data.math.pow
 import kotlin.math.round
 
 /** Intercept of the circadian polynomial used in `DetermineBasalaimiSMB2` SMB scaling. */

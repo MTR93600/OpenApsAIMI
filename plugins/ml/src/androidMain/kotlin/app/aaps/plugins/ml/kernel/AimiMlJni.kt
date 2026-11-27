@@ -117,3 +117,6 @@ internal actual fun platformAimiMlKernel(): AimiMlKernel {
         ?: return UnavailableAimiMlKernel("libaimi_kernel.so is not in this build or did not load")
     return kernelOf(native)
 }
+
+/** On Android `kotlin.math` is the reference. Nothing to install. */
+internal actual fun installPlatformDoseMath() = Unit

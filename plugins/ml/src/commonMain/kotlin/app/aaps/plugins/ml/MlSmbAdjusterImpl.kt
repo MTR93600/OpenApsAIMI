@@ -13,6 +13,7 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.ml.compose.MlModelHost
+import app.aaps.plugins.ml.kernel.installPlatformDoseMath
 import app.aaps.plugins.ml.kernel.platformAimiMlKernel
 import app.aaps.plugins.ml.keys.MlBooleanKey
 import app.aaps.plugins.ml.keys.MlStringKey
@@ -65,6 +66,12 @@ class MlSmbAdjusterImpl(
     private val modelFolder: MlModelFolder,
     regimeEventSource: MlRegimeEventSource,
 ) : MlSmbAdjuster {
+
+    init {
+        // This class is made with the loop plugins, so before the first loop run. The dose maths must
+        // be the reference one from the first run on.
+        installPlatformDoseMath()
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + aapsIoDispatcher)
 

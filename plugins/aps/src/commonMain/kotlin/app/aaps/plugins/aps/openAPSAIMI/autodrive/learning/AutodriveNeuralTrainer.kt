@@ -15,8 +15,8 @@ import app.aaps.plugins.aps.openAPSAIMI.autodrive.learning.AutodriveDatasetSchem
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.learning.AutodriveDatasetSchema.VERSION_CGM_LABELLED
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 import kotlin.concurrent.Volatile
-import kotlin.math.exp
-import kotlin.math.ln
+import app.aaps.core.data.math.exp
+import app.aaps.core.data.math.ln
 import kotlinx.serialization.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement

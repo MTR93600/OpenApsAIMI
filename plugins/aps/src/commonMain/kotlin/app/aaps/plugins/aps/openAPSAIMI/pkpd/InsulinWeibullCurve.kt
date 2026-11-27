@@ -1,7 +1,7 @@
 package app.aaps.plugins.aps.openAPSAIMI.pkpd
 
-import kotlin.math.exp
-import kotlin.math.pow
+import app.aaps.core.data.math.exp
+import app.aaps.core.data.math.pow
 
 /**
  * Shared Weibull insulin action curve (same kernel as [InsulinActionProfiler]).

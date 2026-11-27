@@ -20,3 +20,10 @@ internal fun kernelOf(native: AimiMlNative): AimiMlKernel {
     }
     return NativeAimiMlKernel(native)
 }
+
+/**
+ * Makes the dose maths ([app.aaps.core.data.math.DoseMath]) call the Rust library where the platform
+ * maths is not the reference. That is iOS with the kernel linked. Everywhere else it does nothing: on
+ * Android and on the desktop `kotlin.math` already gives the reference result.
+ */
+internal expect fun installPlatformDoseMath()

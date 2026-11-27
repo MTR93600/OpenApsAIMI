@@ -5,7 +5,7 @@
 #
 # The AIMI dose core lives in the same workspace (docs/aimi-ml-plugin/plan-coeur-rust-et-montre.md),
 # so that one library carries both to the phone. aimi-num holds its number rules. It depends on
-# libm only, and no ML crate depends on it.
+# libm only. aimi-ml-ffi exports its maths functions; core and train do not use it.
 
 [workspace]
 resolver = "2"
@@ -22,6 +22,7 @@ publish = false
 [workspace.dependencies]
 aimi-ml-core = { path = "aimi-ml-core" }
 aimi-ml-train = { path = "aimi-ml-train" }
+aimi-num = { path = "aimi-num" }
 # The only approved maths library (spec 2: sqrt and exp only). The exact version is pinned
 # in Cargo.lock.
 libm = { version = "0.2", default-features = false }

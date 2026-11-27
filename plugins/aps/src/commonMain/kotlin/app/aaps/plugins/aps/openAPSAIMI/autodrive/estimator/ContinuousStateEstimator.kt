@@ -11,7 +11,7 @@ import app.aaps.plugins.aps.openAPSAIMI.autodrive.models.AutoDriveState
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlin.math.exp
+import app.aaps.core.data.math.exp
 import kotlin.math.max
 
 /**

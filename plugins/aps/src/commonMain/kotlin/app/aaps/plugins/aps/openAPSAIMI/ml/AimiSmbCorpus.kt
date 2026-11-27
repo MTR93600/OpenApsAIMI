@@ -1,6 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.ml
 
-import kotlin.math.exp
+import app.aaps.core.data.math.exp
 
 /**
  * File-free SMB corpus reading: header guard and row → training sample.

@@ -4,7 +4,7 @@ import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
 import kotlin.concurrent.Volatile
 import kotlin.math.abs
-import kotlin.math.exp
+import app.aaps.core.data.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign

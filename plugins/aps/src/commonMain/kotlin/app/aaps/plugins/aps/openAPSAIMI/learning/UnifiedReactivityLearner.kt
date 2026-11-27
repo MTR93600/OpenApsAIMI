@@ -25,7 +25,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlin.concurrent.Volatile
-import kotlin.math.pow
+import app.aaps.core.data.math.pow
 import kotlin.math.sqrt
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope

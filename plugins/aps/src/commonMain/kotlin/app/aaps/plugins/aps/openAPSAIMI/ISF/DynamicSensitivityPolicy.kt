@@ -1,7 +1,7 @@
 package app.aaps.plugins.aps.openAPSAIMI.ISF
 
 import kotlin.math.abs
-import kotlin.math.exp
+import app.aaps.core.data.math.exp
 
 /**
  * The situational multiplier applied to the estimated insulin sensitivity, and its bounds.

@@ -6,7 +6,7 @@ import app.aaps.plugins.aps.openAPSAIMI.saveToFile
 import app.aaps.plugins.aps.openAPSAIMI.ml.NeuralModelTrainer
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiPath
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
-import kotlin.math.exp
+import app.aaps.core.data.math.exp
 import kotlin.random.Random
 
 /**

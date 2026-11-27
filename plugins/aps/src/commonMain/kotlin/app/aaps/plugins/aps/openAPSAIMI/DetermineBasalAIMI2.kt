@@ -626,10 +626,10 @@ import app.aaps.plugins.aps.openAPSAIMI.utils.AimiJson
 import app.aaps.plugins.aps.openAPSAIMI.utils.JsonArr
 import app.aaps.plugins.aps.openAPSAIMI.utils.JsonObj
 import kotlin.math.abs
-import kotlin.math.exp
+import app.aaps.core.data.math.exp
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
+import app.aaps.core.data.math.pow
 import kotlin.math.round
 import kotlin.math.round as mathRound
 import kotlin.math.roundToInt

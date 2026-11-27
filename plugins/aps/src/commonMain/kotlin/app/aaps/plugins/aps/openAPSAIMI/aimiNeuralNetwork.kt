@@ -3,7 +3,7 @@ package app.aaps.plugins.aps.openAPSAIMI
 import app.aaps.core.data.json.OrgJsonCompat.optIntCompat
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.pow
+import app.aaps.core.data.math.pow
 import kotlin.math.sign
 import kotlin.math.sqrt
 import kotlin.random.Random

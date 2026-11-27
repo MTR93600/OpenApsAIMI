@@ -12,8 +12,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
-import kotlin.math.exp
-import kotlin.math.ln
+import app.aaps.core.data.math.exp
+import app.aaps.core.data.math.ln
 
 /**
  * Estimates **how strongly insulin actually acts for this patient**, as a dimensionless ratio on the

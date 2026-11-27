@@ -390,6 +390,7 @@ pour être reportée dans le cœur Rust.
 | C0.4 | fait : arrondis, pas de pompe, bornes, conversions, fonctions `libm`. 32 tests. |
 | C0.5 | fait : voir 14.1. |
 | C0.6 | à faire |
+| C0.7 | fait (27/11) : voir 14.2. |
 
 ### 14.1 Résultat du test croisé des primitives (27/11/2026)
 
@@ -418,5 +419,34 @@ Conséquences :
   contrôle reste à faire sur un appareil Android.
 
 Étape ajoutée — **C0.7** : façade mathématique du chemin de dose. Les quatre fonctions
-sont exportées par la bibliothèque Rust ; sur iOS le chemin de dose les appelle ; un
-test vérifie la façade contre la table de référence sur toutes les plateformes.
+sont exportées par la bibliothèque Rust ; sur iOS le chemin de dose les appelle.
+
+### 14.2 C0.7 : façade mathématique (27/11/2026)
+
+- Rust : `aimi-ml-ffi` exporte `aimi_num_exp`, `aimi_num_ln`, `aimi_num_pow`,
+  `aimi_num_acos` (déclarées dans `aimi_ml.h`, sans changement de version d'ABI).
+- Kotlin : `app.aaps.core.data.math.DoseMath` dans `:core:data`, avec les fonctions
+  `exp`, `ln`, `acos` et `pow` du même paquet. Le code de dose les importe à la place de
+  celles de `kotlin.math` ; les sites d'appel ne changent pas.
+- Sur la JVM et sur Android, elles appellent `kotlin.math` : rien ne change.
+- Sur iOS, `:plugins:ml` installe la bibliothèque Rust (`RustDoseMath`) à la création de
+  `MlSmbAdjusterImpl`, donc avant le premier tour de boucle. Des derniers bits changent
+  sur iOS pour s'aligner sur Android.
+- Un build iOS fait sans Rust garde la bibliothèque mathématique d'iOS.
+
+Périmètre converti : tout `openAPSAIMI`, `openAPSSMB` (`DetermineBasalSMB`,
+`OpenAPSSMBPlugin`) et la courbe d'insuline `ICfg` de `:core:data`, donc l'IOB de tous
+les algorithmes.
+
+Pas converti, à traiter quand leur tour vient :
+- `Round.kt` (`:core:interfaces`) : puissances de dix à exposant positif seulement dans
+  l'usage courant, exactes sur les deux plateformes dans le test ;
+- les lissages de glycémie (`:plugins:smoothing`) et `CalibrationMath` : ils produisent
+  les glycémies d'entrée du tick ;
+- `openAPSAutoISF`, `openAPSAMA`, `autotune`, `DexcomTirImpl`.
+
+Règle pour la suite : le code de dose n'importe plus `kotlin.math.exp`, `ln`, `pow` ni
+`acos`.
+
+À faire plus tard : montrer sur l'écran d'état du plugin ML si la référence est
+installée (`DoseMath.isInstalled`), et vérifier `kotlin.math` sur un appareil Android.

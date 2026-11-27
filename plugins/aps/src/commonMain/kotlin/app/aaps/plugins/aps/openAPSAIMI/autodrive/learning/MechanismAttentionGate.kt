@@ -6,7 +6,7 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.models.AutoDriveState
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
-import kotlin.math.exp
+import app.aaps.core.data.math.exp
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import dev.zacsweers.metro.AppScope

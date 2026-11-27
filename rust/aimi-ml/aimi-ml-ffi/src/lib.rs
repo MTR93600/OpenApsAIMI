@@ -24,6 +24,8 @@ use aimi_ml_train::{Outcome, RunError, Runner, StartError};
 #[cfg(feature = "jni")]
 mod jni;
 
+pub mod num;
+
 /// ABI version. The shell refuses to go on if it differs from the one it expects.
 /// Version 2 since lot L2b: the signatures changed (point 4 of SPEC_NOTES.md, and
 /// `aimi_ml_predict_value`), and `aimi_ml_train_collect` sets both lengths to 0 when it copies

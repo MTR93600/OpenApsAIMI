@@ -11,9 +11,9 @@ import app.aaps.core.interfaces.aps.OapsProfile
 import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.interfaces.utils.DateUtil
 import kotlin.math.ceil
-import kotlin.math.exp
+import app.aaps.core.data.math.exp
 import kotlin.math.max
-import kotlin.math.pow
+import app.aaps.core.data.math.pow
 
 /**
  * =============================================================================

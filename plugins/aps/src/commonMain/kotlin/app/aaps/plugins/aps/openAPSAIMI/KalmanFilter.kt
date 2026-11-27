@@ -13,7 +13,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
 import kotlin.math.abs
-import kotlin.math.ln
+import app.aaps.core.data.math.ln
 import kotlin.math.max
 import kotlin.math.min
 

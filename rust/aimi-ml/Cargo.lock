@@ -15,6 +15,7 @@ version = "0.1.0"
 dependencies = [
  "aimi-ml-core",
  "aimi-ml-train",
+ "aimi-num",
 ]
 
 [[package]]

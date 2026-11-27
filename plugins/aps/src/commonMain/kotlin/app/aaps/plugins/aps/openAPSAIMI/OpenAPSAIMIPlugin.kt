@@ -170,7 +170,7 @@ import app.aaps.plugins.aps.openAPSAIMI.trajectory.StableOrbit
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryGuard
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryHistoryProvider
 import kotlin.math.abs
-import kotlin.math.exp
+import app.aaps.core.data.math.exp
 import app.aaps.plugins.aps.openAPSAIMI.advisor.AiCoachingService
 import app.aaps.plugins.aps.openAPSAIMI.advisor.AimiSharing
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiLearnedLive
