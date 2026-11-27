@@ -1,0 +1,422 @@
+# Plan : cœur AIMI en Rust et boucle sur montre (Pebble Time 2)
+
+Date : 26/11/2026. Branche de travail : `kmp-aimi-PluginLM-rust`.
+État : **brouillon, à valider par l'auteur étape par étape.**
+
+Ce document est un plan technique pour contributeurs. Ce n'est pas un avis médical.
+Une boucle sur montre pour un enfant demande une revue clinique et une revue juridique
+avant tout essai sur un enfant. Les chiffres de sécurité cités ici sont des points de
+départ à fixer par l'auteur et par les relecteurs qualifiés.
+
+## 1. But
+
+1. Un seul cœur de décision AIMI, écrit en Rust `no_std`, utilisé par Android, iOS et la montre.
+2. Sur la montre : pilote capteur (Dexcom ONE+ / G7), pilote pompe (Medtrum), cœur AIMI,
+   modèle `.aimi`, journal de décision.
+3. Le journal de la montre revient sur le téléphone avec toutes les variables
+   d'entraînement, sans rupture de séquence dans le corpus.
+
+Pourquoi un seul cœur : le label d'entraînement est
+`delivered + (outcomeBg30 − predBg30) / sensUsed`, borné à `[0, maxSmbU]`. Si la montre
+calcule `predBg30`, `sensUsed` ou `maxSmbU` autrement que le téléphone, le label change
+de sens sans que rien ne le signale. Avec le même code, la montre écrit sous la même
+identité d'hôte et la séquence continue.
+
+## 2. Ce que la mesure a montré (26/11/2026)
+
+Mesure en lecture seule, par trois agents. Les comptes sont approchés.
+
+### 2.1 Taille du chemin de dose
+
+| Périmètre | Lignes brutes | Code réel estimé |
+|---|---|---|
+| Cœur minimum (options coupées, sécurités gardées) | ~48 000 | 22 000 à 28 000 |
+| Cœur par défaut (réglages d'usine) | ~66 000 | 32 000 à 40 000 |
+| Chemin complet (tout activé) | ~82 000 | 42 000 à 52 000 |
+| Code partagé en amont (glycémie, IOB, profil, contraintes, TDD, TIR) | ~5 500 | — |
+
+Incertitude principale : les couches physio qui tournent à chaque tick sans clé
+(`PhysiologicalPhaseClassifier`, `PhysioLatentStateBuilder`) changent-elles la dose quand
+RBT est coupé ? Si oui, le cœur minimum grossit d'environ 3 000 lignes. À vérifier à
+l'étape 2.
+
+### 2.2 Distance à une fonction pure
+
+`determine_basal` a 17 arguments, mais lit beaucoup plus :
+
+| Hors des arguments | Nombre approché |
+|---|---|
+| Clés de préférence lues | 247 au moins |
+| Sites d'appel à la base pendant le tick | 60, dont 5 écritures |
+| Lectures d'horloge | plus de 300 |
+| Services injectés | 45 + 55 |
+| Variables gardées entre deux ticks | ~420 dans ~90 fichiers |
+| Clés de préférence écrites pendant le tick | 14, plus TPO |
+| Fichiers d'apprentissage et d'état | 14 |
+
+Conséquences :
+- la mémoire du moteur n'a pas de format et se perd en grande partie au redémarrage ;
+- l'enregistreur de parité capture les arguments seulement, donc un tick enregistré ne
+  peut pas être rejoué hors du téléphone ;
+- le texte `reason` dépend de la langue de l'appareil et n'est pas une sortie stable.
+
+### 2.3 Points numériques
+
+- Quatre règles d'arrondi coexistent (`aimiMathRoundToLong`, `kotlin.math.round`,
+  `roundToInt`, `formatFixedHalfAway`). Aucune n'est l'arrondi par défaut de Rust.
+- Le cœur mélange Float et Double.
+- `exp`, `ln`, `pow`, `acos` peuvent différer au dernier bit entre JVM, Kotlin/Native et
+  la crate `libm`.
+- Environ 50 divisions entières à vérifier.
+- Le fuseau horaire n'est pas une entrée.
+- État caché : filtre global `accelFiltered`, horloge lue dans
+  `AdvancedPredictionEngine`, raccourci base de données dans `calculateVariableIsf`.
+
+### 2.4 Ce qui existe et se réutilise
+
+- `aimi-contracts`, `aimi-engine`, `aimi-testkit` : squelette « instantané → moteur → comparaison ».
+- `AimiParityCaptureBuilder`, `ParityDoseTrace` (doubles en bits bruts), `firstParityDivergence`.
+- `AimiConfigValues` : instantané typé de 102 clés.
+- Chaîne de build Rust : `plugins/ml/build.gradle.kts` (3 ABI Android, iOS, Xcode).
+- `rust/aimi-ml/aimi-ml-core` : déjà `no_std`, 5,7 ko de code sur Cortex-M33.
+- Paquets déjà presque purs : `safety`, `basal`, `smb`, `risk`, `autodrive`, `recursive`,
+  `patient`, `pkpd`, `release`, `prediction`, `scenario` (15 fichiers seulement y touchent
+  aux préférences, au stockage ou à la base).
+
+### 2.5 La montre
+
+- Pebble Time 2 : SiFli SF32LB52J, Armv8-M avec FPU, 512 Kio de RAM, 32 Mio de flash.
+- PebbleOS : Apache-2.0, Rust accepté dans l'arbre, flash par l'app téléphone, deux
+  emplacements firmware et un firmware de secours.
+- Le code doit être un service du firmware (pas d'API BLE pour les apps).
+- Précédent : le fork OpenMinimed tient téléphone + pompe sur la Time 2, en lecture seule,
+  la montre étant périphérique. Le rôle central et le troisième lien restent à prouver.
+
+## 3. Principes
+
+1. **Purifier en Kotlin d'abord, porter ensuite.** On ne porte que du code déjà pur et
+   déjà rejouable.
+2. **Égalité au bit près, pas de tolérance.** Une tolérance cache les erreurs de logique.
+3. **Chaque tranche suit le même cycle** : porter → vecteurs de référence → ombre sur le
+   téléphone → porte d'égalité → bascule (Kotlin appelle Rust) → suppression du Kotlin.
+4. **Rust remplace Kotlin, il ne vit pas à côté.** Deux implémentations dérivent.
+5. **Aucune donnée de santé dans le dépôt.** Les ticks capturés sur un vrai téléphone
+   restent hors du dépôt. Le dépôt ne contient que des vecteurs synthétiques.
+6. **La montre ne dose pas avant la fin des paliers en lecture seule.**
+7. **Un seul build gradle à la fois, suite CI complète avant chaque commit**, comme le
+   demande `CLAUDE.md`.
+
+## 4. Vue d'ensemble
+
+Trois pistes. La piste C (cœur) est le chemin critique. La piste M (montre) démarre à
+l'arrivée de la montre et avance en parallèle. La piste D (données) rejoint les deux.
+
+```
+C0 fondations ─ C1 oracle ─ C2 purification ─ C3 tranches Rust T1..T7
+                                   │                 │
+M0 montre ─ M1 Rust embarqué ─ M2 BLE ─ M3 capteur ─ M4 pompe ─ M5 stockage ─ M7 dose
+                                                       │
+                                   D1 format ─ D2 ingestion ─ D3 passage du jeton
+```
+
+## 5. Piste C : le cœur
+
+### C0. Fondations (avant l'arrivée de la montre)
+
+| # | Travail | Livrable | Critère de sortie |
+|---|---|---|---|
+| C0.1 | Créer les crates dans `rust/aimi-ml` : `aimi-num` (arithmétique), `aimi-dose-core` (décision), toutes deux `no_std`, sans `unsafe` | squelette + tests vides | `cargo test` vert |
+| C0.2 | Cibles `thumbv8m.main-none-eabi` et `thumbv7em-none-eabi` ; vérifier le désaccord `eabi` / `eabihf` dans la doc PebbleOS | build embarqué des crates | les crates compilent pour la cible de la montre |
+| C0.3 | CI : `cargo test`, `cargo clippy`, build embarqué | étape de workflow | CI verte |
+| C0.4 | Charte numérique dans `aimi-num` : les quatre arrondis, conversions Float/Double, `clamp` sans panique, pas de contraction FMA, liste des fonctions `libm` autorisées (`exp`, `sqrt`, `log`, `pow`, `acos`) | crate + document court | tests unitaires verts |
+| C0.5 | Test croisé des primitives : mêmes entrées sur JVM, Kotlin/Native (simulateur iOS) et Rust, comparaison des bits | rapport des divergences | liste connue des fonctions qui divergent |
+| C0.6 | Schéma unique des structures d'échange (entrée, réglages, état, sortie) : octets, petit-boutiste, offsets fixes, versionné. Le code Kotlin et le code Rust sont générés ou vérifiés depuis ce schéma | fichier de schéma + test de parité | un aller-retour Kotlin → octets → Rust → octets → Kotlin est identique |
+
+Règle proposée pour C0.5 : si une fonction diverge entre JVM et `libm`, la façade
+mathématique Kotlin du chemin de dose appelle l'implémentation Rust par le FFI. La
+référence devient `libm` partout. **Décision de l'auteur** (cela change des derniers
+bits sur le téléphone).
+
+### C1. L'oracle : un tick rejouable
+
+But : pouvoir rejouer un tick capturé, hors du téléphone, et retrouver la même décision.
+
+| # | Travail | Critère de sortie |
+|---|---|---|
+| C1.1 | Enveloppe d'enregistrement des préférences : chaque clé lue pendant le tick est notée avec sa valeur | la liste réelle des clés lues est connue, par scénario |
+| C1.2 | Enveloppe d'enregistrement des lectures en base et des calculateurs (`tddCalculator`, `tirCalculator`, `iobCobCalculator`, `persistenceLayer`) | chaque lecture du tick est dans la capture |
+| C1.3 | Horloge et fuseau : toutes les lectures du tick sont notées | idem |
+| C1.4 | État porté : instantané des variables gardées entre deux ticks, avant et après le tick | idem |
+| C1.5 | Sortie complète : les 49 champs de `RT`, les écritures de préférences, les écritures en base | idem |
+| C1.6 | Rejoueur JVM : relance `determine_basal` Kotlin avec les lectures enregistrées | **Porte G1 : 100 % des ticks capturés rejoués à l'identique, Kotlin contre Kotlin** |
+| C1.7 | Jeu de ticks : capture sur le téléphone de l'auteur, gardée hors dépôt ; scénarios synthétiques dans le dépôt | au moins les 9 scénarios de `ParityAndroidFixture` + un jeu réel de plusieurs jours |
+
+G1 prouve que la capture est complète. Tant que G1 n'est pas atteinte, chaque écart
+montre une lecture cachée, et c'est exactement la liste de travail de C2.
+
+La capture reste derrière la clé EXPERT existante. Elle ne change aucune dose.
+
+### C2. Purification du Kotlin
+
+But : `determine_basal` devient
+`(entrées, réglages, état) → (décision, nouvel état, effets)`. Travail sans changement
+de comportement, validé par G1 à chaque commit.
+
+| # | Travail | Remarque |
+|---|---|---|
+| C2.1 | Une seule horloge de tick et un fuseau, passés en entrée | supprime ~300 lectures |
+| C2.2 | Un instantané de réglages lu une fois au début du tick (étendre `AimiConfigValues` de 102 clés à toutes les clés lues) | la liste vient de C1.1 |
+| C2.3 | Les écritures de préférences du tick deviennent des « effets » en sortie, appliqués par la coque après le tick | 14 clés + TPO |
+| C2.4 | Les lectures en base deviennent un « paquet d'historique » préparé par la coque avant le tick | bolus, basaux temporaires, notes, événements, pas, fréquence cardiaque, TIR, TDD, glucides |
+| C2.5 | L'état porté devient une seule structure versionnée, sérialisable | remplace ~420 variables dispersées |
+| C2.6 | La décision est séparée du texte : le cœur rend des codes de raison, la coque construit le texte traduit | le texte reste en Kotlin |
+| C2.7 | Les lignes de télémétrie (CSV, JSONL) deviennent des enregistrements en sortie | écrits par la coque |
+| C2.8 | Défauts de déterminisme : `accelFiltered`, horloge de `AdvancedPredictionEngine`, raccourci base de `calculateVariableIsf`, itération de `HashMap` | chacun dans un commit à part |
+| C2.9 | Les apprentissages lus dans le tick (`UnifiedReactivityLearner`, `BasalLearner`, PK/PD) deviennent des « paramètres lents » en entrée, avec une date de calcul | prépare la montre |
+
+Ordre : étage par étage, dans l'ordre d'exécution du tick (préfixe, signal, post-hypo,
+planification, repas, moteur). Un étage par commit.
+
+**Porte G2** : le rejoueur passe avec tous les services remplacés par des bouchons qui
+lèvent une erreur ; suite CI complète verte ; tests du simulateur iOS verts ; l'auteur a
+fait tourner le build sur son téléphone.
+
+**Décision de l'auteur en C2.5** : faut-il persister l'état porté à chaque tick ?
+Aujourd'hui il se perd au redémarrage. Le persister change le comportement après un
+redémarrage. Proposition : le persister, avec un âge maximal au-delà duquel on repart
+d'un état neutre, et mesurer l'effet avant d'activer.
+
+### C3. Tranches Rust
+
+Chaque tranche suit le cycle du principe 3. L'ombre tourne sur le téléphone à chaque
+tick ; les divergences sont comptées et montrées sur l'écran d'état du plugin ML.
+
+**Porte d'une tranche (proposition, à fixer par l'auteur)** : zéro divergence sur le
+jeu de rejeu, puis zéro divergence en ombre pendant 14 jours sur Android et sur iOS.
+
+| Tranche | Contenu | Taille Kotlin | Dépend de |
+|---|---|---|---|
+| **T1** grandeurs du label | `MaxSmbLadder`, `valueCapU`, `ValueLabel` ; deltas et bande duraISF ; courbe d'insuline, IOB bolus, basal et étendu, tableau de 48 points ; sélecteur `predBg30` et `AdvancedPredictionEngine.predictCurves` ; parties pures de l'ISF (`WorkingIsf.finalize`, `IsfFusion`, `IsfBlender`, `IsfAdjustmentEngine`) | ~2 000 | C2 pour ces paquets |
+| **T2** sécurités obligatoires | arrêt sur glycémie absente ou périmée, seuil hypo et LGS, `HypoGuard`, `AimiHypoSmbSafety`, garde hypo prédictive, `finalizeAndCapSMB`, porte maxIOB, `SmbSwitchGate`, maintien sûr, `setTempBasal`, bornes de la pompe | ~5 000 | T1 |
+| **T3** décision SMB | appel du modèle (noyau ML déjà en Rust), `SmbInstructionExecutor`, insulinReq et microbolus | ~2 500 | T2 |
+| **T4** basal | `BasalDecisionEngine`, `DynamicBasalController`, planification du basal | ~3 000 | T2 |
+| **T5** ISF complet et scénarios | chaîne complète de `sensUsed`, `ScenarioProjectionEngine`, autorité de prédiction | ~5 000 | T1, C2.8 |
+| **T6** sous-systèmes actifs par défaut | Autodrive V3, RBT, Harmonia et état patient, libération hyper, plafond TPO (sans le LLM), physio du tick | ~15 000 | T3, T4, T5 |
+| **T7** sous-systèmes coupés par défaut | contexte, trajectoire, wcycle, NGR, autres | ~8 000 | T6 |
+
+En T1, `sensUsed` est une **entrée** : sa chaîne dépend de l'histoire du processus et
+ne peut pas être refaite à l'identique avant C2.8 et T5.
+
+Jalon « montre capable de doser » : **T1 + T2 + T3 + T4**. Avec T1 + T2 seulement, la
+montre peut faire l'arrêt sur seuil bas, pas de SMB.
+
+Règles de bascule :
+- dès qu'une tranche est basculée, le build échoue si le noyau Rust est absent (plus
+  d'archive de remplacement pour le chemin de dose) ;
+- une tranche basculée garde le Kotlin en ombre inverse pendant une version, puis le
+  Kotlin est supprimé ;
+- AIMI continue d'évoluer : tout changement d'un paquet déjà basculé se fait en Rust
+  seulement ; tout changement d'un paquet en cours de portage se fait dans les deux.
+
+**Décision de l'auteur pour T6 et T7** : un sous-système qui a besoin du téléphone
+(LLM, plateforme santé) reçoit ses résultats comme paramètres lents. Que fait la montre
+quand un paramètre lent est périmé ? Proposition : la fonction concernée devient neutre,
+c'est visible sur la montre et noté dans le journal ; si la fonction est une sécurité,
+la montre passe en maintien sûr.
+
+## 6. Piste M : la montre
+
+Démarre à l'arrivée de la montre. M0 et M1 peuvent être préparés avant (clone, build,
+QEMU).
+
+| # | Travail | Critère de sortie |
+|---|---|---|
+| **M0** prise en main | noter la version du firmware d'origine ; compiler le firmware non modifié ; le flasher par l'app ; tester le retour au firmware d'origine et le firmware de secours ; confirmer qu'aucune signature n'est exigée ; autonomie de référence sur 48 h | on sait flasher et revenir en arrière sans risque |
+| **M1** Rust embarqué | lier une bibliothèque statique Rust dans le firmware ; exécuter les vecteurs de `aimi-ml-core` puis ceux de T1 sur la montre ; comparer les bits ; mesurer temps, pile, tas | bits identiques au téléphone ; coût mesuré |
+| **M2** BLE | rôle central avec le téléphone connecté ; puis trois liens avec des pairs de test (émulateur de capteur, émulateur de pompe) ; sécurité par lien ; mode Stand-By neutralisé pour le service ; RAM et autonomie sur 24 h | **Porte GM2 : trois liens stables 24 h**, sinon l'architecture change (téléphone connecté seulement pour la synchro) |
+| **M3** capteur ONE+ / G7 | pilote Rust sans entrée-sortie ; tests sur Mac contre les vecteurs Kotlin (`FakeOnePlusGatt`) ; règles de reconnexion de `OnePlusBleSessionCyclePolicy` gardées ; puis vrai capteur dans l'emplacement montre ; temps de l'appairage EC-JPAKE ; glycémie au cadran, alarmes locales, journal | 7 jours de lecture sans trou anormal |
+| **M4** pompe Medtrum | émulateur Medtrum en Rust d'abord (vecteurs de `MedtrumSessionTest`) ; pilote Rust ; lecture d'état seule sur un vrai patch, après passage par `MedtrumHandover` | lecture d'état stable ; vérifier que le basal temporaire expire seul sur le patch |
+| **M5** stockage et temps | journal écrit avant l'envoi de chaque ordre, avec somme de contrôle ; état du moteur en deux copies avec remplacement atomique ; règle d'heure fiable (comparaison avec la pompe et le capteur) ; chien de garde | tests de coupure de courant passés |
+| **M6** synchro | voir piste D | — |
+| **M7** dose, par paliers | 1) contre les émulateurs ; 2) arrêt seul sur seuil bas ; 3) SMB plafonné ; adulte volontaire d'abord | chaque palier validé par l'auteur ; revue clinique avant tout enfant |
+
+Invariants de sécurité de la montre (liste minimale, à compléter avec `BASE.md`) :
+1. Tout ordre expire seul sur la pompe.
+2. Tout doute → pas de nouvel ordre, basal de la pompe.
+3. Pas de dose sur une glycémie périmée.
+4. Plafonds reçus du téléphone, en lecture seule sur la montre.
+5. Un seul écrivain pour la pompe (jeton).
+6. Journal écrit avant l'envoi.
+7. Bolus incertain = bolus compté, et arrêt jusqu'à relecture de la pompe.
+8. Relecture après chaque ordre.
+9. Heure fiable ou pas de dose.
+10. Réconciliation avec la pompe à chaque démarrage.
+11. Alarme locale forte, et alarme vers le parent.
+12. Une personne peut toujours arrêter la boucle, sur la montre et sur la pompe.
+
+## 7. Piste D : données et continuité
+
+### D1. Format du journal
+
+L'enregistrement d'un tick sur la montre est **la même structure que la capture de
+rejeu** de C1 (schéma de C0.6) : entrées, réglages, état, décision. Trois effets :
+- le téléphone peut rejouer chaque tick de la montre et vérifier la décision ;
+- le téléphone remplit `aimiMlSamples` par le chemin habituel (`MlCapture`), avec les
+  valeurs que la montre a vraiment utilisées ;
+- pas de second format à maintenir.
+
+Taille : à mesurer en C0.6. Budget : moins de 1 ko par tick, soit environ 4 Mo pour
+14 jours, pour ~20 Mio disponibles.
+
+### D2. Ingestion sur le téléphone
+
+Ordre imposé : glycémies → traitements → lignes d'entraînement.
+
+| Donnée | Chemin | Clé contre les doublons |
+|---|---|---|
+| Glycémies | `insertCgmSourceData` | horodatage + capteur |
+| Bolus, SMB, basaux temporaires | `PumpSync` | pumpId + type + numéro de série |
+| Pas, fréquence cardiaque | à créer | clé stable à définir (aujourd'hui : identifiant de ligne seulement) |
+| Décisions | à créer | horodatage + identifiant d'appareil |
+| Lignes d'entraînement | `MlSampleStore` | (`timestamp`, `provenance`) ; ajouter l'appareil pour éviter une collision à la milliseconde |
+
+Contraintes :
+- synchro en moins de 2 jours, sinon la ligne sort du corpus (`MAX_COMPLETION_AGE_MS`) ;
+- le téléphone ne recalcule pas les valeurs que la montre a utilisées (TDD par exemple) :
+  il les garde, comme pour `deliveredSmbU` ;
+- transport : service GATT dédié sur le lien montre ↔ téléphone, à confirmer en M2.
+
+### D3. Passage du jeton
+
+Ce qui passe d'un appareil à l'autre, dans les deux sens : état du moteur, état du
+pilote pompe (`MedtrumHandover`), historique d'insuline d'une durée d'action,
+paramètres lents avec leur date, instantané des réglages, fichier modèle `.aimi`.
+Le capteur n'a pas besoin de passage : la montre a son propre emplacement.
+
+Pendant que la montre tient le jeton, le téléphone ne se connecte pas à la pompe et
+devient suiveur. Ce relais n'existe pas aujourd'hui.
+
+## 8. Amendements de spec à écrire
+
+| Sujet | Spec | Amendement |
+|---|---|---|
+| FLOAT32 sur la montre | SPEC 3 D.3 | autoriser le f32 sur une carte avec FPU |
+| Fonctions `libm` | règle du workspace Rust | ajouter `log`, `pow`, `acos` |
+| Repli sans TFLite | SPEC 7 §8 question 0 | définir le repli et la base du veto hypo |
+| Identité de l'hôte montre | SPEC 6 A2, §5.2 | même hôte quand le cœur est le même binaire logique ; ajouter l'appareil dans la ligne |
+| Version de baseline | SPEC 7 | la baseline 3 est la sortie de `modelUAM.tflite` ; à redéfinir quand le modèle `.aimi` la remplace |
+| Lignes venant d'un autre appareil | SPEC 1 | chemin d'écriture, ordre, clé |
+| Lecture capteur par la montre pour la boucle | — | `OnePlusDisplaySlot.mayFeedLoop` l'interdit aujourd'hui |
+
+## 9. Décisions
+
+Règle donnée par l'auteur le 27/11/2026 : le but est de pouvoir envoyer la boucle sur
+la montre. Chaque décision se prend dans ce sens.
+
+### 9.1 Décisions de l'auteur (27/11/2026)
+
+| Sujet | Décision |
+|---|---|
+| Repli sur TFLite | Pas un sujet sur la montre. TFLite disparaît à terme ; aucun repli TFLite n'est conçu pour la montre. |
+| Licence | Hors du périmètre de ce plan. |
+| Gel d'AIMI | Pas de gel. Les modifications d'AIMI faites pendant le portage sont notées en section 13 pour être reportées. |
+
+### 9.2 Décisions prises pour aller vers la montre (révisables par l'auteur)
+
+| # | Sujet | Décision |
+|---|---|---|
+| 1 | Fonctions mathématiques qui divergent | La référence est la crate Rust `libm`, partout. Si une fonction diverge sur la JVM ou sur Kotlin/Native, le chemin de dose Kotlin appelle l'implémentation Rust. |
+| 2 | État porté | Il est persisté à chaque tick, dans une structure versionnée. C'est obligatoire pour le passage du jeton. Un âge maximal fait repartir d'un état neutre. |
+| 3 | Porte d'une tranche | Zéro divergence sur le jeu de rejeu, puis zéro divergence en ombre pendant 14 jours, sur Android et sur iOS. |
+| 4 | Paramètre lent périmé | La fonction concernée devient neutre, c'est visible et noté dans le journal. Si la fonction est une sécurité, maintien sûr. |
+| 5 | Précision sur la montre | f32 pour le modèle `.aimi` ; f64 pour le cœur de dose, comme sur le téléphone. |
+| 6 | Modèle qui ne peut pas répondre | Pas de SMB sur ce tick, et règle de maintien sûr pour le basal. Aucune valeur TFLite. |
+| 7 | Lecture capteur par la montre | Elle alimente la boucle quand la montre tient le jeton. `OnePlusDisplaySlot.mayFeedLoop` sera amendé à l'étape M7. |
+
+### 9.3 Encore ouvert
+
+- `BASE.md` (coque de sécurité montre, jeton d'autorité) : à retrouver avant M5 et D3.
+  S'il reste introuvable, ces deux étapes le réécrivent à partir de la section 6.
+
+## 10. Risques
+
+| Risque | Effet | Parade |
+|---|---|---|
+| Trois liens BLE instables sur la puce | pas de boucle autonome avec téléphone connecté | porte GM2 tôt ; repli : téléphone connecté pour la synchro seulement |
+| Égalité au bit près hors d'atteinte sur un paquet | tranche bloquée | référence `libm` par FFI ; sinon décision explicite de l'auteur sur ce paquet |
+| AIMI change pendant le portage | double travail, dérive | règle de bascule ; décision 9 |
+| Purification plus longue que prévu | retard de tout le reste | G1 donne la liste exacte des lectures cachées avant de commencer |
+| Autonomie trop courte | montre inutilisable pour un enfant | mesure dès M2 ; intervalles BLE relâchés |
+| Amont PebbleOS très actif | coût de rebase | fork mince : un service, peu de changements dans le code existant |
+| RAM du cœur complet sur la montre | T6 ne tient pas | mesure à chaque tranche en M1 |
+
+## 11. Ordre de grandeur
+
+Ce ne sont pas des engagements. Les périodes d'ombre fixent le calendrier plus que
+l'écriture du code.
+
+| Bloc | Ordre de grandeur |
+|---|---|
+| C0 | quelques jours |
+| C1 | une à deux semaines |
+| C2 | plusieurs semaines : c'est le plus gros bloc |
+| T1 à T4 | une à deux semaines d'écriture chacune, plus l'ombre |
+| T5 à T7 | plusieurs mois au total |
+| M0 à M2 | deux à trois semaines après réception de la montre |
+| M3, M4 | plusieurs semaines chacun |
+
+## 12. Première étape proposée
+
+C0.1 à C0.3 (squelette des crates, cibles embarquées, CI), puis C0.4 et C0.5 (charte
+numérique et test croisé des primitives). Aucune de ces étapes ne touche au chemin de
+dose. En parallèle, préparation de M0 : clone et build de PebbleOS sur le Mac.
+
+## 13. Modifications d'AIMI à reporter
+
+Toute modification du chemin de dose faite en Kotlin pendant le portage est notée ici,
+pour être reportée dans le cœur Rust.
+
+| Date | Commit | Paquet | Ce qui change | Tranche concernée | Reporté |
+|---|---|---|---|---|---|
+| — | — | — | — | — | — |
+
+## 14. Avancement
+
+| Étape | État |
+|---|---|
+| C0.1 | fait (27/11) : crate `aimi-num`. `aimi-dose-core` sera créée en T1, quand elle aura du contenu. |
+| C0.2 | fait : `aimi-num` et `aimi-ml-core` compilent pour `thumbv8m.main-none-eabi`, `thumbv8m.main-none-eabihf` et `thumbv7em-none-eabi`. Le choix `eabi` / `eabihf` se confirme en M0. |
+| C0.3 | écrit, pas encore exécuté sur GitHub : `.github/workflows/rust-ci.yml`. |
+| C0.4 | fait : arrondis, pas de pompe, bornes, conversions, fonctions `libm`. 32 tests. |
+| C0.5 | fait : voir 14.1. |
+| C0.6 | à faire |
+
+### 14.1 Résultat du test croisé des primitives (27/11/2026)
+
+Le test Rust `kotlin_math_reference` génère une table de référence
+(`RustMathReferenceFixture.kt`). Les tests Kotlin `RustMathReferenceTest` (toutes
+plateformes) et `RustMathReferenceJvmTest` (JVM) comparent les bits.
+
+| Règle | JVM (Mac) | Simulateur iOS |
+|---|---|---|
+| Les arrondis, `Round.roundTo` / `floorTo` / `ceilTo`, `sqrt`, `exp` sur Float | identique | identique |
+| `exp` sur Double | identique | 13 écarts sur 117 |
+| `ln` | identique | 5 sur 110 |
+| `acos` | identique | 19 sur 106 |
+| `pow` | identique | 8 sur 127 |
+
+Deux écarts de règle sur `pow`, en plus du dernier bit : `1.0.pow(NaN)` vaut NaN sur la
+JVM et 1.0 sur Kotlin/Native ; `10.0.pow(-5.0)` vaut `9.999999999999999E-6` sur la JVM
+et `1.0E-5` sur Kotlin/Native. `aimi-num` suit la règle Java.
+
+Conséquences :
+- le chemin de dose ne donne pas les mêmes derniers bits sur iOS et sur Android
+  aujourd'hui ;
+- par la décision 1, sur iOS le chemin de dose doit appeler Rust pour `exp`, `ln`,
+  `acos` et `pow` (étape C0.7 ci-dessous) ;
+- la JVM testée est celle du Mac. Android a un autre moteur d'exécution : le même
+  contrôle reste à faire sur un appareil Android.
+
+Étape ajoutée — **C0.7** : façade mathématique du chemin de dose. Les quatre fonctions
+sont exportées par la bibliothèque Rust ; sur iOS le chemin de dose les appelle ; un
+test vérifie la façade contre la table de référence sur toutes les plateformes.

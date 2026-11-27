@@ -1,0 +1,63 @@
+name: Rust (AIMI kernel and dose core)
+
+# The Rust workspace rust/aimi-ml holds the AIMI ML kernel and the number rules of the AIMI dose
+# core. The gradle builds only compile it; no other workflow runs its tests. This one does, and it
+# also builds the no_std crates for the watch microcontroller, so that code which only works with
+# an operating system is found here and not on the watch.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - kmp-aimi-PluginLM-rust
+      - dev
+      - master
+    paths:
+      - 'rust/**'
+      - '.github/workflows/rust-ci.yml'
+      # A Kotlin fixture that a Rust test builds and compares.
+      - 'plugins/aps/src/commonTest/kotlin/app/aaps/plugins/aps/openAPSAIMI/math/RustMathReferenceFixture.kt'
+  pull_request:
+    paths:
+      - 'rust/**'
+      - '.github/workflows/rust-ci.yml'
+      - 'plugins/aps/src/commonTest/kotlin/app/aaps/plugins/aps/openAPSAIMI/math/RustMathReferenceFixture.kt'
+
+# A newer push to the same branch makes an in-flight run pointless.
+concurrency:
+  group: rust-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: rust/aimi-ml
+    steps:
+      - uses: actions/checkout@v4
+
+      # GitHub-hosted runners come with rustup. The targets are the watch boards:
+      # thumbv8m.main for the Pebble Time 2 (both float ABIs, until the firmware one is confirmed on
+      # the real watch) and thumbv7em for the Pebble 2 Duo.
+      - name: Install the Rust toolchain parts
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustup target add thumbv8m.main-none-eabi thumbv8m.main-none-eabihf thumbv7em-none-eabi
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Clippy on the dose core crates
+        run: cargo clippy --locked -p aimi-num --all-targets -- -D warnings
+
+      - name: Build the no_std crates for the watch
+        run: >
+          cargo build --locked --release -p aimi-num -p aimi-ml-core
+          --target thumbv8m.main-none-eabi
+          --target thumbv8m.main-none-eabihf
+          --target thumbv7em-none-eabi

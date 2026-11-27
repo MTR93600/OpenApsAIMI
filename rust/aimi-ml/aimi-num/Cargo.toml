@@ -1,0 +1,16 @@
+# AIMI dose core - MTRDIAB
+[package]
+name = "aimi-num"
+description = "Number rules of the AIMI dose core: rounding, clamps, casts and the approved maths functions. no_std, no alloc."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "aimi_num"
+
+[dependencies]
+libm = { workspace = true }

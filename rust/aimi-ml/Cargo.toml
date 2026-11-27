@@ -1,11 +1,15 @@
 # Plugin ML AIMI - MTRDIAB
 #
-# Cargo workspace of the AIMI ML kernel (spec 2, section 2 (b)): three crates, no more.
+# Cargo workspace of the AIMI ML kernel (spec 2, section 2 (b)): core, train, ffi.
 # Dependency rule: core <- train <- ffi. The Kotlin shell links only aimi-ml-ffi.
+#
+# The AIMI dose core lives in the same workspace (docs/aimi-ml-plugin/plan-coeur-rust-et-montre.md),
+# so that one library carries both to the phone. aimi-num holds its number rules. It depends on
+# libm only, and no ML crate depends on it.
 
 [workspace]
 resolver = "2"
-members = ["aimi-ml-core", "aimi-ml-train", "aimi-ml-ffi"]
+members = ["aimi-ml-core", "aimi-ml-train", "aimi-ml-ffi", "aimi-num"]
 
 [workspace.package]
 version = "0.1.0"
