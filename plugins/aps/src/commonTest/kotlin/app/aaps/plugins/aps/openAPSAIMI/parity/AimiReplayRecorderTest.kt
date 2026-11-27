@@ -29,6 +29,7 @@ import app.aaps.plugins.aps.openAPSAIMI.pkpd.ActivityStage
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.zeroedAimiProfile
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.PhaseSpaceState
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -120,29 +121,31 @@ class AimiReplayRecorderTest {
 
     private val rt = RT(runningDynamicIsf = false)
 
-    private fun end(
-        recorder: AimiReplayRecorder,
+    /** The copy of the arguments a caller makes before the tick. */
+    private fun arguments(
         profile: OapsProfileAimi = zeroedAimiProfile(),
         mealData: MealData = MealData(),
-    ): AimiReplayCapture? = recorder.endTick(
-        preferences = preferences,
+        currentTemp: CurrentTemp = CurrentTemp(duration = 30, rate = 0.5, minutesrunning = null),
+        iobArray: Array<IobTotal> = arrayOf(IobTotal(time = 1_000L)),
+        autosensResult: AutosensResult = AutosensResult(),
+    ): AimiReplayArguments = AimiReplayArguments.copyOf(
         glucoseStatusAimi = GlucoseStatusAIMI(glucose = 140.0, delta = 2.0),
-        currentTemp = CurrentTemp(duration = 30, rate = 0.5, minutesrunning = null),
-        iobArray = arrayOf(IobTotal(time = 1_000L)),
+        currentTemp = currentTemp,
+        iobArray = iobArray,
+        pkpdIobDataArray = null,
         profile = profile,
-        autosensResult = AutosensResult(),
+        autosensResult = autosensResult,
         mealData = mealData,
         microBolusAllowed = true,
         currentTime = 1_000L,
         flatBGsDetected = false,
         dynIsfMode = false,
-        pkpdIobDataArray = null,
         effectiveDiaHours = 5.0,
         effectivePeakMinutes = 60.0,
-        kineticsView = null,
-        extraDebug = "debug text",
-        rt = rt,
     )
+
+    private fun end(recorder: AimiReplayRecorder): AimiReplayCapture? =
+        recorder.endTick(preferences = preferences, kineticsView = null, extraDebug = "debug text", rt = rt)
 
     private fun switchOn() {
         map.booleans[BooleanKey.AimiParityCaptureEnable] = true
@@ -174,7 +177,7 @@ class AimiReplayRecorderTest {
         seedInvocationCaches()
         val recorder = recorder()
 
-        val result = recorder.recordTick(preferences) {
+        val result = recorder.recordTick(preferences, { arguments() }) {
             assertNull(AimiClockSource.overrideSource)
             assertFalse(readLog.isOpen)
             pumpAgeCache.get()
@@ -200,7 +203,7 @@ class AimiReplayRecorderTest {
         var firstClock = 0L
         var secondClock = 0L
 
-        recorder.recordTick(preferences) {
+        recorder.recordTick(preferences, { arguments() }) {
             firstClock = aimiWallClockMs()
             assertEquals(1.5f, pumpAgeCache.get())
             readLog.add(directRead)
@@ -259,7 +262,7 @@ class AimiReplayRecorderTest {
         switchOn()
         val recorder = recorder()
 
-        recorder.recordTick(preferences) { pumpAgeCache.get() }
+        recorder.recordTick(preferences, { arguments() }) { pumpAgeCache.get() }
         val capture = assertNotNull(end(recorder))
         val decoded = AimiReplayCapture.decodeFromString(capture.encodeToString())
 
@@ -275,7 +278,7 @@ class AimiReplayRecorderTest {
         val recorder = recorder(maxTicks = 2)
 
         val indexes = (0 until 3).map {
-            recorder.recordTick(preferences) { pumpAgeCache.get() }
+            recorder.recordTick(preferences, { arguments() }) { pumpAgeCache.get() }
             end(recorder)?.tickIndex
         }
 
@@ -293,7 +296,7 @@ class AimiReplayRecorderTest {
         val recorder = recorder()
 
         val thrown = assertFailsWith<IllegalStateException> {
-            recorder.recordTick(preferences) {
+            recorder.recordTick(preferences, { arguments() }) {
                 pumpAgeCache.get()
                 error("the tick failed")
             }
@@ -306,7 +309,7 @@ class AimiReplayRecorderTest {
         assertNothingAttached()
 
         // The next tick is recorded as the first one of the session, without the reads of the failed one.
-        recorder.recordTick(preferences) { bolusCache.get() }
+        recorder.recordTick(preferences, { arguments() }) { bolusCache.get() }
         val capture = assertNotNull(end(recorder))
         assertEquals(0, capture.tickIndex)
         assertEquals(listOf("extraDebug", "kinetics_view", "bolusCache"), capture.reads.map { it.method })
@@ -318,7 +321,7 @@ class AimiReplayRecorderTest {
         seedInvocationCaches()
         val recorder = AimiReplayRecorder(seams = { error("no seams") }, sessionId = "session")
 
-        val result = recorder.recordTick(preferences) { "tick result" }
+        val result = recorder.recordTick(preferences, { arguments() }) { "tick result" }
 
         assertEquals("tick result", result)
         assertNull(end(recorder))
@@ -333,7 +336,7 @@ class AimiReplayRecorderTest {
         preferences.switchReadFails = true
         val recorder = recorder()
 
-        val result = recorder.recordTick(preferences) { "tick result" }
+        val result = recorder.recordTick(preferences, { arguments() }) { "tick result" }
 
         assertEquals("tick result", result)
         assertNull(end(recorder))
@@ -350,7 +353,7 @@ class AimiReplayRecorderTest {
 
         recorder.beginTick(preferences)
         pumpAgeCache.get()
-        recorder.recordTick(preferences) { bolusCache.get() }
+        recorder.recordTick(preferences, { arguments() }) { bolusCache.get() }
         val capture = assertNotNull(end(recorder))
 
         assertEquals(1, recorder.failedTicks)
@@ -369,7 +372,7 @@ class AimiReplayRecorderTest {
             sessionId = "session",
         )
 
-        recorder.recordTick(preferences) { assertSame(value, cache.get()) }
+        recorder.recordTick(preferences, { arguments() }) { assertSame(value, cache.get()) }
         val capture = assertNotNull(end(recorder))
 
         val result = capture.reads.single { it.method == "noTextCache" }.result as JsonObject
@@ -383,11 +386,16 @@ class AimiReplayRecorderTest {
         val recorder = recorder()
         var copies = 0
 
-        recorder.recordTick(preferences, whenRecording = { copies++ }) { assertFalse(recorder.isRecording) }
+        val copy = {
+            copies++
+            arguments()
+        }
+
+        recorder.recordTick(preferences, copy) { assertFalse(recorder.isRecording) }
         assertEquals(0, copies)
 
         switchOn()
-        recorder.recordTick(preferences, whenRecording = { copies++ }) { assertTrue(recorder.isRecording) }
+        recorder.recordTick(preferences, copy) { assertTrue(recorder.isRecording) }
         assertEquals(1, copies)
         assertNotNull(end(recorder))
         assertFalse(recorder.isRecording)
@@ -400,24 +408,81 @@ class AimiReplayRecorderTest {
         val recorder = recorder()
         val profile = zeroedAimiProfile().also { it.current_basal = 1.0 }
         val mealData = MealData(mealCOB = 0.0)
-        var profileBeforeTick = profile
-        var mealDataBeforeTick = mealData
+        val currentTemp = CurrentTemp(duration = 30, rate = 0.5, minutesrunning = 7)
+        val innerIob = IobTotal(time = 1_000L, iob = 0.4)
+        val iobArray = arrayOf(IobTotal(time = 1_000L, iob = 0.5, iobWithZeroTemp = innerIob))
+        val autosens = AutosensResult(ratio = 1.1)
 
-        recorder.recordTick(
-            preferences,
-            whenRecording = {
-                profileBeforeTick = profile.copy()
-                mealDataBeforeTick = mealData.copy()
-            },
-        ) {
+        recorder.recordTick(preferences, { arguments(profile, mealData, currentTemp, iobArray, autosens) }) {
             // The tick changes its arguments in place, as `determine_basal` does.
             profile.current_basal = 2.0
             mealData.mealCOB = 30.0
+            currentTemp.rate = 9.0
+            iobArray[0].iob = 9.0
+            innerIob.iob = 9.0
+            autosens.ratio = 9.0
         }
-        val capture = assertNotNull(end(recorder, profileBeforeTick, mealDataBeforeTick))
+        val capture = assertNotNull(end(recorder))
 
         assertEquals(1.0, capture.arguments.input.profile.profile.current_basal)
         assertEquals(0.0, capture.arguments.input.meal.cobG.valueOrNull)
+        val full = assertNotNull(capture.fullArguments)
+        assertEquals(1.0, full.profile.current_basal)
+        assertEquals(0.0, full.mealData.mealCOB)
+        assertEquals(CurrentTemp(duration = 30, rate = 0.5, minutesrunning = 7), full.currentTemp)
+        assertEquals(0.5, full.iobArray.single().iob)
+        assertEquals(0.4, full.iobArray.single().iobWithZeroTemp?.iob)
+        assertEquals(1.1, full.autosens.ratio)
+        assertTrue(full.microBolusAllowed)
+    }
+
+    @Test
+    fun `the version 1 part says that an SMB is allowed when the tick was allowed one`() {
+        switchOn()
+        seedInvocationCaches()
+        val recorder = recorder()
+
+        recorder.recordTick(preferences, { arguments() }) { pumpAgeCache.get() }
+        val input = assertNotNull(end(recorder)).arguments.input
+
+        assertTrue(input.pump.pumpCanSmb)
+        assertTrue(input.config.values.apsUseSmb)
+        assertTrue(input.capabilities.closedLoopAllowed)
+    }
+
+    @Test
+    fun `the capture holds the DateUtil values of the tick thread`() {
+        switchOn()
+        seedInvocationCaches()
+        val recorder = recorder()
+
+        recorder.recordTick(preferences, { arguments() }) {
+            readLog.addDateUtilNow(5L)
+            readLog.addDateUtilNow(7L)
+        }
+        val capture = assertNotNull(end(recorder))
+
+        assertEquals(listOf(5L, 7L), capture.dateUtilReads)
+    }
+
+    @Test
+    fun `a repeated glucose read is written as a reference in the capture`() {
+        switchOn()
+        seedInvocationCaches()
+        val recorder = recorder()
+        val table = JsonArray(listOf(JsonPrimitive(100.0), JsonPrimitive(101.0)))
+        val read = AimiRecordedRead(AIMI_SEAM_GLUCOSE_TABLE, "getBucketedDataTableCopy", emptyList(), table)
+
+        recorder.recordTick(preferences, { arguments() }) {
+            readLog.add(read)
+            readLog.add(read)
+        }
+        val capture = assertNotNull(end(recorder))
+
+        // The two argument reads come first, so the first table read is at position 2.
+        assertEquals(table, capture.reads[2].result)
+        assertEquals(JsonObject(mapOf(AIMI_READ_SAME_AS_KEY to JsonPrimitive(2))), capture.reads[3].result)
+        assertEquals(listOf(table, table), expandRepeatedReads(capture.reads).drop(2).map { it.result })
     }
 
     @Test
@@ -426,7 +491,7 @@ class AimiReplayRecorderTest {
         seedInvocationCaches()
         val recorder = recorder()
 
-        val result = recorder.recordTick(preferences, whenRecording = { error("no copy") }) { "tick result" }
+        val result = recorder.recordTick(preferences, { error("no copy") }) { "tick result" }
 
         assertEquals("tick result", result)
         assertNull(end(recorder))

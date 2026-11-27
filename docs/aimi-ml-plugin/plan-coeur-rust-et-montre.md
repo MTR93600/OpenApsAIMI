@@ -494,6 +494,46 @@ moteur de basal, contexte, trajectoire, calculateur de glycémie.
 Étape ajoutée, **C1.g** : fermer les écarts 1, 5 et 6 dans l'enregistreur, puis
 remesurer G1.
 
+### 12 ter.1 Deuxième mesure, après C1.g (28/11/2026)
+
+Fermés : la glycémie (écart 1), `dateUtil.now()` du moteur (écart 4), les arguments
+complets (écart 5), `apsUseSmb` (écart 6).
+
+Rejeu strict, à partir des captures seules, sans table portée à côté :
+
+| | Stable | Montée | Descente |
+|---|---|---|---|
+| Champs numériques qui diffèrent | 0 sur les 6 ticks | 0 sur les 8 | 0 sur les 6 |
+| Écritures de réglages, écritures en base, effets qui diffèrent | aucun | aucun | aucun |
+| Clés de réglage non enregistrées | aucune | aucune | aucune |
+| Champs de texte qui diffèrent, par tick | 0 puis 28 | 0 puis 29 à 30 | 0 puis 27 |
+| Ticks « exacts » au sens de G1 | 0 / 6 | 0 / 8 | 0 / 6 |
+
+Tous les nombres du résultat et toutes les écritures se rejouent donc au bit près. Aucun
+tick n'est encore « exact », parce qu'il reste des lectures non enregistrées et des
+textes différents. Trois causes, toutes du ressort de C2 :
+
+1. `Therapy.refreshBlocking` lit les événements sur un fil d'entrée-sortie pendant que
+   le tick attend ; la lecture n'est pas dans la capture.
+2. `UnifiedReactivityLearner` a son propre accès à la base et sa propre horloge. Son
+   bloc `REACTIVITY_LEARNER` manque dans le journal rejoué : c'est l'origine de presque
+   tous les écarts de texte, et de l'écart d'une lecture d'horloge.
+3. `DateUtil.now()` lu par un collaborateur avec sa propre référence (2 à 3 lectures par
+   tick sur le banc, depuis `UnifiedReactivityLearner` et `ContextManager`).
+
+Choix faits en C1.g :
+- la glycémie est enregistrée au niveau du **résultat du calculateur**, pas de la table.
+  `GlucoseStatusCalculatorAimi` garde un état caché (le filtre global `accelFiltered`,
+  un cache de 30 s) : la table seule ne redonnerait pas le même résultat sur un
+  téléphone. En rejeu, le calculateur est donc un bouchon ;
+- les lectures de glycémie identiques dans un même tick ne sont écrites qu'une fois ;
+- sept sites d'appel de `DetermineBasalAIMI2.kt` passent par quatre petites fonctions
+  d'accès. Tant que la capture n'a jamais été allumée, cela coûte un test de nullité ;
+- la version du schéma reste 2 ; les nouveaux champs ont des valeurs par défaut.
+
+Taille d'une capture : environ 150 ko de JSON par tick sur les scénarios synthétiques
+(3 h d'historique de glycémie), soit environ 15 Mo pour une session de 100 ticks.
+
 ## 13. Modifications d'AIMI à reporter
 
 Toute modification du chemin de dose faite en Kotlin pendant le portage est notée ici,

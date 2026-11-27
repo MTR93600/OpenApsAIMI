@@ -1,15 +1,25 @@
 package app.aaps.plugins.aps.openAPSAIMI.parity
 
+import app.aaps.core.interfaces.aps.AutosensResult
+import app.aaps.core.interfaces.aps.CurrentTemp
+import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
+import app.aaps.core.interfaces.aps.IobTotal
+import app.aaps.core.interfaces.aps.MealData
+import app.aaps.core.interfaces.aps.OapsProfileAimi
 import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.plugins.aimicontracts.AimiTickCapture
+import app.aaps.plugins.aps.openAPSAIMI.aimiCurrentThread
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -29,13 +39,20 @@ import kotlin.coroutines.cancellation.CancellationException
  * @property ticksSinceEngineCreated how many ticks the engine object had run before this one. The
  * engine keeps state between ticks, so a replay must start from an engine of the same age.
  * @property zoneId the time zone of the phone, for example `Europe/Paris`. The tick uses local time.
- * @property arguments the arguments of `determine_basal`, in the version 1 shape.
+ * @property arguments the arguments of `determine_basal`, in the version 1 shape. That shape loses
+ * fields, so a replay must take [fullArguments].
  * @property preferencesBefore all preference values just before the tick.
  * @property preferencesAfter all preference values just after the tick. The tick can write preferences.
  * @property clockReads the wall-clock values the tick got, in milliseconds, in the order it asked.
- * @property reads the database and calculator reads of the tick, in the order they came back.
+ * @property reads the database and calculator reads of the tick, in the order they came back. A
+ * glucose read that repeats an earlier one holds only a reference to it, see [shortenRepeatedReads].
  * @property effects the writes the tick asked for, in order.
  * @property result the full result of the tick.
+ * @property dateUtilReads the values `DateUtil.now()` gave to the tick thread through the `dateUtil`
+ * of the engine, in milliseconds, in the order the tick asked. Empty in a file written before this
+ * field was added.
+ * @property fullArguments the arguments of `determine_basal` with every field, as they were just
+ * before the tick. Null in a file written before this field was added.
  */
 @Serializable
 data class AimiReplayCapture(
@@ -51,6 +68,8 @@ data class AimiReplayCapture(
     val reads: List<AimiRecordedRead>,
     val effects: List<AimiRecordedEffect>,
     val result: RT,
+    val dateUtilReads: List<Long> = emptyList(),
+    val fullArguments: AimiReplayArguments? = null,
 ) {
 
     /** Writes this capture as JSON with [aimiReplayJson]. */
@@ -65,6 +84,75 @@ data class AimiReplayCapture(
 
 /** The value of [AimiReplayCapture.schemaVersion] for the shape in this file. */
 const val AIMI_REPLAY_SCHEMA_VERSION: Int = 2
+
+/**
+ * The arguments of one `determine_basal` call with every field, for [AimiReplayCapture.fullArguments].
+ *
+ * The version 1 capture keeps only a part of them. Here each argument is stored in its own type,
+ * so nothing is lost. Not held: `uiInteraction`, `mlTick`, and `kinetics_view` and `extraDebug`,
+ * which are kept as reads with the seam [AIMI_SEAM_ARGUMENT].
+ *
+ * The property names are the names of the arguments in `OpenAPSAIMIPlugin.invoke`.
+ */
+@Serializable
+data class AimiReplayArguments(
+    val glucoseStatus: GlucoseStatusAIMI,
+    val currentTemp: CurrentTemp,
+    val iobArray: List<IobTotal>,
+    val pkpdIobArray: List<IobTotal>?,
+    val profile: OapsProfileAimi,
+    val autosens: AutosensResult,
+    val mealData: MealData,
+    val microBolusAllowed: Boolean,
+    val currentTime: Long,
+    val flatBGsDetected: Boolean,
+    val dynIsfMode: Boolean,
+    val effectiveDiaHours: Double?,
+    val effectivePeakMinutes: Double?,
+) {
+
+    companion object {
+
+        /**
+         * Makes the arguments of a capture from the values that are about to be passed to
+         * `determine_basal`. Every object the tick can change in place is copied, so the result
+         * stays as the arguments were before the tick.
+         */
+        fun copyOf(
+            glucoseStatusAimi: GlucoseStatusAIMI,
+            currentTemp: CurrentTemp,
+            iobArray: Array<IobTotal>,
+            pkpdIobDataArray: Array<IobTotal>?,
+            profile: OapsProfileAimi,
+            autosensResult: AutosensResult,
+            mealData: MealData,
+            microBolusAllowed: Boolean,
+            currentTime: Long,
+            flatBGsDetected: Boolean,
+            dynIsfMode: Boolean,
+            effectiveDiaHours: Double?,
+            effectivePeakMinutes: Double?,
+        ): AimiReplayArguments = AimiReplayArguments(
+            // All properties of the glucose status are `val`, so it needs no copy.
+            glucoseStatus = glucoseStatusAimi,
+            currentTemp = currentTemp.copy(),
+            iobArray = iobArray.map { it.deepCopy() },
+            pkpdIobArray = pkpdIobDataArray?.map { it.deepCopy() },
+            profile = profile.copy(),
+            autosens = autosensResult.copy(),
+            mealData = mealData.copy(),
+            microBolusAllowed = microBolusAllowed,
+            currentTime = currentTime,
+            flatBGsDetected = flatBGsDetected,
+            dynIsfMode = dynIsfMode,
+            effectiveDiaHours = effectiveDiaHours,
+            effectivePeakMinutes = effectivePeakMinutes,
+        )
+
+        /** A copy of this IOB point and of the IOB points inside it. */
+        private fun IobTotal.deepCopy(): IobTotal = copy(iobWithZeroTemp = iobWithZeroTemp?.deepCopy())
+    }
+}
 
 /**
  * One value the tick read through a seam (the database or a calculator).
@@ -126,6 +214,61 @@ const val AIMI_SEAM_TDD_CALCULATOR: String = "tddCalculator"
 /** [AimiRecordedRead.seam] of a `TirCalculator` read. */
 const val AIMI_SEAM_TIR_CALCULATOR: String = "tirCalculator"
 
+/**
+ * [AimiRecordedRead.seam] of a read of the bucketed glucose table that the tick makes itself,
+ * through the `iobCobCalculator` of the engine. The method is `getBucketedDataTableCopy`.
+ */
+const val AIMI_SEAM_GLUCOSE_TABLE: String = "iobCobCalculator.ads"
+
+/**
+ * [AimiRecordedRead.seam] of a value the tick got from its glucose calculator. The method is the
+ * name of the function of `GlucoseStatusCalculatorAimi`.
+ */
+const val AIMI_SEAM_GLUCOSE_CALCULATOR: String = "glucoseStatusCalculatorAimi"
+
+/**
+ * Key of the [AimiRecordedRead.result] object of a read that repeats an earlier read of the same
+ * tick. The value is the position of that earlier read in [AimiReplayCapture.reads].
+ */
+const val AIMI_READ_SAME_AS_KEY: String = "aimiReadSameAs"
+
+private val SHORTENED_SEAMS: Set<String> = setOf(AIMI_SEAM_GLUCOSE_TABLE, AIMI_SEAM_GLUCOSE_CALCULATOR)
+
+/**
+ * Makes the reads of one tick smaller for the file. The tick reads the glucose table several
+ * times and mostly gets the same rows each time. A glucose read with the same seam, function,
+ * arguments and result as an earlier read of the list keeps only a reference to the first such
+ * read: an object with the one key [AIMI_READ_SAME_AS_KEY].
+ *
+ * Results are compared by content, as JSON. The order and the number of the reads do not change.
+ * Only a result that is a JSON list or object is replaced. [expandRepeatedReads] gives the
+ * full list back.
+ */
+internal fun shortenRepeatedReads(reads: List<AimiRecordedRead>): List<AimiRecordedRead> {
+    val firstPositions = mutableMapOf<AimiRecordedRead, Int>()
+    return reads.mapIndexed { position, read ->
+        if (read.seam !in SHORTENED_SEAMS || (read.result !is JsonArray && read.result !is JsonObject)) return@mapIndexed read
+        val first = firstPositions.getOrPut(read) { position }
+        if (first == position) read else read.copy(result = JsonObject(mapOf(AIMI_READ_SAME_AS_KEY to JsonPrimitive(first))))
+    }
+}
+
+/**
+ * Gives every read its full result back: the opposite of [shortenRepeatedReads]. A list with no
+ * reference in it comes back equal. Throws when a reference does not point to an earlier full read.
+ */
+fun expandRepeatedReads(reads: List<AimiRecordedRead>): List<AimiRecordedRead> =
+    reads.mapIndexed { position, read ->
+        val result = read.result
+        val reference = if (result is JsonObject && result.size == 1) result[AIMI_READ_SAME_AS_KEY] else null
+        if (reference == null) return@mapIndexed read
+        val first = reference.jsonPrimitive.int
+        require(first in 0 until position) { "read $position points to read $first, which is not before it" }
+        val full = reads[first].result
+        require(!(full is JsonObject && full.containsKey(AIMI_READ_SAME_AS_KEY))) { "read $position points to read $first, which is a reference too" }
+        read.copy(result = full)
+    }
+
 /** Key of the [AimiRecordedRead.result] object when the real call threw. The value is the error text. */
 const val AIMI_READ_THROWN_KEY: String = "aimiReadThrown"
 
@@ -158,10 +301,12 @@ internal fun <T> replayJsonElement(serializer: SerializationStrategy<T>, value: 
  *
  * @property reads the reads, in the order they came back.
  * @property effects the writes, in the order the tick asked for them.
+ * @property dateUtilReads the values `DateUtil.now()` gave to the tick thread, in the order it asked.
  */
 class AimiTickLog(
     val reads: List<AimiRecordedRead>,
     val effects: List<AimiRecordedEffect>,
+    val dateUtilReads: List<Long>,
 )
 
 /**
@@ -181,16 +326,24 @@ class AimiTickLog(
  *
  * A read that comes back after the tick was closed is not recorded: it was not part of what the
  * tick saw. It is counted in [lateReads].
+ *
+ * The `DateUtil.now()` values are kept in their own list, see [addDateUtilNow]. Only the values
+ * of the tick thread are kept. The tick thread is the thread that called [begin].
  */
 class AimiReadLog {
 
     private val lock = AapsLock()
     private val reads = mutableListOf<AimiRecordedRead>()
     private val effects = mutableListOf<AimiRecordedEffect>()
+    private val dateUtilReads = mutableListOf<Long>()
     private var lateReadCount = 0
 
     @Volatile
     private var open = false
+
+    /** The thread that called [begin] last. Compared with `==`, see [aimiCurrentThread]. */
+    @Volatile
+    private var tickThread: Any? = null
 
     /** True between [begin] and [endTick]. */
     val isOpen: Boolean
@@ -209,7 +362,22 @@ class AimiReadLog {
         lock.withLock {
             reads.clear()
             effects.clear()
+            dateUtilReads.clear()
+            tickThread = aimiCurrentThread()
             open = true
+        }
+    }
+
+    /**
+     * Adds one value that `DateUtil.now()` gave. Does nothing when no tick is open, and nothing on
+     * a thread that is not the tick thread: the number and the order of the reads of other threads
+     * change from run to run, as for the wall clock (see `AimiClockSource`).
+     */
+    fun addDateUtilNow(value: Long) {
+        if (!open) return
+        if (aimiCurrentThread() != tickThread) return
+        lock.withLock {
+            if (open) dateUtilReads.add(value)
         }
     }
 
@@ -228,13 +396,14 @@ class AimiReadLog {
         }
     }
 
-    /** Closes the tick and gives back its reads and its writes, each in the order they were added. */
+    /** Closes the tick and gives back its reads, its writes and its `DateUtil.now()` values, each in the order they were added. */
     fun endTick(): AimiTickLog =
         lock.withLock {
             open = false
-            val result = AimiTickLog(reads.toList(), effects.toList())
+            val result = AimiTickLog(reads.toList(), effects.toList(), dateUtilReads.toList())
             reads.clear()
             effects.clear()
+            dateUtilReads.clear()
             result
         }
 

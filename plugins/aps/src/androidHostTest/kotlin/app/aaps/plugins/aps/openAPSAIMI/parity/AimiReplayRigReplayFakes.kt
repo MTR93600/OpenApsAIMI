@@ -9,6 +9,9 @@ import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.stats.TIR
 import app.aaps.core.interfaces.stats.TddCalculator
 import app.aaps.core.interfaces.stats.TirCalculator
+import app.aaps.plugins.aps.openAPSAIMI.AimiBgFeatures
+import app.aaps.plugins.aps.openAPSAIMI.GlucoseStatusCalculatorAimi
+import app.aaps.plugins.aps.openAPSAIMI.TimestampedBgSample
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.nullable
@@ -54,11 +57,10 @@ internal fun <D, M> replayDecodeOrNull(serializer: KSerializer<D>, element: Json
  * A read is found by its seam, its function name and its argument texts. When the tick made the
  * same read more than once, the answers are given back in the recorded order.
  *
- * A read that is not in the capture is noted in [unrecorded]. Then, in strict mode, an
- * [UnrecordedRead] is thrown. In lenient mode the caller gets a neutral value, so that the tick
- * goes on and the next gap can be seen too. Lenient mode is only for making the list of gaps.
+ * A read that is not in the capture is noted, see [drainUnrecorded], and then an [UnrecordedRead]
+ * is thrown.
  */
-internal class ReplayReads(private val gate: RigGate, private val lenient: Boolean) {
+internal class ReplayReads(private val gate: RigGate) {
 
     private val answers = mutableMapOf<String, ArrayDeque<JsonElement>>()
     private val missing = Collections.synchronizedList(mutableListOf<AimiUnrecordedRead>())
@@ -90,16 +92,15 @@ internal class ReplayReads(private val gate: RigGate, private val lenient: Boole
     private fun take(seam: String, method: String, arguments: List<String>): JsonElement? =
         answers[key(seam, method, arguments)]?.removeFirstOrNull()
 
-    /** Notes a read that the capture cannot answer. Throws in strict mode, gives [neutral] in lenient mode. */
-    fun <T> unrecorded(seam: String, method: String, arguments: List<String>, neutral: () -> T): T {
+    /** Notes a read that the capture cannot answer, and throws [UnrecordedRead]. */
+    fun unrecorded(seam: String, method: String, arguments: List<String>): Nothing {
         missing += AimiUnrecordedRead(seam, method, arguments, gate.onTickThread)
-        if (lenient) return neutral()
         throw UnrecordedRead(seam, method, arguments)
     }
 
     /** The recorded answer of a read, turned back into its value with [decode]. */
-    fun <T> answer(seam: String, method: String, arguments: List<String>, neutral: () -> T, decode: (JsonElement) -> T): T {
-        val element = take(seam, method, arguments) ?: return unrecorded(seam, method, arguments, neutral)
+    fun <T> answer(seam: String, method: String, arguments: List<String>, decode: (JsonElement) -> T): T {
+        val element = take(seam, method, arguments) ?: unrecorded(seam, method, arguments)
         if (element is JsonObject && element.containsKey(AIMI_READ_THROWN_KEY)) {
             // The real call threw while it was recorded, so the replayed call throws too.
             throw IllegalStateException("recorded read threw: ${element[AIMI_READ_THROWN_KEY]}")
@@ -165,9 +166,41 @@ internal class ReplayPersistenceLayer(private val reads: ReplayReads, gate: RigG
             return NO_RIG_ANSWER
         }
         val texts = arguments.map { if (it is Enum<*>) it.name else it.toString() }
-        val neutral = { rigDefault(invocation.method) }
-        val decode = PERSISTENCE_DECODERS[method] ?: return reads.unrecorded(AIMI_SEAM_PERSISTENCE_LAYER, method, texts, neutral)
-        return reads.answer(AIMI_SEAM_PERSISTENCE_LAYER, method, texts, neutral, decode)
+        val decode = PERSISTENCE_DECODERS[method] ?: reads.unrecorded(AIMI_SEAM_PERSISTENCE_LAYER, method, texts)
+        return reads.answer(AIMI_SEAM_PERSISTENCE_LAYER, method, texts, decode)
+    }
+}
+
+/**
+ * The glucose calculator of a replay. It calculates nothing: the four functions the tick calls are
+ * answered from [reads], and any other call is an unrecorded read. See [ReplayPersistenceLayer].
+ */
+internal class ReplayGlucoseCalculator(private val reads: ReplayReads, gate: RigGate) {
+
+    val calculator: GlucoseStatusCalculatorAimi = rigFake(GlucoseStatusCalculatorAimi::class.java, gate) { invocation -> answer(invocation) }
+
+    private fun answer(invocation: InvocationOnMock): Any? {
+        val method = invocation.method.name
+        val arguments = invocation.callArguments().map { it.toString() }
+        return when (method) {
+            "compute"                        -> reads.answer(AIMI_SEAM_GLUCOSE_CALCULATOR, method, arguments) { element ->
+                replayDecode(AimiGlucosePackDto.serializer(), element).toModel()
+            }
+
+            "getAimiFeatures"                -> reads.answer<AimiBgFeatures?>(AIMI_SEAM_GLUCOSE_CALCULATOR, method, arguments) { element ->
+                replayDecodeOrNull(AimiBgFeaturesDto.serializer(), element) { it.toModel() }
+            }
+
+            "getRecentGlucose"               -> reads.answer(AIMI_SEAM_GLUCOSE_CALCULATOR, method, arguments) { element ->
+                replayDecode(ListSerializer(Float.serializer()), element)
+            }
+
+            "getBucketedGlucoseSinceMinutes" -> reads.answer<List<TimestampedBgSample>>(AIMI_SEAM_GLUCOSE_CALCULATOR, method, arguments) { element ->
+                replayDecodeList(AimiTimedGlucoseDto.serializer(), element) { it.toModel() }
+            }
+
+            else                             -> reads.unrecorded(AIMI_SEAM_GLUCOSE_CALCULATOR, method, arguments)
+        }
     }
 }
 
@@ -180,10 +213,10 @@ internal class ReplayTddCalculator(private val reads: ReplayReads, private val g
     private fun doseOrNull(element: JsonElement): TDD? = replayDecodeOrNull(AimiTotalDailyDoseDto.serializer(), element) { it.toModel() }
 
     private fun <T> read(context: CoroutineContext?, method: String, arguments: List<String>, decode: (JsonElement) -> T?): T? =
-        gate.pass(context) { reads.answer(AIMI_SEAM_TDD_CALCULATOR, method, arguments, { null }, decode) }
+        gate.pass(context) { reads.answer(AIMI_SEAM_TDD_CALCULATOR, method, arguments, decode) }
 
-    private fun <T> notRecorded(context: CoroutineContext?, method: String, arguments: List<String>): T? =
-        gate.pass(context) { reads.unrecorded(AIMI_SEAM_TDD_CALCULATOR, method, arguments) { null } }
+    private fun notRecorded(context: CoroutineContext?, method: String, arguments: List<String>): Nothing =
+        gate.pass(context) { reads.unrecorded(AIMI_SEAM_TDD_CALCULATOR, method, arguments) }
 
     override suspend fun calculate(days: Long, allowMissingDays: Boolean): LongSparseArray<TDD>? =
         read(coroutineContext, "calculate", listOf(days.toString(), allowMissingDays.toString())) { arrayOrNull(it) }
@@ -225,13 +258,13 @@ internal class ReplayTirCalculator(private val reads: ReplayReads, private val g
         replayJsonElement(ListSerializer(AimiTirEntryDto.serializer()), tirs.toTirEntryDtos()).toString()
 
     private fun readArray(context: CoroutineContext?, method: String, arguments: List<String>): LongSparseArray<TIR> =
-        gate.pass(context) { reads.answer(AIMI_SEAM_TIR_CALCULATOR, method, arguments, { LongSparseArray() }) { array(it) } }
+        gate.pass(context) { reads.answer(AIMI_SEAM_TIR_CALCULATOR, method, arguments) { array(it) } }
 
     override suspend fun calculate(days: Long, lowMgdl: Double, highMgdl: Double): LongSparseArray<TIR> =
         readArray(coroutineContext, "calculate", listOf(days.toString(), lowMgdl.toString(), highMgdl.toString()))
 
     override fun averageTIR(tirs: LongSparseArray<TIR>): TIR = gate.pass(null) {
-        reads.answer(AIMI_SEAM_TIR_CALCULATOR, "averageTIR", listOf(arrayText(tirs)), { AimiReplayTir(0L, 0.0, 0.0) }) { element ->
+        reads.answer<TIR>(AIMI_SEAM_TIR_CALCULATOR, "averageTIR", listOf(arrayText(tirs))) { element ->
             replayDecode(AimiTirDto.serializer(), element).toModel()
         }
     }

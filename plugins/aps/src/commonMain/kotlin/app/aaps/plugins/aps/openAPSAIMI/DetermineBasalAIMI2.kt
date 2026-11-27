@@ -420,6 +420,9 @@ import app.aaps.plugins.aps.openAPSAIMI.orchestration.PredictionAuthorityApplier
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.PredictionAuthorityApplyResult
 import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReadLog
 import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReplaySeams
+import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingDateUtil
+import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingGlucoseCalculator
+import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingIobCobCalculator
 import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingPersistenceLayer
 import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingTddCalculator
 import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingTirCalculator
@@ -951,15 +954,18 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * per-tick statistics caches. Only `AimiReplayRecorder` calls this, and only while the expert
      * preference for the parity capture is on.
      *
-     * The first call puts a recording decorator around [persistenceLayer], [tddCalculator] and
-     * [tirCalculator], and they stay there. A decorator passes every call on unchanged. It adds
-     * one volatile read per call while no tick is recorded. Before the first call there is no
-     * decorator at all.
+     * The first call puts a recording decorator around [persistenceLayer], [tddCalculator],
+     * [tirCalculator], [iobCobCalculator] and [dateUtil], and they stay there. It also sets
+     * [replayGlucoseCalculator]. A decorator passes every call on unchanged. It adds one volatile
+     * read per call while no tick is recorded. Before the first call there is no decorator at all.
      */
     internal fun replaySeams(): AimiReplaySeams {
         if (persistenceLayer !is RecordingPersistenceLayer) persistenceLayer = RecordingPersistenceLayer(persistenceLayer, replayReadLog)
         if (tddCalculator !is RecordingTddCalculator) tddCalculator = RecordingTddCalculator(tddCalculator, replayReadLog)
         if (tirCalculator !is RecordingTirCalculator) tirCalculator = RecordingTirCalculator(tirCalculator, replayReadLog)
+        if (iobCobCalculator !is RecordingIobCobCalculator) iobCobCalculator = RecordingIobCobCalculator(iobCobCalculator, replayReadLog)
+        if (dateUtil !is RecordingDateUtil) dateUtil = RecordingDateUtil(dateUtil, replayReadLog)
+        if (replayGlucoseCalculator == null) replayGlucoseCalculator = RecordingGlucoseCalculator({ glucoseStatusCalculatorAimi }, replayReadLog)
         return AimiReplaySeams(
             readLog = replayReadLog,
             caches = listOf<AimiSingleFlightCache<*>>(
@@ -970,6 +976,37 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             invocationCaches = determineBasalInvocationCaches,
             ticksSinceEngineCreated = ticksSinceEngineCreated,
         )
+    }
+
+    /**
+     * Records what the tick gets from [glucoseStatusCalculatorAimi]. Null until [replaySeams] is
+     * called for the first time. The calculator is a final class, so it cannot get a decorator like
+     * the interfaces above: the tick calls it through the four functions below instead.
+     */
+    private var replayGlucoseCalculator: RecordingGlucoseCalculator? = null
+
+    /** `glucoseStatusCalculatorAimi.compute(true)`, seen by the replay recorder when there is one. */
+    private fun computeGlucosePack(): GlucoseStatusCalculatorAimi.Result {
+        val recording = replayGlucoseCalculator ?: return glucoseStatusCalculatorAimi.compute(true)
+        return recording.compute(true)
+    }
+
+    /** `glucoseStatusCalculatorAimi.getAimiFeatures(true)`, seen by the replay recorder when there is one. */
+    private fun aimiGlucoseFeatures(): AimiBgFeatures? {
+        val recording = replayGlucoseCalculator ?: return glucoseStatusCalculatorAimi.getAimiFeatures(true)
+        return recording.getAimiFeatures(true)
+    }
+
+    /** `glucoseStatusCalculatorAimi.getRecentGlucose()`, seen by the replay recorder when there is one. */
+    private fun recentGlucoseOfCalculator(): List<Float> {
+        val recording = replayGlucoseCalculator ?: return glucoseStatusCalculatorAimi.getRecentGlucose()
+        return recording.getRecentGlucose()
+    }
+
+    /** `glucoseStatusCalculatorAimi.getBucketedGlucoseSinceMinutes(...)`, seen by the replay recorder when there is one. */
+    private fun bucketedGlucoseSinceMinutes(lookbackMinutes: Int): List<TimestampedBgSample> {
+        val recording = replayGlucoseCalculator ?: return glucoseStatusCalculatorAimi.getBucketedGlucoseSinceMinutes(lookbackMinutes)
+        return recording.getBucketedGlucoseSinceMinutes(lookbackMinutes)
     }
 
     /** Safe holds in a row, so a long run of them is told to the person (see [AimiSafeHoldStreak]). */
@@ -1776,7 +1813,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     ): AimiGlucosePackLoadOutcome {
         ensureWCycleInfo()
         val pack = try {
-            glucoseStatusCalculatorAimi.compute(true)
+            computeGlucosePack()
         } catch (e: Exception) {
             work.consoleError.add("❌ GlucoseStatusCalculatorAimi.compute() failed: ${e.message}")
             null
@@ -3018,7 +3055,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         thermalBelief: app.aaps.plugins.aps.openAPSAIMI.physio.thermal.ThermalBeliefDigest?,
         nowMs: Long,
     ): PatientEventMemory {
-        val windowedSamples = glucoseStatusCalculatorAimi.getBucketedGlucoseSinceMinutes(
+        val windowedSamples = bucketedGlucoseSinceMinutes(
             PatientEventMemoryCalculator.LOAD_LOOKBACK_MINUTES,
         )
         return PatientEventMemoryCalculator.compute(
@@ -3156,7 +3193,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             nightGrowthResistanceMode = nightGrowthResistanceMode,
             trajectoryGuard = trajectoryGuard,
             endoAdjuster = endoAdjuster,
-            recentGlucose = AimiRecentGlucose { glucoseStatusCalculatorAimi.getRecentGlucose() },
+            recentGlucose = AimiRecentGlucose { recentGlucoseOfCalculator() },
             postHypoClassification = AimiPostHypoClassification { recentBGs, cob, explicitMealMode, shortAvgDelta, delta, slopeFromMinDeviation, estimatedCarbs, estimatedCarbsAgeMs, localHour, reason ->
                 classifyPostHypoState(
                     recentBGs = recentBGs,
@@ -3284,7 +3321,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         },
         dwell = AimiRbtDwell { dwellAboveHighBgMinutes() },
         trajectory = AimiRbtTrajectory { trajectoryGuard.getLastAnalysis() },
-        recentGlucose = AimiRecentGlucose { glucoseStatusCalculatorAimi.getRecentGlucose() },
+        recentGlucose = AimiRecentGlucose { recentGlucoseOfCalculator() },
         uamConfidence = AimiUamConfidence { AimiUamHandler.confidenceOrZero() },
         wCycle = AimiRbtWCycleEnsure { ensureWCycleInfo() },
         extendedBuild = AimiRbtExtendedBuild { rT, profile, htr, v3SmbU, autosens, glucoseStatus, mpcFeedForwardRa, cbfShieldDeltaU ->
@@ -5688,7 +5725,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun tirInHypo(): Double = tirCalculator.averageTIR(
                     resolveTir65180ForAverage()
                 )?.belowPct() ?: 0.0
-                override fun recentGlucose() = glucoseStatusCalculatorAimi.getRecentGlucose()
+                override fun recentGlucose() = recentGlucoseOfCalculator()
                 override fun tddPerHour() = this@DetermineBasalaimiSMB2.tddPerHour
                 override fun fieldDelta() = this@DetermineBasalaimiSMB2.delta
                 override fun honeymoon() = preferences.get(BooleanKey.OApsAIMIhoneymoon)
@@ -9839,7 +9876,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val nightEnd = parseNgrTime(preferences.get(StringKey.OApsAIMINightGrowthEnd), KxLocalTime(6, 0))
         val extraIobPerSlot = max(0.0, preferences.get(DoubleKey.OApsAIMINightGrowthMaxIobExtra))
         val diaMinutes = max(60, (profile.dia * 60.0).roundToInt())
-        val features = glucoseStatusCalculatorAimi.getAimiFeatures(true)
+        val features = aimiGlucoseFeatures()
         val learnerOutput = nightGrowthLearner.derive(
             NightGrowthResistanceLearner.Input(
                 ageYears = age,
@@ -13762,7 +13799,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                             is AimiTherapyExerciseGate.ReturnEarly -> AimiPrefixStep.Stop(gate.result)
                             is AimiTherapyExerciseGate.Continue -> AimiPrefixStep.Go(gate.nightbis)
                         }
-                    override fun recentGlucose() = glucoseStatusCalculatorAimi.getRecentGlucose()
+                    override fun recentGlucose() = recentGlucoseOfCalculator()
                     override fun refreshPostHypo(
                         combinedDelta: Float,
                         recentBGs: List<Float>,

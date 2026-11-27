@@ -2,6 +2,7 @@ package app.aaps.plugins.aps.openAPSAIMI.parity
 
 import androidx.collection.LongSparseArray
 import app.aaps.core.data.aps.AverageTDD
+import app.aaps.core.data.iob.InMemoryGlucoseValue
 import app.aaps.core.data.model.BS
 import app.aaps.core.data.model.CA
 import app.aaps.core.data.model.GV
@@ -17,8 +18,12 @@ import app.aaps.core.data.model.TrendArrow
 import app.aaps.core.data.model.UE
 import app.aaps.core.data.ue.Action
 import app.aaps.core.data.ue.Sources
+import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
 import app.aaps.core.interfaces.stats.TIR
+import app.aaps.plugins.aps.openAPSAIMI.AimiBgFeatures
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
+import app.aaps.plugins.aps.openAPSAIMI.GlucoseStatusCalculatorAimi
+import app.aaps.plugins.aps.openAPSAIMI.TimestampedBgSample
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.ActivityStage
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.PhaseSpaceState
 import kotlinx.serialization.Serializable
@@ -752,3 +757,117 @@ fun AimiPhaseSpaceStateDto.toModel(): PhaseSpaceState = PhaseSpaceState(
     cob = cob,
     tissueDelay = tissueDelay,
 )
+
+
+/**
+ * Copy of [InMemoryGlucoseValue], one row of the bucketed glucose table of the IOB calculator.
+ * All fields are kept. The real type has no `ids`.
+ */
+@Serializable
+data class AimiBucketedGlucoseDto(
+    val timestamp: Long,
+    val value: Double,
+    val trendArrow: TrendArrow,
+    val smoothed: Double?,
+    val calibrated: Double?,
+    val filledGap: Boolean,
+    val sourceSensor: SourceSensor,
+)
+
+fun InMemoryGlucoseValue.toReplayDto(): AimiBucketedGlucoseDto = AimiBucketedGlucoseDto(
+    timestamp = timestamp,
+    value = value,
+    trendArrow = trendArrow,
+    smoothed = smoothed,
+    calibrated = calibrated,
+    filledGap = filledGap,
+    sourceSensor = sourceSensor,
+)
+
+fun AimiBucketedGlucoseDto.toModel(): InMemoryGlucoseValue = InMemoryGlucoseValue(
+    timestamp = timestamp,
+    value = value,
+    trendArrow = trendArrow,
+    smoothed = smoothed,
+    calibrated = calibrated,
+    filledGap = filledGap,
+    sourceSensor = sourceSensor,
+)
+
+/** Copy of [AimiBgFeatures], the extra glucose features of the glucose calculator. All fields are kept. */
+@Serializable
+data class AimiBgFeaturesDto(
+    val accel: Double,
+    val delta5Prev: Double,
+    val delta5Next: Double,
+    val corrR2: Double,
+    val parabolaMinutes: Double,
+    val a0: Double,
+    val a1: Double,
+    val a2: Double,
+    val stable5pctMinutes: Double,
+    val stable5pctAverage: Double,
+    val combinedDelta: Double,
+    val isNightGrowthCandidate: Boolean,
+)
+
+fun AimiBgFeatures.toReplayDto(): AimiBgFeaturesDto = AimiBgFeaturesDto(
+    accel = accel,
+    delta5Prev = delta5Prev,
+    delta5Next = delta5Next,
+    corrR2 = corrR2,
+    parabolaMinutes = parabolaMinutes,
+    a0 = a0,
+    a1 = a1,
+    a2 = a2,
+    stable5pctMinutes = stable5pctMinutes,
+    stable5pctAverage = stable5pctAverage,
+    combinedDelta = combinedDelta,
+    isNightGrowthCandidate = isNightGrowthCandidate,
+)
+
+fun AimiBgFeaturesDto.toModel(): AimiBgFeatures = AimiBgFeatures(
+    accel = accel,
+    delta5Prev = delta5Prev,
+    delta5Next = delta5Next,
+    corrR2 = corrR2,
+    parabolaMinutes = parabolaMinutes,
+    a0 = a0,
+    a1 = a1,
+    a2 = a2,
+    stable5pctMinutes = stable5pctMinutes,
+    stable5pctAverage = stable5pctAverage,
+    combinedDelta = combinedDelta,
+    isNightGrowthCandidate = isNightGrowthCandidate,
+)
+
+/**
+ * Copy of [GlucoseStatusCalculatorAimi.Result], what `compute` of the glucose calculator gives:
+ * the glucose status and the features, each null when the calculator had no data.
+ */
+@Serializable
+data class AimiGlucosePackDto(
+    val gs: GlucoseStatusAIMI?,
+    val features: AimiBgFeaturesDto?,
+)
+
+fun GlucoseStatusCalculatorAimi.Result.toReplayDto(): AimiGlucosePackDto = AimiGlucosePackDto(
+    gs = gs,
+    features = features?.toReplayDto(),
+)
+
+fun AimiGlucosePackDto.toModel(): GlucoseStatusCalculatorAimi.Result = GlucoseStatusCalculatorAimi.Result(
+    gs = gs,
+    features = features?.toModel(),
+)
+
+/** Copy of [TimestampedBgSample], one glucose reading with its time. */
+@Serializable
+data class AimiTimedGlucoseDto(
+    val timestampMs: Long,
+    val bgMgdl: Double,
+)
+
+fun TimestampedBgSample.toReplayDto(): AimiTimedGlucoseDto = AimiTimedGlucoseDto(timestampMs = timestampMs, bgMgdl = bgMgdl)
+
+fun AimiTimedGlucoseDto.toModel(): TimestampedBgSample = TimestampedBgSample(timestampMs = timestampMs, bgMgdl = bgMgdl)

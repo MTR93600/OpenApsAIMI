@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -138,6 +139,28 @@ class AimiReplayCaptureTest {
         assertTrue(aimiReplayJson.decodeFromJsonElement(Double.serializer(), back.reads[0].result).isNaN())
         val recordedSum = back.reads[2].result.jsonObject.getValue("value")
         assertEquals(sum.toRawBits(), aimiReplayJson.decodeFromJsonElement(Double.serializer(), recordedSum).toRawBits())
+    }
+
+    @Test
+    fun aFileFromBeforeTheNewFieldsStillDecodes() {
+        val root = aimiReplayJson.parseToJsonElement(capture().encodeToString()).jsonObject
+        assertTrue(root.containsKey("dateUtilReads") && root.containsKey("fullArguments"))
+        val oldFile = JsonObject(root - "dateUtilReads" - "fullArguments").toString()
+
+        val back = AimiReplayCapture.decodeFromString(oldFile)
+
+        assertEquals(emptyList(), back.dateUtilReads)
+        assertNull(back.fullArguments)
+        assertEquals(12, back.tickIndex)
+    }
+
+    @Test
+    fun theDateUtilValuesComeBackInOrder() {
+        val capture = capture().copy(dateUtilReads = listOf(1_700_000_000_003L, 1_700_000_000_001L, 1_700_000_000_003L))
+
+        val back = AimiReplayCapture.decodeFromString(capture.encodeToString())
+
+        assertEquals(listOf(1_700_000_000_003L, 1_700_000_000_001L, 1_700_000_000_003L), back.dateUtilReads)
     }
 
     @Test

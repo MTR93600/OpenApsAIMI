@@ -8,6 +8,7 @@ import app.aaps.plugins.aps.openAPSAIMI.extensions.aimiTickGlucoseStatus
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiKeyValueCache
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiTickCaptureHook
+import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReplayArguments
 import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReplayRecorder
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import kotlin.concurrent.Volatile
@@ -1844,15 +1845,26 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
 
             // The replay recorder watches this one call. It must stay the only thing in the block,
             // and `endTick` must be the first thing after it. See AimiReplayRecorder.
-            // The tick changes the profile and the meal data in place. A replay needs them as they
-            // were before the tick, so they are copied, but only when this tick is recorded.
-            var profileBeforeTick = oapsProfile
-            var mealDataBeforeTick = mealData
+            // The tick changes the profile and the meal data in place. A replay needs the arguments
+            // as they were before the tick, so they are copied, but only when this tick is recorded.
             replayRecorder.recordTick(
                 preferences,
-                whenRecording = {
-                    profileBeforeTick = oapsProfile.copy()
-                    mealDataBeforeTick = mealData.copy()
+                argumentsBeforeTick = {
+                    AimiReplayArguments.copyOf(
+                        glucoseStatusAimi = glucoseStatusAimi,
+                        currentTemp = currentTemp,
+                        iobArray = iobArray,
+                        pkpdIobDataArray = pkpdIobDataArray,
+                        profile = oapsProfile,
+                        autosensResult = autosensResult,
+                        mealData = mealData,
+                        microBolusAllowed = microBolusAllowed,
+                        currentTime = now,
+                        flatBGsDetected = flatBGsDetected,
+                        dynIsfMode = dynIsfMode,
+                        effectiveDiaHours = kineticsView.effective.diaHours,
+                        effectivePeakMinutes = kineticsView.effective.peakMinutes,
+                    )
                 },
             ) {
                 determineBasalaimiSMB2.determine_basal(
@@ -1879,19 +1891,6 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 // preference is off, and then nothing was recorded.
                 replayRecorder.endTick(
                     preferences = preferences,
-                    glucoseStatusAimi = glucoseStatusAimi,
-                    currentTemp = currentTemp,
-                    iobArray = iobArray,
-                    profile = profileBeforeTick,
-                    autosensResult = autosensResult,
-                    mealData = mealDataBeforeTick,
-                    microBolusAllowed = microBolusAllowed,
-                    currentTime = now,
-                    flatBGsDetected = flatBGsDetected,
-                    dynIsfMode = dynIsfMode,
-                    pkpdIobDataArray = pkpdIobDataArray,
-                    effectiveDiaHours = kineticsView.effective.diaHours,
-                    effectivePeakMinutes = kineticsView.effective.peakMinutes,
                     kineticsView = kineticsView,
                     extraDebug = physioMults.detailedReason,
                     rt = it,

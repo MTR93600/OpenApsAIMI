@@ -11,6 +11,7 @@ import app.aaps.plugins.aimicontracts.AimiAutosensSnapshot
 import app.aaps.plugins.aimicontracts.AimiBgQualitySnapshot
 import app.aaps.plugins.aimicontracts.AimiCapabilitySnapshot
 import app.aaps.plugins.aimicontracts.AimiConfigSnapshot
+import app.aaps.plugins.aimicontracts.AimiConfigValues
 import app.aaps.plugins.aimicontracts.AimiEngineState
 import app.aaps.plugins.aimicontracts.AimiGlucoseSnapshot
 import app.aaps.plugins.aimicontracts.AimiGlucoseWarmup
@@ -183,8 +184,10 @@ object AimiParityCaptureBuilder {
             effectiveDiaHours = effectiveDiaHours,
             effectivePeakMinutes = effectivePeakMinutes,
         )
-        // Physiology, config and capabilities are not consumed by the
-        // adapter's determine_basal mapping: leave them at defaults.
+        // Physiology is not consumed by the adapter's determine_basal mapping: left at defaults.
+        // The adapter allows an SMB only when pump.pumpCanSmb, config.values.apsUseSmb and
+        // capabilities.closedLoopAllowed are all true. The last one is always true here, so the
+        // first two both carry microBolusAllowed. The other config values stay at their defaults.
         return AimiInputSnapshot(
             meta = AimiTickMeta(
                 schemaVersion = 1,
@@ -205,7 +208,7 @@ object AimiParityCaptureBuilder {
                 hrvRmssdMs = TimedValue.Missing("not captured"),
                 hrvSdnnMs = TimedValue.Missing("not captured"),
             ),
-            config = AimiConfigSnapshot(schemaVersion = 1),
+            config = AimiConfigSnapshot(schemaVersion = 1, values = AimiConfigValues(apsUseSmb = microBolusAllowed)),
             capabilities = AimiCapabilitySnapshot(closedLoopAllowed = true),
             autosens = autosens,
             bgQuality = bgQuality,

@@ -10,6 +10,7 @@ import app.aaps.core.interfaces.db.PersistenceLayer.TransactionResult
 import app.aaps.core.interfaces.stats.TIR
 import app.aaps.core.interfaces.stats.TddCalculator
 import app.aaps.core.interfaces.stats.TirCalculator
+import app.aaps.core.interfaces.utils.DateUtil
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import org.mockito.Mockito.mock
@@ -173,13 +174,24 @@ internal class RigClock {
         private set
 
     private var readsInTick = 0
+    private var dateUtilReadsInTick = 0
     private val callersInTick = mutableListOf<String>()
 
     fun startTick(timeMs: Long) {
         tickThread = Thread.currentThread()
         tickTimeMs = timeMs
         readsInTick = 0
+        dateUtilReadsInTick = 0
         callersInTick.clear()
+    }
+
+    /**
+     * What `DateUtil.now()` answers to the engine itself. Like [read]: the tick thread gets the
+     * time of the tick plus one millisecond per read, every other thread gets the time of the tick.
+     */
+    fun readDateUtil(): Long {
+        if (Thread.currentThread() !== tickThread) return tickTimeMs
+        return tickTimeMs + dateUtilReadsInTick++
     }
 
     /** The places that asked for the clock on the tick thread since [startTick], in order. See [rigClockCaller]. */
@@ -189,6 +201,73 @@ internal class RigClock {
         if (Thread.currentThread() !== tickThread) return tickTimeMs
         rigClockCaller()?.let { callersInTick += it }
         return tickTimeMs + readsInTick++
+    }
+}
+
+/**
+ * The `DateUtil` the rig gives to the engine itself. Every call goes to [shared], the `DateUtil`
+ * of the collaborators, but [now]: the engine gets its own values, which the recorder records.
+ */
+internal class RigEngineDateUtil(shared: DateUtil, private val nowOfEngine: () -> Long) : DateUtil by shared {
+
+    override fun now(): Long = nowOfEngine()
+}
+
+/**
+ * What `DateUtil.now()` answers to the engine in a replay: on the tick thread the recorded values,
+ * in order. When the list runs out the last value is given again and the read is counted in
+ * [extraReads]. Another thread gets the time of the tick and is counted in [otherThreadReads].
+ */
+internal class ReplayDateUtilClock(firstTickTimeMs: Long) {
+
+    @Volatile
+    private var tickThread: Thread? = null
+
+    @Volatile
+    private var values: List<Long> = emptyList()
+    private var next = 0
+    private val otherThreads = AtomicInteger(0)
+
+    /** The time of the tick that runs now, or of the last one. */
+    @Volatile
+    var tickTimeMs: Long = firstTickTimeMs
+        private set
+
+    /** Reads of the tick thread after the recorded list ran out, since [startTick]. */
+    @Volatile
+    var extraReads = 0
+        private set
+
+    /** All reads of the tick thread since [startTick]. */
+    val tickThreadReads: Int
+        get() = next + extraReads
+
+    /** Reads other threads made between [startTick] and [endTick]. */
+    val otherThreadReads: Int
+        get() = otherThreads.get()
+
+    fun startTick(recorded: List<Long>, timeMs: Long) {
+        values = recorded
+        next = 0
+        extraReads = 0
+        otherThreads.set(0)
+        tickTimeMs = timeMs
+        tickThread = Thread.currentThread()
+    }
+
+    fun endTick() {
+        tickThread = null
+    }
+
+    fun read(): Long {
+        val tick = tickThread ?: return tickTimeMs
+        if (Thread.currentThread() !== tick) {
+            otherThreads.incrementAndGet()
+            return tickTimeMs
+        }
+        if (next < values.size) return values[next++]
+        extraReads += 1
+        return values.lastOrNull() ?: tickTimeMs
     }
 }
 

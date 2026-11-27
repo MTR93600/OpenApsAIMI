@@ -11,12 +11,7 @@ import app.aaps.core.data.model.TB
 import app.aaps.core.data.model.TDD
 import app.aaps.core.data.model.TE
 import app.aaps.core.data.model.UE
-import app.aaps.core.interfaces.aps.AutosensResult
-import app.aaps.core.interfaces.aps.CurrentTemp
-import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
 import app.aaps.core.interfaces.aps.IobTotal
-import app.aaps.core.interfaces.aps.MealData
-import app.aaps.core.interfaces.aps.OapsProfileAimi
 import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.interfaces.stats.TIR
 import app.aaps.core.keys.BooleanKey
@@ -71,6 +66,7 @@ internal fun newReplaySessionId(): String = Random.nextLong().toULong().toString
  * thread, with no other work in between:
  * - [beginTick] copies the preferences, opens the read log, sets an observer on every cache and
  *   starts to record the clock;
+ * - [recordTick] then keeps a copy of the arguments of the tick, as they are before the tick;
  * - [endTick] stops all of that, copies the preferences again and builds the capture;
  * - [abortTick] stops all of that and builds nothing. [recordTick] calls it when the tick throws.
  *
@@ -85,8 +81,9 @@ internal fun newReplaySessionId(): String = Random.nextLong().toULong().toString
  * That observer makes the caches keep their own clock reads out of the recording. A replay does
  * not make those reads, so without the observer the number of clock reads would differ.
  *
- * Not recorded: the `mlTick` argument of `determine_basal`, and the parts of `kinetics_view`
- * named in [kineticsViewElement].
+ * Not recorded: the `mlTick` argument of `determine_basal`, the parts of `kinetics_view` named in
+ * [kineticsViewElement], and the `DateUtil.now()` reads of the classes that have their own
+ * `DateUtil` (see [RecordingDateUtil] for what is recorded).
  *
  * @param seams gives the seams of the engine. Called once per recorded tick, never when recording is off.
  */
@@ -129,6 +126,9 @@ internal class AimiReplayRecorder(
         @Volatile
         var failed = false
 
+        /** The arguments of the tick as they were before it. Null until [keepArguments] ran. */
+        var arguments: AimiReplayArguments? = null
+
         /** Adds one observed value to the read log. Never throws: it runs inside the dose path. */
         fun addRead(seam: String, method: String, encode: () -> JsonElement) {
             try {
@@ -147,6 +147,14 @@ internal class AimiReplayRecorder(
     /** What [detach] took back from the engine. [log] is null when the read log could not be closed. */
     private class DetachedTick(val tick: OpenTick, val clockReads: List<Long>, val log: AimiTickLog?)
 
+    /**
+     * Keeps [arguments] for the capture of the open tick. Does nothing when no tick is being
+     * recorded. Not private only because the inline [recordTick] calls it.
+     */
+    fun keepArguments(arguments: AimiReplayArguments) {
+        openTick?.arguments = arguments
+    }
+
     /** True between a [beginTick] that started to record and the [endTick] or [abortTick] after it. */
     val isRecording: Boolean
         get() = openTick != null
@@ -156,17 +164,18 @@ internal class AimiReplayRecorder(
      * before it, and [abortTick] when it throws. The result and the exception of [tick] are passed
      * on unchanged. Call [endTick] with the result right after.
      *
-     * [whenRecording] runs after [beginTick] and before [tick], and only when this tick is
-     * recorded. The tick changes some of its arguments in place (the profile, the meal data), so
-     * the caller copies them there and gives the copies to [endTick]. With recording off it does
-     * not run, so no copy is made. When it throws, the capture of this tick is dropped and [tick]
+     * [argumentsBeforeTick] runs after [beginTick] and before [tick], and only when this tick is
+     * recorded. It must give a copy of the arguments of the tick, made with
+     * [AimiReplayArguments.copyOf]: the tick changes some of its arguments in place (the profile,
+     * the meal data), and a replay needs them as they were before. With recording off it does not
+     * run, so no copy is made. When it throws, the capture of this tick is dropped and [tick]
      * still runs.
      */
-    inline fun <T> recordTick(preferences: Preferences, whenRecording: () -> Unit = {}, tick: () -> T): T {
+    inline fun <T> recordTick(preferences: Preferences, argumentsBeforeTick: () -> AimiReplayArguments, tick: () -> T): T {
         beginTick(preferences)
         if (isRecording) {
             try {
-                whenRecording()
+                keepArguments(argumentsBeforeTick())
             } catch (_: Exception) {
                 dropTick()
             }
@@ -218,28 +227,14 @@ internal class AimiReplayRecorder(
      * Ends the tick [beginTick] started and gives back its capture. Returns null when no tick is
      * being recorded, or when the capture had to be dropped.
      *
-     * The first twelve arguments and [rt] are the exact values that were passed to, and returned
-     * by, `determine_basal`. They go into [AimiReplayCapture.arguments], the version 1 capture.
-     * The tick changes [profile] and [mealData] in place, so pass the copies made in the
-     * `whenRecording` block of [recordTick], not the objects the tick worked on.
-     * [kineticsView] and [extraDebug] are not in version 1: they are kept as reads with the seam
-     * [AIMI_SEAM_ARGUMENT], at the start of [AimiReplayCapture.reads].
+     * [rt] is the value `determine_basal` returned. The arguments of the tick are the copy that
+     * [recordTick] kept before the tick. They go into [AimiReplayCapture.fullArguments] with every
+     * field, and into [AimiReplayCapture.arguments] in the version 1 shape.
+     * [kineticsView] and [extraDebug] are the values that were passed to `determine_basal`. They
+     * are kept as reads with the seam [AIMI_SEAM_ARGUMENT], at the start of [AimiReplayCapture.reads].
      */
     fun endTick(
         preferences: Preferences,
-        glucoseStatusAimi: GlucoseStatusAIMI,
-        currentTemp: CurrentTemp,
-        iobArray: Array<IobTotal>,
-        profile: OapsProfileAimi,
-        autosensResult: AutosensResult,
-        mealData: MealData,
-        microBolusAllowed: Boolean,
-        currentTime: Long,
-        flatBGsDetected: Boolean,
-        dynIsfMode: Boolean,
-        pkpdIobDataArray: Array<IobTotal>?,
-        effectiveDiaHours: Double?,
-        effectivePeakMinutes: Double?,
         kineticsView: InsulinKineticsView?,
         extraDebug: String,
         rt: RT,
@@ -248,7 +243,8 @@ internal class AimiReplayRecorder(
         try {
             val detached = detach() ?: return null
             val log = detached.log
-            if (log == null || detached.tick.failed || detached.tick.thread != aimiCurrentThread()) {
+            val arguments = detached.tick.arguments
+            if (log == null || arguments == null || detached.tick.failed || detached.tick.thread != aimiCurrentThread()) {
                 failures.fetchAndAdd(1)
                 return null
             }
@@ -260,28 +256,30 @@ internal class AimiReplayRecorder(
                 zoneId = detached.tick.zoneId,
                 arguments = AimiParityCaptureBuilder.buildCapture(
                     generation = index.toLong(),
-                    glucoseStatusAimi = glucoseStatusAimi,
-                    currentTemp = currentTemp,
-                    iobArray = iobArray,
-                    profile = profile,
-                    autosensResult = autosensResult,
-                    mealData = mealData,
-                    microBolusAllowed = microBolusAllowed,
-                    currentTime = currentTime,
-                    flatBGsDetected = flatBGsDetected,
-                    dynIsfMode = dynIsfMode,
-                    pkpdIobDataArray = pkpdIobDataArray,
-                    effectiveDiaHours = effectiveDiaHours,
-                    effectivePeakMinutes = effectivePeakMinutes,
+                    glucoseStatusAimi = arguments.glucoseStatus,
+                    currentTemp = arguments.currentTemp,
+                    iobArray = arguments.iobArray.toTypedArray(),
+                    profile = arguments.profile,
+                    autosensResult = arguments.autosens,
+                    mealData = arguments.mealData,
+                    microBolusAllowed = arguments.microBolusAllowed,
+                    currentTime = arguments.currentTime,
+                    flatBGsDetected = arguments.flatBGsDetected,
+                    dynIsfMode = arguments.dynIsfMode,
+                    pkpdIobDataArray = arguments.pkpdIobArray?.toTypedArray(),
+                    effectiveDiaHours = arguments.effectiveDiaHours,
+                    effectivePeakMinutes = arguments.effectivePeakMinutes,
                     rt = rt,
                     tickIndex = index,
                 ),
                 preferencesBefore = detached.tick.preferencesBefore,
                 preferencesAfter = dumpAimiPreferences(preferences),
                 clockReads = detached.clockReads,
-                reads = argumentReads(kineticsView, extraDebug) + log.reads,
+                reads = shortenRepeatedReads(argumentReads(kineticsView, extraDebug) + log.reads),
                 effects = log.effects,
                 result = rt,
+                dateUtilReads = log.dateUtilReads,
+                fullArguments = arguments,
             )
             tickIndex = index + 1
             return capture

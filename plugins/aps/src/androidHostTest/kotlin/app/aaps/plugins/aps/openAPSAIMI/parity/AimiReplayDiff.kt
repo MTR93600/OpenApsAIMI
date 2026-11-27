@@ -27,8 +27,15 @@ import kotlinx.serialization.json.JsonPrimitive
  * @property extraClockReads wall-clock reads the replayed tick made after the recorded list ran out.
  * @property otherThreadClockReads wall-clock reads other threads made during the replayed tick. They
  * get the system clock, not a recorded value.
- * @property dateUtilNowReads how often the replayed tick asked `DateUtil.now()`. These reads are
- * not recorded. The rig answers them with the time of the tick.
+ * @property dateUtilReadsRecorded number of `DateUtil.now()` values in the capture: the reads the
+ * recorded tick made through the `dateUtil` of the engine.
+ * @property dateUtilReadsReplayed number of such reads of the replayed tick, on the tick thread.
+ * @property extraDateUtilReads such reads the replayed tick made after the recorded list ran out.
+ * @property otherThreadDateUtilReads reads other threads made through the `dateUtil` of the engine
+ * during the replayed tick. They get the time of the tick, not a recorded value.
+ * @property dateUtilNowReads how often the collaborators of the engine asked their own
+ * `DateUtil.now()` during the replayed tick. These reads are not recorded. The rig answers them
+ * with the time of the tick.
  * @property notes what the rig could not give back as it was recorded (caches, arguments).
  */
 internal class AimiTickDiff(
@@ -46,6 +53,10 @@ internal class AimiTickDiff(
     val clockReadsReplayed: Int,
     val extraClockReads: Int,
     val otherThreadClockReads: Int,
+    val dateUtilReadsRecorded: Int,
+    val dateUtilReadsReplayed: Int,
+    val extraDateUtilReads: Int,
+    val otherThreadDateUtilReads: Int,
     val dateUtilNowReads: Int,
     val notes: List<String>,
 ) {
@@ -54,7 +65,7 @@ internal class AimiTickDiff(
     val exact: Boolean
         get() = resultDifferences.isEmpty() && textDifferences.isEmpty() && preferenceEffectDifferences.isEmpty() &&
             persistenceEffectDifferences.isEmpty() && sideEffectDifferences.isEmpty() && unrecordedPreferenceReads.isEmpty() &&
-            unrecordedReads.isEmpty() && clockReadsRecorded == clockReadsReplayed
+            unrecordedReads.isEmpty() && clockReadsRecorded == clockReadsReplayed && dateUtilReadsRecorded == dateUtilReadsReplayed
 
     /** The name of the first result field that differs: a number field when there is one, else a text field. Null when none differs. */
     val firstDifferentField: String?
@@ -178,6 +189,10 @@ internal object AimiReplayDiff {
             clockReadsReplayed = replayed.clockReads,
             extraClockReads = replayed.extraClockReads,
             otherThreadClockReads = replayed.otherThreadClockReads,
+            dateUtilReadsRecorded = capture.dateUtilReads.size,
+            dateUtilReadsReplayed = replayed.dateUtilReads,
+            extraDateUtilReads = replayed.extraDateUtilReads,
+            otherThreadDateUtilReads = replayed.otherThreadDateUtilReads,
             dateUtilNowReads = replayed.dateUtilNowReads,
             notes = replayed.argumentNotes + replayed.cacheNotes,
         )
