@@ -4,6 +4,11 @@ import app.aaps.plugins.aps.openAPSAIMI.activity.EffortActivityBelief
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioLatentState
 import app.aaps.plugins.aps.openAPSAIMI.physio.UamHypothesisState
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleBelief
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 /**
  * Causal state for one `DetermineBasalAIMI2` instance.
@@ -140,5 +145,210 @@ internal class AimiCausalState {
         copy.lastEstimatedCarbTimeMs = lastEstimatedCarbTimeMs
         copy.lastEstimatedCarbsG = lastEstimatedCarbsG
         return copy
+    }
+
+    /**
+     * The causal state as plain named values that can be written to JSON and compared.
+     *
+     * It holds every field [snapshot] copies, in the same order. The five fields that are objects
+     * are written out value by value under `field.value` names, for example `lastWCycleBelief.phase`.
+     * An object field that can be null has its own entry first: null when the object is missing and
+     * [AimiExactFields.PRESENT] when it is there.
+     */
+    fun exactSnapshot(): AimiCausalStateSnapshot {
+        val fields = AimiExactFields.Builder()
+        fields.flag("lateFatRiseFlag", lateFatRiseFlag)
+        fields.flag("highBgOverrideUsed", highBgOverrideUsed)
+        fields.whole("lastHypoBlockAt", lastHypoBlockAt)
+        fields.whole("hypoClearCandidateSince", hypoClearCandidateSince)
+        fields.whole("lastHypoBelow70At", lastHypoBelow70At)
+        fields.whole("lastBgRiseFastNightMs", lastBgRiseFastNightMs)
+        fields.whole("hyperDwellAboveHighBgSinceMs", hyperDwellAboveHighBgSinceMs)
+        fields.cycleBelief("lastWCycleBelief", lastWCycleBelief)
+        fields.exact("riseFloorSpentU", riseFloorSpentU)
+        fields.whole("lastRiseFloorContributionMs", lastRiseFloorContributionMs)
+        fields.whole("lastEffortMemory.lastEffortMs", lastEffortMemory.lastEffortMs)
+        fields.exact("lastEffortMemory.peakStepsPerMin", lastEffortMemory.peakStepsPerMin)
+        fields.exact("lastEffortMemory.effortMinutes", lastEffortMemory.effortMinutes)
+        fields.latentState("lastPhysioLatentState", lastPhysioLatentState)
+        fields.uamHypothesis("lastUamHypothesisState", lastUamHypothesisState)
+        fields.whole("slowCarbBudgetWindowMs", slowCarbBudgetWindowMs)
+        fields.exact("slowCarbBudgetDeliveredU", slowCarbBudgetDeliveredU)
+        fields.whole("lastPostHypoOrdinal", lastPostHypoOrdinal.toLong())
+        fields.text("lastAutodriveState", lastAutodriveState.name)
+        fields.whole("zeroBasalAccumulatedMinutes", zeroBasalAccumulatedMinutes.toLong())
+        fields.exact("adaptiveMult", adaptiveMult)
+        fields.whole("lastSmbMillis", lastSmbMillis)
+        fields.whole("lastLegacyPrebolusMillis", lastLegacyPrebolusMillis)
+        fields.exact("pendingLegacyPrebolusUnit", pendingLegacyPrebolusUnit)
+        fields.whole("pendingLegacyPrebolusExpiry", pendingLegacyPrebolusExpiry)
+        fields.flag("mealAdvisorTrigger", mealAdvisorTrigger)
+        fields.whole("lastEstimatedCarbTimeMs", lastEstimatedCarbTimeMs)
+        fields.exact("lastEstimatedCarbsG", lastEstimatedCarbsG)
+        return AimiCausalStateSnapshot(fields.build())
+    }
+}
+
+private fun AimiExactFields.Builder.cycleBelief(name: String, belief: WCycleBelief?) {
+    present(name, belief != null)
+    if (belief == null) return
+    flag("$name.enabled", belief.enabled)
+    text("$name.phase", belief.phase.name)
+    whole("$name.dayInCycle", belief.dayInCycle.toLong())
+    text("$name.trackingMode", belief.trackingMode.name)
+    text("$name.contraceptive", belief.contraceptive.name)
+    text("$name.thyroid", belief.thyroid.name)
+    text("$name.verneuil", belief.verneuil.name)
+    text("$name.applicationMode", belief.applicationMode.name)
+    exact("$name.ampContraceptive", belief.ampContraceptive)
+    exact("$name.ampTrackingMode", belief.ampTrackingMode)
+    exact("$name.ampCombined", belief.ampCombined)
+    exact("$name.dawnBias", belief.dawnBias)
+    exact("$name.intendedBasalAmp", belief.intendedBasalAmp)
+    exact("$name.intendedSmbAmp", belief.intendedSmbAmp)
+    exact("$name.intendedIcAmp", belief.intendedIcAmp)
+    exact("$name.hypoLoad", belief.hypoLoad)
+    exact("$name.hypoLoadDampen", belief.hypoLoadDampen)
+    flag("$name.hypoGuardActive", belief.hypoGuardActive)
+    exact("$name.inflamSharedBudgetHint", belief.inflamSharedBudgetHint)
+    exact("$name.effectiveBasalAmp", belief.effectiveBasalAmp)
+    exact("$name.effectiveSmbAmp", belief.effectiveSmbAmp)
+    exact("$name.effectiveIcAmp", belief.effectiveIcAmp)
+    exact("$name.legacyDoseBasalAmp", belief.legacyDoseBasalAmp)
+    exact("$name.legacyDoseSmbAmp", belief.legacyDoseSmbAmp)
+    exact("$name.legacyDoseIcAmp", belief.legacyDoseIcAmp)
+    text("$name.dosePathOwner", belief.dosePathOwner.name)
+    exact("$name.confidence", belief.confidence)
+    texts("$name.reasons", belief.reasons)
+}
+
+private fun AimiExactFields.Builder.latentState(name: String, state: PhysioLatentState?) {
+    present(name, state != null)
+    if (state == null) return
+    exact("$name.mealProb", state.mealProb)
+    exact("$name.endogenousGlucoseDrive", state.endogenousGlucoseDrive)
+    exact("$name.circadianSiFactor", state.circadianSiFactor)
+    exact("$name.transientResistanceProb", state.transientResistanceProb)
+    exact("$name.sleepDebtScore", state.sleepDebtScore)
+    exact("$name.sensorConfidence", state.sensorConfidence)
+    exact("$name.autonomicStress", state.autonomicStress)
+    exact("$name.inflammationRecovery", state.inflammationRecovery)
+    exact("$name.hormonalCircadian", state.hormonalCircadian)
+    exact("$name.postHypoReboundProb", state.postHypoReboundProb)
+    flag("$name.falseMealSuppression", state.falseMealSuppression)
+    text("$name.source", state.source)
+}
+
+private fun AimiExactFields.Builder.uamHypothesis(name: String, state: UamHypothesisState?) {
+    present(name, state != null)
+    if (state == null) return
+    exact("$name.mealProb", state.mealProb)
+    exact("$name.dawnEndogenousProb", state.dawnEndogenousProb)
+    exact("$name.stressProb", state.stressProb)
+    exact("$name.postHypoProb", state.postHypoProb)
+    exact("$name.lateFatProb", state.lateFatProb)
+    text("$name.dominant", state.dominant.name)
+    exact("$name.dominantConfidence", state.dominantConfidence)
+    flag("$name.suppressMealInterpretation", state.suppressMealInterpretation)
+    text("$name.source", state.source)
+}
+
+/**
+ * The serializable form of [AimiCausalState], built by [AimiCausalState.exactSnapshot].
+ *
+ * `:plugins:aps` does not apply the kotlinx serialization compiler plugin, so this is not a
+ * `@Serializable` class: it is written and read through the [JsonObject] element API.
+ */
+internal data class AimiCausalStateSnapshot(val fields: AimiExactFields) {
+
+    /** Name of the first field whose value is not the same in [other], or null when all are the same. */
+    fun firstDifference(other: AimiCausalStateSnapshot): String? = fields.firstDifference(other.fields)
+
+    fun toJson(): JsonObject = fields.toJson()
+
+    companion object {
+
+        fun fromJson(json: JsonObject): AimiCausalStateSnapshot = AimiCausalStateSnapshot(AimiExactFields.fromJson(json))
+    }
+}
+
+/**
+ * Named values in an exact text form, kept in the order they were added.
+ *
+ * This is what the state snapshots of a replayable tick are made of. Every value is text, so two
+ * snapshots compare the same way on every platform and after a JSON round trip:
+ * - a boolean is `true` or `false`
+ * - a whole number is its decimal digits
+ * - a `Double` is `f64:` and the 16 hex digits of its raw bits, a `Float` is `f32:` and 8 hex digits.
+ *   The bits are used and not the decimal text, because the decimal text of the same number is not
+ *   the same on every platform, and a NaN or a negative zero must stay what it is
+ * - an enum is its constant name, a string is itself
+ * - a missing value is null
+ */
+internal data class AimiExactFields(val values: Map<String, String?>) {
+
+    /**
+     * Name of the first field whose value is not the same in [other], or null when all are the same.
+     * A field that only one side has counts as different. The fields of this object are checked
+     * first, in their order, then the fields only [other] has.
+     */
+    fun firstDifference(other: AimiExactFields): String? {
+        for ((name, value) in values) {
+            if (!other.values.containsKey(name) || other.values[name] != value) return name
+        }
+        return other.values.keys.firstOrNull { !values.containsKey(it) }
+    }
+
+    /** One JSON object: each field is a string, or null for a missing value. */
+    fun toJson(): JsonObject = buildJsonObject {
+        for ((name, value) in values) put(name, value)
+    }
+
+    /** Collects the fields in the order of the calls. */
+    class Builder {
+
+        private val values = LinkedHashMap<String, String?>()
+
+        fun flag(name: String, value: Boolean) {
+            values[name] = value.toString()
+        }
+
+        fun whole(name: String, value: Long?) {
+            values[name] = value?.toString()
+        }
+
+        fun exact(name: String, value: Double?) {
+            values[name] = value?.let { "f64:" + it.toRawBits().toULong().toString(16).padStart(16, '0') }
+        }
+
+        fun exact(name: String, value: Float) {
+            values[name] = "f32:" + value.toRawBits().toUInt().toString(16).padStart(8, '0')
+        }
+
+        fun text(name: String, value: String?) {
+            values[name] = value
+        }
+
+        /** A list of strings: its size under `name.size`, then each item under `name[index]`. */
+        fun texts(name: String, items: List<String>) {
+            whole("$name.size", items.size.toLong())
+            items.forEachIndexed { index, item -> text("$name[$index]", item) }
+        }
+
+        /** The entry of an object field that can be null: null when missing, [PRESENT] when there. */
+        fun present(name: String, isPresent: Boolean) {
+            values[name] = if (isPresent) PRESENT else null
+        }
+
+        fun build(): AimiExactFields = AimiExactFields(values.toMap())
+    }
+
+    companion object {
+
+        /** Value of the entry of an object field that is not null. Its values follow under `field.value` names. */
+        const val PRESENT = "present"
+
+        fun fromJson(json: JsonObject): AimiExactFields =
+            AimiExactFields(json.mapValues { (_, value) -> if (value is JsonNull) null else value.jsonPrimitive.content })
     }
 }

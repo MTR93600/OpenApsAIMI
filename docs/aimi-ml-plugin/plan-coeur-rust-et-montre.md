@@ -371,6 +371,71 @@ C0.1 à C0.3 (squelette des crates, cibles embarquées, CI), puis C0.4 et C0.5 (
 numérique et test croisé des primitives). Aucune de ces étapes ne touche au chemin de
 dose. En parallèle, préparation de M0 : clone et build de PebbleOS sur le Mac.
 
+## 12 bis. Conception de C1 (27/11/2026)
+
+Constats sur l'existant :
+- le moteur complet n'est construit que dans `androidHostTest` (`ShellDecisionTraceTest`
+  et trois autres), avec Mockito et de la réflexion JVM. Le premier rejoueur vit donc là ;
+  un rejoueur en code commun n'est pas possible avant C2 ;
+- aucun test ne fait tourner le vrai tick de bout en bout : les 9 scénarios de
+  `ParityAndroidFixture` sont des traces d'étages ;
+- les caches (`AimiSingleFlightCache`) ne bloquent jamais : ils rendent la valeur d'un
+  rafraîchissement antérieur. Il faut donc enregistrer la valeur rendue au tick, pas
+  l'appel à la base.
+
+Choix :
+
+| Lecture cachée | Enregistrement | Rejeu |
+|---|---|---|
+| Réglages | copie de toutes les clés listables au début et à la fin du tick ; chaînes sur liste blanche seulement (les autres peuvent contenir des secrets) | `ReplayPreferences` : répond depuis la copie, note chaque lecture, lève une erreur sur une clé absente |
+| Horloge | une source d'horloge unique derrière `aimiWallClockMs()` ; liste ordonnée des valeurs rendues au fil du tick | la liste est rendue dans le même ordre ; un nombre de lectures différent est un constat |
+| Fuseau | identifiant noté une fois par tick | fuseau du processus de test |
+| Caches et calculateurs | observateur sur `get()` ; décorateurs pour les appels directs (`persistenceLayer`, TDD, TIR) | cache figé, jamais de rafraîchissement |
+| État porté | pas de photo des 420 variables : une session commence au premier tick après le démarrage | instance neuve, tous les ticks rejoués dans l'ordre |
+| Fichiers | copie des fichiers d'apprentissage au début de la session | stockage en mémoire préchargé |
+| Effets (notifications, bus, interface) | bouchons qui notent les appels | liste d'effets comparée |
+
+Périmètre du rejeu : `determine_basal` seulement, pas `OpenAPSAIMIPlugin.invoke`. C'est
+la frontière du futur cœur Rust : la coque prépare les entrées, le cœur décide.
+
+Tous les types de C1 vivent dans `openAPSAIMI/parity` (module `:plugins:aps`). Les
+modules `aimi-contracts` et `aimi-testkit` ne sont pas touchés pour l'instant.
+
+Étapes :
+
+| # | Étape | État |
+|---|---|---|
+| C1.a | Enveloppe de capture, objets de transfert pour les types de la base, décorateurs d'enregistrement | fait (27/11), tests verts sur JVM, Android hôte et simulateur iOS |
+| C1.b | Copie des réglages et `ReplayPreferences` | fait (27/11), idem |
+| C1.c | Source d'horloge, observateur et mode figé des caches, photo de diagnostic de `AimiCausalState` | fait (27/11), idem |
+| C1.d | Enregistreur de session branché autour de `determine_basal` | après a, b, c |
+| C1.e | Banc de rejeu dans `androidHostTest` et comparateur | après d |
+| C1.f | Jeux de ticks : scénarios synthétiques dans le dépôt, sessions réelles hors dépôt | après e |
+
+Les captures contiennent des données de santé. Elles restent dans le stockage de l'app
+et hors du dépôt ; le dépôt ne reçoit que des scénarios synthétiques.
+
+Rien de C1.a, b, c n'est encore appelé par le chemin de dose. Les seuls fichiers du
+chemin de dose modifiés sont `AimiWallClock.kt`, `AimiSingleFlightCache.kt` et
+`DetermineBasalInvocationCaches.kt` : sans enregistreur ni rejeu, une lecture volatile
+ou un test de nullité en plus, et les mêmes valeurs.
+
+À régler en C1.d :
+- donner un nom aux 13 caches de `DetermineBasalAIMI2.kt` et laisser l'enregistreur les
+  atteindre ;
+- dès que l'horloge est enregistrée, poser aussi un observateur sur
+  `DetermineBasalInvocationCaches`, sinon le nombre de lectures diffère au rejeu ;
+- enregistrer les écritures en base du tick comme effets ;
+- décider du sort d'une lecture de cache qui revient après la fin du tick ;
+- `OApsAIMIContextStorage` : capture structurée sans le texte libre ;
+- `PregnancyDueDateString` : enregistrer le nombre de jours, pas la date ;
+- les notes (bolus, glucides, événements) sont gardées, car le chemin de dose y cherche
+  des mots-clés : une capture contient du texte libre.
+
+Vu au passage, non modifié : `AimiSingleFlightCache.refresh` protège contre un double
+chargement par un test suivi d'une écriture, pas par une opération atomique. À mesurer
+et traiter à part.
+
 ## 13. Modifications d'AIMI à reporter
 
 Toute modification du chemin de dose faite en Kotlin pendant le portage est notée ici,
@@ -389,7 +454,7 @@ pour être reportée dans le cœur Rust.
 | C0.3 | écrit, pas encore exécuté sur GitHub : `.github/workflows/rust-ci.yml`. |
 | C0.4 | fait : arrondis, pas de pompe, bornes, conversions, fonctions `libm`. 32 tests. |
 | C0.5 | fait : voir 14.1. |
-| C0.6 | à faire |
+| C0.6 | reporté au début de T1 : le schéma se définit sur les vraies structures, que C1 et C2 font apparaître. Le définir avant serait deviner. |
 | C0.7 | fait (27/11) : voir 14.2. |
 
 ### 14.1 Résultat du test croisé des primitives (27/11/2026)

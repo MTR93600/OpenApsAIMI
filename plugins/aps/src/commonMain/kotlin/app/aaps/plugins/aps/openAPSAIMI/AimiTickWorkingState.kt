@@ -39,6 +39,7 @@ import app.aaps.plugins.aps.openAPSAIMI.safety.HyperClampTubeBound
 import app.aaps.plugins.aps.openAPSAIMI.safety.InsulinStackingStance
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoDeliveryAuthority
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleInfo
+import kotlinx.serialization.json.JsonObject
 
 
 /**
@@ -330,4 +331,121 @@ internal fun AimiTickWorkingState.takeCarryOverFrom(previous: AimiTickWorkingSta
     mealTime = previous.mealTime
     snackTime = previous.snackTime
     hourOfDay = hourNow
+}
+
+/**
+ * The serializable form of what [takeCarryOverFrom] copies from a tick to the next one, built by
+ * [carryOverSnapshot].
+ *
+ * It holds the eight fields that are copied from the previous tick, and no other field. The hour is
+ * not in it: [takeCarryOverFrom] does not copy it, it takes the real hour of the new tick.
+ *
+ * Like [AimiCausalStateSnapshot] this is not a `@Serializable` class, because `:plugins:aps` does
+ * not apply the kotlinx serialization compiler plugin. It is written and read through the
+ * [JsonObject] element API.
+ */
+internal data class AimiCarryOverSnapshot(val fields: AimiExactFields) {
+
+    /** Name of the first field whose value is not the same in [other], or null when all are the same. */
+    fun firstDifference(other: AimiCarryOverSnapshot): String? = fields.firstDifference(other.fields)
+
+    fun toJson(): JsonObject = fields.toJson()
+
+    companion object {
+
+        fun fromJson(json: JsonObject): AimiCarryOverSnapshot = AimiCarryOverSnapshot(AimiExactFields.fromJson(json))
+    }
+}
+
+/**
+ * The values the next tick will take from this working state, see [takeCarryOverFrom].
+ *
+ * The two fields that are objects are written out value by value under `field.value` names, for
+ * example `lastPatientState.phase`. Each has its own entry first: null when the object is missing
+ * and [AimiExactFields.PRESENT] when it is there.
+ */
+internal fun AimiTickWorkingState.carryOverSnapshot(): AimiCarryOverSnapshot {
+    val fields = AimiExactFields.Builder()
+    fields.whole("pkpdThrottleIntervalAdd", pkpdThrottleIntervalAdd.toLong())
+    fields.exact("pkpdPreferTbrBoost", pkpdPreferTbrBoost)
+    fields.flag("activityProtectionMode", activityProtectionMode)
+    fields.exact("basalaimi", basalaimi)
+    fields.patientState("lastPatientState", lastPatientState)
+    fields.patientModeDecision("lastPatientModeDecision", lastPatientModeDecision)
+    fields.flag("mealTime", mealTime)
+    fields.flag("snackTime", snackTime)
+    return AimiCarryOverSnapshot(fields.build())
+}
+
+private fun AimiExactFields.Builder.patientState(name: String, state: PatientStateSnapshot?) {
+    present(name, state != null)
+    if (state == null) return
+    whole("$name.timestampMs", state.timestampMs)
+    text("$name.phase", state.phase.name)
+    exact("$name.phaseConfidence", state.phaseConfidence)
+    text("$name.mealAbsorptionPhase", state.mealAbsorptionPhase.name)
+    exact("$name.mealAbsorptionBelief", state.mealAbsorptionBelief)
+    text("$name.patternDominant", state.patternDominant)
+    exact("$name.patternDominantConfidence", state.patternDominantConfidence)
+    exact("$name.mealProb", state.mealProb)
+    exact("$name.endogenousGlucoseDrive", state.endogenousGlucoseDrive)
+    exact("$name.transientResistanceProb", state.transientResistanceProb)
+    exact("$name.sleepDebtScore", state.sleepDebtScore)
+    exact("$name.postHypoReboundProb", state.postHypoReboundProb)
+    exact("$name.sensorConfidence", state.sensorConfidence)
+    flag("$name.falseMealSuppression", state.falseMealSuppression)
+    text("$name.uamDominant", state.uamDominant.name)
+    exact("$name.uamDominantConfidence", state.uamDominantConfidence)
+
+    val intent = state.userIntent
+    flag("$name.userIntent.enabled", intent.enabled)
+    whole("$name.userIntent.intentCount", intent.intentCount.toLong())
+    exact("$name.userIntent.avgConfidence", intent.avgConfidence)
+    flag("$name.userIntent.hasActivity", intent.hasActivity)
+    flag("$name.userIntent.hasIllness", intent.hasIllness)
+    flag("$name.userIntent.hasMealRisk", intent.hasMealRisk)
+    flag("$name.userIntent.hasStress", intent.hasStress)
+    flag("$name.userIntent.hasAlcohol", intent.hasAlcohol)
+    flag("$name.userIntent.hasSlowCarbMeal", intent.hasSlowCarbMeal)
+    flag("$name.userIntent.hasHypoRecovery", intent.hasHypoRecovery)
+    text("$name.userIntent.dominantIntent", intent.dominantIntent)
+
+    val posterior = state.causalPosterior
+    exact("$name.causalPosterior.fastMealProb", posterior.fastMealProb)
+    exact("$name.causalPosterior.prolongedMealProb", posterior.prolongedMealProb)
+    exact("$name.causalPosterior.dawnEndogenousProb", posterior.dawnEndogenousProb)
+    exact("$name.causalPosterior.postHypoRecoveryProb", posterior.postHypoRecoveryProb)
+    exact("$name.causalPosterior.stressResistanceProb", posterior.stressResistanceProb)
+    exact("$name.causalPosterior.exerciseAfterburnProb", posterior.exerciseAfterburnProb)
+    exact("$name.causalPosterior.inflammatoryDriftProb", posterior.inflammatoryDriftProb)
+    exact("$name.causalPosterior.absorptionUncertainProb", posterior.absorptionUncertainProb)
+    text("$name.causalPosterior.dominant", posterior.dominant.name)
+    exact("$name.causalPosterior.dominantConfidence", posterior.dominantConfidence)
+    exact("$name.causalPosterior.learningQuality", posterior.learningQuality)
+    text("$name.causalPosterior.source", posterior.source)
+
+    val memory = state.eventMemory
+    exact("$name.eventMemory.recentHyperLoad", memory.recentHyperLoad)
+    exact("$name.eventMemory.recentHypoLoad", memory.recentHypoLoad)
+    exact("$name.eventMemory.postHyperExhaustionScore", memory.postHyperExhaustionScore)
+    exact("$name.eventMemory.correctionFragilityScore", memory.correctionFragilityScore)
+    text("$name.eventMemory.source", memory.source)
+
+    exact("$name.thermalInflammationIndex", state.thermalInflammationIndex)
+    exact("$name.thermalRecoveryBurden", state.thermalRecoveryBurden)
+    text("$name.thermalHypothesis", state.thermalHypothesis)
+    text("$name.source", state.source)
+}
+
+private fun AimiExactFields.Builder.patientModeDecision(name: String, decision: PatientModeOrchestrator.Decision?) {
+    present(name, decision != null)
+    if (decision == null) return
+    text("$name.mode", decision.mode.name)
+    exact("$name.confidence", decision.confidence)
+    text("$name.strategyHint", decision.strategyHint.name)
+    exact("$name.mealBias", decision.mealBias)
+    exact("$name.protectionBias", decision.protectionBias)
+    exact("$name.userIntentConfidence", decision.userIntentConfidence)
+    texts("$name.reasonCodes", decision.reasonCodes)
+    text("$name.source", decision.source)
 }

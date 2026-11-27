@@ -1,0 +1,625 @@
+package app.aaps.plugins.aps.openAPSAIMI.parity
+
+import androidx.collection.LongSparseArray
+import app.aaps.core.data.aps.AverageTDD
+import app.aaps.core.data.model.BS
+import app.aaps.core.data.model.CA
+import app.aaps.core.data.model.GV
+import app.aaps.core.data.model.GlucoseUnit
+import app.aaps.core.data.model.HR
+import app.aaps.core.data.model.ICfg
+import app.aaps.core.data.model.SC
+import app.aaps.core.data.model.SourceSensor
+import app.aaps.core.data.model.TB
+import app.aaps.core.data.model.TDD
+import app.aaps.core.data.model.TE
+import app.aaps.core.data.model.TrendArrow
+import app.aaps.core.data.model.UE
+import app.aaps.core.data.ue.Action
+import app.aaps.core.data.ue.Sources
+import app.aaps.core.interfaces.stats.TIR
+import kotlinx.serialization.Serializable
+
+/*
+ * Transfer objects for the database and statistics values that one AIMI tick reads.
+ *
+ * The real types (BS, TB, CA, ...) are not `@Serializable`, so a tick capture cannot store them
+ * as they are. Each type here is a plain copy of the fields, with a mapper in both directions:
+ * `toReplayDto()` from the real type and `toModel()` back to it.
+ *
+ * Rules that hold for every type in this file:
+ *
+ * - The `ids` field of the real type is left out. It holds the Nightscout id, the pump serial and
+ *   the pump record id, which identify a person or a device. `toModel()` gives back an empty `IDs()`.
+ *   The AIMI code does not read `ids`.
+ * - A `Double` is copied as it is, so the bits stay the same. In JSON a NaN is written as `NaN`,
+ *   so only the standard NaN comes back, not a NaN with other payload bits.
+ * - DTO -> model -> DTO gives an equal DTO. Model -> DTO -> model gives an equal model only when
+ *   the left-out fields were empty.
+ * - `toModel()` runs the checks of the real type. `TB` needs `duration > 0`, and `CA` has limits
+ *   on duration and amount. A DTO made from a real record always passes them.
+ *
+ * Free text is kept where the dose path reads it: the notes of a bolus, of carbs, of a therapy
+ * event and of a user entry. The AIMI code looks for key words in these notes, so a replay needs
+ * them. A capture is health data and must be handled like the database it comes from.
+ */
+
+/** Copy of [ICfg]. `insulinNickname` is left out: only the insulin editor uses it. */
+@Serializable
+data class AimiInsulinConfigDto(
+    val insulinLabel: String,
+    val insulinEndTime: Long,
+    val insulinPeakTime: Long,
+    val concentration: Double,
+)
+
+fun ICfg.toReplayDto(): AimiInsulinConfigDto = AimiInsulinConfigDto(
+    insulinLabel = insulinLabel,
+    insulinEndTime = insulinEndTime,
+    insulinPeakTime = insulinPeakTime,
+    concentration = concentration,
+)
+
+fun AimiInsulinConfigDto.toModel(): ICfg = ICfg(
+    insulinLabel = insulinLabel,
+    insulinEndTime = insulinEndTime,
+    insulinPeakTime = insulinPeakTime,
+    concentration = concentration,
+)
+
+/** Copy of [BS] (bolus). `ids` and `iCfgFromNightscout` are left out. */
+@Serializable
+data class AimiBolusDto(
+    val id: Long,
+    val version: Int,
+    val dateCreated: Long,
+    val isValid: Boolean,
+    val referenceId: Long?,
+    val timestamp: Long,
+    val utcOffset: Long,
+    val amount: Double,
+    val type: BS.Type,
+    val notes: String?,
+    val isBasalInsulin: Boolean,
+    val iCfg: AimiInsulinConfigDto,
+)
+
+fun BS.toReplayDto(): AimiBolusDto = AimiBolusDto(
+    id = id,
+    version = version,
+    dateCreated = dateCreated,
+    isValid = isValid,
+    referenceId = referenceId,
+    timestamp = timestamp,
+    utcOffset = utcOffset,
+    amount = amount,
+    type = type,
+    notes = notes,
+    isBasalInsulin = isBasalInsulin,
+    iCfg = iCfg.toReplayDto(),
+)
+
+fun AimiBolusDto.toModel(): BS = BS(
+    id = id,
+    version = version,
+    dateCreated = dateCreated,
+    isValid = isValid,
+    referenceId = referenceId,
+    timestamp = timestamp,
+    utcOffset = utcOffset,
+    amount = amount,
+    type = type,
+    notes = notes,
+    isBasalInsulin = isBasalInsulin,
+    iCfg = iCfg.toModel(),
+)
+
+/** Copy of [TB] (temporary basal). `ids` is left out. [duration] is in milliseconds. */
+@Serializable
+data class AimiTemporaryBasalDto(
+    val id: Long,
+    val version: Int,
+    val dateCreated: Long,
+    val isValid: Boolean,
+    val referenceId: Long?,
+    val timestamp: Long,
+    val utcOffset: Long,
+    val type: TB.Type,
+    val isAbsolute: Boolean,
+    val rate: Double,
+    val duration: Long,
+)
+
+fun TB.toReplayDto(): AimiTemporaryBasalDto = AimiTemporaryBasalDto(
+    id = id,
+    version = version,
+    dateCreated = dateCreated,
+    isValid = isValid,
+    referenceId = referenceId,
+    timestamp = timestamp,
+    utcOffset = utcOffset,
+    type = type,
+    isAbsolute = isAbsolute,
+    rate = rate,
+    duration = duration,
+)
+
+fun AimiTemporaryBasalDto.toModel(): TB = TB(
+    id = id,
+    version = version,
+    dateCreated = dateCreated,
+    isValid = isValid,
+    referenceId = referenceId,
+    timestamp = timestamp,
+    utcOffset = utcOffset,
+    type = type,
+    isAbsolute = isAbsolute,
+    rate = rate,
+    duration = duration,
+)
+
+/** Copy of [CA] (carbs). `ids` is left out. [duration] is in milliseconds. */
+@Serializable
+data class AimiCarbsDto(
+    val id: Long,
+    val version: Int,
+    val dateCreated: Long,
+    val isValid: Boolean,
+    val referenceId: Long?,
+    val timestamp: Long,
+    val utcOffset: Long,
+    val duration: Long,
+    val amount: Double,
+    val notes: String?,
+)
+
+fun CA.toReplayDto(): AimiCarbsDto = AimiCarbsDto(
+    id = id,
+    version = version,
+    dateCreated = dateCreated,
+    isValid = isValid,
+    referenceId = referenceId,
+    timestamp = timestamp,
+    utcOffset = utcOffset,
+    duration = duration,
+    amount = amount,
+    notes = notes,
+)
+
+fun AimiCarbsDto.toModel(): CA = CA(
+    id = id,
+    version = version,
+    dateCreated = dateCreated,
+    isValid = isValid,
+    referenceId = referenceId,
+    timestamp = timestamp,
+    utcOffset = utcOffset,
+    duration = duration,
+    amount = amount,
+    notes = notes,
+)
+
+/**
+ * Copy of [TE] (therapy event). `ids` is left out.
+ *
+ * `enteredBy` is left out too: it can hold the name of a person, and the AIMI code does not read
+ * it. `toModel()` gives back `null` for it.
+ */
+@Serializable
+data class AimiTherapyEventDto(
+    val id: Long,
+    val version: Int,
+    val dateCreated: Long,
+    val isValid: Boolean,
+    val referenceId: Long?,
+    val timestamp: Long,
+    val utcOffset: Long,
+    val duration: Long,
+    val type: TE.Type,
+    val note: String?,
+    val glucose: Double?,
+    val glucoseType: TE.MeterType?,
+    val glucoseUnit: GlucoseUnit,
+    val location: TE.Location?,
+    val arrow: TE.Arrow?,
+)
+
+fun TE.toReplayDto(): AimiTherapyEventDto = AimiTherapyEventDto(
+    id = id,
+    version = version,
+    dateCreated = dateCreated,
+    isValid = isValid,
+    referenceId = referenceId,
+    timestamp = timestamp,
+    utcOffset = utcOffset,
+    duration = duration,
+    type = type,
+    note = note,
+    glucose = glucose,
+    glucoseType = glucoseType,
+    glucoseUnit = glucoseUnit,
+    location = location,
+    arrow = arrow,
+)
+
+fun AimiTherapyEventDto.toModel(): TE = TE(
+    id = id,
+    version = version,
+    dateCreated = dateCreated,
+    isValid = isValid,
+    referenceId = referenceId,
+    timestamp = timestamp,
+    utcOffset = utcOffset,
+    duration = duration,
+    type = type,
+    note = note,
+    glucose = glucose,
+    glucoseType = glucoseType,
+    glucoseUnit = glucoseUnit,
+    location = location,
+    arrow = arrow,
+)
+
+/**
+ * Copy of [UE] (user entry).
+ *
+ * `values` is left out: the AIMI code reads only the time and the note of a user entry.
+ * `toModel()` gives back an empty list for it.
+ */
+@Serializable
+data class AimiUserEntryDto(
+    val id: Long,
+    val timestamp: Long,
+    val utcOffset: Long,
+    val action: Action,
+    val source: Sources,
+    val note: String,
+)
+
+fun UE.toReplayDto(): AimiUserEntryDto = AimiUserEntryDto(
+    id = id,
+    timestamp = timestamp,
+    utcOffset = utcOffset,
+    action = action,
+    source = source,
+    note = note,
+)
+
+fun AimiUserEntryDto.toModel(): UE = UE(
+    id = id,
+    timestamp = timestamp,
+    utcOffset = utcOffset,
+    action = action,
+    source = source,
+    note = note,
+    values = emptyList(),
+)
+
+/**
+ * Copy of [HR] (heart rate). `ids` is left out.
+ *
+ * [device] is kept: the AIMI code uses it to choose between watch, phone and health store
+ * samples. It is the name of the source, not a serial number.
+ */
+@Serializable
+data class AimiHeartRateDto(
+    val id: Long,
+    val duration: Long,
+    val timestamp: Long,
+    val beatsPerMinute: Double,
+    val device: String,
+    val utcOffset: Long,
+    val version: Int,
+    val dateCreated: Long,
+    val isValid: Boolean,
+    val referenceId: Long?,
+)
+
+fun HR.toReplayDto(): AimiHeartRateDto = AimiHeartRateDto(
+    id = id,
+    duration = duration,
+    timestamp = timestamp,
+    beatsPerMinute = beatsPerMinute,
+    device = device,
+    utcOffset = utcOffset,
+    version = version,
+    dateCreated = dateCreated,
+    isValid = isValid,
+    referenceId = referenceId,
+)
+
+fun AimiHeartRateDto.toModel(): HR = HR(
+    id = id,
+    duration = duration,
+    timestamp = timestamp,
+    beatsPerMinute = beatsPerMinute,
+    device = device,
+    utcOffset = utcOffset,
+    version = version,
+    dateCreated = dateCreated,
+    isValid = isValid,
+    referenceId = referenceId,
+)
+
+/**
+ * Copy of [SC] (steps count). `ids` is left out.
+ *
+ * [device] is kept for the same reason as in [AimiHeartRateDto].
+ */
+@Serializable
+data class AimiStepsCountDto(
+    val id: Long,
+    val duration: Long,
+    val timestamp: Long,
+    val steps5min: Int,
+    val steps10min: Int,
+    val steps15min: Int,
+    val steps30min: Int,
+    val steps60min: Int,
+    val steps180min: Int,
+    val device: String,
+    val utcOffset: Long,
+    val version: Int,
+    val dateCreated: Long,
+    val isValid: Boolean,
+    val referenceId: Long?,
+)
+
+fun SC.toReplayDto(): AimiStepsCountDto = AimiStepsCountDto(
+    id = id,
+    duration = duration,
+    timestamp = timestamp,
+    steps5min = steps5min,
+    steps10min = steps10min,
+    steps15min = steps15min,
+    steps30min = steps30min,
+    steps60min = steps60min,
+    steps180min = steps180min,
+    device = device,
+    utcOffset = utcOffset,
+    version = version,
+    dateCreated = dateCreated,
+    isValid = isValid,
+    referenceId = referenceId,
+)
+
+fun AimiStepsCountDto.toModel(): SC = SC(
+    id = id,
+    duration = duration,
+    timestamp = timestamp,
+    steps5min = steps5min,
+    steps10min = steps10min,
+    steps15min = steps15min,
+    steps30min = steps30min,
+    steps60min = steps60min,
+    steps180min = steps180min,
+    device = device,
+    utcOffset = utcOffset,
+    version = version,
+    dateCreated = dateCreated,
+    isValid = isValid,
+    referenceId = referenceId,
+)
+
+/** Copy of [GV] (glucose value). `ids` is left out. */
+@Serializable
+data class AimiGlucoseValueDto(
+    val id: Long,
+    val version: Int,
+    val dateCreated: Long,
+    val isValid: Boolean,
+    val referenceId: Long?,
+    val timestamp: Long,
+    val utcOffset: Long,
+    val raw: Double?,
+    val value: Double,
+    val trendArrow: TrendArrow,
+    val noise: Double?,
+    val sourceSensor: SourceSensor,
+)
+
+fun GV.toReplayDto(): AimiGlucoseValueDto = AimiGlucoseValueDto(
+    id = id,
+    version = version,
+    dateCreated = dateCreated,
+    isValid = isValid,
+    referenceId = referenceId,
+    timestamp = timestamp,
+    utcOffset = utcOffset,
+    raw = raw,
+    value = value,
+    trendArrow = trendArrow,
+    noise = noise,
+    sourceSensor = sourceSensor,
+)
+
+fun AimiGlucoseValueDto.toModel(): GV = GV(
+    id = id,
+    version = version,
+    dateCreated = dateCreated,
+    isValid = isValid,
+    referenceId = referenceId,
+    timestamp = timestamp,
+    utcOffset = utcOffset,
+    raw = raw,
+    value = value,
+    trendArrow = trendArrow,
+    noise = noise,
+    sourceSensor = sourceSensor,
+)
+
+/** Copy of [TDD] (total daily dose). `ids` is left out. */
+@Serializable
+data class AimiTotalDailyDoseDto(
+    val id: Long,
+    val version: Int,
+    val dateCreated: Long,
+    val isValid: Boolean,
+    val referenceId: Long?,
+    val timestamp: Long,
+    val utcOffset: Long,
+    val basalAmount: Double,
+    val bolusAmount: Double,
+    val totalAmount: Double,
+    val carbs: Double,
+    val carbInsulin: Double,
+)
+
+fun TDD.toReplayDto(): AimiTotalDailyDoseDto = AimiTotalDailyDoseDto(
+    id = id,
+    version = version,
+    dateCreated = dateCreated,
+    isValid = isValid,
+    referenceId = referenceId,
+    timestamp = timestamp,
+    utcOffset = utcOffset,
+    basalAmount = basalAmount,
+    bolusAmount = bolusAmount,
+    totalAmount = totalAmount,
+    carbs = carbs,
+    carbInsulin = carbInsulin,
+)
+
+fun AimiTotalDailyDoseDto.toModel(): TDD = TDD(
+    id = id,
+    version = version,
+    dateCreated = dateCreated,
+    isValid = isValid,
+    referenceId = referenceId,
+    timestamp = timestamp,
+    utcOffset = utcOffset,
+    basalAmount = basalAmount,
+    bolusAmount = bolusAmount,
+    totalAmount = totalAmount,
+    carbs = carbs,
+    carbInsulin = carbInsulin,
+)
+
+/** Copy of [AverageTDD]. */
+@Serializable
+data class AimiAverageTddDto(
+    val data: AimiTotalDailyDoseDto,
+    val allDaysHaveCarbs: Boolean,
+)
+
+fun AverageTDD.toReplayDto(): AimiAverageTddDto = AimiAverageTddDto(
+    data = data.toReplayDto(),
+    allDaysHaveCarbs = allDaysHaveCarbs,
+)
+
+fun AimiAverageTddDto.toModel(): AverageTDD = AverageTDD(
+    data = data.toModel(),
+    allDaysHaveCarbs = allDaysHaveCarbs,
+)
+
+/** One entry of a `LongSparseArray<TDD>`: the array key and its value. */
+@Serializable
+data class AimiTddEntryDto(
+    val key: Long,
+    val value: AimiTotalDailyDoseDto,
+)
+
+/** The entries of the array in key order, which is the order of the array itself. */
+fun LongSparseArray<TDD>.toTddEntryDtos(): List<AimiTddEntryDto> =
+    (0 until size()).map { index -> AimiTddEntryDto(key = keyAt(index), value = valueAt(index).toReplayDto()) }
+
+fun List<AimiTddEntryDto>.toTddSparseArray(): LongSparseArray<TDD> {
+    val result = LongSparseArray<TDD>()
+    forEach { entry -> result.put(entry.key, entry.value.toModel()) }
+    return result
+}
+
+/** Copy of the data of a [TIR] (time in range): the two limits and the five counters. */
+@Serializable
+data class AimiTirDto(
+    val date: Long,
+    val lowThreshold: Double,
+    val highThreshold: Double,
+    val below: Int,
+    val inRange: Int,
+    val above: Int,
+    val error: Int,
+    val count: Int,
+)
+
+fun TIR.toReplayDto(): AimiTirDto = AimiTirDto(
+    date = date,
+    lowThreshold = lowThreshold,
+    highThreshold = highThreshold,
+    below = below,
+    inRange = inRange,
+    above = above,
+    error = error,
+    count = count,
+)
+
+fun AimiTirDto.toModel(): TIR {
+    val result = AimiReplayTir(date = date, lowThreshold = lowThreshold, highThreshold = highThreshold)
+    result.below = below
+    result.inRange = inRange
+    result.above = above
+    result.error = error
+    result.count = count
+    return result
+}
+
+/**
+ * A [TIR] rebuilt from a capture.
+ *
+ * [TIR] is an interface and its real class, `TirImpl`, lives in the `:implementation` module,
+ * which this module does not depend on. So the replay needs its own class. The three percent
+ * functions use the same formulas as `TirImpl`, in the same order of operations, so they give
+ * the same bits. If `TirImpl` changes, this class must change with it.
+ */
+class AimiReplayTir(
+    override val date: Long,
+    override val lowThreshold: Double,
+    override val highThreshold: Double,
+) : TIR {
+
+    override var below = 0
+    override var inRange = 0
+    override var above = 0
+    override var error = 0
+    override var count = 0
+
+    override fun error() {
+        error++
+    }
+
+    override fun below() {
+        below++
+        count++
+    }
+
+    override fun inRange() {
+        inRange++
+        count++
+    }
+
+    override fun above() {
+        above++
+        count++
+    }
+
+    override fun belowPct(): Double = if (count > 0) below.toDouble() / count * 100.0 else 0.0
+    override fun inRangePct(): Double = if (count > 0) 100 - belowPct() - abovePct() else 0.0
+    override fun abovePct(): Double = if (count > 0) above.toDouble() / count * 100.0 else 0.0
+}
+
+/** One entry of a `LongSparseArray<TIR>`: the array key and its value. */
+@Serializable
+data class AimiTirEntryDto(
+    val key: Long,
+    val value: AimiTirDto,
+)
+
+/** The entries of the array in key order, which is the order of the array itself. */
+fun LongSparseArray<TIR>.toTirEntryDtos(): List<AimiTirEntryDto> =
+    (0 until size()).map { index -> AimiTirEntryDto(key = keyAt(index), value = valueAt(index).toReplayDto()) }
+
+fun List<AimiTirEntryDto>.toTirSparseArray(): LongSparseArray<TIR> {
+    val result = LongSparseArray<TIR>()
+    forEach { entry -> result.put(entry.key, entry.value.toModel()) }
+    return result
+}

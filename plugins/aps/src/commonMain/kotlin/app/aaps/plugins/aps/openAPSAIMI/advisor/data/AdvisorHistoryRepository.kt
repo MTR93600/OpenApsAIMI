@@ -30,9 +30,9 @@ import kotlinx.serialization.json.put
  * in kotlinx, so the only real difference is escaping - see [escapeLikeGsonHtmlSafe], which this
  * class applies so the two writers agree byte for byte.
  *
- * `@Serializable` is deliberately NOT used: `:plugins:aps` does not apply the kotlinx serialization
- * **compiler** plugin, only the runtime library it gets through `:core:utils`. The document is
- * therefore read and written through the [JsonObject] element API, the same way
+ * `@Serializable` is not used here: this class was written when `:plugins:aps` did not apply the
+ * kotlinx serialization **compiler** plugin (it does since 2026-11-27, for the tick capture). The
+ * document is read and written through the [JsonObject] element API, the same way
  * [T3cRuntimeHistoryReader] and [HarmoniaRuntimeHistoryReader] read theirs in this package.
  */
 class AdvisorHistoryRepository(private val cache: AimiKeyValueCache) {

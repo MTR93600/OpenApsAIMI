@@ -1,10 +1,21 @@
 package app.aaps.plugins.aps.openAPSAIMI
 
+import app.aaps.plugins.aps.openAPSAIMI.activity.EffortActivityBelief
 import app.aaps.plugins.aps.openAPSAIMI.math.AimiTickPolicyMath
+import app.aaps.plugins.aps.openAPSAIMI.patient.PatientMode
+import app.aaps.plugins.aps.openAPSAIMI.patient.PatientModeOrchestrator
+import app.aaps.plugins.aps.openAPSAIMI.patient.PatientStateSnapshot
+import app.aaps.plugins.aps.openAPSAIMI.patient.PatientStrategyHint
+import app.aaps.plugins.aps.openAPSAIMI.physio.UamHypothesisState
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleBelief
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
 /**
  * Parity with dev_OAPSAIMI for the state a tick reads before it writes it.
@@ -96,6 +107,161 @@ class AimiTickCarryOverTest {
         assertEquals(0.0f, next.basalaimi)
         assertFalse(next.mealTime)
         assertEquals(3, next.hourOfDay)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // The serializable snapshots a replay compares: the carry-over and the causal state.
+    // ---------------------------------------------------------------------------------------------
+
+    private fun previousTickWithPatientState() = previousTick().apply {
+        lastPatientState = PatientStateSnapshot(timestampMs = 1_700_000_000_000L, mealProb = 0.1 + 0.2, patternDominant = null)
+        lastPatientModeDecision = PatientModeOrchestrator.Decision(
+            mode = PatientMode.FAST_MEAL,
+            confidence = 0.7,
+            strategyHint = PatientStrategyHint.MEAL_SUPPORT,
+            mealBias = 0.3,
+            protectionBias = Double.NaN,
+            userIntentConfidence = -0.0,
+            reasonCodes = listOf("meal", "rise"),
+        )
+    }
+
+    private fun causalState() = AimiCausalState().apply {
+        lateFatRiseFlag = true
+        hypoClearCandidateSince = 1_700_000_000_000L
+        lastWCycleBelief = WCycleBelief.DISABLED
+        riseFloorSpentU = 0.1 + 0.2
+        lastEffortMemory = EffortActivityBelief.Memory(lastEffortMs = 5L, peakStepsPerMin = 92.5, effortMinutes = 12.0)
+        lastUamHypothesisState = UamHypothesisState(mealProb = 1.0 / 3.0)
+        lastAutodriveState = AutodriveState.ENGAGED
+        pendingLegacyPrebolusUnit = 0.35f
+    }
+
+    private fun roundTrip(json: JsonObject): JsonObject = Json.parseToJsonElement(json.toString()).jsonObject
+
+    @Test
+    fun `the carry-over snapshot holds the copied fields and not the hour`() {
+        val names = previousTick().carryOverSnapshot().fields.values.keys
+
+        assertEquals(
+            setOf(
+                "pkpdThrottleIntervalAdd", "pkpdPreferTbrBoost", "activityProtectionMode", "basalaimi",
+                "lastPatientState", "lastPatientModeDecision", "mealTime", "snackTime",
+            ),
+            names,
+        )
+    }
+
+    @Test
+    fun `the carry-over snapshot of a tick and of the tick that took it over are the same`() {
+        val previous = previousTickWithPatientState()
+        val next = AimiTickWorkingState()
+        next.takeCarryOverFrom(previous, hourNow = 14)
+
+        assertNull(previous.carryOverSnapshot().firstDifference(next.carryOverSnapshot()))
+    }
+
+    @Test
+    fun `the carry-over snapshot is the same after a JSON round trip`() {
+        val snapshot = previousTickWithPatientState().carryOverSnapshot()
+
+        val back = AimiCarryOverSnapshot.fromJson(roundTrip(snapshot.toJson()))
+
+        assertEquals(snapshot, back)
+        assertNull(snapshot.firstDifference(back))
+        assertEquals(snapshot.fields.values.keys.toList(), back.fields.values.keys.toList())
+    }
+
+    @Test
+    fun `firstDifference names the changed carry-over field`() {
+        val base = previousTickWithPatientState().carryOverSnapshot()
+
+        val otherBoost = previousTickWithPatientState().apply { pkpdPreferTbrBoost = 1.16 }
+        assertEquals("pkpdPreferTbrBoost", base.firstDifference(otherBoost.carryOverSnapshot()))
+
+        val otherMealProb = previousTickWithPatientState().apply {
+            lastPatientState = lastPatientState?.copy(mealProb = 0.3)
+        }
+        // 0.1 + 0.2 is not 0.3: the snapshot keeps the bits, so the last digit counts.
+        assertEquals("lastPatientState.mealProb", base.firstDifference(otherMealProb.carryOverSnapshot()))
+
+        val noDecision = previousTickWithPatientState().apply { lastPatientModeDecision = null }
+        assertEquals("lastPatientModeDecision", base.firstDifference(noDecision.carryOverSnapshot()))
+        assertEquals("lastPatientModeDecision", noDecision.carryOverSnapshot().firstDifference(base))
+
+        val oneMoreReason = previousTickWithPatientState().apply {
+            lastPatientModeDecision = lastPatientModeDecision?.copy(reasonCodes = listOf("meal", "rise", "late"))
+        }
+        assertEquals("lastPatientModeDecision.reasonCodes.size", base.firstDifference(oneMoreReason.carryOverSnapshot()))
+    }
+
+    @Test
+    fun `the causal state snapshot has all 26 fields of the causal state`() {
+        val topLevelNames = AimiCausalState().exactSnapshot().fields.values.keys.map { it.substringBefore('.') }.distinct()
+
+        assertEquals(
+            listOf(
+                "lateFatRiseFlag", "highBgOverrideUsed", "lastHypoBlockAt", "hypoClearCandidateSince",
+                "lastHypoBelow70At", "lastBgRiseFastNightMs", "hyperDwellAboveHighBgSinceMs", "lastWCycleBelief",
+                "riseFloorSpentU", "lastRiseFloorContributionMs", "lastEffortMemory", "lastPhysioLatentState",
+                "lastUamHypothesisState", "slowCarbBudgetWindowMs", "slowCarbBudgetDeliveredU", "lastPostHypoOrdinal",
+                "lastAutodriveState", "zeroBasalAccumulatedMinutes", "adaptiveMult", "lastSmbMillis",
+                "lastLegacyPrebolusMillis", "pendingLegacyPrebolusUnit", "pendingLegacyPrebolusExpiry",
+                "mealAdvisorTrigger", "lastEstimatedCarbTimeMs", "lastEstimatedCarbsG",
+            ),
+            topLevelNames,
+        )
+    }
+
+    @Test
+    fun `the causal state snapshot is the same after a JSON round trip and for a copy of the state`() {
+        val state = causalState()
+        val snapshot = state.exactSnapshot()
+
+        val back = AimiCausalStateSnapshot.fromJson(roundTrip(snapshot.toJson()))
+
+        assertEquals(snapshot, back)
+        assertNull(snapshot.firstDifference(back))
+        assertNull(snapshot.firstDifference(state.snapshot().exactSnapshot()))
+    }
+
+    @Test
+    fun `firstDifference names the changed causal state field`() {
+        val base = causalState().exactSnapshot()
+
+        // One step of the last bit of a Double is seen.
+        val otherSpent = causalState().apply { riseFloorSpentU = 0.3 }
+        assertEquals("riseFloorSpentU", base.firstDifference(otherSpent.exactSnapshot()))
+
+        val otherPrebolus = causalState().apply { pendingLegacyPrebolusUnit = 0.36f }
+        assertEquals("pendingLegacyPrebolusUnit", base.firstDifference(otherPrebolus.exactSnapshot()))
+
+        val otherAutodrive = causalState().apply { lastAutodriveState = AutodriveState.WATCHING }
+        assertEquals("lastAutodriveState", base.firstDifference(otherAutodrive.exactSnapshot()))
+
+        val noCycleBelief = causalState().apply { lastWCycleBelief = null }
+        assertEquals("lastWCycleBelief", base.firstDifference(noCycleBelief.exactSnapshot()))
+
+        val otherCycleDay = causalState().apply { lastWCycleBelief = WCycleBelief.DISABLED.copy(dayInCycle = 3) }
+        assertEquals("lastWCycleBelief.dayInCycle", base.firstDifference(otherCycleDay.exactSnapshot()))
+
+        val otherEffort = causalState().apply { lastEffortMemory = lastEffortMemory.copy(effortMinutes = 13.0) }
+        assertEquals("lastEffortMemory.effortMinutes", base.firstDifference(otherEffort.exactSnapshot()))
+
+        val otherUam = causalState().apply { lastUamHypothesisState = UamHypothesisState(mealProb = 0.3333) }
+        assertEquals("lastUamHypothesisState.mealProb", base.firstDifference(otherUam.exactSnapshot()))
+    }
+
+    @Test
+    fun `a NaN and a negative zero keep their bits in a snapshot`() {
+        val nan = AimiCausalState().apply { adaptiveMult = Double.NaN }.exactSnapshot()
+        val negativeZero = AimiCausalState().apply { adaptiveMult = -0.0 }.exactSnapshot()
+        val zero = AimiCausalState().apply { adaptiveMult = 0.0 }.exactSnapshot()
+
+        assertNull(nan.firstDifference(AimiCausalStateSnapshot.fromJson(roundTrip(nan.toJson()))))
+        assertEquals("adaptiveMult", negativeZero.firstDifference(zero))
+        assertEquals("f64:8000000000000000", negativeZero.fields.values["adaptiveMult"])
+        assertEquals("f64:3ff0000000000000", AimiCausalState().exactSnapshot().fields.values["adaptiveMult"])
     }
 
     @Test

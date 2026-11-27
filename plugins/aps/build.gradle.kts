@@ -6,6 +6,9 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
     // Metro, so this module can wire its own Android entry points.
     alias(libs.plugins.metro)
+    // The serialization compiler plugin, for the `@Serializable` types of the AIMI replay capture
+    // (openAPSAIMI/parity). The runtime library was on the classpath already.
+    id("kotlinx-serialization")
 }
 
 registerKeyStrings("aps")
