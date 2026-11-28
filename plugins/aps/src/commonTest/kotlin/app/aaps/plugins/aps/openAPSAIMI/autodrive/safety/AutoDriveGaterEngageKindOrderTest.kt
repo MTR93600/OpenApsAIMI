@@ -4,7 +4,6 @@ import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.safety.AutoDriveGater.GateKind
 import app.aaps.plugins.aps.openAPSAIMI.physio.HealthContextSnapshot
-import app.aaps.plugins.aps.openAPSAIMI.ports.AimiHealthContext
 import app.aaps.plugins.aps.openAPSAIMI.recursive.MealChannelHint
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,7 +22,7 @@ import kotlin.test.assertTrue
  * were true at once.
  *
  * Matching tests from `origin/dev_OAPSAIMI` @ `0ca7744184`. Study: commonTest + kotlin.test + a
- * no-op logger / idle [AimiHealthContext] — not androidHostTest mockito. Backtick names omit
+ * no-op logger / idle health snapshot — not androidHostTest mockito. Backtick names omit
  * commas (Kotlin/Native).
  */
 class AutoDriveGaterEngageKindOrderTest {
@@ -32,13 +31,9 @@ class AutoDriveGaterEngageKindOrderTest {
      * Steps and heart rate stay at zero so neither the activity block nor the heart-rate block
      * can fire and hide the glycemic branches under test.
      */
-    private object IdleHealth : AimiHealthContext {
-        override fun fetchSnapshot() = HealthContextSnapshot()
-        override fun fetchSnapshotForAutodriveGater() = HealthContextSnapshot()
-        override fun getLastSnapshot() = HealthContextSnapshot()
-    }
+    private val idleHealth = HealthContextSnapshot()
 
-    private val gater = AutoDriveGater(IdleHealth, NoOpAapsLogger)
+    private val gater = AutoDriveGater(NoOpAapsLogger)
 
     /** One row of the grid: the three conditions and the inputs that produce them. */
     private data class Row(
@@ -67,6 +62,7 @@ class AutoDriveGaterEngageKindOrderTest {
     )
 
     private fun run(row: Row) = gater.shouldEngageV3(
+        health = idleHealth,
         bg = row.bg,
         combinedDelta = row.combinedDelta,
         explicitMealMode = row.explicitMealMode,
@@ -111,7 +107,7 @@ class AutoDriveGaterEngageKindOrderTest {
 
     @Test
     fun `a meal is named even above the plateau line`() {
-        val result = gater.shouldEngageV3(bg = 180.0, combinedDelta = 1.5, explicitMealMode = true)
+        val result = gater.shouldEngageV3(health = idleHealth, bg = 180.0, combinedDelta = 1.5, explicitMealMode = true)
 
         assertTrue(result.engage)
         assertEquals(GateKind.MEAL_AWARE_RISE, result.kind)
@@ -125,8 +121,8 @@ class AutoDriveGaterEngageKindOrderTest {
      */
     @Test
     fun `the recursive belief meal channel can open the gate on its own`() {
-        val withoutHint = gater.shouldEngageV3(bg = 110.0, combinedDelta = 0.3, mealChannelHint = null)
-        val withHint = gater.shouldEngageV3(bg = 110.0, combinedDelta = 0.3, mealChannelHint = MealChannelHint.PRIORITY)
+        val withoutHint = gater.shouldEngageV3(health = idleHealth, bg = 110.0, combinedDelta = 0.3, mealChannelHint = null)
+        val withHint = gater.shouldEngageV3(health = idleHealth, bg = 110.0, combinedDelta = 0.3, mealChannelHint = MealChannelHint.PRIORITY)
 
         assertFalse(withoutHint.engage)
         assertEquals(GateKind.RISE_TOO_WEAK, withoutHint.kind)
@@ -138,6 +134,7 @@ class AutoDriveGaterEngageKindOrderTest {
     @Test
     fun `a suppressed meal channel keeps the meal name away`() {
         val result = gater.shouldEngageV3(
+            health = idleHealth,
             bg = 180.0,
             combinedDelta = 1.5,
             explicitMealMode = true,

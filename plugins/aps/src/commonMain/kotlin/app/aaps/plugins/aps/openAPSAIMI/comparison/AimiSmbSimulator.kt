@@ -16,6 +16,7 @@ import app.aaps.core.interfaces.utils.takeWholeChars
 import app.aaps.plugins.aps.openAPSSMB.DetermineBasalSMB
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
+import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIInsulinDecisionAdapterMTR
 import app.aaps.core.interfaces.utils.DateUtil
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -38,6 +39,7 @@ import dev.zacsweers.metro.SingleIn
 @SingleIn(AppScope::class)
 class DualEngineSimulator @Inject constructor(
     private val aimiLogic: DetermineBasalaimiSMB2,
+    private val physioAdapter: AIMIInsulinDecisionAdapterMTR,
     private val smbLogic: DetermineBasalSMB,
     private val aapsLogger: AAPSLogger,
     private val uiInteraction: UiInteraction,
@@ -160,6 +162,9 @@ class DualEngineSimulator @Inject constructor(
             // As before this step, a simulated tick runs with the live state of the reactivity
             // learner of the engine, and the learner runs its analysis after it.
             val reactivity = aimiLogic.reactivityInputForTick()
+            // As before this step, a simulated tick runs with the health data of now, also for a
+            // tick of last week. A simulation tick holds no health data of its own.
+            val physio = physioAdapter.inputForTick()
             aimiLogic.determine_basal(
                 glucose_status = tick.glucoseStatus,
                 currenttemp = tick.currentTemp,
@@ -176,7 +181,13 @@ class DualEngineSimulator @Inject constructor(
                 // the engine read the notes of today here, also for a tick of last week.
                 therapyNotes = AimiTherapyNotes.none(readAtMs = tick.timestamp),
                 reactivity = reactivity,
-            ).also { aimiLogic.learnReactivityAfterTick() }
+                physio = physio,
+            ).also {
+                aimiLogic.learnReactivityAfterTick(nightHeartRateAlert = physioAdapter::nightHeartRateAlert)
+                // The trace of a simulated tick is not stored back into the adapter: it is the
+                // decision of a tick that never ran on the pump. Before, a simulation wrote its
+                // decisions into the trace of the live loop.
+            }
         } catch (e: Exception) {
             aapsLogger.error(LTag.APS, "AIMI engine error: ${e.message}")
             null

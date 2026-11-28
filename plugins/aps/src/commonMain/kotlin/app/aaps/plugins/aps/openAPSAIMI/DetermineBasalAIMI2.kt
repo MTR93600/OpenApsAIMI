@@ -48,9 +48,7 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.basalGovLine
 import app.aaps.plugins.aps.openAPSAIMI.effects.learnerHealthLines
 import app.aaps.plugins.aps.openAPSAIMI.effects.loadActivityVitals
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideEffortSuppressesUndeclaredMeal
-import app.aaps.plugins.aps.openAPSAIMI.effects.OptionalSignal
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideRefreshEffortActivityBelief
-import app.aaps.plugins.aps.openAPSAIMI.effects.readRbtOptional
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiEffectProbe
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiEffectSink
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiLatestSmbCached
@@ -476,13 +474,19 @@ import app.aaps.plugins.aps.openAPSAIMI.risk.SafetyPredictionTerminals
 import app.aaps.plugins.aps.openAPSAIMI.risk.SafetyPredictionTerminalsResolver
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.AimiLoopPhase
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.AimiLoopTelemetry
+import app.aaps.plugins.aps.openAPSAIMI.physio.AimiPhysioInput
 import app.aaps.plugins.aps.openAPSAIMI.physio.HormonitorStudyExporter
 import app.aaps.plugins.aps.openAPSAIMI.physio.HormonitorStudyExporterProvider
 import app.aaps.plugins.aps.openAPSAIMI.physio.BehavioralRiskPolicy
 import app.aaps.plugins.aps.openAPSAIMI.physio.HormonalScenarioTerminalCap
 import app.aaps.plugins.aps.openAPSAIMI.physio.HormonitorDecisionEventMTR
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioDecisionTraceMTR
+import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioMultiplierRules
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioMultipliersMTR
+import app.aaps.plugins.aps.openAPSAIMI.physio.gate.CosineGateSettings
+import app.aaps.plugins.aps.openAPSAIMI.physio.withBasalActionType
+import app.aaps.plugins.aps.openAPSAIMI.physio.withFinalLoopDecisionType
+import app.aaps.plugins.aps.openAPSAIMI.physio.withSmbActionType
 import app.aaps.plugins.aps.openAPSAIMI.physio.HealthContextSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioPhaseFusion
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysiologicalPhase
@@ -883,7 +887,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         get() {
             // 🛡️ PHYSIO: Integration Refactored.
             // Aggressive boosts removed. All physio modulation is now handled
-            // by AIMIInsulinDecisionAdapterMTR via getMultipliers().
+            // by the physiology multiplier rules (PhysioMultiplierRules).
             // We return only the Learner's factor here.
             return work.reactivity.combinedFactor(work.hourOfDay)
         }
@@ -892,7 +896,17 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * The `reactivity` argument for the next `determine_basal` call: a copy of the state of the
      * reactivity learner of this engine. Call it just before the tick, on the thread of the tick.
      */
-    fun reactivityInputForTick(): AimiReactivityInput = unifiedReactivityLearner.tickInput()
+    fun reactivityInputForTick(): AimiReactivityInput =
+        try {
+            unifiedReactivityLearner.tickInput()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            // Not thrown to the caller: the loop run would then give no result. The tick gets an
+            // input marked as failed and ends in its safe hold, as when it asked the learner itself.
+            aapsLogger.error(LTag.APS, "Reactivity learner: the input of the tick could not be copied", failed)
+            AimiReactivityInput.failed("reactivity input: ${failed::class.simpleName ?: "Exception"}: ${failed.message.orEmpty()}")
+        }
 
     /**
      * Runs the analysis of the reactivity learner when the last tick asked for it. Call it after
@@ -905,13 +919,17 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * stage does not ask, as before.
      *
      * It never throws: a failed analysis must not lose the result of the tick.
+     *
+     * @param nightHeartRateAlert asked only when the analysis is due, and then just before it: true
+     *   on a day after an elevated night (`AIMIInsulinDecisionAdapterMTR.nightHeartRateAlert`). The
+     *   engine holds no physiology adapter, so the caller gives the answer.
      */
-    fun learnReactivityAfterTick() {
+    fun learnReactivityAfterTick(nightHeartRateAlert: () -> Boolean) {
         if (!work.reactivityLearningDue) return
         work.reactivityLearningDue = false
         try {
             // An elevated night gives the glucose-driven short-term factor more weight today. See NocturnalHeartRate.
-            unifiedReactivityLearner.nightHeartRateAlert = physioAdapter.nightHeartRateAlert()
+            unifiedReactivityLearner.nightHeartRateAlert = nightHeartRateAlert()
             unifiedReactivityLearner.processIfNeeded()
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -925,7 +943,16 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     @Inject lateinit var trajectoryHistoryProvider: app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryHistoryProvider
     @Inject lateinit var contextManager: app.aaps.plugins.aps.openAPSAIMI.context.ContextManager  // 🎯 Context Module
     @Inject lateinit var contextInfluenceEngine: app.aaps.plugins.aps.openAPSAIMI.context.ContextInfluenceEngine  // 🎯 Context Influence
-    @Inject lateinit var physioAdapter: app.aaps.plugins.aps.openAPSAIMI.physio.AIMIInsulinDecisionAdapterMTR  // 🏥 Physiological Modulation
+
+    /**
+     * The physiology decision trace of the last tick, with the loop decision the tick wrote into
+     * it, or null when that tick had no trace. Call it after `determine_basal`, on the same
+     * thread, and store the result with `AIMIInsulinDecisionAdapterMTR.storeDecisionTrace`.
+     *
+     * The engine holds no physiology adapter: the tick gets its health data and its trace as the
+     * `physio` argument and gives the trace back here.
+     */
+    fun physioTraceAfterTick(): PhysioDecisionTraceMTR? = work.physioTrace
     @Inject lateinit var straightLineTubeAdvisor: StraightLineTubeAdvisor  // 📐 MPC-lite hypo tube + SMB-cap smoothing
     /**
      * Passive reference instrument. It measures the sensitivity the outcomes imply and writes it to
@@ -1789,10 +1816,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         ctx: AimiTickContext,
         decisionCtx: AimiDecisionContext,
     ): AimiRealtimePhysioIobBootstrap {
-        val rtActivity = physioAdapter.getRealTimeActivity()
-        work.consoleLog.add("PHYSIO_RT Steps=${rtActivity.stepsToday} HR=${rtActivity.heartRate}bpm")
+        work.consoleLog.add("PHYSIO_RT Steps=${work.physio.stepsToday} HR=${work.physio.heartRateNow}bpm")
         applyTpoTickSmbCeiling(dateUtil.now())
-        val physioSnapshot = physioAdapter.getLatestSnapshot()
+        val physioSnapshot = work.physio.snapshot
         val snsDominance = physioSnapshot.toSNSDominance()
         decisionCtx.adjustments.physiological_context = AimiDecisionContext.PhysioContext(
             hormonal_cycle_phase = work.wCycleInfoForRun?.let { "${it.phase.name}_Day${it.dayInCycle}" } ?: "Unknown",
@@ -1880,6 +1906,36 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     }
 
     /**
+     * The physiology multipliers of this tick: the arithmetic of [PhysioMultiplierRules.decide] on
+     * the physiology input of the tick (`work.physio`). Nothing is refreshed or fetched here.
+     *
+     * The decision trace of the call becomes the trace of the tick, and the log lines of the rules
+     * go to the log, as when the adapter made this call.
+     *
+     * The cosine gate gets an IOB and a COB of 0, as before: this call never passed them.
+     *
+     * @param tickTimeMs the time of the tick. It is the time written into the trace.
+     */
+    private fun physioMultipliersOfTick(bg: Double, delta: Double, tickTimeMs: Long): PhysioMultipliersMTR {
+        val decision = PhysioMultiplierRules.decide(
+            currentBG = bg,
+            currentDelta = delta,
+            iob = 0.0,
+            cob = 0.0,
+            recentHypo = work.physio.recentHypoNote,
+            snapshot = work.physio.snapshot,
+            context = work.physio.context,
+            gate = CosineGateSettings.read(preferences),
+            nowMs = tickTimeMs,
+        )
+        work.physioTrace = decision.trace
+        for (line in decision.logLines) {
+            if (line.warning) aapsLogger.warn(LTag.APS, line.text) else aapsLogger.info(LTag.APS, line.text)
+        }
+        return decision.multipliers
+    }
+
+    /**
      * T9 G6 lead log, physio multipliers + trace, early PKPD + [cachedPkpdRuntime], physio/inflammation
      * mutations, TAP-G peak governor echo (prefs).
      * Same effect order as historical inline block. **Not** BYODA combinedΔ — that is [runCombinedDeltaByodaAndDynamicPeak].
@@ -1927,30 +1983,27 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         lead = AimiT9G6Lead { raw, isG6 -> continuousStateEstimator.applyG6LeadCompensation(raw, isG6) },
         physioMultipliers = AimiT9PhysioMultipliers { bg, delta ->
             try {
-                physioAdapter.getMultipliers(currentBG = bg, currentDelta = delta)
+                physioMultipliersOfTick(bg = bg, delta = delta, tickTimeMs = ctx.currentTime)
             } catch (e: Exception) {
                 aapsLogger.error(app.aaps.core.interfaces.logging.LTag.APS, "Physio adapter error - using defaults", e)
                 PhysioMultipliersMTR.NEUTRAL
             }
         },
         physioDetail = AimiT9PhysioDetail {
-            try {
-                val physioLog = physioAdapter.getDetailedLogString()
-                work.consoleError.add(physioLog)
-                physioAdapter.getLastDecisionTrace()?.let { trace ->
-                    work.consoleLog.add(
-                        "PHYSIO_TRACE state=${trace.physioState} conf=${aimiFmt2(trace.physioConfidence)} " +
-                            "q=${aimiFmt2(trace.physioDataQuality)} " +
-                            "isf=${aimiFmt3(trace.isfFactor)} basal=${aimiFmt3(trace.basalFactor)} " +
-                            "smb=${aimiFmt3(trace.smbFactor)} " +
-                            "inflam=${aimiFmt3(trace.inflammationLatentIndex)}(${trace.inflammationTimescale}) " +
-                            "shadow(smb=${aimiFmt3(trace.shadowBudgetedSmbFactor)} ov=${aimiFmt3(trace.shadowOverlapPenalty)}) " +
-                            "veto=${trace.vetoReason ?: "none"} " +
-                            "loop=${trace.finalLoopDecisionType ?: "pending"}"
-                    )
-                }
-            } catch (e: Exception) {
-                work.consoleError.add("❌ Physio Log Error: ${e.message}")
+            // The status text was made by the caller, before the tick, from the same snapshot. A
+            // failure while it was made is in the text itself, see `inputForTick`.
+            work.consoleError.add(work.physio.detailLog)
+            work.physioTrace?.let { trace ->
+                work.consoleLog.add(
+                    "PHYSIO_TRACE state=${trace.physioState} conf=${aimiFmt2(trace.physioConfidence)} " +
+                        "q=${aimiFmt2(trace.physioDataQuality)} " +
+                        "isf=${aimiFmt3(trace.isfFactor)} basal=${aimiFmt3(trace.basalFactor)} " +
+                        "smb=${aimiFmt3(trace.smbFactor)} " +
+                        "inflam=${aimiFmt3(trace.inflammationLatentIndex)}(${trace.inflammationTimescale}) " +
+                        "shadow(smb=${aimiFmt3(trace.shadowBudgetedSmbFactor)} ov=${aimiFmt3(trace.shadowOverlapPenalty)}) " +
+                        "veto=${trace.vetoReason ?: "none"} " +
+                        "loop=${trace.finalLoopDecisionType ?: "pending"}"
+                )
             }
         },
         runtime = AimiT9EarlyRuntime { earlySens, totalIob, allowLearning ->
@@ -2409,7 +2462,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             override fun treeSnapshotMissing() = work.lastPhysiologicalTreeSnapshot == null
             override fun deployPhysioTree(sourceSensor: SourceSensor?) {
                 updatePhysioLatentState(
-                    snapshot = physioAdapter.getLatestSnapshot(),
+                    snapshot = work.physio.snapshot,
                     sourceSensor = sourceSensor,
                 )
             }
@@ -2893,8 +2946,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         patternSnapshot = patternSnapshot,
         preferences = preferences,
         calls = object : AimiPhysioLatentCalls {
-            override fun physioContext() = physioAdapter.getEffectiveContext()
-            override fun physioTrace() = physioAdapter.getLastDecisionTrace()
+            override fun physioContext() = work.physio.context
+            override fun physioTrace() = work.physioTrace
             override fun phaseOutput() = work.lastPhysiologicalPhaseOutput
             override fun mealAbsorption() = work.lastMealAbsorptionOutput
             override fun aggression() = work.correctionAggressionDecision
@@ -2958,11 +3011,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         glucoseStatus: GlucoseStatusAIMI,
         nowMs: Long,
     ) {
-        val wearableSnap = try {
-            physioAdapter.getLatestSnapshot()
-        } catch (_: Exception) {
-            HealthContextSnapshot()
-        }
+        val wearableSnap = work.physio.snapshot
         val contextSnap = try {
             if (preferences.get(BooleanKey.OApsAIMIContextEnabled)) {
                 contextManager.getSnapshot(nowMs)
@@ -2990,11 +3039,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         sourceSensor: SourceSensor? = lastPatientSourceSensor,
         refreshSource: PatientRefreshSource = PatientRefreshSource.LOOP_TICK,
     ): PatientStateSnapshot {
-        val wearableSnap = healthSnapshot ?: try {
-            physioAdapter.getLatestSnapshot()
-        } catch (_: Exception) {
-            HealthContextSnapshot()
-        }
+        val wearableSnap = healthSnapshot ?: work.physio.snapshot
         val result = decideRefreshPatientStateRuntime(
             nowMs = nowMs,
             contextSnapshot = contextSnapshot,
@@ -3073,8 +3118,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         override fun priorBlockedStreak() = harmoniaBlockedStreak
         override fun aggression() = work.correctionAggressionDecision
         override fun inflammation() = work.lastInflammationResult
-        override fun physioContext() = physioAdapter.getEffectiveContext()
-        override fun physioTrace() = physioAdapter.getLastDecisionTrace()
+        override fun physioContext() = work.physio.context
+        override fun physioTrace() = work.physioTrace
         override fun uamConfidence() = AimiUamHandler.confidenceOrZero()
         override fun storedSourceSensor() = lastPatientSourceSensor
         override fun log(line: String) {
@@ -3245,9 +3290,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 buildNightGrowthResistanceConfig(ngrProfile, ngrAutosens, ngrGlucose, ngrTarget)
             },
             physio = object : AimiPhysioTick {
-                override fun getLastDecisionTrace() = physioAdapter.getLastDecisionTrace()
-                override fun getEffectiveContext() = physioAdapter.getEffectiveContext()
-                override fun getLatestSnapshot() = physioAdapter.getLatestSnapshot()
+                override fun getLastDecisionTrace() = work.physioTrace
+                override fun getEffectiveContext() = work.physio.context
+                override fun getLatestSnapshot() = work.physio.snapshot
             },
             tickWrites = object : AimiRbtTickWrites {
                 override fun setLastPostHypoOrdinal(ordinal: Int) {
@@ -3361,8 +3406,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             buildRbtExtendedSignals(rT, profile, htr, v3SmbU, autosens, glucoseStatus, mpcFeedForwardRa, cbfShieldDeltaU)
         },
         physio = object : AimiRbtResolvePhysio {
-            override fun getEffectiveContext() = physioAdapter.getEffectiveContext()
-            override fun getLatestSnapshot() = physioAdapter.getLatestSnapshot()
+            override fun getEffectiveContext() = work.physio.context
+            override fun getLatestSnapshot() = work.physio.snapshot
         },
         contextSnapshot = AimiRbtContextSnapshot { contextManager.getSnapshot(it) },
         writes = object : AimiRbtResolveWrites {
@@ -3838,7 +3883,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun snackTime() = work.snackTime
                 override fun stressMask() = causalState.lastPhysioLatentState?.toAttentionMask() ?: DoubleArray(0)
                 override fun hourOfDay() = work.hourOfDay
-                override fun stepsLast15m() = physioAdapter.getLatestSnapshot().stepsLast15m
+                override fun stepsLast15m() = work.physio.snapshot.stepsLast15m
                 override fun uamConfidence() = AimiUamHandler.confidenceOrZero()
                 override fun postHypoRecoveryActive() = this@DetermineBasalaimiSMB2.postHypoRecoveryActive()
                 override fun extendedDawnGuard() = work.lastPhysiologicalPhaseOutput?.policy?.extendedDawnGuard == true
@@ -4110,6 +4155,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             consoleLog = work.consoleLog,
             gater = AimiAutodriveGater { bg, combined, cob, uamConfidence, explicitMeal, recentMeal, minBg75, ra, mealChannel, rise ->
                 autodriveGater.shouldEngageV3(
+                    health = work.physio.snapshot,
                     riseConfirmation = rise,
                     bg = bg,
                     combinedDelta = combined,
@@ -4129,9 +4175,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             debug = AimiAutodriveDebug { message -> aapsLogger.debug(LTag.APS, message) },
             engine = autodriveEngine,
             physio = object : AimiPhysioTick {
-                override fun getLastDecisionTrace() = physioAdapter.getLastDecisionTrace()
-                override fun getEffectiveContext() = physioAdapter.getEffectiveContext()
-                override fun getLatestSnapshot() = physioAdapter.getLatestSnapshot()
+                override fun getLastDecisionTrace() = work.physioTrace
+                override fun getEffectiveContext() = work.physio.context
+                override fun getLatestSnapshot() = work.physio.snapshot
             },
             effects = legacyEffectSink,
             state = state,
@@ -7153,6 +7199,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     predictedBg = this.predictedBg?.toDouble(),
                     eventualBg = b.rT.eventualBG,
                     inPrebolusWindow = inPrebolusWindow,
+                    healthSnapshot = work.physio.snapshot,
                     effectiveProfile = auditorEffectiveProfile,
                     mealCertainty = work.lastMealCertainty,
                     harmoniaProduction = work.lastHarmoniaProductionDecision,
@@ -7838,9 +7885,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 finalLoopDecisionType = inferFinalLoopDecisionFromResult(finalResult),
                 source = "fallback_no_physio_trace"
             )
-            val latestSnapshot = physioAdapter.getLatestSnapshot()
+            val latestSnapshot = work.physio.snapshot
             val wCycleInfo = work.wCycleInfoForRun
-            val traceForExport = physioAdapter.getLastDecisionTrace() ?: fallbackTrace
+            val traceForExport = work.physioTrace ?: fallbackTrace
             val safetyExport = lastSafetyRiskExport
             val patientRuntimeSnapshot = resolvePatientRuntimeSnapshotForExport(decisionCtx.timestamp)
             val patientPresentation = patientRuntimeSnapshot?.let { runtimeSnapshot ->
@@ -10564,7 +10611,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         }
         recordSmbActionType(smbDecisionType)
         recordBasalActionType(basalDecisionType)
-        physioAdapter.setFinalLoopDecisionType(
+        work.physioTrace = work.physioTrace?.withFinalLoopDecisionType(
             when {
                 smbDecisionType == "smb" -> "smb"
                 basalDecisionType != "none" -> basalDecisionType
@@ -10610,10 +10657,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     }
 
     private fun recordBasalActionType(decisionType: String) {
-        physioAdapter.setBasalActionType(decisionType)
-        val currentFinal = physioAdapter.getLastDecisionTrace()?.finalLoopDecisionType
+        work.physioTrace = work.physioTrace?.withBasalActionType(decisionType)
+        val currentFinal = work.physioTrace?.finalLoopDecisionType
         if (decisionType != "none" || currentFinal.isNullOrBlank() || currentFinal == "pending") {
-            physioAdapter.setFinalLoopDecisionType(decisionType)
+            work.physioTrace = work.physioTrace?.withFinalLoopDecisionType(decisionType)
         }
     }
 
@@ -10647,14 +10694,14 @@ class DetermineBasalaimiSMB2 @Inject constructor(
 
     private val legacySmbAction = object : AimiSmbActionType {
         override fun setSmbActionType(decisionType: String) {
-            physioAdapter.setSmbActionType(decisionType)
+            work.physioTrace = work.physioTrace?.withSmbActionType(decisionType)
         }
 
         override fun finalLoopDecisionType(): String? =
-            physioAdapter.getLastDecisionTrace()?.finalLoopDecisionType
+            work.physioTrace?.finalLoopDecisionType
 
         override fun setFinalLoopDecisionType(decisionType: String) {
-            physioAdapter.setFinalLoopDecisionType(decisionType)
+            work.physioTrace = work.physioTrace?.withFinalLoopDecisionType(decisionType)
         }
     }
 
@@ -11158,7 +11205,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val causalFeatures = SmbRefinementFeatureSchema.causalFeatureValues(work.lastPatientState?.causalPosterior)
         val behaviorProfile = behaviorProfileSource.read(preferences)
         val eventMemory = work.lastPatientState?.eventMemory ?: PatientEventMemory.EMPTY
-        val decisionConflictFlags = physioAdapter.getLastDecisionTrace()?.decisionConflictFlags?.joinToString("|").orEmpty()
+        val decisionConflictFlags = work.physioTrace?.decisionConflictFlags?.joinToString("|").orEmpty()
 
         // One source of truth for the column order: the writer and the trainer read the same list.
         // Building the header here by hand is what let the file on disk drift away from the rows.
@@ -13386,21 +13433,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val protection = preferences.get(BooleanKey.OApsAIMIEffortActivityProtection)
         val t3c = t3cModeEnabled()
         if (!protection && !t3c) return
-        val signal = readRbtOptional<HealthContextSnapshot>(
-            source = "wearableSnapshot",
-            consoleLog = work.consoleLog,
-            failureLine = { errorType, message ->
-                "WEARABLE snapshot failed ($errorType): ${message.orEmpty()} — snapshot empty"
-            },
-        ) { physioAdapter.getLatestSnapshot() }
-        val snapshot = when (signal) {
-            is OptionalSignal.Ready -> signal.value
-            is OptionalSignal.Failed -> null
-        }
         val refresh = decideRefreshEffortActivityBelief(
             protectionEnabled = protection,
             t3cEnabled = t3c,
-            snapshot = snapshot,
+            snapshot = work.physio.snapshot,
             nowMs = dateUtil.now(),
             stressResistanceProb = causalState.lastPhysioLatentState?.transientResistanceProb ?: 0.0,
             prior = causalState.lastEffortMemory,
@@ -13522,7 +13558,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         consoleLog = work.consoleLog,
     ) {
         // Explicit carbs already returned above. These reads are the snapshot and the preferences.
-        val snapshot = physioAdapter.getLatestSnapshot()
+        val snapshot = work.physio.snapshot
         val cfrdExacerbationActive =
             preferences.get(BooleanKey.OApsAIMIT3cCfrdMode) &&
                 preferences.get(BooleanKey.OApsAIMIT3cCfrdExacerbationMode)
@@ -14036,7 +14072,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                             prep.sens, prep.baseSensitivity, prep.contextTargetOverride, prep.dynamicPbolusSmall,
                         )
                     }
-                    override fun wearableSnapshot() = physioAdapter.getLatestSnapshot()
+                    override fun wearableSnapshot() = work.physio.snapshot
                     override fun bg() = bg
                     override fun delta() = delta
                     override fun predictedBg() = predictedBg
@@ -14936,6 +14972,11 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      *   the tick with [reactivityInputForTick]. The tick does not ask the learner itself. It has no default
      *   on purpose: a default would mean "factor 1.0", and a caller that forgot the input would dose with a
      *   neutral factor and nothing would show it. After the tick the caller must call [learnReactivityAfterTick].
+     * @param physio What the tick knows about the physiology of the person (health snapshot, context, heart
+     *   rate), taken by the caller just before the tick with `AIMIInsulinDecisionAdapterMTR.inputForTick`.
+     *   The tick does not ask the adapter itself. It has no default on purpose: a default would mean "no
+     *   health data", and a caller that forgot the input would run with no activity and no heart rate, and
+     *   nothing would show it. After the tick the caller must store the trace of [physioTraceAfterTick].
      * @param extraDebug Optional debug string injected from external gateways (e.g., Cosine Gate).
      * @param mlTick Connects this tick to the AIMI ML plugin (spec 7, section 2.1). Only [OpenAPSAIMIPlugin]
      *   passes one. Without it (simulations, replays, tests) the tick runs exactly as before. See [AimiMlTick].
@@ -14948,6 +14989,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         microBolusAllowed: Boolean, currentTime: Long, flatBGsDetected: Boolean, dynIsfMode: Boolean, uiInteraction: UiInteraction,
         therapyNotes: AimiTherapyNotes,
         reactivity: AimiReactivityInput,
+        physio: AimiPhysioInput,
         pkpd_iob_data_array: Array<IobTotal>? = null,
         effective_dia_hours: Double? = null,
         effective_peak_minutes: Double? = null,
@@ -15061,6 +15103,14 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             carryOverFromPreviousTick(previousTick, work)
             useTherapyNotes(therapyNotes, ctx.currentTime)
             work.reactivity = reactivity
+            work.physio = physio
+            // The tick works on its own copy of the physiology decision trace, see `physioTraceAfterTick`.
+            work.physioTrace = physio.trace
+            // An input the caller could not prepare is a tick error: it takes the error path of
+            // the tick (safe hold), as when the tick made the failed read itself.
+            (reactivity.failure ?: physio.failure)?.let { cause ->
+                throw AimiTickInputFailedException("an input of the tick could not be prepared ($cause)")
+            }
             work.smbSwitchOnThisTick = ctx.microBolusAllowed
             // Set under the tick lock, on the fresh scratch: calculateSMBFromModel reads it there.
             work.mlTick = mlTick
@@ -15515,7 +15565,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     ) {
         try {
             val state = buildT3cAutoDriveState(ctx, shortAvgDeltaAdj) ?: return
-            val snapshot = physioAdapter.getLatestSnapshot()
+            val snapshot = work.physio.snapshot
             autodriveEngine.setShadowMode(true)
             autodriveEngine.setIsActive(false)
             autodriveEngine.tick(
@@ -15548,7 +15598,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         shortAvgDeltaAdj: Float,
     ): AutoDriveState? {
         return try {
-            val snapshot = physioAdapter.getLatestSnapshot()
+            val snapshot = work.physio.snapshot
             val recentEstCarbsT3c = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
             val recentEstTimeT3c = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong()
             val estAgeMinT3c =
@@ -15596,7 +15646,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         if (!preferences.get(BooleanKey.OApsAIMIT3cAutodriveBasalAuthority)) return null
         return try {
             val state = buildT3cAutoDriveState(ctx, shortAvgDeltaAdj) ?: return null
-            val snapshot = physioAdapter.getLatestSnapshot()
+            val snapshot = work.physio.snapshot
             autodriveEngine.proposeBasalOnlyTbr(
                 currentState = state,
                 profileBasal = profile.current_basal,
@@ -15681,10 +15731,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             )
         },
         hrSnapshot = AimiT3cHrSnapshot {
-            val snapshot = physioAdapter.getLatestSnapshot()
+            val snapshot = work.physio.snapshot
             AimiT3cHrReading(
                 hrNow = snapshot.hrNow,
-                awakeRestingBpm = physioAdapter.awakeRestingHeartRateBpm(),
+                awakeRestingBpm = work.physio.awakeRestingHeartRateBpm,
                 legacyRestingBpm = snapshot.rhrResting,
             )
         },

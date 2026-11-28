@@ -3,8 +3,6 @@ package app.aaps.plugins.aps.openAPSAIMI.physio
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
-import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
-import app.aaps.plugins.aps.openAPSAIMI.aimiFmt3
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiHealthContext
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiPhysioSource
 import app.aaps.plugins.aps.openAPSAIMI.aimiIsMainThread
@@ -14,22 +12,19 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.data.model.TE
 import app.aaps.plugins.aps.openAPSAIMI.physio.gate.CosineTrajectoryGate
-import app.aaps.plugins.aps.openAPSAIMI.physio.GateInput
-import app.aaps.plugins.aps.openAPSAIMI.physio.SleepLiveDetector
-import app.aaps.plugins.aps.openAPSAIMI.physio.KernelType
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.AppScope
-import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.concurrent.Volatile
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * 💉 AIMI Insulin Decision Adapter - MTR Implementation
@@ -45,9 +40,12 @@ import kotlin.concurrent.Volatile
  * 6. NEVER allows multipliers outside safe bounds
  * 
  * CRITICAL RULE: If ANY safety check fails → return NEUTRAL (all 1.0)
- * 
- * Integration Point: Called by determineBasalAIMI2 early in execution
- * 
+ *
+ * The rules themselves (points 2 to 6) are the pure function [PhysioMultiplierRules.decide].
+ * This class is the shell side: it reads and refreshes the health data, keeps the last decision
+ * trace, and gives the AIMI tick its physiology input before the tick ([inputForTick]). The
+ * tick does not call this class.
+ *
  * @author MTR & Lyra AI - AIMI Physiological Intelligence
  */
 @OptIn(ExperimentalAtomicApi::class)
@@ -61,8 +59,6 @@ class AIMIInsulinDecisionAdapterMTR @Inject constructor(
     private val preferences: Preferences,
     private val aapsLogger: AAPSLogger
 ) {
-    private val inflammationEstimator = InflammationLatentEstimatorMTR()
-    private val decisionOrchestratorShadow = AIMIDecisionOrchestratorShadowMTR()
     private val ioScope = CoroutineScope(SupervisorJob() + aapsIoDispatcher)
     private val hypoEventsRef = AtomicReference<List<TE>>(emptyList())
     private val hypoEventsRefreshInFlight = AtomicBoolean(false)
@@ -73,36 +69,14 @@ class AIMIInsulinDecisionAdapterMTR @Inject constructor(
     
     companion object {
         private const val TAG = "InsulinDecisionAdapter"
-        
-        // HARD SAFETY CAPS (non-negotiable)
-        private const val ISF_MIN_FACTOR = 0.85 // Max 15% increase in sensitivity
-        private const val ISF_MAX_FACTOR = 1.15 // Max 15% decrease in sensitivity
-        private const val BASAL_MIN_FACTOR = 0.85 // Max 15% reduction
-        private const val BASAL_MAX_FACTOR = 1.15 // Max 15% increase
-        private const val SMB_MIN_FACTOR = 0.90 // Max 10% reduction
-        private const val SMB_MAX_FACTOR = 1.10 // Max 10% increase
-        private const val REACTIVITY_MIN_FACTOR = 0.90
-        private const val REACTIVITY_MAX_FACTOR = 1.10
-        
-        // Safety thresholds
-        private const val MIN_BG_FOR_MODULATION = 80.0 // mg/dL
+
+        // The safety caps and the glucose and confidence thresholds are in [PhysioMultiplierRules].
         private const val RECENT_HYPO_WINDOW_MS = 2 * 60 * 60 * 1000L // 2 hours
         private const val HYPO_THRESHOLD_MG_DL = 70.0
-        private const val MIN_CONFIDENCE_THRESHOLD = 0.5
     }
     
-    /**
-     * Returns the current physiological snapshot for external use (e.g. PKPD, Auditor)
-     */
-    /** The awake resting heart rate, or null when not measured. See [AimiHealthContext.awakeRestingHeartRateBpm]. */
-    fun awakeRestingHeartRateBpm(): Int? = repo.awakeRestingHeartRateBpm()
-
     /** See [AimiHealthContext.nightHeartRateAlert]. */
     fun nightHeartRateAlert(): Boolean = repo.nightHeartRateAlert()
-
-    fun getLatestSnapshot(): HealthContextSnapshot {
-        return repo.getLastSnapshot()
-    }
 
     /**
      * Semantic physio context (sleep/HRV/state) for RBT pattern catalog and meta leaves.
@@ -116,43 +90,80 @@ class AIMIInsulinDecisionAdapterMTR @Inject constructor(
 
     fun getLastDecisionTrace(): PhysioDecisionTraceMTR? = lastDecisionTrace
 
-    fun setFinalLoopDecisionType(decisionType: String) {
-        val current = lastDecisionTrace ?: return
-        lastDecisionTrace = current.copy(finalLoopDecisionType = decisionType)
-    }
-
-    fun setSmbActionType(actionType: String) {
-        val current = lastDecisionTrace ?: return
-        val updated = current.copy(smbActionType = actionType)
-        lastDecisionTrace = updated.copy(decisionConflictFlags = buildDecisionConflictFlags(updated))
-    }
-
-    fun setBasalActionType(actionType: String) {
-        val current = lastDecisionTrace ?: return
-        val updated = current.copy(basalActionType = actionType)
-        lastDecisionTrace = updated.copy(decisionConflictFlags = buildDecisionConflictFlags(updated))
-    }
-    
     /**
-     * Gets insulin multipliers based on physiological context
-     * 
-     * INTEGRATION POINT: Called by determineBasalAIMI2
-     * 
-     * @param currentBG Current blood glucose (mg/dL)
-     * @param currentDelta Current BG delta (mg/dL/5min)
-     * @param recentHypoTimestamp Timestamp of most recent hypoglycemia (optional)
-     * @return PhysioMultipliersMTR (NEUTRAL if any safety check fails)
+     * Makes [trace] the last decision trace. The tick works on its own copy of the trace, which
+     * starts as the trace of [inputForTick] and gets the loop decision of the tick. The caller of
+     * the tick gives the copy back here after the tick, so that [getLastDecisionTrace] gives what
+     * the tick decided, as when the tick wrote into this class itself.
      */
+    fun storeDecisionTrace(trace: PhysioDecisionTraceMTR) {
+        lastDecisionTrace = trace
+    }
+
     /**
-     * Returns the current physiological context for external use (e.g. PKPD)
+     * The physiology input of the next `determine_basal` call. Call it just before the tick, on the
+     * thread of the tick.
+     *
+     * It refreshes the health snapshot one time and then copies what the tick needs: the snapshot,
+     * the effective context, the steps and heart rate of the last background read, the awake
+     * resting heart rate, the "recent hypo note" flag, the status text and the decision trace as
+     * it is now. The tick itself refreshes nothing.
+     *
+     * A failure while the status text is made gives the error line the tick used to log.
+     *
+     * It does not throw (only a cancellation goes through). Any other failure gives
+     * [AimiPhysioInput.failed]: the tick then ends in its safe hold, as it did when it read the
+     * snapshot, the context or the activity itself and the read failed.
      */
+    fun inputForTick(): AimiPhysioInput =
+        try {
+            goodInputForTick()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            aapsLogger.error(LTag.APS, "[$TAG] the physiology input of the tick could not be prepared", failed)
+            AimiPhysioInput.failed("physiology input: ${failed::class.simpleName ?: "Exception"}: ${failed.message.orEmpty()}")
+        }
 
+    private fun goodInputForTick(): AimiPhysioInput {
+        ensurePhysioSnapshotRefreshed()
+        val snapshot = repo.getLastSnapshot()
+        val activity = realTimeActivity()
+        val detailLog = try {
+            detailedLogString(snapshot)
+        } catch (failed: Exception) {
+            "❌ Physio Log Error: ${failed.message}"
+        }
+        // Not measured and failed both mean "stand down" for the reader.
+        val awakeRestingBpm = try {
+            repo.awakeRestingHeartRateBpm()
+        } catch (_: Exception) {
+            null
+        }
+        return AimiPhysioInput(
+            snapshot = snapshot,
+            context = getEffectiveContext(),
+            stepsToday = activity.stepsToday,
+            heartRateNow = activity.heartRate,
+            awakeRestingHeartRateBpm = awakeRestingBpm,
+            recentHypoNote = hasRecentHypoNote(aimiWallClockMs()),
+            detailLog = detailLog,
+            trace = lastDecisionTrace,
+        )
+    }
 
     /**
-     * Gets insulin multipliers based on physiological context
-     * 
-     * INTEGRATION POINT: Called by determineBasalAIMI2
-     * 
+     * Gets insulin multipliers based on physiological context, for the caller of the tick.
+     *
+     * This is the shell side: it asks for a recent hypoglycemia, refreshes the health snapshot,
+     * and then runs the arithmetic of [PhysioMultiplierRules.decide]. It stores the decision
+     * trace of the call and writes its log lines. The AIMI tick does not call this: it runs the
+     * same arithmetic on its own input.
+     *
+     * As before the split, a call that a safety check stops early starts no refresh: with a
+     * glucose under the minimum nothing is read, and after a recent hypoglycemia the health
+     * snapshot is not refreshed.
+     *
      * @param currentBG Current blood glucose (mg/dL)
      * @param currentDelta Current BG delta (mg/dL/5min)
      * @param recentHypoTimestamp Explicit timestamp of last hypo
@@ -165,335 +176,32 @@ class AIMIInsulinDecisionAdapterMTR @Inject constructor(
         iob: Double = 0.0,
         cob: Double = 0.0
     ): PhysioMultipliersMTR {
-        
-        // Safety Check 1: BG too low
-        if (currentBG < MIN_BG_FOR_MODULATION) {
-            aapsLogger.warn(
-                LTag.APS,
-                "[$TAG] ⚠️ BG too low (${currentBG.toInt()} mg/dL) - skipping physio modulation"
-            )
-            logDecisionTrace(
-                state = "UNKNOWN",
-                confidence = 0.0,
-                dataQuality = 0.0,
-                sleepQualityScore = null,
-                multipliers = PhysioMultipliersMTR.NEUTRAL,
-                vetoReason = "bg_below_min_threshold"
-            )
-            return PhysioMultipliersMTR.NEUTRAL
-        }
-        
-        // Safety Check 2: Recent hypoglycemia
-        if (hasRecentHypoglycemia(recentHypoTimestamp)) {
-            aapsLogger.warn(LTag.APS, "[$TAG] ⚠️ Recent hypoglycemia detected - skipping modulation")
-            logDecisionTrace(
-                state = "UNKNOWN",
-                confidence = 0.0,
-                dataQuality = 0.0,
-                sleepQualityScore = null,
-                multipliers = PhysioMultipliersMTR.NEUTRAL,
-                vetoReason = "recent_hypoglycemia"
-            )
-            return PhysioMultipliersMTR.NEUTRAL
-        }
-
-        ensurePhysioSnapshotRefreshed()
-
-        // Get current snapshot (still needed for Real-Time Activity Brake)
-        val snapshot = repo.getLastSnapshot() 
-        
-        // Get formulated Physio Context (Semantic Brain)
-        // We accept lower confidence (0.3) because we default to 1.0 (Neutral) anyway
-        // This ensures availability even during "building baseline" phase
-        val physioContext = getEffectiveContext(0.3)
-
-        if (!snapshot.isValid) {
-            //aapsLogger.debug(LTag.APS, "[$TAG] No valid snapshot - returning NEUTRAL")
-            logDecisionTrace(
-                state = physioContext.state.name,
-                confidence = physioContext.confidence,
-                dataQuality = physioContext.features?.dataQuality ?: 0.0,
-                sleepQualityScore = physioContext.features?.sleepQualityScore,
-                multipliers = PhysioMultipliersMTR.NEUTRAL,
-                vetoReason = "invalid_snapshot"
-            )
-            return PhysioMultipliersMTR.NEUTRAL
-        }
-        
-        // Safety Check 3: Confidence too low
-        if (snapshot.confidence < MIN_CONFIDENCE_THRESHOLD) {
-             // Silently ignore low confidence
-            logDecisionTrace(
-                state = physioContext.state.name,
-                confidence = snapshot.confidence,
-                dataQuality = physioContext.features?.dataQuality ?: 0.0,
-                sleepQualityScore = physioContext.features?.sleepQualityScore,
-                multipliers = PhysioMultipliersMTR.NEUTRAL,
-                vetoReason = "snapshot_confidence_below_threshold"
-            )
-            return PhysioMultipliersMTR.NEUTRAL
-        }
-        
-        // 1. Calculate raw multipliers (Semantic + Tactical)
-        val rawMultipliers = calculateRawMultipliers(snapshot, physioContext, currentBG, currentDelta)
-        val inflammationLatent = inflammationEstimator.estimate(physioContext, snapshot)
-        
-        // 2. 🌀 Physiological Relevance Filter (based on Cosine Similarity)
-        // This gate determines if the current physiological state is "relevant" enough
-        // to justify trajectory-based modulation. 
-        val gateInput = GateInput(
-            bgCurrent = currentBG,
-            bgDelta = currentDelta ?: 0.0,
+        val bgTooLow = PhysioMultiplierRules.bgTooLow(currentBG)
+        val recentHypo = !bgTooLow && hasRecentHypoglycemia(recentHypoTimestamp)
+        // The rules do not read the health data after one of these two checks failed.
+        val healthDataNeeded = !bgTooLow && !recentHypo
+        if (healthDataNeeded) ensurePhysioSnapshotRefreshed()
+        val decision = PhysioMultiplierRules.decide(
+            currentBG = currentBG,
+            currentDelta = currentDelta,
             iob = iob,
             cob = cob,
-            stepCount15m = snapshot.stepsLast15m,
-            hrCurrent = snapshot.hrNow,
-            hrvCurrent = snapshot.hrvRmssd,
-            sleepState = snapshot.asleepLiveConfidence >= SleepLiveDetector.ASLEEP_THRESHOLD ||
-                snapshot.hcSleepSessionActive,
-            physioState = physioContext.state,
-            dataQuality = snapshot.confidence
+            recentHypo = recentHypo,
+            // Get current snapshot (still needed for Real-Time Activity Brake)
+            snapshot = if (healthDataNeeded) repo.getLastSnapshot() else HealthContextSnapshot.EMPTY,
+            // We accept lower confidence (0.3) because we default to 1.0 (Neutral) anyway
+            // This ensures availability even during "building baseline" phase
+            context = if (healthDataNeeded) getEffectiveContext(0.3) else PhysioContextMTR.NEUTRAL,
+            gate = relevanceGate.settings(),
+            nowMs = aimiWallClockMs(),
         )
-        
-        val gateOutcome = relevanceGate.compute(gateInput)
-        val trajectoryRelevanceScore = gateOutcome.relevanceScore
-        
-        // Apply Modulation to Raw Multipliers
-        // ISF: We multiply by effectiveSensitivityMultiplier.
-        val modulatedISF = rawMultipliers.isfFactor * gateOutcome.effectiveSensitivityMultiplier
-        
-        // Basal/SMB: We typically don't modulate these with Cosine Gate yet (keeping it ISF focused for Phase 2),
-        // or we can mirror the sensitivity effect (inverse).
-        // For now, let's keep it strictly ISF + PeakShift as per plan ("effectiveSensitivityMultiplier... PeakTimeShift")
-        
-        // val trajectoryRelevanceScore = gateOutcome.relevanceScore (Already defined above)
-        
-        // TAP-G RFC G.2: Cosine gate peak shift lives only in [PhysioMultipliersMTR.peakShiftMinutes] and is fed
-        // into [TapPeakGovernor] as physioPeakShiftMinutes — it is not re-applied as a second independent peak offset.
-        val modulatedMultipliers = rawMultipliers.copy(
-            isfFactor = modulatedISF,
-            peakShiftMinutes = gateOutcome.peakTimeShiftMinutes,
-            trajectoryRelevanceScore = trajectoryRelevanceScore,
-            appliedCaps = if (gateOutcome.dominantKernel != KernelType.REST) 
-                            "${rawMultipliers.appliedCaps} + CGate:${gateOutcome.dominantKernel}" 
-                          else rawMultipliers.appliedCaps,
-            source = "Semantic+Tactical+CGate",
-            detailedReason = "🌀 CGate: ${gateOutcome.debug}" 
-        )
-        val shadowOrchestrator = decisionOrchestratorShadow.compute(
-            rawMultipliers = rawMultipliers,
-            cgateIsfMultiplier = gateOutcome.effectiveSensitivityMultiplier,
-            inflammation = inflammationLatent,
-        )
-        
-        // 3. Apply HARD CAPS (Final Safety Net)
-        val cappedMultipliers = applyHardCaps(modulatedMultipliers)
-        
-        // COMPACT LOGING (User Request: "concis, en anglais, écran étroit")
-        // "CGate: state=STRESS dq=0.82 sim=[R:0.12 A:0.41 S:0.77] w=[R:0.08 A:0.22 S:0.70] mult=0.92 shift=+8m"
-        // "PHYSIO ctx: steps15=, hr=, hrv=, conf= -> brake=, stress= -> smbMult="
-        
-        if (!cappedMultipliers.isNeutral()) {
-            // Log core physio
-            val coreLog = "🏥 PHYSIO ctx: State=${physioContext.state} (${(physioContext.confidence*100).toInt()}%) | " + 
-                         "steps15=${snapshot.stepsLast15m}, hr=${snapshot.hrNow} " +
-                         "-> ${cappedMultipliers.appliedCaps} -> ISF x${cappedMultipliers.isfFactor.format(2)}, SMB x${cappedMultipliers.smbFactor.format(2)}"
-            aapsLogger.info(LTag.APS, coreLog)
-            
-            // Log Relevance details if active
-            if (gateOutcome.dominantKernel != KernelType.REST || abs(gateOutcome.effectiveSensitivityMultiplier - 1.0) > 0.05) {
-                 aapsLogger.info(LTag.APS, "🌀 CGate: ${gateOutcome.debug}")
-            }
+        lastDecisionTrace = decision.trace
+        for (line in decision.logLines) {
+            if (line.warning) aapsLogger.warn(LTag.APS, line.text) else aapsLogger.info(LTag.APS, line.text)
         }
-        logDecisionTrace(
-            state = physioContext.state.name,
-            confidence = physioContext.confidence,
-            dataQuality = physioContext.features?.dataQuality ?: 0.0,
-            sleepQualityScore = physioContext.features?.sleepQualityScore,
-            multipliers = cappedMultipliers,
-            inflammationLatent = inflammationLatent,
-            shadowOrchestrator = shadowOrchestrator,
-            vetoReason = null
-        )
-        
-        return cappedMultipliers
+        return decision.multipliers
     }
 
-    private fun logDecisionTrace(
-        state: String,
-        confidence: Double,
-        dataQuality: Double,
-        sleepQualityScore: Double? = null,
-        multipliers: PhysioMultipliersMTR,
-        inflammationLatent: InflammationLatentStateMTR = InflammationLatentStateMTR(),
-        shadowOrchestrator: AIMIDecisionOrchestratorShadowMTR.ShadowResult = AIMIDecisionOrchestratorShadowMTR.ShadowResult(),
-        vetoReason: String?
-    ) {
-        lastDecisionTrace = PhysioDecisionTraceMTR(
-            timestamp = aimiWallClockMs(),
-            physioState = state,
-            physioConfidence = confidence,
-            physioDataQuality = dataQuality,
-            sleepQualityScore = sleepQualityScore,
-            isfFactor = multipliers.isfFactor,
-            basalFactor = multipliers.basalFactor,
-            smbFactor = multipliers.smbFactor,
-            reactivityFactor = multipliers.reactivityFactor,
-            inflammationLatentIndex = inflammationLatent.index,
-            inflammationConfidence = inflammationLatent.confidence,
-            inflammationTimescale = inflammationLatent.timescale.name,
-            inflammationDrivers = inflammationLatent.drivers,
-            shadowOrchestratorEnabled = shadowOrchestrator.enabled,
-            shadowBudgetedIsfFactor = shadowOrchestrator.budgetedIsfFactor,
-            shadowBudgetedBasalFactor = shadowOrchestrator.budgetedBasalFactor,
-            shadowBudgetedSmbFactor = shadowOrchestrator.budgetedSmbFactor,
-            shadowOverlapPenalty = shadowOrchestrator.overlapPenalty,
-            shadowContributions = shadowOrchestrator.contributions,
-            shadowNotes = shadowOrchestrator.notes,
-            vetoReason = vetoReason,
-            finalLoopDecisionType = null,
-            smbActionType = null,
-            basalActionType = null,
-            decisionConflictFlags = emptyList(),
-            source = multipliers.source
-        )
-        aapsLogger.info(
-            LTag.APS,
-            "PHYSIO_DECISION state=$state conf=${confidence.format(2)} " +
-                "quality=${dataQuality.format(2)} isf=${multipliers.isfFactor.format(3)} " +
-                "basal=${multipliers.basalFactor.format(3)} smb=${multipliers.smbFactor.format(3)} " +
-                "sleepQ=${sleepQualityScore?.format(3) ?: "na"} " +
-                "inflam=${inflammationLatent.index.format(3)}(${inflammationLatent.timescale.name}) " +
-                "shadowSmb=${shadowOrchestrator.budgetedSmbFactor.format(3)} " +
-                "react=${multipliers.reactivityFactor.format(3)} " +
-                "veto=${vetoReason ?: "none"} source=${multipliers.source}"
-        )
-    }
-
-    private fun buildDecisionConflictFlags(trace: PhysioDecisionTraceMTR): List<String> {
-        val flags = mutableListOf<String>()
-        val hasSmb = trace.smbActionType == "smb"
-        val basalAction = trace.basalActionType
-        if (hasSmb && basalAction != null && basalAction != "none") {
-            flags += "dual_delivery"
-            flags += "dual_delivery_$basalAction"
-        }
-        return flags
-    }
-    
-    // ═══════════════════════════════════════════════════════════════════════
-    // MULTIPLIER CALCULATION (Deterministic Logic)
-    // ═══════════════════════════════════════════════════════════════════════
-    
-    /**
-     * Calculates raw multipliers based on physiological state
-     * These are BEFORE safety caps
-     */
-    /**
-     * Calculates raw multipliers based on Physiological Snapshot
-     * Uses explicit conservative modulators: Brake, Penalty, Debt.
-     */
-    private fun calculateRawMultipliers(
-        snapshot: HealthContextSnapshot,
-        context: PhysioContextMTR,
-        currentBG: Double,
-        currentDelta: Double?
-    ): PhysioMultipliersMTR {
-        
-        // 1. Calculate Factors
-        
-        // A. Semantic Risk Aversion (The "Brain")
-        // "In times of uncertainty or stress, play it safe."
-        val riskAversionFactor = context.toRiskAversionFactor()
-        
-        // B. Tactical Activity Brake (The "Reflex")
-        // Activity requires immediate braking regardless of stress state
-        val activityBrakeFactor = when {
-            snapshot.stepsLast15m > 1000 -> 0.7 // Heavy braking (Sport)
-            snapshot.stepsLast15m > 500 -> 0.85 // Moderate braking (Walk)
-            else -> 1.0
-        }
-
-        // C. Sleep Debt (Auxiliary)
-        // If deep sleep debt, slightly reduce aggression
-        val sleepDebtFactor = if (snapshot.sleepDebtMinutes > 90) 0.95 else 1.0
-        
-        // 2. Combine Factors (Safety First Strategy)
-        // We take the STRONGEST brake (Minimum factor)
-        // Example: Stress(0.8) vs Sport(0.7) -> Result 0.7
-        val totalAggression = minOf(riskAversionFactor, activityBrakeFactor, sleepDebtFactor)
-        
-        // 3. Map to Components
-        
-        // Basal & SMB: Direct scaling (Lower aggression = Lower delivery)
-        val newBasalFactor = 1.0 * totalAggression
-        val newSmbFactor = 1.0 * totalAggression
-        
-        // ISF: Inverse scaling (Lower aggression = Higher ISF value/Weaker sensitivity)
-        // Logic: specific resistance (Stress) might want lower ISF (stronger), 
-        // BUT our Risk Aversion strategy says "play it safe". 
-        // So we WEAKEN the ISF (increase the value) to avoid over-correction.
-        val newIsfFactor = if (totalAggression < 1.0) (1.0 / totalAggression) else 1.0
-
-        val appliedCapsList = mutableListOf<String>()
-        if (riskAversionFactor < 1.0) appliedCapsList.add("RiskAv:${riskAversionFactor.format(2)}")
-        if (activityBrakeFactor < 1.0) appliedCapsList.add("ActBrake:${activityBrakeFactor.format(2)}")
-        if (sleepDebtFactor < 1.0) appliedCapsList.add("SleepDebt:${sleepDebtFactor.format(2)}")
-
-        return PhysioMultipliersMTR(
-            isfFactor = newIsfFactor,
-            basalFactor = newBasalFactor,
-            smbFactor = newSmbFactor,
-            reactivityFactor = totalAggression,
-            confidence = context.confidence, // Use Semantic confidence
-            appliedCaps = appliedCapsList.joinToString(", "),
-            source = "Semantic+Tactical"
-        )
-    }
-    
-    // ═══════════════════════════════════════════════════════════════════════
-    // SAFETY CAPS (HARD ENFORCEMENT)
-    // ═══════════════════════════════════════════════════════════════════════
-    
-    /**
-     * Applies HARD SAFETY CAPS to all multipliers
-     * CRITICAL: This is the final safety gate
-     */
-    private fun applyHardCaps(multipliers: PhysioMultipliersMTR): PhysioMultipliersMTR {
-        
-        val cappedISF = multipliers.isfFactor.coerceIn(ISF_MIN_FACTOR, ISF_MAX_FACTOR)
-        val cappedBasal = multipliers.basalFactor.coerceIn(BASAL_MIN_FACTOR, BASAL_MAX_FACTOR)
-        val cappedSMB = multipliers.smbFactor.coerceIn(SMB_MIN_FACTOR, SMB_MAX_FACTOR)
-        val cappedReactivity = multipliers.reactivityFactor.coerceIn(REACTIVITY_MIN_FACTOR, REACTIVITY_MAX_FACTOR)
-        
-        // Check if any capping occurred
-        val wasCapped = (cappedISF != multipliers.isfFactor) ||
-                       (cappedBasal != multipliers.basalFactor) ||
-                       (cappedSMB != multipliers.smbFactor) ||
-                       (cappedReactivity != multipliers.reactivityFactor)
-        
-        if (wasCapped) {
-            aapsLogger.warn(
-                LTag.APS,
-                "[$TAG] ⚠️ Safety caps applied | " +
-                "ISF: ${multipliers.isfFactor.format(3)}→${cappedISF.format(3)}, " +
-                "Basal: ${multipliers.basalFactor.format(3)}→${cappedBasal.format(3)}, " +
-                "SMB: ${multipliers.smbFactor.format(3)}→${cappedSMB.format(3)}"
-            )
-        }
-        
-        return PhysioMultipliersMTR(
-            isfFactor = cappedISF,
-            basalFactor = cappedBasal,
-            smbFactor = cappedSMB,
-            reactivityFactor = cappedReactivity,
-            confidence = multipliers.confidence,
-            appliedCaps = if (wasCapped) "${multipliers.appliedCaps} + CAPPED" else multipliers.appliedCaps,
-            source = multipliers.source,
-            detailedReason = multipliers.detailedReason
-        )
-    }
-    
     // ═══════════════════════════════════════════════════════════════════════
     // SAFETY VALIDATORS
     // ═══════════════════════════════════════════════════════════════════════
@@ -506,12 +214,22 @@ class AIMIInsulinDecisionAdapterMTR @Inject constructor(
      */
     private fun hasRecentHypoglycemia(explicitTimestamp: Long?): Boolean {
         val now = aimiWallClockMs()
-        
+
         // Check explicit timestamp first
         if (explicitTimestamp != null && (now - explicitTimestamp) < RECENT_HYPO_WINDOW_MS) {
             return true
         }
-        
+
+        return hasRecentHypoNote(now)
+    }
+
+    /**
+     * True when the last background read of the therapy notes found a note with the word "hypo".
+     *
+     * The call starts a new background read of the notes of the last two hours before [now] and
+     * answers at once from the read before it. So the answer can be one read late.
+     */
+    private fun hasRecentHypoNote(now: Long): Boolean {
         // Check therapy events for hypo treatments
         try {
             refreshHypoEventsAsync(now)
@@ -538,16 +256,17 @@ class AIMIInsulinDecisionAdapterMTR @Inject constructor(
     // REAL-TIME ACTIVITY (Direct Pass-through)
     // ═══════════════════════════════════════════════════════════════════════
     
-    data class RealTimeActivity(
+    private data class RealTimeActivity(
         val stepsToday: Int,
         val heartRate: Int
     )
 
     /**
-     * Fetches current interaction data (Steps, HR) directly from repository
-     * This bypasses the 15-min cache to allow real-time reactivity in the loop
+     * The steps of today and the last heart rate, from the last background read. The call starts a
+     * new background read and answers at once from the read before it, so the answer can be one
+     * read late.
      */
-    fun getRealTimeActivity(): RealTimeActivity {
+    private fun realTimeActivity(): RealTimeActivity {
          refreshActivityAsync()
          return activityRef.load()
     }
@@ -592,12 +311,6 @@ class AIMIInsulinDecisionAdapterMTR @Inject constructor(
     // ═══════════════════════════════════════════════════════════════════════
     // UTILITIES
     // ═══════════════════════════════════════════════════════════════════════
-    
-    // Uses the project's locale-stable formatters (String.format is JVM-only).
-    private fun Double.format(decimals: Int): String = when (decimals) {
-        3 -> aimiFmt3(this)
-        else -> aimiFmt2(this)
-    }
 
     /**
      * [HealthContextRepository.fetchSnapshot] reads steps/HR via DB on a non-main thread
@@ -633,13 +346,10 @@ class AIMIInsulinDecisionAdapterMTR @Inject constructor(
 
 
     /**
-     * Returns a detailed formatted log string for user visibility (UI Status)
-     * Replaces the old diagnostic log with a Snapshot summary
+     * The status text of [snapshot] for the log of the tick: a summary of the snapshot a person
+     * can read. It reads the clock, for the age of the snapshot.
      */
-    fun getDetailedLogString(): String {
-        ensurePhysioSnapshotRefreshed()
-        val snapshot = repo.getLastSnapshot()
-        
+    private fun detailedLogString(snapshot: HealthContextSnapshot): String {
         if (!snapshot.isValid || snapshot.timestamp == 0L) {
             return "🏥 Physio: NO DATA / WAITING | Check Health Connect permissions & Sync"
         }

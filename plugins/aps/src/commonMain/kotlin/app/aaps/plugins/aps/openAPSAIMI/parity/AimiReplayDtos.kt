@@ -26,6 +26,14 @@ import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
 import app.aaps.plugins.aps.openAPSAIMI.GlucoseStatusCalculatorAimi
 import app.aaps.plugins.aps.openAPSAIMI.TimestampedBgSample
+import app.aaps.plugins.aps.openAPSAIMI.physio.AimiPhysioInput
+import app.aaps.plugins.aps.openAPSAIMI.physio.HealthContextSnapshot
+import app.aaps.plugins.aps.openAPSAIMI.physio.HrvMetric
+import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioContextMTR
+import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioDecisionTraceMTR
+import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioFeaturesMTR
+import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioStateMTR
+import app.aaps.plugins.aps.openAPSAIMI.physio.thermal.ThermalBeliefDigest
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.ActivityStage
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.PhaseSpaceState
 import kotlinx.serialization.Serializable
@@ -906,3 +914,346 @@ data class AimiTimedGlucoseDto(
 fun TimestampedBgSample.toReplayDto(): AimiTimedGlucoseDto = AimiTimedGlucoseDto(timestampMs = timestampMs, bgMgdl = bgMgdl)
 
 fun AimiTimedGlucoseDto.toModel(): TimestampedBgSample = TimestampedBgSample(timestampMs = timestampMs, bgMgdl = bgMgdl)
+
+/*
+ * Transfer objects for the physiology input of a tick (`AimiPhysioInput`).
+ *
+ * The real types have default values that read the clock (`timestamp`). A serializer would run
+ * such a default when a field is missing, so the real types are not written as they are. No type
+ * here has a default, and each `toModel()` sets every field of the real type, so nothing in this
+ * path reads a clock.
+ */
+
+/** Copy of [HealthContextSnapshot], every field. */
+@Serializable
+data class AimiHealthSnapshotDto(
+    val stepsLast5m: Int,
+    val stepsLast15m: Int,
+    val stepsLast60m: Int,
+    val activityState: String,
+    val hrNow: Int,
+    val hrAvg15m: Int,
+    val hrMeasuredAtMs: Long,
+    val hrvRmssd: Double,
+    val hrvMetric: HrvMetric,
+    val hrvDepression: Double,
+    val hrvBaselineMean: Double,
+    val hrvBaselineSd: Double,
+    val hrvBaselineSamples: Int,
+    val rhrResting: Int,
+    val sleepDebtMinutes: Int,
+    val sleepEfficiency: Double,
+    val hcSleepSessionActive: Boolean,
+    val asleepLiveConfidence: Double,
+    val asleepLiveSource: String,
+    val bpSys: Int,
+    val bpDia: Int,
+    val thermalBelief: ThermalBeliefDigest,
+    val timestamp: Long,
+    val confidence: Double,
+    val source: String,
+    val isValid: Boolean,
+)
+
+fun HealthContextSnapshot.toReplayDto(): AimiHealthSnapshotDto = AimiHealthSnapshotDto(
+    stepsLast5m = stepsLast5m,
+    stepsLast15m = stepsLast15m,
+    stepsLast60m = stepsLast60m,
+    activityState = activityState,
+    hrNow = hrNow,
+    hrAvg15m = hrAvg15m,
+    hrMeasuredAtMs = hrMeasuredAtMs,
+    hrvRmssd = hrvRmssd,
+    hrvMetric = hrvMetric,
+    hrvDepression = hrvDepression,
+    hrvBaselineMean = hrvBaselineMean,
+    hrvBaselineSd = hrvBaselineSd,
+    hrvBaselineSamples = hrvBaselineSamples,
+    rhrResting = rhrResting,
+    sleepDebtMinutes = sleepDebtMinutes,
+    sleepEfficiency = sleepEfficiency,
+    hcSleepSessionActive = hcSleepSessionActive,
+    asleepLiveConfidence = asleepLiveConfidence,
+    asleepLiveSource = asleepLiveSource,
+    bpSys = bpSys,
+    bpDia = bpDia,
+    thermalBelief = thermalBelief,
+    timestamp = timestamp,
+    confidence = confidence,
+    source = source,
+    isValid = isValid,
+)
+
+fun AimiHealthSnapshotDto.toModel(): HealthContextSnapshot = HealthContextSnapshot(
+    stepsLast5m = stepsLast5m,
+    stepsLast15m = stepsLast15m,
+    stepsLast60m = stepsLast60m,
+    activityState = activityState,
+    hrNow = hrNow,
+    hrAvg15m = hrAvg15m,
+    hrMeasuredAtMs = hrMeasuredAtMs,
+    hrvRmssd = hrvRmssd,
+    hrvMetric = hrvMetric,
+    hrvDepression = hrvDepression,
+    hrvBaselineMean = hrvBaselineMean,
+    hrvBaselineSd = hrvBaselineSd,
+    hrvBaselineSamples = hrvBaselineSamples,
+    rhrResting = rhrResting,
+    sleepDebtMinutes = sleepDebtMinutes,
+    sleepEfficiency = sleepEfficiency,
+    hcSleepSessionActive = hcSleepSessionActive,
+    asleepLiveConfidence = asleepLiveConfidence,
+    asleepLiveSource = asleepLiveSource,
+    bpSys = bpSys,
+    bpDia = bpDia,
+    thermalBelief = thermalBelief,
+    timestamp = timestamp,
+    confidence = confidence,
+    source = source,
+    isValid = isValid,
+)
+
+/** Copy of [PhysioFeaturesMTR], every field. */
+@Serializable
+data class AimiPhysioFeaturesDto(
+    val sleepDurationHours: Double,
+    val sleepEfficiency: Double,
+    val sleepFragmentation: Double,
+    val sleepQualityScore: Double,
+    val deepSleepPercent: Double,
+    val hrvMeanRMSSD: Double,
+    val hrvTrend: Double,
+    val hrvVariability: Double,
+    val rhrMorning: Int,
+    val rhrDeviation: Double,
+    val stepsDailyAverage: Int,
+    val stepsTrend: Double,
+    val timestamp: Long,
+    val dataQuality: Double,
+    val hasValidData: Boolean,
+)
+
+fun PhysioFeaturesMTR.toReplayDto(): AimiPhysioFeaturesDto = AimiPhysioFeaturesDto(
+    sleepDurationHours = sleepDurationHours,
+    sleepEfficiency = sleepEfficiency,
+    sleepFragmentation = sleepFragmentation,
+    sleepQualityScore = sleepQualityScore,
+    deepSleepPercent = deepSleepPercent,
+    hrvMeanRMSSD = hrvMeanRMSSD,
+    hrvTrend = hrvTrend,
+    hrvVariability = hrvVariability,
+    rhrMorning = rhrMorning,
+    rhrDeviation = rhrDeviation,
+    stepsDailyAverage = stepsDailyAverage,
+    stepsTrend = stepsTrend,
+    timestamp = timestamp,
+    dataQuality = dataQuality,
+    hasValidData = hasValidData,
+)
+
+fun AimiPhysioFeaturesDto.toModel(): PhysioFeaturesMTR = PhysioFeaturesMTR(
+    sleepDurationHours = sleepDurationHours,
+    sleepEfficiency = sleepEfficiency,
+    sleepFragmentation = sleepFragmentation,
+    sleepQualityScore = sleepQualityScore,
+    deepSleepPercent = deepSleepPercent,
+    hrvMeanRMSSD = hrvMeanRMSSD,
+    hrvTrend = hrvTrend,
+    hrvVariability = hrvVariability,
+    rhrMorning = rhrMorning,
+    rhrDeviation = rhrDeviation,
+    stepsDailyAverage = stepsDailyAverage,
+    stepsTrend = stepsTrend,
+    timestamp = timestamp,
+    dataQuality = dataQuality,
+    hasValidData = hasValidData,
+)
+
+/**
+ * Copy of [PhysioContextMTR], every field. The `narrative` text is kept so the copy is complete;
+ * the dose path does not read it.
+ */
+@Serializable
+data class AimiPhysioContextDto(
+    val state: PhysioStateMTR,
+    val confidence: Double,
+    val poorSleepDetected: Boolean,
+    val hrvDepressed: Boolean,
+    val rhrElevated: Boolean,
+    val activityReduced: Boolean,
+    val sleepDeviationZ: Double,
+    val hrvDeviationZ: Double,
+    val rhrDeviationZ: Double,
+    val recommendReduceBasal: Boolean,
+    val recommendReduceSMB: Boolean,
+    val recommendIncreaseISF: Boolean,
+    val timestamp: Long,
+    val validUntil: Long,
+    val narrative: String,
+    val features: AimiPhysioFeaturesDto?,
+)
+
+fun PhysioContextMTR.toReplayDto(): AimiPhysioContextDto = AimiPhysioContextDto(
+    state = state,
+    confidence = confidence,
+    poorSleepDetected = poorSleepDetected,
+    hrvDepressed = hrvDepressed,
+    rhrElevated = rhrElevated,
+    activityReduced = activityReduced,
+    sleepDeviationZ = sleepDeviationZ,
+    hrvDeviationZ = hrvDeviationZ,
+    rhrDeviationZ = rhrDeviationZ,
+    recommendReduceBasal = recommendReduceBasal,
+    recommendReduceSMB = recommendReduceSMB,
+    recommendIncreaseISF = recommendIncreaseISF,
+    timestamp = timestamp,
+    validUntil = validUntil,
+    narrative = narrative,
+    features = features?.toReplayDto(),
+)
+
+fun AimiPhysioContextDto.toModel(): PhysioContextMTR = PhysioContextMTR(
+    state = state,
+    confidence = confidence,
+    poorSleepDetected = poorSleepDetected,
+    hrvDepressed = hrvDepressed,
+    rhrElevated = rhrElevated,
+    activityReduced = activityReduced,
+    sleepDeviationZ = sleepDeviationZ,
+    hrvDeviationZ = hrvDeviationZ,
+    rhrDeviationZ = rhrDeviationZ,
+    recommendReduceBasal = recommendReduceBasal,
+    recommendReduceSMB = recommendReduceSMB,
+    recommendIncreaseISF = recommendIncreaseISF,
+    timestamp = timestamp,
+    validUntil = validUntil,
+    narrative = narrative,
+    features = features?.toModel(),
+)
+
+/** Copy of [PhysioDecisionTraceMTR], every field. */
+@Serializable
+data class AimiPhysioTraceDto(
+    val timestamp: Long,
+    val physioState: String,
+    val physioConfidence: Double,
+    val physioDataQuality: Double,
+    val sleepQualityScore: Double?,
+    val isfFactor: Double,
+    val basalFactor: Double,
+    val smbFactor: Double,
+    val reactivityFactor: Double,
+    val inflammationLatentIndex: Double,
+    val inflammationConfidence: Double,
+    val inflammationTimescale: String,
+    val inflammationDrivers: List<String>,
+    val shadowOrchestratorEnabled: Boolean,
+    val shadowBudgetedIsfFactor: Double,
+    val shadowBudgetedBasalFactor: Double,
+    val shadowBudgetedSmbFactor: Double,
+    val shadowOverlapPenalty: Double,
+    val shadowContributions: Map<String, Double>,
+    val shadowNotes: List<String>,
+    val vetoReason: String?,
+    val finalLoopDecisionType: String?,
+    val smbActionType: String?,
+    val basalActionType: String?,
+    val decisionConflictFlags: List<String>,
+    val source: String,
+)
+
+fun PhysioDecisionTraceMTR.toReplayDto(): AimiPhysioTraceDto = AimiPhysioTraceDto(
+    timestamp = timestamp,
+    physioState = physioState,
+    physioConfidence = physioConfidence,
+    physioDataQuality = physioDataQuality,
+    sleepQualityScore = sleepQualityScore,
+    isfFactor = isfFactor,
+    basalFactor = basalFactor,
+    smbFactor = smbFactor,
+    reactivityFactor = reactivityFactor,
+    inflammationLatentIndex = inflammationLatentIndex,
+    inflammationConfidence = inflammationConfidence,
+    inflammationTimescale = inflammationTimescale,
+    inflammationDrivers = inflammationDrivers,
+    shadowOrchestratorEnabled = shadowOrchestratorEnabled,
+    shadowBudgetedIsfFactor = shadowBudgetedIsfFactor,
+    shadowBudgetedBasalFactor = shadowBudgetedBasalFactor,
+    shadowBudgetedSmbFactor = shadowBudgetedSmbFactor,
+    shadowOverlapPenalty = shadowOverlapPenalty,
+    shadowContributions = shadowContributions,
+    shadowNotes = shadowNotes,
+    vetoReason = vetoReason,
+    finalLoopDecisionType = finalLoopDecisionType,
+    smbActionType = smbActionType,
+    basalActionType = basalActionType,
+    decisionConflictFlags = decisionConflictFlags,
+    source = source,
+)
+
+fun AimiPhysioTraceDto.toModel(): PhysioDecisionTraceMTR = PhysioDecisionTraceMTR(
+    timestamp = timestamp,
+    physioState = physioState,
+    physioConfidence = physioConfidence,
+    physioDataQuality = physioDataQuality,
+    sleepQualityScore = sleepQualityScore,
+    isfFactor = isfFactor,
+    basalFactor = basalFactor,
+    smbFactor = smbFactor,
+    reactivityFactor = reactivityFactor,
+    inflammationLatentIndex = inflammationLatentIndex,
+    inflammationConfidence = inflammationConfidence,
+    inflammationTimescale = inflammationTimescale,
+    inflammationDrivers = inflammationDrivers,
+    shadowOrchestratorEnabled = shadowOrchestratorEnabled,
+    shadowBudgetedIsfFactor = shadowBudgetedIsfFactor,
+    shadowBudgetedBasalFactor = shadowBudgetedBasalFactor,
+    shadowBudgetedSmbFactor = shadowBudgetedSmbFactor,
+    shadowOverlapPenalty = shadowOverlapPenalty,
+    shadowContributions = shadowContributions,
+    shadowNotes = shadowNotes,
+    vetoReason = vetoReason,
+    finalLoopDecisionType = finalLoopDecisionType,
+    smbActionType = smbActionType,
+    basalActionType = basalActionType,
+    decisionConflictFlags = decisionConflictFlags,
+    source = source,
+)
+
+/** Copy of [AimiPhysioInput]: the `physio` argument of `determine_basal`. */
+@Serializable
+data class AimiPhysioInputDto(
+    val snapshot: AimiHealthSnapshotDto,
+    val context: AimiPhysioContextDto,
+    val stepsToday: Int,
+    val heartRateNow: Int,
+    val awakeRestingHeartRateBpm: Int?,
+    val recentHypoNote: Boolean,
+    val detailLog: String,
+    val trace: AimiPhysioTraceDto?,
+    val failure: String?,
+)
+
+fun AimiPhysioInput.toReplayDto(): AimiPhysioInputDto = AimiPhysioInputDto(
+    snapshot = snapshot.toReplayDto(),
+    context = context.toReplayDto(),
+    stepsToday = stepsToday,
+    heartRateNow = heartRateNow,
+    awakeRestingHeartRateBpm = awakeRestingHeartRateBpm,
+    recentHypoNote = recentHypoNote,
+    detailLog = detailLog,
+    trace = trace?.toReplayDto(),
+    failure = failure,
+)
+
+fun AimiPhysioInputDto.toModel(): AimiPhysioInput = AimiPhysioInput(
+    snapshot = snapshot.toModel(),
+    context = context.toModel(),
+    stepsToday = stepsToday,
+    heartRateNow = heartRateNow,
+    awakeRestingHeartRateBpm = awakeRestingHeartRateBpm,
+    recentHypoNote = recentHypoNote,
+    detailLog = detailLog,
+    trace = trace?.toModel(),
+    failure = failure,
+)

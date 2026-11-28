@@ -3,7 +3,6 @@ package app.aaps.plugins.aps.openAPSAIMI.advisor.auditor
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiAuditor
-import app.aaps.plugins.aps.openAPSAIMI.ports.AimiHealthContext
 import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
 import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.OapsProfileAimi
@@ -60,7 +59,6 @@ class AuditorOrchestrator @Inject constructor(
     private val aiService: AuditorAIService,
     private val auditorStatusNotifier: AuditorStatusNotifier,
     private val aapsLogger: AAPSLogger,
-    private val healthContext: AimiHealthContext
 ) : AimiAuditor {
     // 🔄 New State Transition Manager
     private val stateManager = AimiStateTransitionManager(aapsLogger)
@@ -125,6 +123,7 @@ class AuditorOrchestrator @Inject constructor(
      * @param smb30min SMB delivered in last 30min (for trigger logic)
      * @param predictionAvailable Is prediction available
      * @param inPrebolusWindow Is in prebolus window (P1/P2)
+     * @param healthSnapshot The health snapshot of the tick. The auditor reads no health data itself.
      * @param effectiveProfile When non-null, trajectory history for the auditor uses time-correct IOB samples.
      * @param callback Optional callback with verdict and modulated decision
      */
@@ -165,6 +164,7 @@ class AuditorOrchestrator @Inject constructor(
         predictedBg: Double?,
         eventualBg: Double?,
         inPrebolusWindow: Boolean,
+        healthSnapshot: HealthContextSnapshot,
         effectiveProfile: EffectiveProfile?,
         mealCertainty: MealCertainty?,
         harmoniaProduction: HarmoniaProductionDecision?,
@@ -336,8 +336,8 @@ class AuditorOrchestrator @Inject constructor(
         
         aapsLogger.info(LTag.APS, "🌐 External: TRIGGERED ($triggerType)")
 
-        // Get physio snapshot (safe call)
-        val physioCtx = try { healthContext.getLastSnapshot().toStartSnapshot() } catch (e: Exception) { null }
+        // The health snapshot of the tick, given by the caller
+        val physioCtx = try { healthSnapshot.toStartSnapshot() } catch (e: Exception) { null }
         val harmoniaRuntime = PatientStateRuntimeRepository.getLatest()
 
         onSyncDisposition(AuditorJsonlExport.TickDisposition.EXTERNAL_PENDING)

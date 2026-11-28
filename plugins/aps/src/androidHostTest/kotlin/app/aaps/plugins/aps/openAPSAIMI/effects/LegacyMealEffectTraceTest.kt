@@ -24,7 +24,6 @@ import app.aaps.plugins.aps.openAPSAIMI.autodrive.estimator.ContinuousStateEstim
 import app.aaps.plugins.aps.openAPSAIMI.basal.DynamicBasalController
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.AimiTickContext
-import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIInsulinDecisionAdapterMTR
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkPdLearnedState
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiAuditor
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiBehaviorProfileSource
@@ -59,7 +58,6 @@ class LegacyMealEffectTraceTest {
         whenever(dateUtil.now()).thenReturn(now)
         tick = newTick(recordingPreferences(emptyMap()))
         setField(tick, "dateUtil", dateUtil)
-        setField(tick, "physioAdapter", mock(AIMIInsulinDecisionAdapterMTR::class.java))
         // See ShellDecisionTraceTest: consoleLog lives on AimiTickWorkingState now.
         setField(tick, "consoleLog", ProbingLog())
     }

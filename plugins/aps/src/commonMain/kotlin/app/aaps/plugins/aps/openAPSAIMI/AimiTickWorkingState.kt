@@ -18,6 +18,8 @@ import app.aaps.plugins.aps.openAPSAIMI.patient.MealCertainty
 import app.aaps.plugins.aps.openAPSAIMI.patient.PatientModeOrchestrator
 import app.aaps.plugins.aps.openAPSAIMI.patient.PatientStateSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.patient.PhysiologicalTreeSnapshot
+import app.aaps.plugins.aps.openAPSAIMI.physio.AimiPhysioInput
+import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioDecisionTraceMTR
 import app.aaps.plugins.aps.openAPSAIMI.physio.MealAbsorptionPhaseEngine
 import app.aaps.plugins.aps.openAPSAIMI.physio.MealAbsorptionRuntime
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioMultipliersMTR
@@ -180,6 +182,22 @@ internal class AimiTickWorkingState {
      * input: only a test that runs one stage alone sees that value.
      */
     var reactivity: AimiReactivityInput = AimiReactivityInput.neutral()
+
+    /**
+     * What this tick knows about the physiology of the person, set at the start of the tick from
+     * the `physio` argument of `determine_basal`. Until the first tick sets it, it is the input
+     * with no health data: only a test that runs one stage alone sees that value.
+     */
+    var physio: AimiPhysioInput = AimiPhysioInput.noData()
+
+    /**
+     * The physiology decision trace of this tick. It starts as the trace of the `physio` argument
+     * (what the shell had before the tick). The multiplier stage of the tick replaces it when the
+     * physiology assistant is on, and the tick writes its loop decision into it. The caller of
+     * the tick stores it back after the tick, see `DetermineBasalaimiSMB2.physioTraceAfterTick`.
+     * Null when there is no trace: the tick then writes no decision, as before.
+     */
+    var physioTrace: PhysioDecisionTraceMTR? = null
 
     /**
      * True when this tick reached its learner stage and so asks for the analysis of the reactivity

@@ -22,7 +22,7 @@ internal fun interface AimiT9G6Lead {
     fun compensate(rawVelocityMgdlMin: Double, isG6: Boolean): Double
 }
 
-/** `physioAdapter.getMultipliers`. The Android body keeps its logger and returns neutral on failure. */
+/** The physiology multipliers of the tick, from its physiology input. The body keeps its logger and returns neutral on failure. */
 internal fun interface AimiT9PhysioMultipliers {
     fun multipliers(bg: Double, delta: Double): PhysioMultipliersMTR
 }

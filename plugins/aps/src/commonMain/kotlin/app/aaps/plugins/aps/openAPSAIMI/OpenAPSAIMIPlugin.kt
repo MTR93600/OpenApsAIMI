@@ -1858,6 +1858,13 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
             // the analysis that this function ran above (`processIfNeeded`) and before the tick.
             val reactivity = determineBasalaimiSMB2.reactivityInputForTick()
 
+            // The physiology of the person is an input of the tick too: the health snapshot is
+            // refreshed here one time, and the tick refreshes nothing. This is the last shell step
+            // before the tick, where the tick used to make its own first refresh.
+            // Neither this call nor the copy of the learner state above throws when it fails: each
+            // gives an input marked as failed, and the tick then ends in its safe hold.
+            val physio = physioAdapter.inputForTick()
+
             // The replay recorder watches this one call. It must stay the only thing in the block,
             // and `endTick` must be the first thing after it. See AimiReplayRecorder.
             // The tick changes the profile and the meal data in place. A replay needs the arguments
@@ -1881,6 +1888,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                         effectivePeakMinutes = kineticsView.effective.peakMinutes,
                         therapyNotes = therapyNotes,
                         reactivity = reactivity,
+                        physio = physio,
                     )
                 },
             ) {
@@ -1898,6 +1906,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     uiInteraction = uiInteraction,
                     therapyNotes = therapyNotes,
                     reactivity = reactivity,
+                    physio = physio,
                     pkpd_iob_data_array = pkpdIobDataArray,
                     effective_dia_hours = kineticsView.effective.diaHours,
                     effective_peak_minutes = kineticsView.effective.peakMinutes,
@@ -1917,7 +1926,11 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 // The analysis of the reactivity learner that the tick asked for. It used to run
                 // inside the tick; it runs here, after the recorder closed the tick, so its database
                 // reads and file writes are no part of the tick. The next tick sees what it learned.
-                determineBasalaimiSMB2.learnReactivityAfterTick()
+                determineBasalaimiSMB2.learnReactivityAfterTick(nightHeartRateAlert = physioAdapter::nightHeartRateAlert)
+                // The tick worked on its own copy of the physiology decision trace and wrote its
+                // loop decision into it. It is stored back, so that the adapter holds the trace
+                // of the tick, as when the tick wrote into the adapter itself.
+                determineBasalaimiSMB2.physioTraceAfterTick()?.let(physioAdapter::storeDecisionTrace)
                 // Parity capture: records this tick's inputs + RT for byte-for-byte
                 // replay. Off by default: the expert preference AimiParityCaptureEnable is false.
                 // Zero behavior change when off: single volatile read.

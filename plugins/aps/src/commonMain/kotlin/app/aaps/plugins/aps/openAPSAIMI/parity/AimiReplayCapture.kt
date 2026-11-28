@@ -13,6 +13,7 @@ import app.aaps.plugins.aimicontracts.AimiTickCapture
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.aimiCurrentThread
 import app.aaps.plugins.aps.openAPSAIMI.learning.AimiReactivityInput
+import app.aaps.plugins.aps.openAPSAIMI.physio.AimiPhysioInput
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.json.Json
@@ -102,6 +103,9 @@ const val AIMI_REPLAY_SCHEMA_VERSION: Int = 2
  * @property reactivity the copy of the reactivity learner state the shell took before the tick.
  * Null in a file written before this field was added: the tick then asked the learner itself, and
  * such a capture cannot give the factor back.
+ * @property physio the physiology input the shell took before the tick. Null in a file written
+ * before this field was added: the tick then asked the physiology adapter itself, and such a
+ * capture cannot give the health data back.
  */
 @Serializable
 data class AimiReplayArguments(
@@ -120,6 +124,7 @@ data class AimiReplayArguments(
     val effectivePeakMinutes: Double?,
     val therapyNotes: AimiTherapyNotesDto? = null,
     val reactivity: AimiReactivityInput? = null,
+    val physio: AimiPhysioInputDto? = null,
 ) {
 
     companion object {
@@ -145,6 +150,7 @@ data class AimiReplayArguments(
             effectivePeakMinutes: Double?,
             therapyNotes: AimiTherapyNotes,
             reactivity: AimiReactivityInput,
+            physio: AimiPhysioInput,
         ): AimiReplayArguments = AimiReplayArguments(
             // All properties of the glucose status are `val`, so it needs no copy.
             glucoseStatus = glucoseStatusAimi,
@@ -164,6 +170,8 @@ data class AimiReplayArguments(
             therapyNotes = therapyNotes.toReplayDto(),
             // The reactivity input cannot be changed and can be written as it is, so it needs no copy and no transfer type.
             reactivity = reactivity,
+            // The physiology input cannot be changed, so it needs no copy.
+            physio = physio.toReplayDto(),
         )
 
         /** A copy of this IOB point and of the IOB points inside it. */

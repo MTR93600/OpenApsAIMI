@@ -79,7 +79,6 @@ import app.aaps.plugins.aps.openAPSAIMI.orchestration.DoseTerminalSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.parity.PARITY_ANDROID_UAM_WORD0
 import app.aaps.plugins.aps.openAPSAIMI.parity.ParityAndroidFixture
 import app.aaps.plugins.aps.openAPSAIMI.parity.ParityDoseTrace
-import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIInsulinDecisionAdapterMTR
 import app.aaps.plugins.aps.openAPSAIMI.physio.HormonitorStudyExporterProvider
 import app.aaps.plugins.aps.openAPSAIMI.physio.CircadianMealProfileStore
 import app.aaps.plugins.aps.openAPSAIMI.physio.HealthContextSnapshot
@@ -95,8 +94,9 @@ import app.aaps.plugins.aps.openAPSAIMI.physio.pattern.PhysiologicalPatternHyste
 import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorStatusTracker
 import app.aaps.plugins.aps.openAPSAIMI.scenario.InsulinSlopePreserveHysteresis
 import app.aaps.plugins.aps.openAPSAIMI.safety.MealSafetyContext
+import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioDecisionTraceMTR
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioLatentState
-import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioContextMTR
+import app.aaps.plugins.aps.openAPSAIMI.physio.AimiPhysioInput
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioMultipliersMTR
 import app.aaps.plugins.aps.openAPSAIMI.physio.UamHypothesisId
 import app.aaps.plugins.aps.openAPSAIMI.physio.UamHypothesisState
@@ -123,7 +123,6 @@ import app.aaps.plugins.aps.openAPSAIMI.ports.AimiTpo
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiSmbComparison
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiEmergencySos
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiBehaviorProfileSource
-import app.aaps.plugins.aps.openAPSAIMI.ports.AimiHealthContext
 import app.aaps.plugins.aps.openAPSAIMI.recursive.AutodriveModeHint
 import app.aaps.plugins.aps.openAPSAIMI.recursive.BasalFirstChannel
 import app.aaps.plugins.aps.openAPSAIMI.recursive.T3cBasalFirstResolution
@@ -869,22 +868,7 @@ class ShellDecisionTraceTest {
         setField(tick, "eventualBG", 180.0)
         setField(tick, "hourOfDay", 12)
         setField(tick, "sleepTime", false)
-        setField(
-            tick,
-            "physioAdapter",
-            mock(AIMIInsulinDecisionAdapterMTR::class.java, Answer { inv: InvocationOnMock ->
-                when (inv.method.name) {
-                    "getLatestSnapshot" -> HealthContextSnapshot(
-                        hrNow = 90,
-                        rhrResting = 60,
-                        stepsLast15m = 80,
-                        stepsLast5m = 20,
-                    )
-                    "getEffectiveContext" -> PhysioContextMTR.NEUTRAL
-                    else -> null
-                }
-            }),
-        )
+        setField(tick, "physio", physioInput(HealthContextSnapshot(hrNow = 90, rhrResting = 60, stepsLast15m = 80, stepsLast5m = 20)))
         val curves = AdvancedPredictionCurves(
             iob = listOf(180.0, 170.0),
             cob = listOf(180.0),
@@ -1099,12 +1083,15 @@ class ShellDecisionTraceTest {
         val cycle = getField(tick, "wCyclePreferences") as WCyclePreferences
         whenever(cycle.verneuil()).thenReturn(VerneuilStatus.NONE)
         whenever(cycle.thyroid()).thenReturn(ThyroidStatus.EUTHYROID)
-        val physio = mock(AIMIInsulinDecisionAdapterMTR::class.java)
-        whenever(physio.getMultipliers(any(), any(), anyOrNull(), any(), any())).thenReturn(
-            PhysioMultipliersMTR(isfFactor = 1.10, basalFactor = 1.05, smbFactor = 1.08, confidence = 0.80),
+        // The tick makes its multipliers itself, from its physiology input. A walk (600 steps in
+        // 15 minutes) on a valid snapshot is the moderate activity brake of 0.85: basal ×0.85,
+        // SMB ×0.90 (its cap) and ISF ×1.15 (its cap). The context is neutral, so "Conf" is 0 %.
+        setField(
+            tick,
+            "physio",
+            physioInput(HealthContextSnapshot(hrNow = 72, rhrResting = 60, stepsLast15m = 600, confidence = 0.8, isValid = true))
+                .copy(detailLog = "physio-detail"),
         )
-        whenever(physio.getDetailedLogString()).thenReturn("physio-detail")
-        setField(tick, "physioAdapter", physio)
         val profile = profileStub()
         val glucose = GlucoseStatusAIMI(glucose = 160.0, delta = 4.0, date = now)
         val ctx = tickContext(profile, 160.0)
@@ -1119,7 +1106,7 @@ class ShellDecisionTraceTest {
         }
         assertEquals(3.5f, pumpAge, 0.0f)
         assertFalse(multipliersNeutral)
-        assertEquals(1.08, getField(tick, "maxSMB") as Double, 1e-6)
+        assertEquals(0.90, getField(tick, "maxSMB") as Double, 1e-6)
         assertTrue(getField(tick, "cachedPkpdRuntime") != null)
         assertEquals(T9_ACTIVE_TRACE, trace)
     }
@@ -2026,12 +2013,10 @@ class ShellDecisionTraceTest {
         setField(tick, "hourOfDay", 12)
         setField(tick, "eventualBG", 180.0)
         holdRefresh("bolusCache")
-        val physio = mock(AIMIInsulinDecisionAdapterMTR::class.java, Answer { inv: InvocationOnMock ->
-            if (inv.method.name == "getLatestSnapshot") throw RuntimeException("boom")
-            else if (inv.method.name == "getEffectiveContext") PhysioContextMTR.NEUTRAL
-            else null
-        })
-        setField(tick, "physioAdapter", physio)
+        // The health snapshot is an input of the tick and cannot fail any more. The deploy still
+        // has collaborators that can: here the behaviour profile read fails.
+        val behavior = getField(tick, "behaviorProfileSource") as AimiBehaviorProfileSource
+        whenever(behavior.read(any())).thenThrow(RuntimeException("boom"))
         val profile = profileStub()
         whenever(profile.carb_ratio).thenReturn(10.0)
         whenever(profile.variable_sens).thenReturn(50.0)
@@ -3177,17 +3162,7 @@ class ShellDecisionTraceTest {
         }
         assertEquals(VIRTUAL_COB_NINE_GRAMS_TRACE, nine)
 
-        setField(
-            tick,
-            "physioAdapter",
-            mock(AIMIInsulinDecisionAdapterMTR::class.java, Answer { inv: InvocationOnMock ->
-                if (inv.method.name == "getLatestSnapshot") {
-                    HealthContextSnapshot(hrNow = 110, rhrResting = 60)
-                } else {
-                    null
-                }
-            }),
-        )
+        setField(tick, "physio", physioInput(HealthContextSnapshot(hrNow = 110, rhrResting = 60)))
         val gated = capture {
             val grams = invokeNamed(
                 "estimateUndeclaredVirtualCob",
@@ -3227,17 +3202,7 @@ class ShellDecisionTraceTest {
         assertEquals(198.0, nineRt.eventualBG!!, 1e-9)
         assertEquals(VIRTUAL_COB_NINE_GRAM_CURVE_TRACE, nine)
 
-        setField(
-            tick,
-            "physioAdapter",
-            mock(AIMIInsulinDecisionAdapterMTR::class.java, Answer { inv: InvocationOnMock ->
-                if (inv.method.name == "getLatestSnapshot") {
-                    HealthContextSnapshot(hrNow = 110, rhrResting = 60)
-                } else {
-                    null
-                }
-            }),
-        )
+        setField(tick, "physio", physioInput(HealthContextSnapshot(hrNow = 110, rhrResting = 60)))
         val gatedRt = RT(runningDynamicIsf = false)
         val gated = capture {
             invokeNamed(
@@ -3604,8 +3569,12 @@ class ShellDecisionTraceTest {
         resetTraceSingletons()
     }
 
+    /**
+     * The health snapshot is an input of the tick, so reading it cannot fail inside the tick. A
+     * shell with no health data gives an empty snapshot, and the tick still decides.
+     */
     @Test
-    fun wearableSnapshotFailureIsLoggedAndTheTickStillDecides() {
+    fun withAnEmptyHealthSnapshotTheTickStillDecides() {
         val trace = signalSlice(
             glucose = 160.0,
             delta = 2.0,
@@ -3613,13 +3582,10 @@ class ShellDecisionTraceTest {
             longAvg = 2.0,
             carbs = 40.0,
             maxBasal = 2.0,
-            wearableFailure = "watch down",
+            healthAbsent = true,
         )
         assertEquals(3.3, trace.returned.units ?: 0.0, 0.0)
-        assertTrue(
-            trace.trace,
-            trace.trace.contains("WEARABLE snapshot failed (IllegalStateException): watch down — snapshot empty"),
-        )
+        assertFalse(trace.trace, trace.trace.contains("WEARABLE snapshot failed"))
     }
 
     @Test
@@ -3659,7 +3625,7 @@ class ShellDecisionTraceTest {
         longAvg: Double,
         carbs: Double,
         maxBasal: Double,
-        wearableFailure: String? = null,
+        healthAbsent: Boolean = false,
         localHour: Int = 5,
         bools: Map<BooleanKey, Boolean> = emptyMap(),
         extraDoubles: Map<DoubleKey, Double> = emptyMap(),
@@ -3733,22 +3699,9 @@ class ShellDecisionTraceTest {
             setField(tick, "profileUtil", profileUtil)
             setField(tick, "comparator", mock(AimiSmbComparison::class.java))
         }
-        if (wearableFailure != null) {
-            setField(tick, "physioAdapter", mock(AIMIInsulinDecisionAdapterMTR::class.java, Answer { inv: InvocationOnMock ->
-                when (inv.method.name) {
-                    "getLatestSnapshot" -> {
-                        val fromSignalCatch = Throwable().stackTrace.any { frame ->
-                            frame.methodName == "wearableSnapshot"
-                        }
-                        if (fromSignalCatch) throw IllegalStateException(wearableFailure)
-                        HealthContextSnapshot(hrNow = 72, rhrResting = 60)
-                    }
-                    "getEffectiveContext" -> PhysioContextMTR.NEUTRAL
-                    "getRealTimeActivity" -> AIMIInsulinDecisionAdapterMTR.RealTimeActivity(stepsToday = 0, heartRate = 0)
-                    "getDetailedLogString" -> ""
-                    else -> null
-                }
-            }))
+        if (healthAbsent) {
+            // A shell with no health data gives an empty snapshot to the whole tick.
+            setField(tick, "physio", physioInput(HealthContextSnapshot()))
         }
         setField(tick, "bg", glucose)
         setField(tick, "delta", delta.toFloat())
@@ -4537,7 +4490,7 @@ class ShellDecisionTraceTest {
         setField(tick, "dateUtil", dateUtil)
         setField(tick, "consoleLog", ProbingLog())
         setField(tick, "aapsLogger", mock(AAPSLogger::class.java))
-        setField(tick, "physioAdapter", physioStub())
+        setField(tick, "physio", physioInput())
         setField(tick, "basalNeuralLearner", learnerStub())
         setField(tick, "basalLearner", basalLearnerStub())
         setField(tick, "trajectoryGuard", mock(TrajectoryGuard::class.java))
@@ -4557,21 +4510,62 @@ class ShellDecisionTraceTest {
         whenever(estimator.getLastRa()).thenReturn(0.40)
         whenever(estimator.runCount).thenReturn(-1L)
         setField(tick, "continuousStateEstimator", estimator)
-        val health = mock(AimiHealthContext::class.java)
-        whenever(health.fetchSnapshotForAutodriveGater()).thenReturn(HealthContextSnapshot(hrNow = 72, rhrResting = 60))
-        setField(tick, "autodriveGater", AutoDriveGater(health, mock(AAPSLogger::class.java)))
+        setField(tick, "autodriveGater", AutoDriveGater(mock(AAPSLogger::class.java)))
     }
 
-    private fun physioStub(): AIMIInsulinDecisionAdapterMTR =
-        mock(AIMIInsulinDecisionAdapterMTR::class.java, Answer { inv: InvocationOnMock ->
-            when (inv.method.name) {
-                "getLatestSnapshot" -> HealthContextSnapshot(hrNow = 72, rhrResting = 60)
-                "getEffectiveContext" -> PhysioContextMTR.NEUTRAL
-                "getRealTimeActivity" -> AIMIInsulinDecisionAdapterMTR.RealTimeActivity(stepsToday = 0, heartRate = 0)
-                "getDetailedLogString" -> ""
-                else -> null
-            }
-        })
+    /**
+     * The physiology input these slices run with: a person at rest ([snapshot]), a neutral
+     * context, no status text and no trace. The slices have no shell, so the test gives the input.
+     */
+    private fun physioInput(snapshot: HealthContextSnapshot = HealthContextSnapshot(hrNow = 72, rhrResting = 60)): AimiPhysioInput =
+        AimiPhysioInput.noData().copy(snapshot = snapshot)
+
+    /**
+     * The physiology decision trace belongs to the tick: the tick writes its SMB and basal action
+     * into its own copy, and the shell takes that copy after the tick. The trace the shell gave
+     * is a value and stays as it was.
+     */
+    @Test
+    fun theLoopDecisionGoesIntoTheTraceOfTheTickAndComesBackAfterIt() {
+        val before = PhysioDecisionTraceMTR(timestamp = now, source = "shell")
+        setField(tick, "physioTrace", before)
+
+        invokeNamed("recordSmbActionType", listOf("smb"))
+        invokeNamed("recordBasalActionType", listOf("tbr_up"))
+
+        val after = tick.physioTraceAfterTick() ?: error("the tick gave no trace back")
+        assertEquals("smb", after.smbActionType)
+        assertEquals("tbr_up", after.basalActionType)
+        assertEquals("tbr_up", after.finalLoopDecisionType)
+        assertEquals(listOf("dual_delivery", "dual_delivery_tbr_up"), after.decisionConflictFlags)
+        assertEquals("shell", after.source)
+        assertEquals(PhysioDecisionTraceMTR(timestamp = now, source = "shell"), before)
+    }
+
+    /**
+     * A learner whose state cannot be copied does not stop the loop run: the shell gets an input
+     * marked as failed, and the tick ends in its safe hold on it.
+     */
+    @Test
+    fun aLearnerThatCannotBeCopiedGivesAReactivityInputMarkedAsFailed() {
+        armShell()
+        val learner = mock(app.aaps.plugins.aps.openAPSAIMI.learning.UnifiedReactivityLearner::class.java)
+        whenever(learner.tickInput()).thenThrow(IllegalStateException("learner down"))
+        setField(tick, "unifiedReactivityLearner", learner)
+
+        val input = tick.reactivityInputForTick()
+
+        assertEquals("reactivity input: IllegalStateException: learner down", input.failure)
+    }
+
+    /** With no trace before the tick there is nothing to write into, as when the adapter had none. */
+    @Test
+    fun withNoTraceTheTickWritesNoDecision() {
+        invokeNamed("recordSmbActionType", listOf("smb"))
+        invokeNamed("recordBasalActionType", listOf("suspend"))
+
+        assertEquals(null, tick.physioTraceAfterTick())
+    }
 
     private fun basalLearnerStub(): app.aaps.plugins.aps.openAPSAIMI.learning.BasalLearner {
         val learner = mock(app.aaps.plugins.aps.openAPSAIMI.learning.BasalLearner::class.java)
@@ -5120,8 +5114,8 @@ class ShellDecisionTraceTest {
     }
 
     /**
-     * One flat tick with the wearable read answering, one with it failing. The iOS engine always
-     * runs on an empty snapshot, so the absent trace is the one it can be compared against.
+     * One flat tick with health data in the physiology input, one with an empty snapshot. The iOS
+     * engine always runs on an empty snapshot, so the absent trace is the one it can be compared against.
      */
     private fun captureHealthKit(present: Boolean): ParityDoseTrace {
         resetTraceSingletons()
@@ -5132,7 +5126,7 @@ class ShellDecisionTraceTest {
             longAvg = 1.0,
             carbs = 0.0,
             maxBasal = 1.0,
-            wearableFailure = if (present) null else "healthkit absent",
+            healthAbsent = !present,
             armPump = true,
         )
         return parityFromTick(
@@ -7111,7 +7105,14 @@ class ShellDecisionTraceTest {
 
         private val T9_ACTIVE_TRACE = """
             READ key=BooleanKey.AimiPhysioAssistantEnable value=true
-            LOG 🏥 PHYSIO: ISF×1.100 Basal×1.050 SMB×1.080 Conf=80%
+            READ key=BooleanKey.AimiCosineGateEnabled value=false
+            READ key=DoubleKey.AimiCosineGateMinDataQuality value=0.00
+            READ key=DoubleKey.AimiCosineGateAlpha value=0.00
+            READ key=DoubleKey.AimiCosineGateMinSensitivity value=0.00
+            READ key=DoubleKey.AimiCosineGateMaxSensitivity value=0.00
+            READ key=IntKey.AimiCosineGateMaxPeakShift value=0
+            LOG 🏥 PHYSIO: ISF×1.150 Basal×0.850 SMB×0.900 Conf=0%
+            LOG PHYSIO_TRACE state=UNKNOWN conf=0.00 q=0.00 isf=1.150 basal=0.850 smb=0.900 inflam=0.123(UNKNOWN) shadow(smb=0.900 ov=1.000) veto=none loop=pending
             READ key=DoubleKey.OApsAIMIPkpdStateDiaH value=5.00
             READ key=DoubleKey.OApsAIMIweight value=70.00
             READ key=LongNonKey.OApsAIMIPkpdLearnedStateGeneration value=0
@@ -7143,7 +7144,7 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             LOG PKPD_SOFT_FLOOR: raw=160 soft=160 hybT=227 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
             LOG PKPD predictions → eventual=228 mg/dL from 49 steps uamT=231 pathMinRaw=160 pathMinClamp=160
-            LOG 🏥 PHYSIO APPLIED: MaxSMB=1.08 MaxBasal=1.00
+            LOG 🏥 PHYSIO APPLIED: MaxSMB=0.90 MaxBasal=1.00
         """.trimIndent()
 
         private val TICK_CLOCK_RISE_TRACE = """

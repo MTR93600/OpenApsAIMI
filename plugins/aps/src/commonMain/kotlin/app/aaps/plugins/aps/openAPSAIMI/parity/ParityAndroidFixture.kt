@@ -14,6 +14,12 @@ package app.aaps.plugins.aps.openAPSAIMI.parity
  *    `Long.MAX_VALUE / 100`, the saturation value of `AimiTickPolicyMath.roundBasal`.
  *  - `declared-meal` has no `tbrRate` and no `tbrMinutes`, although the advisor asks for a
  *    30 minute temp basal.
+ *
+ * `healthkit-absent` was frozen again on 2026-11-28 (step C2.b2). The health snapshot is now an
+ * input of the tick, so "absent" is an empty snapshot for the whole tick. Before, only one stage
+ * got the empty snapshot and the others still saw a heart rate of 72 over a resting rate of 60.
+ * With no heart rate the insulin action profiler does not shift the peak, and `eventual` is 148
+ * and no longer 145. The tick itself gives the same result for the same snapshot.
  */
 object ParityAndroidFixture {
 
@@ -113,7 +119,7 @@ object ParityAndroidFixture {
         tbrRate=0000000000000000
         tbrMinutes=30
         smb=absent
-        eventual=4062200000000000
+        eventual=4062800000000000
         isf=4049000000000000
         virtualCob=0000000000000000
         modelWord0=absent

@@ -4,7 +4,6 @@ import app.aaps.plugins.aps.openAPSAIMI.NoOpAapsLogger
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.safety.AutoDriveGater.GateKind
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.safety.RiseConfirmation.Level
 import app.aaps.plugins.aps.openAPSAIMI.physio.HealthContextSnapshot
-import app.aaps.plugins.aps.openAPSAIMI.ports.AimiHealthContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -14,7 +13,7 @@ import kotlin.test.assertTrue
 
 /**
  * Matching tests from `dev_OAPSAIMI` @ `ac78a11883`. In `commonTest` with `kotlin.test` and an idle
- * [AimiHealthContext] instead of Mockito, so they also run on the iOS simulator.
+ * health snapshot instead of Mockito, so they also run on the iOS simulator.
  */
 class RiseConfirmationTest {
 
@@ -64,51 +63,47 @@ class RiseConfirmationTest {
     }
 
     /** Steps and heart rate stay at zero so the activity blocks cannot hide the glycemic branches. */
-    private object IdleHealth : AimiHealthContext {
-        override fun fetchSnapshot() = HealthContextSnapshot()
-        override fun fetchSnapshotForAutodriveGater() = HealthContextSnapshot()
-        override fun getLastSnapshot() = HealthContextSnapshot()
-    }
+    private val idleHealth = HealthContextSnapshot()
 
-    private val gater = AutoDriveGater(IdleHealth, NoOpAapsLogger)
+    private val gater = AutoDriveGater(NoOpAapsLogger)
 
     private val none = RiseConfirmation.Result(Level.NONE, 2, 0.0, 0.0)
     private val confirmed = RiseConfirmation.Result(Level.CONFIRMED, 2, 1.0, 10.0)
 
     @Test
     fun `a plateau without confirmation waits`() {
-        val result = gater.shouldEngageV3(bg = 160.0, combinedDelta = 0.4, riseConfirmation = none)
+        val result = gater.shouldEngageV3(health = idleHealth, bg = 160.0, combinedDelta = 0.4, riseConfirmation = none)
         assertFalse(result.engage)
         assertEquals(GateKind.AWAITING_CONFIRMATION, result.kind)
     }
 
     @Test
     fun `a plateau with confirmation engages`() {
-        val result = gater.shouldEngageV3(bg = 160.0, combinedDelta = 0.4, riseConfirmation = confirmed)
+        val result = gater.shouldEngageV3(health = idleHealth, bg = 160.0, combinedDelta = 0.4, riseConfirmation = confirmed)
         assertTrue(result.engage)
     }
 
     @Test
     fun `very high glucose is corrected without confirmation`() {
-        val result = gater.shouldEngageV3(bg = 220.0, combinedDelta = 0.0, riseConfirmation = none)
+        val result = gater.shouldEngageV3(health = idleHealth, bg = 220.0, combinedDelta = 0.0, riseConfirmation = none)
         assertTrue(result.engage)
     }
 
     @Test
     fun `a declared meal is never held back`() {
-        val result = gater.shouldEngageV3(bg = 160.0, combinedDelta = 1.5, explicitMealMode = true, riseConfirmation = none)
+        val result = gater.shouldEngageV3(health = idleHealth, bg = 160.0, combinedDelta = 1.5, explicitMealMode = true, riseConfirmation = none)
         assertTrue(result.engage)
     }
 
     @Test
     fun `no confirmation input keeps the old gate`() {
-        val result = gater.shouldEngageV3(bg = 160.0, combinedDelta = 0.4)
+        val result = gater.shouldEngageV3(health = idleHealth, bg = 160.0, combinedDelta = 0.4)
         assertTrue(result.engage)
     }
 
     @Test
     fun `an implicit meal context is never held back`() {
-        val result = gater.shouldEngageV3(bg = 160.0, combinedDelta = 0.1, cob = 12.0, riseConfirmation = none)
+        val result = gater.shouldEngageV3(health = idleHealth, bg = 160.0, combinedDelta = 0.1, cob = 12.0, riseConfirmation = none)
         assertTrue(result.engage)
     }
 }

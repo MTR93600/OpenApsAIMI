@@ -3,7 +3,7 @@ package app.aaps.plugins.aps.openAPSAIMI.autodrive.safety
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
-import app.aaps.plugins.aps.openAPSAIMI.ports.AimiHealthContext
+import app.aaps.plugins.aps.openAPSAIMI.physio.HealthContextSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.recursive.MealChannelHint
 import app.aaps.plugins.aps.openAPSAIMI.safety.CorrectionAggressionGate
 import dev.zacsweers.metro.Inject
@@ -22,11 +22,15 @@ import dev.zacsweers.metro.AppScope
  */
 @SingleIn(AppScope::class)
 class AutoDriveGater @Inject constructor(
-    private val healthRepo: AimiHealthContext,
     private val aapsLogger: AAPSLogger
 ) {
 
+    /**
+     * @param health the health snapshot of the tick (heart rate and steps). The gater reads no
+     * health data itself: the caller of the tick refreshed it one time, before the tick.
+     */
     fun shouldEngageV3(
+        health: HealthContextSnapshot,
         bg: Double,
         combinedDelta: Double,
         cob: Double = 0.0,
@@ -38,10 +42,7 @@ class AutoDriveGater @Inject constructor(
         mealChannelHint: MealChannelHint? = null,
         riseConfirmation: RiseConfirmation.Result? = null,
     ): GatingResult {
-        // 1. Fetch real-time health data
-        val health = healthRepo.fetchSnapshotForAutodriveGater()
-        
-        // 2. Physiological Blockers (Exercise/Stress)
+        // 1. Physiological Blockers (Exercise/Stress)
         // High Intensity HR Check (> 140 is a hard block regardless of BG)
         val hardHRBlock = health.hrNow >= 140
         
@@ -59,7 +60,7 @@ class AutoDriveGater @Inject constructor(
             )
         }
 
-        // 3. Meal-awareness: explicit mode OR implicit meal-like context
+        // 2. Meal-awareness: explicit mode OR implicit meal-like context
         val rbtMealPriority = mealChannelHint == MealChannelHint.PRIORITY
         val rbtMealSuppress = mealChannelHint == MealChannelHint.SUPPRESS
         val implicitMealContext =
@@ -72,7 +73,7 @@ class AutoDriveGater @Inject constructor(
                         (cob > 3.0 && uamConfidence >= 0.35)
                     )
 
-        // 4. Refined glycemic entry thresholds
+        // 3. Refined glycemic entry thresholds
         // A glycemic entry without a declared or implicit meal must come with a confirmed rise in the
         // glucose history. Very high glucose is a correction, not a meal guess, so it needs no proof.
         val awaitsConfirmation = riseConfirmation != null &&

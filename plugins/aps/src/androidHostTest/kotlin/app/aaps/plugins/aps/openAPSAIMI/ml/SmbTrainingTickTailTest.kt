@@ -16,7 +16,6 @@ import app.aaps.plugins.aps.openAPSAIMI.basal.DynamicBasalController
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiAutonomyMode
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiBehaviorRuntimeProfile
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.AimiTickContext
-import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIInsulinDecisionAdapterMTR
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkPdLearnedState
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiAuditor
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiBehaviorProfileSource
@@ -72,7 +71,6 @@ class SmbTrainingTickTailTest {
         set(tick, "dateUtil", dateUtil)
         set(tick, "storage", storage)
         set(tick, "aapsLogger", mock(AAPSLogger::class.java))
-        set(tick, "physioAdapter", mock(AIMIInsulinDecisionAdapterMTR::class.java))
         set(tick, "bg", 180.0)
         set(tick, "smbTrainingRowTickKey", tickMs)
         return tick

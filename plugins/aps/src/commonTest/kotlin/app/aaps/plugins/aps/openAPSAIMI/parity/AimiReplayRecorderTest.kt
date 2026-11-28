@@ -27,6 +27,7 @@ import app.aaps.plugins.aps.openAPSAIMI.MapPreferences
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiSingleFlightCache
 import app.aaps.plugins.aps.openAPSAIMI.learning.AimiReactivityInput
+import app.aaps.plugins.aps.openAPSAIMI.physio.AimiPhysioInput
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.ActivityStage
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.zeroedAimiProfile
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.PhaseSpaceState
@@ -147,6 +148,8 @@ class AimiReplayRecorderTest {
         therapyNotes = AimiTherapyNotes.none(readAtMs = 1_000L),
         // This test has no learner: the recorder only stores the value.
         reactivity = AimiReactivityInput.neutral(),
+        // This test has no physiology adapter: the recorder only stores the value.
+        physio = AimiPhysioInput.noData(),
     )
 
     private fun end(recorder: AimiReplayRecorder): AimiReplayCapture? =

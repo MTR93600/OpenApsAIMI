@@ -81,7 +81,7 @@ import app.aaps.plugins.aps.openAPSAIMI.learning.BasalMlTrainingCoordinator
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalNeuralLearner
 import app.aaps.plugins.aps.openAPSAIMI.learning.AimiReactivityInput
 import app.aaps.plugins.aps.openAPSAIMI.learning.UnifiedReactivityLearner
-import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIInsulinDecisionAdapterMTR
+import app.aaps.plugins.aps.openAPSAIMI.physio.AimiPhysioInput
 import app.aaps.plugins.aps.openAPSAIMI.physio.CircadianMealProfileStore
 import app.aaps.plugins.aps.openAPSAIMI.physio.EndogenousPhaseHysteresis
 import app.aaps.plugins.aps.openAPSAIMI.physio.HealthContextSnapshot
@@ -90,14 +90,13 @@ import app.aaps.plugins.aps.openAPSAIMI.physio.HormonitorStudyExporterProvider
 import app.aaps.plugins.aps.openAPSAIMI.physio.MealAbsorptionMemory
 import app.aaps.plugins.aps.openAPSAIMI.physio.MealAbsorptionPhaseHysteresis
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioContextMTR
-import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioMultipliersMTR
+import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioFeaturesMTR
 import app.aaps.plugins.aps.openAPSAIMI.physio.pattern.PhysiologicalPatternHysteresis
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkPdLearnedState
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiAuditor
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiBehaviorProfileSource
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiContextLlm
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiEmergencySos
-import app.aaps.plugins.aps.openAPSAIMI.ports.AimiHealthContext
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiSmbComparison
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiTpo
 import app.aaps.plugins.aps.openAPSAIMI.retention.AimiAppendCap
@@ -144,8 +143,6 @@ import java.util.concurrent.atomic.AtomicInteger
  * `dateUtil`. The recorder records these reads.
  * @property bucketedGlucose what `IobCobCalculator.ads.getBucketedDataTableCopy()` answers: the
  * bucketed glucose table, newest first.
- * @property health what the physiology adapter answers right now, or null for fixed answers: a
- * person at rest with no steps. The recorder does not record these answers.
  * @property glucoseCalculator the glucose calculator of the engine, or null for a real one that
  * reads [bucketedGlucose].
  */
@@ -157,7 +154,6 @@ internal class AimiRigLeaves(
     val nowMs: () -> Long,
     val engineNowMs: () -> Long,
     val bucketedGlucose: () -> List<InMemoryGlucoseValue>?,
-    val health: (() -> AimiReplayScenarioHealth)?,
     val glucoseCalculator: GlucoseStatusCalculatorAimi?,
     val storage: AimiStorage,
     val gate: RigGate,
@@ -197,6 +193,7 @@ internal class AimiRigArguments(
     val extraDebug: String,
     val therapyNotes: AimiTherapyNotes,
     val reactivity: AimiReactivityInput,
+    val physio: AimiPhysioInput,
 )
 
 /**
@@ -314,9 +311,12 @@ internal object AimiReplayRig {
         AimiCascadeArbitrationArtifacts.clear()
         AimiAppendGuard.resetForTest()
         AimiSmbTrainer.resetForTest()
-        // The first use of this class in a process reads the wall clock once, when the class is set
-        // up. Done here, so that this read does not land in the first tick of the first session only.
+        // The first use of each of these classes in a process reads the wall clock once, when the
+        // class is set up. Done here, so that this read does not land in the first tick of the
+        // first session only. The rig makes the physiology input of a tick from these classes.
         PhysioContextMTR.NEUTRAL
+        HealthContextSnapshot.EMPTY
+        PhysioFeaturesMTR.EMPTY
     }
 
     /**
@@ -327,7 +327,7 @@ internal object AimiReplayRig {
      * guard and history provider, the tube advisor and the sensitivity estimator.
      *
      * Fakes with fixed answers, see [AimiRigEngine.fakedCollaborators]: the big interfaces of the
-     * app (profile, pump, IOB calculator, date), the physiology adapter, the auditor, the TPO and
+     * app (profile, pump, IOB calculator, date), the auditor, the TPO and
      * the side-effect services.
      *
      * The glucose calculator is real unless the leaves bring one, see [AimiRigLeaves.glucoseCalculator].
@@ -395,22 +395,6 @@ internal object AimiReplayRig {
                 else                -> NO_RIG_ANSWER
             }
         }
-        val restingHealth = AimiReplayScenarioHealth(snapshot = HealthContextSnapshot(hrNow = 72, rhrResting = 60), stepsToday = 0, heartRate = 0)
-        val healthNow: () -> AimiReplayScenarioHealth = leaves.health ?: { restingHealth }
-        val health = fake(AimiHealthContext::class.java) { invocation ->
-            if (invocation.method.returnType == HealthContextSnapshot::class.java) healthNow().snapshot else NO_RIG_ANSWER
-        }
-        val physioAdapter = fake(AIMIInsulinDecisionAdapterMTR::class.java) { invocation ->
-            when (invocation.method.returnType) {
-                HealthContextSnapshot::class.java                           -> healthNow().snapshot
-                PhysioContextMTR::class.java                                -> PhysioContextMTR.NEUTRAL
-                PhysioMultipliersMTR::class.java                            -> PhysioMultipliersMTR.NEUTRAL
-                AIMIInsulinDecisionAdapterMTR.RealTimeActivity::class.java ->
-                    healthNow().let { AIMIInsulinDecisionAdapterMTR.RealTimeActivity(stepsToday = it.stepsToday, heartRate = it.heartRate) }
-
-                else                                                        -> NO_RIG_ANSWER
-            }
-        }
         val behaviorProfile = AimiBehaviorRuntimeProfile(2, 2, 2, 2, AimiAutonomyMode.Observation)
         val behaviorProfileSource = object : AimiBehaviorProfileSource {
             override fun read(preferences: Preferences): AimiBehaviorRuntimeProfile = behaviorProfile
@@ -462,7 +446,7 @@ internal object AimiReplayRig {
         engine.aimiLogger = AimiLogger(logger)
         engine.activePlugin = activePlugin
         engine.basalDecisionEngine = BasalDecisionEngine(textResolver, adaptiveBasal, BasalPlanner(adaptiveBasal, logger))
-        engine.autodriveGater = AutoDriveGater(health, logger)
+        engine.autodriveGater = AutoDriveGater(logger)
         engine.activityManager = ActivityManager()
         engine.glucoseStatusCalculatorAimi = leaves.glucoseCalculator
             ?: GlucoseStatusCalculatorAimi(logger, iobCobCalculator, dateUtil, decimalFormatter, DeltaCalculator(logger), preferences)
@@ -484,7 +468,6 @@ internal object AimiReplayRig {
         engine.trajectoryHistoryProvider = TrajectoryHistoryProvider(persistenceLayer, iobCobCalculator, logger)
         engine.contextManager = ContextManager(fake(AimiContextLlm::class.java), ContextParser(logger), preferences, logger, persistenceLayer, dateUtil)
         engine.contextInfluenceEngine = ContextInfluenceEngine(logger)
-        engine.physioAdapter = physioAdapter
         engine.straightLineTubeAdvisor = StraightLineTubeAdvisor(preferences, logger)
         engine.sensitivityRatioEstimator = SensitivityRatioEstimator(storage)
         engine.continuousStateEstimator = continuousStateEstimator
@@ -506,6 +489,7 @@ internal object AimiReplayRig {
         uiInteraction = uiInteraction,
         therapyNotes = arguments.therapyNotes,
         reactivity = arguments.reactivity,
+        physio = arguments.physio,
         pkpd_iob_data_array = arguments.pkpdIobArray,
         effective_dia_hours = arguments.effectiveDiaHours,
         effective_peak_minutes = arguments.effectivePeakMinutes,
@@ -578,6 +562,9 @@ internal object AimiReplayRig {
             // same reader as `OpenAPSAIMIPlugin.invoke`.
             val therapyNotesReader = AimiTherapyNotesReader { persistenceLayer }
             val scenarioHealth = scenario.healthAt
+            // Made here, before the first tick starts on the rig clock: the snapshot takes its time
+            // from the clock, and a clock read between the start of a tick and the tick would count.
+            val restingHealth = AimiReplayScenarioHealth(snapshot = HealthContextSnapshot(hrNow = 72, rhrResting = 60), stepsToday = 0, heartRate = 0)
             val rig = newEngine(
                 AimiRigLeaves(
                     preferences = preferences,
@@ -587,7 +574,6 @@ internal object AimiReplayRig {
                     nowMs = { clock.tickTimeMs },
                     engineNowMs = clock::readDateUtil,
                     bucketedGlucose = { database.bucketedGlucose() },
-                    health = scenarioHealth?.let { healthAt -> { healthAt(clock.tickTimeMs) } },
                     glucoseCalculator = null,
                     storage = InMemoryAimiStorage(),
                     gate = gate,
@@ -607,7 +593,13 @@ internal object AimiReplayRig {
                 // Read before the gate closes and outside the recording: the read is not a part
                 // of the tick. It runs on another thread, which gets the time of the tick.
                 // The copy of the reactivity learner state is taken here too, as the shell does.
-                val arguments = scenarioArguments(tick, runBlocking { therapyNotesReader.read(tick.timeMs) }, rig.engine.reactivityInputForTick())
+                // The physiology input is made here too, from the health data of the scenario.
+                val arguments = scenarioArguments(
+                    tick = tick,
+                    therapyNotes = runBlocking { therapyNotesReader.read(tick.timeMs) },
+                    reactivity = rig.engine.reactivityInputForTick(),
+                    physio = rigPhysioInput(scenarioHealth?.invoke(tick.timeMs) ?: restingHealth),
+                )
                 gate.closeForTickOn(Thread.currentThread())
                 try {
                     // The tick changes the profile and the meal data in place, so the arguments
@@ -631,6 +623,7 @@ internal object AimiReplayRig {
                                 effectivePeakMinutes = arguments.effectivePeakMinutes,
                                 therapyNotes = arguments.therapyNotes,
                                 reactivity = arguments.reactivity,
+                                physio = arguments.physio,
                             )
                         },
                     ) {
@@ -654,7 +647,7 @@ internal object AimiReplayRig {
                     // answered only when it is over. With the gate open, a read could come back
                     // while the analysis still runs, and the analysis would then work on old or on
                     // new glucose values from one run to the next. (A phone has this race.)
-                    rig.engine.learnReactivityAfterTick()
+                    rig.engine.learnReactivityAfterTick(nightHeartRateAlert = { false })
                 } finally {
                     gate.open()
                 }
@@ -678,7 +671,12 @@ internal object AimiReplayRig {
     }
 
     /** Fresh objects for one tick, so that a change the tick makes in place cannot reach the scenario. */
-    private fun scenarioArguments(tick: AimiReplayScenarioTick, therapyNotes: AimiTherapyNotes, reactivity: AimiReactivityInput): AimiRigArguments = AimiRigArguments(
+    private fun scenarioArguments(
+        tick: AimiReplayScenarioTick,
+        therapyNotes: AimiTherapyNotes,
+        reactivity: AimiReactivityInput,
+        physio: AimiPhysioInput,
+    ): AimiRigArguments = AimiRigArguments(
         glucoseStatus = tick.glucoseStatus,
         currentTemp = tick.currentTemp.copy(),
         iobArray = Array(tick.iobArray.size) { tick.iobArray[it].copy(iobWithZeroTemp = tick.iobArray[it].iobWithZeroTemp?.copy()) },
@@ -695,6 +693,23 @@ internal object AimiReplayRig {
         extraDebug = tick.extraDebug,
         therapyNotes = therapyNotes,
         reactivity = reactivity,
+        physio = physio,
+    )
+
+    /**
+     * The physiology input the rig, as the shell, gives to a tick: the health snapshot, the steps
+     * and the heart rate of [health], and nothing more. The context is neutral, there is no awake
+     * resting heart rate, no hypo note, no status text and no decision trace.
+     *
+     * A real shell gives more (a status text, the trace of its own multiplier call). The rig has
+     * no physiology adapter, so the dose lock does not exercise these.
+     *
+     * It reads no clock: it runs between the start of a tick on the rig clock and the tick.
+     */
+    private fun rigPhysioInput(health: AimiReplayScenarioHealth): AimiPhysioInput = AimiPhysioInput.noData().copy(
+        snapshot = health.snapshot,
+        stepsToday = health.stepsToday,
+        heartRateNow = health.heartRate,
     )
 
     /** The full arguments of [capture]. A capture from before step C1.g has none and cannot be replayed. */
@@ -714,6 +729,8 @@ internal object AimiReplayRig {
         val replayNotes = recordedNotes ?: AimiTherapyNotes.failed(full.currentTime)
         if (full.reactivity == null) notes += "reactivity: not in the capture, the replay passes the neutral input (every factor 1.0)"
         val replayReactivity = full.reactivity ?: AimiReactivityInput.neutral()
+        if (full.physio == null) notes += "physio: not in the capture, the replay passes the input with no health data"
+        val replayPhysio = full.physio?.toModel() ?: AimiPhysioInput.noData()
         // A copy, because the replayed tick changes the profile and the meal data in place.
         val recorded = with(full) {
             AimiReplayArguments.copyOf(
@@ -732,6 +749,7 @@ internal object AimiReplayRig {
                 effectivePeakMinutes = effectivePeakMinutes,
                 therapyNotes = replayNotes,
                 reactivity = replayReactivity,
+                physio = replayPhysio,
             )
         }
         val kineticsView = capture.reads.firstOrNull { it.seam == AIMI_SEAM_ARGUMENT && it.method == "kinetics_view" }?.result
@@ -754,6 +772,7 @@ internal object AimiReplayRig {
             extraDebug = (extraDebug as? JsonPrimitive)?.content ?: "",
             therapyNotes = replayNotes,
             reactivity = replayReactivity,
+            physio = replayPhysio,
         )
     }
 
@@ -892,8 +911,6 @@ internal object AimiReplayRig {
                     nowMs = { engineClock.tickTimeMs },
                     engineNowMs = engineClock::read,
                     bucketedGlucose = bucketedGlucose,
-                    // The capture does not hold the answers of the physiology adapter.
-                    health = null,
                     glucoseCalculator = ReplayGlucoseCalculator(reads, gate).calculator,
                     storage = InMemoryAimiStorage(),
                     gate = gate,

@@ -225,7 +225,8 @@ internal class TherapyNotePersistence(
     override suspend fun getTherapyEventDataFromToTime(from: Long, to: Long): List<TE> = unused()
     override suspend fun getTherapyEventDataIncludingInvalidFromTime(timestamp: Long, ascending: Boolean): List<TE> = unused()
     override suspend fun getTherapyEventDataFromTime(timestamp: Long, ascending: Boolean): List<TE> = events
-    override suspend fun getTherapyEventDataFromTime(timestamp: Long, type: TE.Type, ascending: Boolean): List<TE> = unused()
+    /** The read of the physiology adapter, for its "recent hypo note" check: [events] of one type. */
+    override suspend fun getTherapyEventDataFromTime(timestamp: Long, type: TE.Type, ascending: Boolean): List<TE> = events.filter { it.type == type }
     override suspend fun getNextSyncElementTherapyEvent(id: Long): Pair<TE, TE>? = unused()
     override suspend fun insertPumpTherapyEventIfNewByTimestamp(therapyEvent: TE, timestamp: Long, action: Action, source: Sources, note: String?, listValues: List<ValueWithUnit>): TransactionResult<TE> = unused()
     override suspend fun insertOrUpdateTherapyEvent(therapyEvent: TE): TransactionResult<TE> = unused()

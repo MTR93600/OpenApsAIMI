@@ -40,7 +40,7 @@ internal fun interface AimiNightGrowthConfig {
     ): NGRConfig
 }
 
-/** Les trois lectures de `physioAdapter` dans `buildRbtExtendedSignals`. */
+/** The three physiology reads of `buildRbtExtendedSignals`: the trace, the context and the snapshot of the tick. */
 internal interface AimiPhysioTick {
     fun getLastDecisionTrace(): PhysioDecisionTraceMTR?
     fun getEffectiveContext(): PhysioContextMTR

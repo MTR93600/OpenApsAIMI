@@ -133,13 +133,13 @@ class AimiG1ReplayTest {
      * outside the recording. The tick asks the learner nothing, so its log lines and the factor
      * in `learnersInfo` replay as recorded, the learner reads no clock and no `DateUtil.now()`
      * inside the tick, and its background reads (`getBgReadingsDataFromTime`,
-     * `getTherapyEventDataFromTime`) are no part of a tick. With that, 18 of the 19 scenarios are
-     * exact in every tick, see `exactFindings`.
+     * `getTherapyEventDataFromTime`) are no part of a tick.
      *
-     * What is left, and keeps the ticks of the walk scenario from being exact:
-     * - the answers of the physiology adapter (health snapshot, steps, heart rate) are not in the
-     *   capture. In the walk scenario the replayed tick gets a person at rest, and its temp basal
-     *   `rate` is not the recorded one.
+     * Since step C2.b2 the physiology of the person is an argument of the tick too
+     * (`AimiReplayArguments.physio`): the health snapshot, the context, the steps and the heart
+     * rate. The tick asks the physiology adapter and the health repository nothing, so the walk
+     * scenario replays with its steps and its heart rate. With that, all 19 scenarios are exact
+     * in every tick, see `exactFindings`.
      *
      * Not seen by these scenarios, and still open: a collaborator of the engine that reads
      * `DateUtil.now()` through its own `DateUtil` (`ContextManager`), which the recorder does not see.
@@ -162,13 +162,11 @@ class AimiG1ReplayTest {
     private companion object {
 
         val FAKED_COLLABORATORS: List<String> = listOf(
-            "AIMIInsulinDecisionAdapterMTR",
             "ActivePlugin",
             "AimiAuditor",
             "AimiBehaviorProfileSource",
             "AimiContextLlm",
             "AimiEmergencySos",
-            "AimiHealthContext",
             "AimiSmbComparison",
             "AimiTpo",
             "AutosensDataStore",
@@ -238,26 +236,7 @@ class AimiG1ReplayTest {
             "lunch mode by note" to exactFindings(ticks = 10),
             "sport mode by note" to exactFindings(ticks = 6),
             "stop note ends a meal mode" to exactFindings(ticks = 7),
-            "walk with raised heart rate" to """
-                ticks 8, exact 0, safe holds 0
-                first difference: tick 0, field consoleLog[7]
-                number fields of the result that differ, per tick: 0 1 1 1 1 1 1 1
-                text fields of the result that differ, per tick: 43 82 82 92 92 92 92 92
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads:
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 0 0 0 0 0 0 0 0
-                notes:
-            """.trimIndent(),
+            "walk with raised heart rate" to exactFindings(ticks = 8),
             "small child profile" to exactFindings(ticks = 8),
             "large adult profile" to exactFindings(ticks = 8),
         )

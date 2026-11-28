@@ -586,7 +586,7 @@ Ordre de C2 qui en découle :
 |---|---|---|
 | C2.a | Les notes et événements de `Therapy` deviennent une entrée préparée avant le tick ; plus de champ statique | écrit (28/11), voir 12 quinquies |
 | C2.b | Le facteur de `UnifiedReactivityLearner` devient une entrée | écrit (28/11), voir 12 sexies |
-| C2.b2 | L'adaptateur physio devient une entrée (4 sous-étapes) | cartographié, à faire |
+| C2.b2 | L'adaptateur physio devient une entrée (4 sous-étapes) | écrit (29/11), voir 12 septies |
 | C2.c | Les collaborateurs reçoivent l'heure du tick au lieu de lire `DateUtil.now()` | à faire |
 | C2.d | Le calculateur de glycémie perd son état caché | à faire |
 
@@ -719,6 +719,71 @@ Découpe proposée, un commit par sous-étape, sous le verrou :
 
 La sous-étape 3 change un comportement réel : une photo santé par tick au lieu de
 jusqu'à trois rafraîchissements. Décision de l'auteur.
+
+## 12 septies. C2.b2 : l'adaptateur physio devient une entrée (29/11/2026)
+
+Les quatre sous-étapes sont faites :
+1. `AimiPhysioInput` : photo santé après un seul rafraîchissement par la coque, contexte
+   effectif, activité, fréquence cardiaque de repos, drapeau de note d'hypo récente,
+   texte de détail, trace de décision d'avant le tick. Paramètre obligatoire de
+   `determine_basal`, présent dans la capture ;
+2. toutes les lectures du tick passent par cette entrée, y compris le garde d'Autodrive
+   (`AutoDriveGater.shouldEngageV3` reçoit la photo) et l'auditeur. Le tick ne rafraîchit
+   plus rien ;
+3. le calcul des multiplicateurs est la fonction pure `PhysioMultiplierRules.decide`,
+   comparée bit à bit à une copie figée de l'ancien calcul sur 20 400 entrées. Même
+   arithmétique, même nombre d'applications ;
+4. la trace de décision est un état local au tick, rendu à la coque à la fin. Le moteur
+   ne tient plus l'adaptateur.
+
+Écarts avec la carte de 12 sexies : 40 sites d'appel et non 30 ; `getDetailedLogString()`
+rafraîchissait aussi la photo, à chaque tick, que l'assistant physio soit activé ou non ;
+la coque applique ses trois facteurs à chaque tick ; le tick applique ses multiplicateurs
+à deux endroits (T9 et après l'étape endo/activité).
+
+Verrou : `numbers.txt` et `texts.txt` inchangés.
+
+**Porte G1 atteinte sur le banc : les 158 ticks des 19 scénarios se rejouent à
+l'identique**, nombres et textes, sans lecture non enregistrée ni écart d'horloge. Les
+bouchons du banc passent de 21 à 19.
+
+Différences de comportement qui peuvent toucher une dose, à valider par l'auteur :
+1. une photo santé par tick (approuvé le 28/11) : les étages d'avant T9 voient une photo
+   un peu plus fraîche, ceux d'après une photo un peu plus ancienne ;
+2. le garde d'Autodrive ne rafraîchit plus la photo quand elle a plus de 90 secondes : il
+   prend celle du tick ;
+3. l'effet de bord d'un rafraîchissement (mise à jour de `PatientStateRuntimeRepository`)
+   se produit avant le tick et plus au milieu ; non mesuré ;
+4. le contexte effectif est lu une fois, plus à chacun des cinq points d'accès ;
+5. la lecture de fond des notes d'hypo démarre à chaque tick (avant : seulement avec
+   l'assistant activé et une glycémie d'au moins 80). Le drapeau vient toujours de la
+   lecture précédente ;
+6. un calcul d'ISF en arrière-plan ne peut plus remplacer la trace au milieu d'un tick.
+
+Sans effet sur la dose : horodatage de la trace, texte d'état, replis de lecture
+supprimés, lecture groupée des six réglages de la porte cosinus, simulateur, nombre de
+rafraîchissements par tour (1 au lieu de 1 à 3), photo passée à l'auditeur.
+
+Décisions prises par l'agent, à confirmer par l'auteur :
+- A. `ParityAndroidFixture`, scénario `healthkit-absent` : `eventual` passe de 145 à 148.
+  L'ancien scénario faisait échouer la lecture de la photo dans un seul étage, ce qu'une
+  photo unique ne peut plus exprimer ; « absent » est maintenant une photo vide pour tout
+  le tick ;
+- B. le rafraîchissement unique est fait juste avant le tick, à la place de celui de T9 ;
+- C. le simulateur n'écrit plus ses décisions dans la trace réelle.
+
+Règle ajoutée pour toute entrée préparée par la coque : **une préparation qui échoue
+doit finir en maintien sûr**, comme quand la lecture était dans le tick. La coque ne
+laisse pas sortir l'erreur ; elle passe une entrée marquée « échec »
+(`AimiPhysioInput.failed`, `AimiReactivityInput.failed`), et le tick lève
+`AimiTickInputFailedException` à son début, dans son chemin d'erreur existant. Une
+valeur neutre « pas de données » est interdite pour cela : le tick doserait comme si
+l'entrée était simplement absente. Les notes avaient déjà leur propre valeur d'échec.
+Un tick enregistré en échec se rejoue en échec.
+
+Multiplicateurs physio, constat de lecture (comportement voulu par l'auteur, non
+modifié) : la coque les applique une fois au profil à chaque tick ; avec l'assistant
+physio activé, le tick les applique encore à deux endroits.
 
 ## 13. Modifications d'AIMI à reporter
 

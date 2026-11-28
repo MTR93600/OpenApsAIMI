@@ -12,11 +12,23 @@ import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.learning.AimiReactivityInput
 import app.aaps.plugins.aps.openAPSAIMI.learning.ReactivityDaypart
 import app.aaps.plugins.aps.openAPSAIMI.learning.UnifiedReactivityLearner
+import app.aaps.plugins.aps.openAPSAIMI.AimiClockSource
+import app.aaps.plugins.aps.openAPSAIMI.physio.AimiPhysioInput
+import app.aaps.plugins.aps.openAPSAIMI.physio.HealthContextSnapshot
+import app.aaps.plugins.aps.openAPSAIMI.physio.HrvMetric
+import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioContextMTR
+import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioDecisionTraceMTR
+import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioFeaturesMTR
+import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioStateMTR
+import app.aaps.plugins.aps.openAPSAIMI.physio.thermal.ThermalBeliefDigest
+import app.aaps.plugins.aps.openAPSAIMI.physio.thermal.ThermalHypothesis
+import app.aaps.plugins.aps.openAPSAIMI.physio.thermal.ThermalSourceTier
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.zeroedAimiProfile
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -89,7 +101,211 @@ class AimiReplayArgumentsTest {
         effectivePeakMinutes = null,
         therapyNotes = therapyNotes,
         reactivity = reactivity,
+        physio = physio,
     )
+
+    /** A physiology input with no round number in it, with a context that has features, and with a trace. */
+    private val physio: AimiPhysioInput
+        get() = AimiPhysioInput(
+            snapshot = HealthContextSnapshot(
+                stepsLast5m = 210,
+                stepsLast15m = 640,
+                stepsLast60m = 1_900,
+                activityState = "ACTIVE",
+                hrNow = 104,
+                hrAvg15m = 99,
+                hrMeasuredAtMs = 1_700_000_000_100L,
+                hrvRmssd = sum * 100.0,
+                hrvMetric = HrvMetric.SDNN,
+                hrvDepression = 1.0 / 3.0,
+                hrvBaselineMean = 41.5 + sum,
+                hrvBaselineSd = negativeZero,
+                hrvBaselineSamples = 9,
+                rhrResting = 57,
+                sleepDebtMinutes = 95,
+                sleepEfficiency = 0.87,
+                hcSleepSessionActive = true,
+                asleepLiveConfidence = sum,
+                asleepLiveSource = "WEARABLE",
+                bpSys = 121,
+                bpDia = 78,
+                thermalBelief = ThermalBeliefDigest(
+                    hypothesis = ThermalHypothesis.INFLAMMATORY_DRIFT,
+                    deltaVsBaselineC = sum,
+                    inflammationIndex = 1.0 / 3.0,
+                    confidence = 0.6,
+                    narrative = "warm \"night\"",
+                    wCycleHint = "luteal",
+                    basalBodyTempC = 36.6 + sum,
+                    sampleCount = 14,
+                    dataOrigin = "ring",
+                    sourceTier = ThermalSourceTier.INFERRED,
+                ),
+                timestamp = 1_700_000_000_400L,
+                confidence = 0.7 + sum / 3.0,
+                source = "Merged(Unified+HC)",
+                isValid = true,
+            ),
+            context = PhysioContextMTR(
+                state = PhysioStateMTR.STRESS_DETECTED,
+                confidence = 2.0 / 3.0,
+                poorSleepDetected = true,
+                hrvDepressed = true,
+                rhrElevated = false,
+                activityReduced = true,
+                sleepDeviationZ = -sum,
+                hrvDeviationZ = negativeZero,
+                rhrDeviationZ = 1.0 / 7.0,
+                recommendReduceBasal = true,
+                recommendReduceSMB = false,
+                recommendIncreaseISF = true,
+                timestamp = 1_699_990_000_000L,
+                validUntil = 1_700_062_000_000L,
+                narrative = "short night, \"tired\"",
+                features = PhysioFeaturesMTR(
+                    sleepDurationHours = 5.0 + sum,
+                    sleepEfficiency = 0.81,
+                    sleepFragmentation = 1.0 / 3.0,
+                    sleepQualityScore = 0.4 + sum,
+                    deepSleepPercent = 0.12,
+                    hrvMeanRMSSD = 38.0 + sum,
+                    hrvTrend = -sum,
+                    hrvVariability = 0.21,
+                    rhrMorning = 55,
+                    rhrDeviation = 1.0 / 3.0,
+                    stepsDailyAverage = 7_400,
+                    stepsTrend = negativeZero,
+                    timestamp = 1_699_990_000_000L,
+                    dataQuality = 0.9 - sum,
+                    hasValidData = true,
+                ),
+            ),
+            stepsToday = 6_310,
+            heartRateNow = 103,
+            awakeRestingHeartRateBpm = 64,
+            recentHypoNote = true,
+            detailLog = "🏥 Physio Status (0m ago) | Conf: 80%\n🏃 Activity: 210 steps/5m",
+            trace = PhysioDecisionTraceMTR(
+                timestamp = 1_700_000_000_300L,
+                physioState = "STRESS_DETECTED",
+                physioConfidence = 2.0 / 3.0,
+                physioDataQuality = 0.9 - sum,
+                sleepQualityScore = 0.4 + sum,
+                isfFactor = 1.0 / 0.9,
+                basalFactor = 0.9,
+                smbFactor = 0.9,
+                reactivityFactor = 0.9,
+                inflammationLatentIndex = 1.0 / 3.0,
+                inflammationConfidence = 0.7 + sum / 3.0,
+                inflammationTimescale = "CHRONIC",
+                inflammationDrivers = listOf("sleep_burden", "autonomic_stress"),
+                shadowOrchestratorEnabled = true,
+                shadowBudgetedIsfFactor = 1.0 + sum / 3.0,
+                shadowBudgetedBasalFactor = 0.9 - sum / 7.0,
+                shadowBudgetedSmbFactor = 0.9,
+                shadowOverlapPenalty = 0.97,
+                shadowContributions = mapOf("semantic_reactivity" to 0.9, "cgate_isf" to 1.0 / 3.0 + 0.7),
+                shadowNotes = listOf("overlap_penalty_applied"),
+                vetoReason = null,
+                finalLoopDecisionType = "smb",
+                smbActionType = "smb",
+                basalActionType = "tbr_up",
+                decisionConflictFlags = listOf("dual_delivery", "dual_delivery_tbr_up"),
+                source = "Semantic+Tactical+CGate",
+            ),
+        )
+
+    @Test
+    fun thePhysioInputComesBackBitForBit() {
+        val back = assertNotNull(throughText(arguments()).physio).toModel()
+
+        assertEquals(physio, back)
+        assertEquals(physio.snapshot.hrvRmssd.toRawBits(), back.snapshot.hrvRmssd.toRawBits())
+        assertEquals(negativeZero.toRawBits(), back.snapshot.hrvBaselineSd.toRawBits())
+        assertEquals(physio.snapshot.thermalBelief.deltaVsBaselineC.toRawBits(), back.snapshot.thermalBelief.deltaVsBaselineC.toRawBits())
+        assertEquals(physio.context.sleepDeviationZ.toRawBits(), back.context.sleepDeviationZ.toRawBits())
+        assertEquals(negativeZero.toRawBits(), back.context.hrvDeviationZ.toRawBits())
+        assertEquals(negativeZero.toRawBits(), assertNotNull(back.context.features).stepsTrend.toRawBits())
+        assertEquals(assertNotNull(physio.trace).isfFactor.toRawBits(), assertNotNull(back.trace).isfFactor.toRawBits())
+        assertEquals(listOf("semantic_reactivity", "cgate_isf"), assertNotNull(back.trace).shadowContributions.keys.toList())
+    }
+
+    @Test
+    fun aPhysioInputWithNothingOptionalComesBack() {
+        val bare = physio.copy(context = physio.context.copy(features = null), awakeRestingHeartRateBpm = null, trace = null)
+        val back = assertNotNull(throughText(arguments().copy(physio = bare.toReplayDto())).physio).toModel()
+
+        assertEquals(bare, back)
+        assertNull(back.context.features)
+        assertNull(back.awakeRestingHeartRateBpm)
+        assertNull(back.trace)
+    }
+
+    @Test
+    fun theInputWithNoHealthDataComesBackAndReadsNoClock() {
+        // The first use of these classes in a process reads the clock once, for their constants.
+        // That is no part of the path under test, so it is done before the count starts.
+        HealthContextSnapshot.EMPTY
+        PhysioContextMTR.NEUTRAL
+        var clockReads = 0
+        AimiClockSource.overrideSource = {
+            clockReads++
+            1_700_000_000_000L
+        }
+        try {
+            val noData = AimiPhysioInput.noData()
+            val back = aimiReplayJson.decodeFromString(AimiPhysioInputDto.serializer(), aimiReplayJson.encodeToString(AimiPhysioInputDto.serializer(), noData.toReplayDto())).toModel()
+
+            assertEquals(noData, back)
+            assertEquals(0L, back.snapshot.timestamp)
+            assertEquals(0L, back.context.timestamp)
+            assertFalse(back.snapshot.isValid)
+            assertEquals(0, clockReads)
+        } finally {
+            AimiClockSource.overrideSource = null
+        }
+    }
+
+    @Test
+    fun aFailedPhysioInputComesBackAsAFailedInput() {
+        val failed = AimiPhysioInput.failed("physiology input: IllegalStateException: store down")
+        val back = assertNotNull(throughText(arguments().copy(physio = failed.toReplayDto())).physio).toModel()
+
+        assertEquals(failed, back)
+        assertEquals("physiology input: IllegalStateException: store down", back.failure)
+        assertNull(assertNotNull(throughText(arguments()).physio).toModel().failure)
+    }
+
+    @Test
+    fun aFailedReactivityInputComesBackAsAFailedInput() {
+        val failed = AimiReactivityInput.failed("reactivity input: NullPointerException: ")
+        val back = assertNotNull(throughText(arguments().copy(reactivity = failed)).reactivity)
+
+        assertEquals(failed, back)
+        assertEquals("reactivity input: NullPointerException: ", back.failure)
+        assertNull(assertNotNull(throughText(arguments()).reactivity).failure)
+    }
+
+    @Test
+    fun aReactivityInputFromBeforeTheFailureFieldStillDecodes() {
+        val text = aimiReplayJson.encodeToString(AimiReplayArguments.serializer(), arguments())
+        val element = aimiReplayJson.parseToJsonElement(text).jsonObject
+        val oldReactivity = JsonObject(element.getValue("reactivity").jsonObject.filterKeys { it != "failure" })
+        val oldText = JsonObject(element + ("reactivity" to oldReactivity)).toString()
+
+        assertTrue("failure" in element.getValue("reactivity").jsonObject)
+        assertNull(assertNotNull(aimiReplayJson.decodeFromString(AimiReplayArguments.serializer(), oldText).reactivity).failure)
+    }
+
+    @Test
+    fun aFileFromBeforeThePhysioInputStillDecodes() {
+        val text = aimiReplayJson.encodeToString(AimiReplayArguments.serializer(), arguments())
+        val element = aimiReplayJson.parseToJsonElement(text).jsonObject
+        val oldText = JsonObject(element.filterKeys { it != "physio" }).toString()
+
+        assertTrue("physio" in element)
+        assertNull(aimiReplayJson.decodeFromString(AimiReplayArguments.serializer(), oldText).physio)
+    }
 
     /** A learner state with no round number in it, with an analysis, and with one day part missing. */
     private val reactivity: AimiReactivityInput

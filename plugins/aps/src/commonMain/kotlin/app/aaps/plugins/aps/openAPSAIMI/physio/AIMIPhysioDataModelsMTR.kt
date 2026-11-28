@@ -613,6 +613,34 @@ data class PhysioDecisionTraceMTR(
     }
 }
 
+/** A copy of this trace with the final decision of the loop, for example "smb", "tbr_up" or "none". */
+fun PhysioDecisionTraceMTR.withFinalLoopDecisionType(decisionType: String): PhysioDecisionTraceMTR =
+    copy(finalLoopDecisionType = decisionType)
+
+/** A copy of this trace with the SMB action ("smb" or "none"), and the conflict flags that follow from it. */
+fun PhysioDecisionTraceMTR.withSmbActionType(actionType: String): PhysioDecisionTraceMTR {
+    val updated = copy(smbActionType = actionType)
+    return updated.copy(decisionConflictFlags = updated.deliveryConflictFlags())
+}
+
+/** A copy of this trace with the basal action ("tbr_up", "suspend", ...), and the conflict flags that follow from it. */
+fun PhysioDecisionTraceMTR.withBasalActionType(actionType: String): PhysioDecisionTraceMTR {
+    val updated = copy(basalActionType = actionType)
+    return updated.copy(decisionConflictFlags = updated.deliveryConflictFlags())
+}
+
+/** The conflict flags of a trace: an SMB together with a basal action is a "dual delivery". */
+private fun PhysioDecisionTraceMTR.deliveryConflictFlags(): List<String> {
+    val flags = mutableListOf<String>()
+    val hasSmb = smbActionType == "smb"
+    val basalAction = basalActionType
+    if (hasSmb && basalAction != null && basalAction != "none") {
+        flags += "dual_delivery"
+        flags += "dual_delivery_$basalAction"
+    }
+    return flags
+}
+
 data class InflammationLatentStateMTR(
     val index: Double = 0.0,                // 0..1
     val confidence: Double = 0.0,           // 0..1

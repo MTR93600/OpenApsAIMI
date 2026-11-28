@@ -116,7 +116,7 @@ internal fun interface AimiRbtExtendedBuild {
     ): RbtExtendedSignals
 }
 
-/** `physioAdapter` pour le pattern et le contexte de croyance. */
+/** The physiology input of the tick, for the pattern and the belief context. */
 internal interface AimiRbtResolvePhysio {
     fun getEffectiveContext(): PhysioContextMTR
     fun getLatestSnapshot(): HealthContextSnapshot

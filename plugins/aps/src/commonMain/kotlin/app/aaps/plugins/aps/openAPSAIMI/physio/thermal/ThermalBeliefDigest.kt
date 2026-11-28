@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.physio.thermal
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -16,7 +17,10 @@ enum class ThermalHypothesis {
 
 /**
  * Product-facing thermal belief — evolution vs personal baseline, not absolute fever.
+ *
+ * It can be written to a tick capture as it is: every default here is a constant.
  */
+@Serializable
 data class ThermalBeliefDigest(
     val hypothesis: ThermalHypothesis = ThermalHypothesis.DATA_PENDING,
     val deltaVsBaselineC: Double = 0.0,

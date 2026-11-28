@@ -61,6 +61,7 @@ interface AimiAuditor {
      *
      * The parameter list is the loop's whole decision, copied unchanged from the implementation: the
      * auditor is asked to judge the tick, so it has to be told everything the tick decided.
+     * `healthSnapshot` is the health snapshot of the tick: the auditor reads no health data itself.
      */
     fun auditDecision(
         bg: Double,
@@ -94,6 +95,7 @@ interface AimiAuditor {
         predictedBg: Double?,
         eventualBg: Double?,
         inPrebolusWindow: Boolean,
+        healthSnapshot: HealthContextSnapshot,
         effectiveProfile: EffectiveProfile? = null,
         mealCertainty: MealCertainty? = null,
         harmoniaProduction: HarmoniaProductionDecision? = null,
@@ -205,11 +207,14 @@ interface AimiContextLlm {
 }
 
 /**
- * What the decision path needs of `HealthContextRepository` (282 lines, androidMain).
+ * What the shell of the decision path needs of `HealthContextRepository` (282 lines, androidMain).
  *
- * Three reads, no writes. `fetchSnapshotForAutodriveGater` is the cached variant the gater uses;
- * `fetchSnapshot` refreshes; `getLastSnapshot` returns whatever was read last without touching the
- * platform.
+ * Three reads, no writes. `fetchSnapshotForAutodriveGater` is the cached variant (the stress ISF
+ * floor of the shell uses it); `fetchSnapshot` refreshes; `getLastSnapshot` returns whatever was
+ * read last without touching the platform.
+ *
+ * The AIMI tick itself does not read this port: the shell copies what the tick needs into an
+ * `AimiPhysioInput` before the tick.
  */
 interface AimiHealthContext {
 

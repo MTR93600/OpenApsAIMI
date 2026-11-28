@@ -3,7 +3,7 @@ package app.aaps.plugins.aps.openAPSAIMI.effects
 /**
  * The physio calls [recordSmbActionType] makes: `setSmbActionType`, then
  * `getLastDecisionTrace()?.finalLoopDecisionType`, then maybe `setFinalLoopDecisionType`.
- * The Android shell delegates each one to `physioAdapter`.
+ * The tick answers each one from its own copy of the physiology decision trace (`work.physioTrace`).
  */
 internal interface AimiSmbActionType {
     fun setSmbActionType(decisionType: String)

@@ -25,6 +25,9 @@ import kotlinx.serialization.Serializable
  * @property status what the learner last published: the last analysis with its time, the sample
  * counts and the times of the last short and long analysis. The log lines and the adaptation
  * status of the tick are made from it.
+ * @property failure null for a good input. Not null when the caller could not copy the learner
+ * state: the text says what failed, and the tick ends in a safe hold. See [failed]. Null in a file
+ * written before this field was added.
  */
 @Serializable
 data class AimiReactivityInput(
@@ -33,6 +36,7 @@ data class AimiReactivityInput(
     val segmentFactors: Map<ReactivityDaypart, Double>,
     val nightHeartRateAlert: Boolean,
     val status: UnifiedReactivityLearner.StatusSnapshot,
+    val failure: String? = null,
 ) {
 
     /**
@@ -43,6 +47,16 @@ data class AimiReactivityInput(
         ReactivityDaypart.combinedFactorAt(hourOfDay, globalFactor, shortTermFactor, segmentFactors, nightHeartRateAlert)
 
     companion object {
+
+        /**
+         * The input of a caller that could not copy the learner state. It is not the neutral
+         * input: the tick must not dose with a factor of 1.0 as if nothing had happened. The tick
+         * throws on it at its start and ends in its safe hold, as when it asked the learner itself
+         * and that failed.
+         *
+         * @param cause what failed, for the log and the reason of the safe hold.
+         */
+        fun failed(cause: String): AimiReactivityInput = neutral().copy(failure = cause)
 
         /**
          * The input of a learner that has learned nothing: every factor is 1.0, no analysis, no

@@ -17,6 +17,7 @@ import app.aaps.plugins.aimicontracts.AimiTickResult
 import app.aaps.plugins.aimicontracts.toAimiTickResult
 import app.aaps.plugins.aimiengine.AimiEngine
 import app.aaps.plugins.aps.openAPSAIMI.extensions.withStableBand
+import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIInsulinDecisionAdapterMTR
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -31,6 +32,7 @@ import kotlinx.coroutines.runBlocking
  */
 class DetermineBasalAimiEngine(
     private val plugin: DetermineBasalaimiSMB2,
+    private val physioAdapter: AIMIInsulinDecisionAdapterMTR,
 ) : AimiEngine {
 
     private val therapyNotesReader = AimiTherapyNotesReader { plugin.persistenceLayer }
@@ -119,6 +121,10 @@ class DetermineBasalAimiEngine(
         // here, before the tick, from the learner of the engine.
         val reactivity = plugin.reactivityInputForTick()
 
+        // The physiology of the person is not in the snapshot yet (see GAPS), so it is taken here,
+        // before the tick, from the physiology adapter of this device.
+        val physio = physioAdapter.inputForTick()
+
         val rt: RT = plugin.determine_basal(
             glucose_status = glucoseStatus,
             currenttemp = currentTemp,
@@ -133,12 +139,15 @@ class DetermineBasalAimiEngine(
             uiInteraction = SilentUiInteraction,
             therapyNotes = therapyNotes,
             reactivity = reactivity,
+            physio = physio,
             pkpd_iob_data_array = pkpdIobData,
             effective_dia_hours = input.kinetics.effectiveDiaHours,
             effective_peak_minutes = input.kinetics.effectivePeakMinutes,
         )
         // The analysis of the reactivity learner that the tick asked for. The next tick sees it.
-        plugin.learnReactivityAfterTick()
+        plugin.learnReactivityAfterTick(nightHeartRateAlert = physioAdapter::nightHeartRateAlert)
+        // The tick wrote its loop decision into its own copy of the physiology trace. It is stored back.
+        plugin.physioTraceAfterTick()?.let(physioAdapter::storeDecisionTrace)
         return rt.toAimiTickResult(state)
     }
 
@@ -153,6 +162,8 @@ class DetermineBasalAimiEngine(
          *   just before the tick, so a replay of a captured snapshot sees the notes of that device
          * - the state of the reactivity learner is not in the snapshot: it is copied from the plugin's
          *   learner just before the tick, so a replay of a captured snapshot sees the learner of that device
+         * - the physiology input (health snapshot, context, heart rate) is not in the snapshot: it is taken
+         *   from the physiology adapter just before the tick, so a replay sees the health data of that device
          * - TDD windows, TIR quality, physio windows (partially in snapshot)
          * - 7 persist keys live in AimiCausalState (transitional mirrors, see syncFromLegacyPrebolus)
          *

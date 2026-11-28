@@ -44,7 +44,7 @@ internal class AimiReplayScenarioTick(
 )
 
 /**
- * What the physiology adapter answers in a scenario that sets it: the health snapshot and the
+ * The health data of a scenario that sets it, for the physiology input of a tick: the health snapshot and the
  * steps and heart rate of "right now".
  */
 internal class AimiReplayScenarioHealth(
@@ -65,7 +65,7 @@ internal class AimiReplayScenarioHealth(
  * @property dailyDoseU the total daily dose the statistics fake answers, in units.
  * @property steps every step count row of the session, shown the same way as the glucose.
  * @property heartRates every heart rate row of the session, shown the same way.
- * @property healthAt what the physiology adapter answers at the time of a tick, or null for the
+ * @property healthAt the health data of the physiology input at the time of a tick, or null for the
  * fixed answers of the rig (resting, no steps).
  * @property preferences sets the preferences of the session before the first tick. Every key it
  * does not set keeps its default value.
@@ -392,7 +392,7 @@ internal object AimiReplayScenarios {
     /**
      * A walk: 550 steps per 5 minutes and a heart rate of 128 against 58 at rest, for the 30
      * minutes before the session and during it, with glucose going down slowly from 150 mg/dL.
-     * The steps and heart rates come from the database fake and from the physiology adapter.
+     * The steps and heart rates come from the database fake and from the physiology input of the tick.
      * Meant to reach the activity side: the heart rate and steps stage, the effort belief, the
      * activity guards.
      */
