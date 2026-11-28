@@ -34,6 +34,8 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPS.DeltaCalculator
 import app.aaps.plugins.aps.openAPSAIMI.AIMIAdaptiveBasal
 import app.aaps.plugins.aps.openAPSAIMI.AimiClockSource
+import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
+import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotesReader
 import app.aaps.plugins.aps.openAPSAIMI.AimiUamHandler
 import app.aaps.plugins.aps.openAPSAIMI.IsfSourceTelemetry
 import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorProfileFactorCache
@@ -51,7 +53,6 @@ import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
 import app.aaps.plugins.aps.openAPSAIMI.GlucoseStatusCalculatorAimi
 import app.aaps.plugins.aps.openAPSAIMI.ISF.SensitivityRatioEstimator
 import app.aaps.plugins.aps.openAPSAIMI.NoOpAapsLogger
-import app.aaps.plugins.aps.openAPSAIMI.Therapy
 import app.aaps.plugins.aps.openAPSAIMI.activity.ActivityManager
 import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorStatusTracker
 import app.aaps.plugins.aps.openAPSAIMI.advisor.gestation.GestationalAutopilot
@@ -113,6 +114,7 @@ import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleEstimator
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleFacade
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleLearner
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCyclePreferences
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -192,6 +194,7 @@ internal class AimiRigArguments(
     val effectiveDiaHours: Double?,
     val effectivePeakMinutes: Double?,
     val extraDebug: String,
+    val therapyNotes: AimiTherapyNotes,
 )
 
 /**
@@ -287,22 +290,6 @@ internal object AimiReplayRig {
      */
     private val RIG_LOCALE: Locale = Locale.US
 
-    /**
-     * Forgets the last snapshot of the therapy notes. `Therapy` keeps it in a static field of the
-     * class, for every engine of the process, and has no function to clear it. When a read of the
-     * notes fails, or when the tick asks without a forced refresh, the tick gets this snapshot.
-     * Without this, a session could see the notes of the session before it: a replay would get
-     * the meal mode of its own recording, though the capture does not hold the notes.
-     *
-     * The field is private, so it is cleared by reflection. When it is renamed this throws, and
-     * the rig stops instead of going wrong without a word.
-     */
-    private fun clearTherapySnapshot() {
-        val field = Therapy::class.java.getDeclaredField("snapshot")
-        field.isAccessible = true
-        field.set(null, null)
-    }
-
     /** Process-wide state that outlives an engine. A session must start from a clean one, and must leave a clean one. */
     private fun resetSingletons() {
         DetermineBasalaimiSMB2.resetLegacyPrebolusMemoryForTrace()
@@ -325,7 +312,6 @@ internal object AimiReplayRig {
         AimiCascadeArbitrationArtifacts.clear()
         AimiAppendGuard.resetForTest()
         AimiSmbTrainer.resetForTest()
-        clearTherapySnapshot()
         // The first use of this class in a process reads the wall clock once, when the class is set
         // up. Done here, so that this read does not land in the first tick of the first session only.
         PhysioContextMTR.NEUTRAL
@@ -516,6 +502,7 @@ internal object AimiReplayRig {
         flatBGsDetected = arguments.flatBGsDetected,
         dynIsfMode = arguments.dynIsfMode,
         uiInteraction = uiInteraction,
+        therapyNotes = arguments.therapyNotes,
         pkpd_iob_data_array = arguments.pkpdIobArray,
         effective_dia_hours = arguments.effectiveDiaHours,
         effective_peak_minutes = arguments.effectivePeakMinutes,
@@ -534,7 +521,7 @@ internal object AimiReplayRig {
     /**
      * True when a worker thread of the coroutine dispatchers is doing something. A worker with no
      * work is parked. Not every background job of the engine goes through a cache the rig can
-     * ask: `Therapy` and the learners start their own, so the threads themselves are looked at.
+     * ask: the learners start their own, so the threads themselves are looked at.
      */
     private fun coroutineWorkersBusy(): Boolean =
         Thread.getAllStackTraces().keys.any { thread ->
@@ -583,11 +570,15 @@ internal object AimiReplayRig {
             scenario.preferences(preferences)
             preferences.put(BooleanKey.AimiParityCaptureEnable, recording)
             val database = ScenarioDatabase(scenario, clock)
+            val persistenceLayer = rigFake(PersistenceLayer::class.java, gate) { database.answer(it) }
+            // The rig is the shell here: it reads the therapy notes before each tick, with the
+            // same reader as `OpenAPSAIMIPlugin.invoke`.
+            val therapyNotesReader = AimiTherapyNotesReader { persistenceLayer }
             val scenarioHealth = scenario.healthAt
             val rig = newEngine(
                 AimiRigLeaves(
                     preferences = preferences,
-                    persistenceLayer = rigFake(PersistenceLayer::class.java, gate) { database.answer(it) },
+                    persistenceLayer = persistenceLayer,
                     tddCalculator = ScenarioTddCalculator(scenario, clock, gate),
                     tirCalculator = ScenarioTirCalculator(clock, gate),
                     nowMs = { clock.tickTimeMs },
@@ -607,10 +598,12 @@ internal object AimiReplayRig {
             val preferenceWrites = mutableListOf<AimiRigPreferenceWrites>()
             awaitQuiet(rig, gate)
             for (tick in scenario.ticks) {
-                val arguments = scenarioArguments(tick)
                 rig.sideEffects.drain()
                 preferences.drainWrites()
                 clock.startTick(tick.timeMs)
+                // Read before the gate closes and outside the recording: the read is not a part
+                // of the tick. It runs on another thread, which gets the time of the tick.
+                val arguments = scenarioArguments(tick, runBlocking { therapyNotesReader.read(tick.timeMs) })
                 gate.closeForTickOn(Thread.currentThread())
                 try {
                     // The tick changes the profile and the meal data in place, so the arguments
@@ -632,6 +625,7 @@ internal object AimiReplayRig {
                                 dynIsfMode = arguments.dynIsfMode,
                                 effectiveDiaHours = arguments.effectiveDiaHours,
                                 effectivePeakMinutes = arguments.effectivePeakMinutes,
+                                therapyNotes = arguments.therapyNotes,
                             )
                         },
                     ) {
@@ -670,7 +664,7 @@ internal object AimiReplayRig {
     }
 
     /** Fresh objects for one tick, so that a change the tick makes in place cannot reach the scenario. */
-    private fun scenarioArguments(tick: AimiReplayScenarioTick): AimiRigArguments = AimiRigArguments(
+    private fun scenarioArguments(tick: AimiReplayScenarioTick, therapyNotes: AimiTherapyNotes): AimiRigArguments = AimiRigArguments(
         glucoseStatus = tick.glucoseStatus,
         currentTemp = tick.currentTemp.copy(),
         iobArray = Array(tick.iobArray.size) { tick.iobArray[it].copy(iobWithZeroTemp = tick.iobArray[it].iobWithZeroTemp?.copy()) },
@@ -685,6 +679,7 @@ internal object AimiReplayRig {
         effectiveDiaHours = tick.effectiveDiaHours,
         effectivePeakMinutes = tick.effectivePeakMinutes,
         extraDebug = tick.extraDebug,
+        therapyNotes = therapyNotes,
     )
 
     /** The full arguments of [capture]. A capture from before step C1.g has none and cannot be replayed. */
@@ -698,8 +693,12 @@ internal object AimiReplayRig {
      * Not given back, and written to [notes] when it matters: the kinetics view.
      */
     private fun captureArguments(capture: AimiReplayCapture, notes: MutableList<String>): AimiRigArguments {
+        val full = fullArguments(capture)
+        val recordedNotes = full.therapyNotes?.toModel()
+        if (recordedNotes == null) notes += "therapyNotes: not in the capture, the replay passes a failed read with no notes"
+        val replayNotes = recordedNotes ?: AimiTherapyNotes.failed(full.currentTime)
         // A copy, because the replayed tick changes the profile and the meal data in place.
-        val recorded = with(fullArguments(capture)) {
+        val recorded = with(full) {
             AimiReplayArguments.copyOf(
                 glucoseStatusAimi = glucoseStatus,
                 currentTemp = currentTemp,
@@ -714,6 +713,7 @@ internal object AimiReplayRig {
                 dynIsfMode = dynIsfMode,
                 effectiveDiaHours = effectiveDiaHours,
                 effectivePeakMinutes = effectivePeakMinutes,
+                therapyNotes = replayNotes,
             )
         }
         val kineticsView = capture.reads.firstOrNull { it.seam == AIMI_SEAM_ARGUMENT && it.method == "kinetics_view" }?.result
@@ -734,6 +734,7 @@ internal object AimiReplayRig {
             effectiveDiaHours = recorded.effectiveDiaHours,
             effectivePeakMinutes = recorded.effectivePeakMinutes,
             extraDebug = (extraDebug as? JsonPrimitive)?.content ?: "",
+            therapyNotes = replayNotes,
         )
     }
 

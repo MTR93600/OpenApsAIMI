@@ -15,26 +15,24 @@ import kotlin.test.assertTrue
  * target is what ends the mode, so the note only has to be recent.
  *
  * Matching tests from `origin/dev_OAPSAIMI` @ `3dd116826a` (file SHA `6a984e58c9`, unchanged on tip
- * `aaa30588f7`). Study source set: [Therapy] is commonMain with a coroutine snapshot; mockk is
- * JVM-only, so the tests drive the real snapshot path through [TherapyNotePersistence] and
+ * `aaa30588f7`). Study source set: [Therapy] is commonMain; mockk is JVM-only, so the tests drive
+ * the real read path through [TherapyNotePersistence] (see [therapyFromDatabase]) and
  * `kotlin.test`. Names are camelCase (no backtick commas).
  */
 class TherapyFclDetectionTest {
 
     private fun therapyWith(note: String, ageMs: Long = 60_000L, durationMs: Long = 0L): Therapy {
         val now = aimiWallClockMs()
-        val persistenceLayer = TherapyNotePersistence(
-            listOf(
-                TE(
-                    timestamp = now - ageMs,
-                    duration = durationMs,
-                    type = TE.Type.NOTE,
-                    note = note,
-                    glucoseUnit = GlucoseUnit.MGDL,
-                )
+        val events = listOf(
+            TE(
+                timestamp = now - ageMs,
+                duration = durationMs,
+                type = TE.Type.NOTE,
+                note = note,
+                glucoseUnit = GlucoseUnit.MGDL,
             )
         )
-        return Therapy(persistenceLayer).apply { updateStatesBasedOnTherapyEvents(forceRefresh = true) }
+        return therapyFromDatabase(events, now)
     }
 
     @Test

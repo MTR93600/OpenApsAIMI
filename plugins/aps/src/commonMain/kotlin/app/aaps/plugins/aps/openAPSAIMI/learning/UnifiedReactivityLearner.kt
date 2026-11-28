@@ -27,7 +27,6 @@ import dev.zacsweers.metro.SingleIn
 import kotlin.concurrent.Volatile
 import app.aaps.core.data.math.pow
 import kotlin.math.sqrt
-import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -216,8 +215,9 @@ class UnifiedReactivityLearner @Inject constructor(
         return segmentFactors[daypart] ?: globalFactor
     }
 
+    /** The local hour, from the AIMI clock so that a recorded tick gets the same day part when it is replayed. */
     private fun currentHourOfDay(): Int =
-        Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).hour
+        Instant.fromEpochMilliseconds(aimiWallClockMs()).toLocalDateTime(TimeZone.currentSystemDefault()).hour
     
     /**
      * Métriques de performance glycémique détaillées

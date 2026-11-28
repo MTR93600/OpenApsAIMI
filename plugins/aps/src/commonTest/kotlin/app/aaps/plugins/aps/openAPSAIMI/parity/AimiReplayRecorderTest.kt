@@ -19,6 +19,7 @@ import app.aaps.core.keys.interfaces.BooleanPreferenceKey
 import app.aaps.core.keys.interfaces.NonPreferenceKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPSAIMI.AimiClockSource
+import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.AsyncDataState
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalInvocationCaches
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
@@ -142,6 +143,7 @@ class AimiReplayRecorderTest {
         dynIsfMode = false,
         effectiveDiaHours = 5.0,
         effectivePeakMinutes = 60.0,
+        therapyNotes = AimiTherapyNotes.none(readAtMs = 1_000L),
     )
 
     private fun end(recorder: AimiReplayRecorder): AimiReplayCapture? =

@@ -2,47 +2,81 @@ package app.aaps.plugins.aps.openAPSAIMI
 
 import app.aaps.core.data.model.TE
 import app.aaps.core.data.time.T
-import app.aaps.core.interfaces.concurrent.AapsLock
-import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
-import app.aaps.core.interfaces.concurrent.withLock
-import app.aaps.core.interfaces.db.PersistenceLayer
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.basal.CoffeeRiseMode
 import app.aaps.plugins.aps.openAPSAIMI.ml.AimiCorpusPruner
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 
-class Therapy(private val persistenceLayer: PersistenceLayer) {
+/**
+ * The modes the person set with therapy notes (meal, sport, sleep, stop and the others), and how
+ * long each has been running.
+ *
+ * This is a pure computation: it only uses [notes] and [nowMs]. It reads no database and no clock
+ * and keeps nothing between two ticks. The shell reads [notes] before the tick, see
+ * [AimiTherapyNotesReader].
+ *
+ * A note switches its mode on while [nowMs] is not after the end of the note (its time plus its
+ * duration). While a "stop" note is on, every other mode is off.
+ *
+ * @param notes the therapy events of the last day.
+ * @param nowMs the time of the tick, in milliseconds.
+ */
+class Therapy(private val notes: AimiTherapyNotes, private val nowMs: Long) {
 
-    var sleepTime = false
-    var sportTime = false
-    var snackTime = false
-    var lowCarbTime = false
-    var highCarbTime = false
-    var mealTime = false
+    private val noteEvents: List<AimiTherapyNote> = notes.events.filter { it.type == TE.Type.NOTE }
+
+    /** True when the events come from a failed read, see [AimiTherapyNotes.readFailed]. */
+    val readFailed: Boolean
+        get() = notes.readFailed
+
+    /** True while a "stop" note is on. Every other mode is then off. */
+    val stopTime: Boolean = noteOn { it.contains("stop", ignoreCase = true) }
+
+    val sleepTime: Boolean = !stopTime && noteOn { it.contains("sleep", ignoreCase = true) }
+
+    /** A "sport" note, but not a walk ("marche", "walk"). */
+    val sportTime: Boolean = !stopTime && noteOn { text ->
+        val note = text.lowercase()
+        note.contains("sport", ignoreCase = true) && !(note.contains("marche", ignoreCase = true) || note.contains("walk", ignoreCase = true))
+    }
+    val snackTime: Boolean = !stopTime && noteOn { it.contains("snack", ignoreCase = true) }
+    val lowCarbTime: Boolean = !stopTime && noteOn { it.contains("lowcarb", ignoreCase = true) }
+    val highCarbTime: Boolean = !stopTime && noteOn { it.contains("highcarb", ignoreCase = true) || it.contains("high carb", ignoreCase = true) }
+    val mealTime: Boolean = !stopTime && noteOn { it.contains("meal", ignoreCase = true) }
+
     /**
      * A meal the person has declared before it shows on the sensor. Unlike [mealTime] it carries no
      * prebolus: it only tells the loop the meal is a fact, so a bounded anticipation can be spent
      * without waiting for the rise to confirm anything. Keyword "anticip", window carried by the
      * note's own duration.
+     *
+     * The keyword is deliberately not a word containing "meal": [mealTime] matches any note holding
+     * "meal", so "premeal" would switch the meal mode on as well and fire its prebolus, which is
+     * the one thing this mode exists to avoid.
      */
-    var anticipTime = false
+    val anticipTime: Boolean = !stopTime && noteOn { it.contains("anticip", ignoreCase = true) }
+
     /**
      * The FCL mode: a declared meal that forces the meal basal ceiling for as long as a low temp
      * target is set, and sends no prebolus. Keyword "fcl". Unlike every other keyword the window is
-     * at least [FCL_MIN_WINDOW_MS], because the temp target is what ends the mode and a scenario
-     * usually writes the note with no duration of its own. See
-     * `app.aaps.plugins.aps.openAPSAIMI.basal.FclMealBasal`.
+     * at least [FCL_MIN_WINDOW_MS]: a scenario that posts the note next to a temp target normally
+     * gives it no duration, and with the plain duration test such a note would arm nothing. What
+     * really ends the mode is the temp target, checked by
+     * `app.aaps.plugins.aps.openAPSAIMI.basal.FclMealBasal`, so the note only has to be recent.
      */
-    var fclTime = false
-    var bfastTime = false
-    var lunchTime = false
-    var dinnerTime = false
-    var fastingTime = false
-    var stopTime = false
-    var calibrationTime = false
+    val fclTime: Boolean = !stopTime && noteEvents.any { event ->
+        event.note?.contains("fcl", ignoreCase = true) == true &&
+            nowMs <= (event.timestamp + maxOf(event.duration, FCL_MIN_WINDOW_MS))
+    }
+    val bfastTime: Boolean = !stopTime && noteOn { it.contains("bfast", ignoreCase = true) || it.contains("breakfast", ignoreCase = true) }
+    val lunchTime: Boolean = !stopTime && noteOn { it.contains("lunch", ignoreCase = true) }
+    val dinnerTime: Boolean = !stopTime && noteOn { it.contains("dinner", ignoreCase = true) }
+    val fastingTime: Boolean = !stopTime && noteOn { it.contains("fasting", ignoreCase = true) }
+
+    /** True when a finger stick value of the last 15 minutes is still inside its duration. */
+    val calibrationTime: Boolean = !stopTime && run {
+        val cutoff = nowMs - T.mins(15).msecs()
+        notes.events.any { it.type == TE.Type.FINGER_STICK_BG_VALUE && it.timestamp >= cutoff && nowMs <= (it.timestamp + it.duration) }
+    }
+
     /**
      * The newest active note that asks to remove rows from the training corpus, or `null`.
      *
@@ -51,284 +85,33 @@ class Therapy(private val persistenceLayer: PersistenceLayer) {
      * (see [AimiCorpusPruner.deleteNoteDay]). The caller acts once per note, keyed on
      * [CorpusDeleteNote.timestamp]; this class only reports the note.
      */
-    var deleteNote: CorpusDeleteNote? = null
+    val deleteNote: CorpusDeleteNote? = if (stopTime) null else noteEvents
+        .filter { event -> AimiCorpusPruner.isDeleteNote(event.note) && nowMs <= (event.timestamp + event.duration) }
+        .maxByOrNull { it.timestamp }
+        ?.let { event -> CorpusDeleteNote(timestamp = event.timestamp, note = event.note.orEmpty().trim()) }
 
     /** True while a corpus delete note is active. See [deleteNote]. */
     val deleteTime: Boolean
         get() = deleteNote != null
-    private var latestNoteEvents: List<TE> = emptyList()
 
-    fun updateStatesBasedOnTherapyEvents(forceRefresh: Boolean = false) {
-        if (forceRefresh) {
-            refreshBlocking()
-            return
+    /** True when a note whose text passes [matches] is still inside its duration at [nowMs]. A note with no text never matches. */
+    private inline fun noteOn(matches: (String) -> Boolean): Boolean =
+        noteEvents.any { event ->
+            val note = event.note
+            note != null && matches(note) && nowMs <= (event.timestamp + event.duration)
         }
-        lock.withLock { snapshot }?.let { applySnapshot(it) }
-        refreshIfNeededAsync()
-    }
-
-    private fun refreshBlocking() {
-        runCatching {
-            runBlocking(aapsIoDispatcher) { buildSnapshot() }
-        }.onSuccess { snap ->
-            lock.withLock { snapshot = snap }
-            applySnapshot(snap)
-        }.onFailure {
-            lock.withLock { snapshot }?.let { applySnapshot(it) } ?: resetAllStates()
-        }
-    }
-
-    private fun refreshIfNeededAsync() {
-        val now = aimiWallClockMs()
-        lock.withLock {
-            val current = snapshot
-            if (current != null && now - current.generatedAtMs < SNAPSHOT_TTL_MS) return
-            if (refreshInFlight) return
-            refreshInFlight = true
-        }
-
-        ioScope.launch {
-            try {
-                val snap = buildSnapshot()
-                lock.withLock { snapshot = snap }
-                applySnapshot(snap)
-            } finally {
-                lock.withLock { refreshInFlight = false }
-            }
-        }
-    }
-
-    private suspend fun buildSnapshot(): TherapySnapshot {
-        val now = aimiWallClockMs()
-        val fromTime = now - T.days(1).msecs()
-        val events = persistenceLayer.getTherapyEventDataFromTime(fromTime, ascending = true)
-            .filterNot { it.isAimiContextNote() }
-        val noteEvents = events.filter { it.type == TE.Type.NOTE }
-        val stop = findActivestopEvents(events, now)
-        if (!stop) {
-            return TherapySnapshot(
-                sleepTime = findActiveSleepEvents(events, now),
-                sportTime = findActiveSportEvents(events, now),
-                snackTime = findActiveSnackEvents(events, now),
-                lowCarbTime = findActiveLowCarbEvents(events, now),
-                highCarbTime = findActiveHighCarbEvents(events, now),
-                mealTime = findActiveMealEvents(events, now),
-                anticipTime = findActiveAnticipEvents(events, now),
-                fclTime = findActiveFclEvents(events, now),
-                bfastTime = findActivebfastEvents(events, now),
-                lunchTime = findActiveLunchEvents(events, now),
-                dinnerTime = findActiveDinnerEvents(events, now),
-                fastingTime = findActiveFastingEvents(events, now),
-                stopTime = false,
-                calibrationTime = isCalibrationEvent(events, now),
-                deleteNote = findActiveDeleteNote(events, now),
-                latestNoteEvents = noteEvents,
-                generatedAtMs = now
-            )
-        }
-
-        clearActiveEventsOnStop()
-        return TherapySnapshot(
-            sleepTime = false,
-            sportTime = false,
-            snackTime = false,
-            lowCarbTime = false,
-            highCarbTime = false,
-            mealTime = false,
-            anticipTime = false,
-            fclTime = false,
-            bfastTime = false,
-            lunchTime = false,
-            dinnerTime = false,
-            fastingTime = false,
-            stopTime = true,
-            calibrationTime = false,
-            deleteNote = null,
-            latestNoteEvents = noteEvents,
-            generatedAtMs = now
-        )
-    }
-
-    private suspend fun clearActiveEventsOnStop() {
-        persistenceLayer.deleteLastEventMatchingKeyword("sleep")
-        persistenceLayer.deleteLastEventMatchingKeyword("sport")
-        persistenceLayer.deleteLastEventMatchingKeyword("snack")
-        persistenceLayer.deleteLastEventMatchingKeyword("lowcarb")
-        persistenceLayer.deleteLastEventMatchingKeyword("highcarb")
-        persistenceLayer.deleteLastEventMatchingKeyword("meal")
-        persistenceLayer.deleteLastEventMatchingKeyword("anticip")
-        persistenceLayer.deleteLastEventMatchingKeyword("fcl")
-        persistenceLayer.deleteLastEventMatchingKeyword("bfast")
-        persistenceLayer.deleteLastEventMatchingKeyword("lunch")
-        persistenceLayer.deleteLastEventMatchingKeyword("dinner")
-        persistenceLayer.deleteLastEventMatchingKeyword("fasting")
-        persistenceLayer.deleteLastEventMatchingKeyword("delete")
-        for (keyword in CoffeeRiseMode.KEYWORDS) persistenceLayer.deleteLastEventMatchingKeyword(keyword)
-    }
-
-    private fun applySnapshot(snapshot: TherapySnapshot) {
-        sleepTime = snapshot.sleepTime
-        sportTime = snapshot.sportTime
-        snackTime = snapshot.snackTime
-        lowCarbTime = snapshot.lowCarbTime
-        highCarbTime = snapshot.highCarbTime
-        mealTime = snapshot.mealTime
-        anticipTime = snapshot.anticipTime
-        fclTime = snapshot.fclTime
-        bfastTime = snapshot.bfastTime
-        lunchTime = snapshot.lunchTime
-        dinnerTime = snapshot.dinnerTime
-        fastingTime = snapshot.fastingTime
-        stopTime = snapshot.stopTime
-        calibrationTime = snapshot.calibrationTime
-        deleteNote = snapshot.deleteNote
-        latestNoteEvents = snapshot.latestNoteEvents
-    }
-
-    private fun resetAllStates() {
-        sleepTime = false
-        sportTime = false
-        snackTime = false
-        lowCarbTime = false
-        highCarbTime = false
-        mealTime = false
-        anticipTime = false
-        fclTime = false
-        bfastTime = false
-        lunchTime = false
-        dinnerTime = false
-        fastingTime = false
-        deleteNote = null
-    }
-
-    private fun findActiveSleepEvents(events: List<TE>, now: Long): Boolean =
-        events.filter { it.type == TE.Type.NOTE }
-            .any { event ->
-                event.note?.contains("sleep", ignoreCase = true) == true &&
-                    now <= (event.timestamp + event.duration)
-            }
-
-    private fun isCalibrationEvent(events: List<TE>, now: Long): Boolean {
-        val cutoff = now - T.mins(15).msecs()
-        return events.filter { it.type == TE.Type.FINGER_STICK_BG_VALUE && it.timestamp >= cutoff }
-            .any { event -> now <= (event.timestamp + event.duration) }
-    }
-
-    private fun findActiveSportEvents(events: List<TE>, now: Long): Boolean =
-        events.filter { it.type == TE.Type.NOTE }
-            .any { event ->
-                val note = event.note?.lowercase() ?: ""
-                val containsSport = note.contains("sport", ignoreCase = true)
-                val isWalking = note.contains("marche", ignoreCase = true) || note.contains("walk", ignoreCase = true)
-                (containsSport && !isWalking) &&
-                    now <= (event.timestamp + event.duration)
-            }
-
-    private fun findActiveSnackEvents(events: List<TE>, now: Long): Boolean =
-        events.filter { it.type == TE.Type.NOTE }
-            .any { event ->
-                event.note?.contains("snack", ignoreCase = true) == true &&
-                    now <= (event.timestamp + event.duration)
-            }
-
-    private fun findActiveLowCarbEvents(events: List<TE>, now: Long): Boolean =
-        events.filter { it.type == TE.Type.NOTE }
-            .any { event ->
-                event.note?.contains("lowcarb", ignoreCase = true) == true &&
-                    now <= (event.timestamp + event.duration)
-            }
-
-    private fun findActiveHighCarbEvents(events: List<TE>, now: Long): Boolean =
-        events.filter { it.type == TE.Type.NOTE }
-            .any { event ->
-                val note = event.note ?: ""
-                (note.contains("highcarb", ignoreCase = true) || note.contains("high carb", ignoreCase = true)) &&
-                    now <= (event.timestamp + event.duration)
-            }
-
-    private fun findActiveMealEvents(events: List<TE>, now: Long): Boolean =
-        events.filter { it.type == TE.Type.NOTE }
-            .any { event ->
-                event.note?.contains("meal", ignoreCase = true) == true &&
-                    now <= (event.timestamp + event.duration)
-            }
 
     /**
-     * A declared meal, with no prebolus attached. The keyword is deliberately not a word containing
-     * "meal": `findActiveMealEvents` matches any note holding "meal", so "premeal" would switch the
-     * meal mode on as well and fire its prebolus, which is the one thing this mode exists to avoid.
+     * Minutes since the newest note of the last 60 minutes that holds [keyword], or -1 when there
+     * is none. The time is the time of the tick. A "stop" note does not change this.
      */
-    private fun findActiveAnticipEvents(events: List<TE>, now: Long): Boolean =
-        events.filter { it.type == TE.Type.NOTE }
-            .any { event ->
-                event.note?.contains("anticip", ignoreCase = true) == true &&
-                    now <= (event.timestamp + event.duration)
-            }
-
-    /**
-     * The FCL mode. The window is the note's own duration, but never shorter than
-     * [FCL_MIN_WINDOW_MS]: a scenario that posts the note next to a temp target normally gives it no
-     * duration, and with the plain duration test such a note would arm nothing. What really ends the
-     * mode is the temp target, checked by
-     * `app.aaps.plugins.aps.openAPSAIMI.basal.FclMealBasal`, so the note only has to be recent.
-     */
-    private fun findActiveFclEvents(events: List<TE>, now: Long): Boolean =
-        events.filter { it.type == TE.Type.NOTE }
-            .any { event ->
-                event.note?.contains("fcl", ignoreCase = true) == true &&
-                    now <= (event.timestamp + maxOf(event.duration, FCL_MIN_WINDOW_MS))
-            }
-
-    private fun findActivebfastEvents(events: List<TE>, now: Long): Boolean =
-        events.filter { it.type == TE.Type.NOTE }
-            .any { event ->
-                val note = event.note ?: ""
-                (note.contains("bfast", ignoreCase = true) || note.contains("breakfast", ignoreCase = true)) &&
-                    now <= (event.timestamp + event.duration)
-            }
-
-    private fun findActiveLunchEvents(events: List<TE>, now: Long): Boolean =
-        events.filter { it.type == TE.Type.NOTE }
-            .any { event ->
-                event.note?.contains("lunch", ignoreCase = true) == true &&
-                    now <= (event.timestamp + event.duration)
-            }
-
-    private fun findActiveDeleteNote(events: List<TE>, now: Long): CorpusDeleteNote? =
-        events.filter { it.type == TE.Type.NOTE }
-            .filter { event -> AimiCorpusPruner.isDeleteNote(event.note) && now <= (event.timestamp + event.duration) }
-            .maxByOrNull { it.timestamp }
-            ?.let { event -> CorpusDeleteNote(timestamp = event.timestamp, note = event.note.orEmpty().trim()) }
-
-    private fun findActiveDinnerEvents(events: List<TE>, now: Long): Boolean =
-        events.filter { it.type == TE.Type.NOTE }
-            .any { event ->
-                event.note?.contains("dinner", ignoreCase = true) == true &&
-                    now <= (event.timestamp + event.duration)
-            }
-
-    private fun findActiveFastingEvents(events: List<TE>, now: Long): Boolean =
-        events.filter { it.type == TE.Type.NOTE }
-            .any { event ->
-                event.note?.contains("fasting", ignoreCase = true) == true &&
-                    now <= (event.timestamp + event.duration)
-            }
-
-    private fun findActivestopEvents(events: List<TE>, now: Long): Boolean =
-        events.filter { it.type == TE.Type.NOTE }
-            .any { event ->
-                event.note?.contains("stop", ignoreCase = true) == true &&
-                    now <= (event.timestamp + event.duration)
-            }
-
     fun getTimeElapsedSinceLastEvent(keyword: String): Long {
-        val now = aimiWallClockMs()
-        val fromTime = now - T.mins(60).msecs()
-        val lastEvent = latestNoteEvents
+        val fromTime = nowMs - T.mins(60).msecs()
+        val lastEvent = noteEvents
             .asSequence()
             .filter { it.timestamp >= fromTime && it.note?.contains(keyword, ignoreCase = true) == true }
             .maxByOrNull { it.timestamp }
-        return lastEvent?.let { (now - it.timestamp) / 60000 } ?: -1L
+        return lastEvent?.let { (nowMs - it.timestamp) / 60000 } ?: -1L
     }
 
     /** A live "coffee" note: its age and its window, both in minutes. See [CoffeeRiseMode]. */
@@ -341,7 +124,7 @@ class Therapy(private val persistenceLayer: PersistenceLayer) {
      */
     fun activeCoffee(nowMs: Long): CoffeeNote? {
         if (stopTime) return null
-        val event = latestNoteEvents
+        val event = noteEvents
             .asSequence()
             .filter { it.timestamp <= nowMs && CoffeeRiseMode.isCoffeeNote(it.note) }
             .maxByOrNull { it.timestamp }
@@ -366,7 +149,7 @@ class Therapy(private val persistenceLayer: PersistenceLayer) {
      */
     fun lastDeclaredMeal(nowMs: Long, lookbackMin: Long = DECLARED_MEAL_LOOKBACK_MIN): DeclaredMeal? {
         val fromTime = nowMs - T.mins(lookbackMin).msecs()
-        val event = latestNoteEvents
+        val event = noteEvents
             .asSequence()
             .filter { it.timestamp in fromTime..nowMs }
             .filter { event -> DECLARED_MEAL_KEYWORDS.any { event.note?.contains(it, ignoreCase = true) == true } }
@@ -379,26 +162,6 @@ class Therapy(private val persistenceLayer: PersistenceLayer) {
             keyword = DECLARED_MEAL_KEYWORDS.first { note.contains(it, ignoreCase = true) },
         )
     }
-
-    private data class TherapySnapshot(
-        val sleepTime: Boolean,
-        val sportTime: Boolean,
-        val snackTime: Boolean,
-        val lowCarbTime: Boolean,
-        val highCarbTime: Boolean,
-        val mealTime: Boolean,
-        val anticipTime: Boolean,
-        val fclTime: Boolean,
-        val bfastTime: Boolean,
-        val lunchTime: Boolean,
-        val dinnerTime: Boolean,
-        val fastingTime: Boolean,
-        val stopTime: Boolean,
-        val calibrationTime: Boolean,
-        val deleteNote: CorpusDeleteNote?,
-        val latestNoteEvents: List<TE>,
-        val generatedAtMs: Long
-    )
 
     companion object {
 
@@ -416,11 +179,14 @@ class Therapy(private val persistenceLayer: PersistenceLayer) {
 
         /** How far [lastDeclaredMeal] looks back by default: longer than the longest learning block. */
         const val DECLARED_MEAL_LOOKBACK_MIN = 300L
-        private const val SNAPSHOT_TTL_MS = 30_000L
-        private val lock = AapsLock()
-        private var snapshot: TherapySnapshot? = null
-        private var refreshInFlight = false
-        private val ioScope = CoroutineScope(SupervisorJob() + aapsIoDispatcher)
+
+        /**
+         * The key words whose last note the loop deletes while a "stop" note is on, in the order
+         * of the deletes. The "stop" note itself is not in the list: it ends with its own duration.
+         */
+        val KEYWORDS_DELETED_ON_STOP: List<String> =
+            listOf("sleep", "sport", "snack", "lowcarb", "highcarb", "meal", "anticip", "fcl", "bfast", "lunch", "dinner", "fasting", "delete") +
+                CoffeeRiseMode.KEYWORDS
     }
 }
 

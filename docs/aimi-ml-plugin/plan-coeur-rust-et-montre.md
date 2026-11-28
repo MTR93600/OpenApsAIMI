@@ -451,6 +451,11 @@ Test instable vu le 27/11 sur le simulateur iOS, sans lien avec C1 :
 `AimiHormonitorStudyExporterTest.anEventIsWrittenAsOneJsonLineWithTheHashedDatasetId`
 (une exception de pointeur nul dans l'attente du fichier ; passe quand on relance).
 
+Autre test instable, vu le 28/11 dans la suite CI complète, sans lien avec ce chantier
+(module `:plugins:source`, non touché) :
+`DexcomOnePlusPluginLifetimeTest.onStop does not build a driver only to shut it down`
+(attendu 3, obtenu 5 ; passe seul).
+
 Vu au passage, non modifié : `AimiSingleFlightCache.refresh` protège contre un double
 chargement par un test suivi d'une écriture, pas par une opération atomique. À mesurer
 et traiter à part.
@@ -571,18 +576,78 @@ Nouveaux écarts de rejeu révélés par ces scénarios (liste de travail de C2)
 État global trouvé : `Therapy` garde sa dernière photo des notes dans un champ statique,
 partagé par tous les moteurs du processus et jamais vidé.
 
-À vérifier hors de ce chantier : sur le banc, le mode dîner demande 2,0 U sur trois
-ticks de suite. Le banc n'écrit jamais de bolus délivré en base, donc ce n'est pas
-forcément le comportement en production.
+Limite du banc à connaître : il n'écrit jamais de bolus délivré en base. Un prébolus
+demandé y reste donc « non confirmé » et est proposé à nouveau aux ticks suivants. Sur
+un téléphone, la confirmation en base l'arrête.
 
 Ordre de C2 qui en découle :
 
 | # | Étape | État |
 |---|---|---|
-| C2.a | Les notes et événements de `Therapy` deviennent une entrée préparée avant le tick ; plus de champ statique | à faire |
+| C2.a | Les notes et événements de `Therapy` deviennent une entrée préparée avant le tick ; plus de champ statique | écrit (28/11), voir 12 quinquies |
 | C2.b | Les réponses de l'adaptateur physio et le facteur de `UnifiedReactivityLearner` deviennent des paramètres lents en entrée | à faire |
 | C2.c | Les collaborateurs reçoivent l'heure du tick au lieu de lire `DateUtil.now()` | à faire |
 | C2.d | Le calculateur de glycémie perd son état caché | à faire |
+
+## 12 quinquies. C2.a : les notes deviennent une entrée (28/11/2026)
+
+Avant : `Therapy(persistenceLayer)` était construit à 7 endroits. Une seule lecture était
+forcée (au début du tick, avec un fil bloqué sans délai maximal) ; les autres prenaient
+la dernière photo dans un champ statique. Les modes étaient calculés avec une horloge
+lue sur un autre fil, les durées avec une nouvelle lecture d'horloge à chaque appel.
+Les suppressions après une note d'arrêt se faisaient à l'intérieur de la lecture, y
+compris depuis des rafraîchissements de fond.
+
+Après :
+- `AimiTherapyNotes` : valeur immuable (événements, heure de lecture, lecture échouée) ;
+- `AimiTherapyNotesReader` : la lecture, faite par la coque avant le tick, avec la même
+  requête, la même fenêtre de 24 h et le même filtre ;
+- `Therapy(notes, nowMs)` : calcul pur. Plus de base, d'horloge, de champ statique ni
+  de fil bloqué ;
+- `determine_basal` reçoit les notes par un paramètre **obligatoire**, sans valeur par
+  défaut : une valeur par défaut voudrait dire « aucune note » et couperait en silence
+  les modes repas, sport et arrêt ;
+- les notes sont dans la capture (`fullArguments.therapyNotes`).
+
+Verrou : `numbers.txt` inchangé sur les 158 ticks. `texts.txt` réécrit : valeurs en
+millisecondes dans deux lignes de journal (le tick lit l'horloge 8 à 9 fois de moins),
+et nom de la tranche horaire (voir ci-dessous).
+
+Rejeu : les trois scénarios par note ne tombent plus en maintien sûr et n'ont plus aucun
+écart numérique. Plus aucune lecture non enregistrée sur le fil du tick, dans les 19
+scénarios.
+
+Différences de comportement sur un téléphone, à valider par l'auteur :
+1. tous les temps de `Therapy` sont l'heure du tick. Avant, les drapeaux de mode étaient
+   calculés un peu plus tard (le temps que `invoke` prépare le tick) ; une note qui se
+   termine dans cet intervalle peut tomber de l'autre côté ;
+2. un `setTempBasal` appelé avant l'étape des notes voit les notes de ce tick, plus
+   celles du tick précédent ;
+3. après une lecture échouée, les drapeaux sont recalculés à l'heure du tick à partir
+   des dernières notes connues ; avant ils restaient figés ;
+4. les suppressions après une note d'arrêt ne se font plus que dans le tick, plus depuis
+   les rafraîchissements de fond ni au démarrage, et pas quand la lecture a échoué ;
+5. `basalLimitModeNow` calcule les drapeaux au moment de l'appel.
+
+Fuite trouvée et fermée : `UnifiedReactivityLearner.currentHourOfDay()` lisait
+`Clock.System` directement. Elle ne servait qu'à une ligne de journal et à l'état
+publié ; la dose passait déjà par `getCombinedFactor(work.hourOfDay)`, donc par l'heure
+du tick. Le fichier des textes n'était juste qu'entre 11 h et 16 h. La tranche horaire
+vient maintenant de l'horloge AIMI.
+
+Bord sensible à la milliseconde, à traiter en C2.c : `BasalNeuralLearner` date chaque
+échantillon du gouverneur de basal avec `aimiWallClockMs()` et ne lui donne son résultat
+que si son âge est entre 20 et 45 minutes. Avec des ticks espacés de 5 minutes pile, un
+échantillon tombe exactement sur le bord des 20 minutes, et quelques lectures d'horloge
+de plus ou de moins dans le tick décident s'il compte à ce tick ou au suivant. Sur le
+banc, cela a déplacé `n` et `mae` du gouverneur sur trois ticks du scénario de nuit,
+sans effet sur la dose (le gouverneur était en phase d'échauffement). Hors échauffement,
+le gouverneur pose des planchers : ce bord pourrait alors atteindre des nombres. Il faut
+dater l'échantillon avec l'heure du tick.
+
+Restent dans le tick, pour une étape suivante : les suppressions après une note d'arrêt
+(`deleteModeNotesOnStop`, à transformer en effet) et la lecture bloquante des bolus de
+`AimiLegacyPrebolusDelivered`.
 
 ## 13. Modifications d'AIMI à reporter
 

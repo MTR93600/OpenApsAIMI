@@ -452,10 +452,11 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
             }
             .catch { t -> aapsLogger.error(LTag.APS, "AIMI auditor notification subscription error", t) }
             .launchIn(aimiPluginIoScope)
-        // Prewarm Therapy snapshot cache at plugin start to avoid first-loop default flags.
+        // Read the therapy notes once at plugin start, so that the basal limit does not see
+        // "no notes" before the first tick. See [basalLimitModeNow].
         aimiPluginIoScope.launch {
-            runCatching { Therapy(persistenceLayer).updateStatesBasedOnTherapyEvents() }
-                .onFailure { t -> aapsLogger.error(LTag.APS, "? Failed to prewarm Therapy snapshot", t) }
+            runCatching { therapyNotesReader.read(aimiWallClockMs()) }
+                .onFailure { t -> aapsLogger.error(LTag.APS, "Failed to read the therapy notes at plugin start", t) }
         }
 
         // ?? Start AIMI Steps Manager (Health Connect + Phone Sensor sync)
@@ -615,6 +616,12 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
 
     /** Records what each tick read, for a later replay. Does nothing while the parity capture preference is off. */
     private val replayRecorder = AimiReplayRecorder(seams = { determineBasalaimiSMB2.replaySeams() })
+
+    /**
+     * Reads the therapy notes for the tick, before the tick, and keeps the last good read for
+     * [basalLimitModeNow]. The tick itself does not read the notes.
+     */
+    private val therapyNotesReader = AimiTherapyNotesReader { persistenceLayer }
     private var lastPkpdScale: Double = 1.0
     // Dans votre classe principale (ou plugin), vous pouvez d?clarer :
     private val kalmanISFCalculator = KalmanISFCalculator(tddCalculator, preferences, aapsLogger)
@@ -1843,6 +1850,10 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 uamMemory = mlUamMemory,
             )
 
+            // The therapy notes are an input of the tick: read here, before the tick and outside the
+            // recording. A failed read gives the last good read, or no notes, marked as failed.
+            val therapyNotes = therapyNotesReader.read(now)
+
             // The replay recorder watches this one call. It must stay the only thing in the block,
             // and `endTick` must be the first thing after it. See AimiReplayRecorder.
             // The tick changes the profile and the meal data in place. A replay needs the arguments
@@ -1864,6 +1875,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                         dynIsfMode = dynIsfMode,
                         effectiveDiaHours = kineticsView.effective.diaHours,
                         effectivePeakMinutes = kineticsView.effective.peakMinutes,
+                        therapyNotes = therapyNotes,
                     )
                 },
             ) {
@@ -1879,6 +1891,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     flatBGsDetected = flatBGsDetected,
                     dynIsfMode = dynIsfMode,
                     uiInteraction = uiInteraction,
+                    therapyNotes = therapyNotes,
                     pkpd_iob_data_array = pkpdIobDataArray,
                     effective_dia_hours = kineticsView.effective.diaHours,
                     effective_peak_minutes = kineticsView.effective.peakMinutes,
@@ -1994,7 +2007,10 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
      * The Essentials page shows the same choice.
      */
     private fun basalLimitModeNow(): AimiBasalLimitMode? {
-        val therapy = Therapy(persistenceLayer).also { it.updateStatesBasedOnTherapyEvents() }
+        // Not in a tick, and this must not wait for the database: take the last good read of the
+        // notes. Before the first read there are no notes, so every mode is off.
+        val therapyNowMs = aimiWallClockMs()
+        val therapy = Therapy(therapyNotesReader.latest(therapyNowMs) ?: AimiTherapyNotes.failed(therapyNowMs), therapyNowMs)
 
         // Context integration (remote / AI)
         val contextSnapshot = contextManager.getSnapshot(dateUtil.now())

@@ -11,31 +11,29 @@ import kotlin.test.assertTrue
  * The declared-meal anticipation mode. A note holding "anticip" while still inside its own duration
  * must set [Therapy.anticipTime].
  *
- * The keyword matters. `findActiveMealEvents` matches any note containing "meal", so a word such as
+ * The keyword matters. [Therapy.mealTime] matches any note containing "meal", so a word such as
  * "premeal" would switch the meal mode on as well — and with it its 2.0 U prebolus, which is the one
  * thing this mode exists to avoid. These tests pin that separation down.
  *
  * Matching tests from `origin/dev_OAPSAIMI` @ `bce972221c` (file SHA `770a5f6fae`, unchanged on tip
- * `aaa30588f7`). Study source set: [Therapy] is commonMain with a coroutine snapshot; mockk is
- * JVM-only, so the tests drive the real snapshot path through [TherapyNotePersistence] and
+ * `aaa30588f7`). Study source set: [Therapy] is commonMain; mockk is JVM-only, so the tests drive
+ * the real read path through [TherapyNotePersistence] (see [therapyFromDatabase]) and
  * `kotlin.test`. Names are camelCase (no backtick commas).
  */
 class TherapyAnticipationDetectionTest {
 
     private fun therapyWith(note: String, durationMs: Long = 30 * 60_000L): Therapy {
         val now = aimiWallClockMs()
-        val persistenceLayer = TherapyNotePersistence(
-            listOf(
-                TE(
-                    timestamp = now - 60_000L,
-                    duration = durationMs,
-                    type = TE.Type.NOTE,
-                    note = note,
-                    glucoseUnit = GlucoseUnit.MGDL,
-                )
+        val events = listOf(
+            TE(
+                timestamp = now - 60_000L,
+                duration = durationMs,
+                type = TE.Type.NOTE,
+                note = note,
+                glucoseUnit = GlucoseUnit.MGDL,
             )
         )
-        return Therapy(persistenceLayer).apply { updateStatesBasedOnTherapyEvents(forceRefresh = true) }
+        return therapyFromDatabase(events, now)
     }
 
     @Test

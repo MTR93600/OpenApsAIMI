@@ -10,6 +10,7 @@ import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.plugins.aimicontracts.AimiTickCapture
+import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.aimiCurrentThread
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationStrategy
@@ -93,6 +94,10 @@ const val AIMI_REPLAY_SCHEMA_VERSION: Int = 2
  * which are kept as reads with the seam [AIMI_SEAM_ARGUMENT].
  *
  * The property names are the names of the arguments in `OpenAPSAIMIPlugin.invoke`.
+ *
+ * @property therapyNotes the therapy events the shell read before the tick. Null in a file
+ * written before this field was added: the tick then read the events itself, and such a capture
+ * cannot give them back.
  */
 @Serializable
 data class AimiReplayArguments(
@@ -109,6 +114,7 @@ data class AimiReplayArguments(
     val dynIsfMode: Boolean,
     val effectiveDiaHours: Double?,
     val effectivePeakMinutes: Double?,
+    val therapyNotes: AimiTherapyNotesDto? = null,
 ) {
 
     companion object {
@@ -132,6 +138,7 @@ data class AimiReplayArguments(
             dynIsfMode: Boolean,
             effectiveDiaHours: Double?,
             effectivePeakMinutes: Double?,
+            therapyNotes: AimiTherapyNotes,
         ): AimiReplayArguments = AimiReplayArguments(
             // All properties of the glucose status are `val`, so it needs no copy.
             glucoseStatus = glucoseStatusAimi,
@@ -147,6 +154,8 @@ data class AimiReplayArguments(
             dynIsfMode = dynIsfMode,
             effectiveDiaHours = effectiveDiaHours,
             effectivePeakMinutes = effectivePeakMinutes,
+            // The notes value cannot be changed, so it needs no copy.
+            therapyNotes = therapyNotes.toReplayDto(),
         )
 
         /** A copy of this IOB point and of the IOB points inside it. */

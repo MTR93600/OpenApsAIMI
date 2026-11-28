@@ -30,7 +30,7 @@ class TherapyDeclaredMealTest {
                 glucoseUnit = GlucoseUnit.MGDL,
             )
         }
-        return Therapy(TherapyNotePersistence(events)).apply { updateStatesBasedOnTherapyEvents(forceRefresh = true) }
+        return therapyFromDatabase(events, now)
     }
 
     @Test

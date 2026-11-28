@@ -166,6 +166,13 @@ internal class AimiTickWorkingState {
     var highCarbrunTime: Long = 0
     var snackrunTime: Long = 0
 
+    /**
+     * The modes of the therapy notes of this tick, set at the start of the tick from the
+     * `therapyNotes` argument of `determine_basal` (see `DetermineBasalaimiSMB2.useTherapyNotes`).
+     * Until the first tick sets it there are no notes, so every mode is off.
+     */
+    var therapy: Therapy = Therapy(AimiTherapyNotes.failed(readAtMs = 0L), nowMs = 0L)
+
     /** Last declared meal note, up to 5 h back. The *runtime clocks above stop at 60 min. PK/PD curve gate only. */
     var lastDeclaredMeal: Therapy.DeclaredMeal? = null
     var peakintermediaire = 0.0

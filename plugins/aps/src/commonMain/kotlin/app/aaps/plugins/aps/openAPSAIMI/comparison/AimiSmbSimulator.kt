@@ -14,6 +14,7 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.ui.UiInteraction
 import app.aaps.core.interfaces.utils.takeWholeChars
 import app.aaps.plugins.aps.openAPSSMB.DetermineBasalSMB
+import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
 import app.aaps.core.interfaces.utils.DateUtil
 import dev.zacsweers.metro.AppScope
@@ -167,7 +168,10 @@ class DualEngineSimulator @Inject constructor(
                 currentTime = tick.timestamp,
                 flatBGsDetected = false,
                 dynIsfMode = tick.dynIsfMode,
-                uiInteraction = uiInteraction
+                uiInteraction = uiInteraction,
+                // A simulation tick holds no therapy notes, so the engine runs with none. Before,
+                // the engine read the notes of today here, also for a tick of last week.
+                therapyNotes = AimiTherapyNotes.none(readAtMs = tick.timestamp),
             )
         } catch (e: Exception) {
             aapsLogger.error(LTag.APS, "AIMI engine error: ${e.message}")

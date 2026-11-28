@@ -2180,9 +2180,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             consoleLog = work.consoleLog,
             calls = object : AimiTherapyExerciseCalls {
                 override fun hydrateClocks(): Boolean {
-                    val therapy = Therapy(persistenceLayer).also {
-                        it.updateStatesBasedOnTherapyEvents(forceRefresh = true)
-                    }
+                    val therapy = work.therapy
+                    deleteModeNotesOnStop(therapy)
                     handleCorpusDeleteNote(therapy.deleteNote)
                     work.sleepTime = therapy.sleepTime
                     work.snackTime = therapy.snackTime
@@ -7024,7 +7023,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 val intervalMin = b.intervalsmb
                 val smb30min = calculateSmbLast30Min()
                 val predictionAvailable = (finalResult.predBGs?.IOB?.size ?: 0) > 0
-                val therapy = Therapy(persistenceLayer).also { it.updateStatesBasedOnTherapyEvents() }
+                val therapy = work.therapy
                 // getTimeElapsedSinceLastEvent already returns minutes (-1 = none in the last 60 min).
                 // These lines divided it by 60000 again, so the runtime was always 0 and every meal mode
                 // looked "in the prebolus window" to the auditor for its whole duration.
@@ -10678,7 +10677,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         )
 
         if (forceExact) {
-            val therapy = Therapy(persistenceLayer).also { it.updateStatesBasedOnTherapyEvents() }
+            val therapy = work.therapy
             val isMealMode = therapy.snackTime || therapy.highCarbTime || therapy.mealTime
                 || therapy.lunchTime || therapy.dinnerTime || therapy.bfastTime
             when {
@@ -10771,7 +10770,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     ApsStrings.manual_basal_override,
                     rate,
                     duration,
-                    if (Therapy(persistenceLayer).let { it.updateStatesBasedOnTherapyEvents();
+                    if (work.therapy.let {
                             it.snackTime || it.highCarbTime || it.mealTime || it.lunchTime || it.dinnerTime || it.bfastTime
                         }) "✔" else "✘"
                 )
@@ -10790,7 +10789,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
 
         // 2) Contexte
         lastProfile = profile
-        val therapy = Therapy(persistenceLayer).also { it.updateStatesBasedOnTherapyEvents() }
+        val therapy = work.therapy
         val isMealMode = therapy.snackTime || therapy.highCarbTime || therapy.mealTime
             || therapy.lunchTime || therapy.dinnerTime || therapy.bfastTime
 
@@ -11385,6 +11384,40 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             storage.writeText(corpusDeleteNoteDoneFile, timestamp.toString())
         }.getOrElse { false }
         if (!stored) aapsLogger.warn(LTag.APS, "Could not store the done delete note")
+    }
+
+    /**
+     * Sets the therapy notes of the tick that starts now. [determine_basal] calls this with its
+     * `therapyNotes` argument, before anything of the tick reads a mode. A test that runs one stage
+     * of the tick alone calls it too.
+     *
+     * @param notes the therapy events the shell read before the tick.
+     * @param tickTimeMs the time of the tick. The modes and their run times are worked out for it.
+     */
+    internal fun useTherapyNotes(notes: AimiTherapyNotes, tickTimeMs: Long) {
+        work.therapy = Therapy(notes, tickTimeMs)
+    }
+
+    /**
+     * While a "stop" note is on, deletes the last note of every mode from the database, see
+     * [Therapy.KEYWORDS_DELETED_ON_STOP]. The tick waits for the deletes.
+     *
+     * This is a write the tick still makes itself. It runs at the place where the tick used to
+     * read the notes, on every tick while the stop note is on. It does not run when the notes
+     * come from a failed read. A failed delete is logged and does not change the modes of this
+     * tick: with a stop note on they are all off.
+     */
+    private fun deleteModeNotesOnStop(therapy: Therapy) {
+        if (!therapy.stopTime || therapy.readFailed) return
+        try {
+            runBlocking(aapsIoDispatcher) {
+                for (keyword in Therapy.KEYWORDS_DELETED_ON_STOP) persistenceLayer.deleteLastEventMatchingKeyword(keyword)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            aapsLogger.error(LTag.APS, "Could not delete the mode notes after a stop note", failed)
+        }
     }
 
     /**
@@ -14865,6 +14898,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * @param flatBGsDetected True if the sensor signals a period of unchanging glucose.
      * @param dynIsfMode True if Dynamic ISF modulation is active.
      * @param uiInteraction Interface for communicating status/warnings to the user interface.
+     * @param therapyNotes The therapy events of the last day, read by the caller before the tick with
+     *   [AimiTherapyNotesReader]. The tick does not read them itself. It has no default on purpose: a
+     *   caller that forgot the notes would run with every meal, sport and stop mode off, and nothing
+     *   would show it. After a failed read pass what the reader gave, see [AimiTherapyNotes.readFailed].
      * @param extraDebug Optional debug string injected from external gateways (e.g., Cosine Gate).
      * @param mlTick Connects this tick to the AIMI ML plugin (spec 7, section 2.1). Only [OpenAPSAIMIPlugin]
      *   passes one. Without it (simulations, replays, tests) the tick runs exactly as before. See [AimiMlTick].
@@ -14875,6 +14912,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     fun determine_basal(
         glucose_status: GlucoseStatusAIMI, currenttemp: CurrentTemp, iob_data_array: Array<IobTotal>, profile: OapsProfileAimi, autosens_data: AutosensResult, mealData: MealData,
         microBolusAllowed: Boolean, currentTime: Long, flatBGsDetected: Boolean, dynIsfMode: Boolean, uiInteraction: UiInteraction,
+        therapyNotes: AimiTherapyNotes,
         pkpd_iob_data_array: Array<IobTotal>? = null,
         effective_dia_hours: Double? = null,
         effective_peak_minutes: Double? = null,
@@ -14986,6 +15024,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             val previousTick = work
             work = AimiTickWorkingState()
             carryOverFromPreviousTick(previousTick, work)
+            useTherapyNotes(therapyNotes, ctx.currentTime)
             work.smbSwitchOnThisTick = ctx.microBolusAllowed
             // Set under the tick lock, on the fresh scratch: calculateSMBFromModel reads it there.
             work.mlTick = mlTick

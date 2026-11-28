@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
  * them. On 2026-08-02 a SlowCarbMeal intent switched the legacy meal mode on: 1.5 U prebolus and 7 U/h
  * for 30 min, then BG 56. These notes must be invisible to the mode keywords.
  *
- * Matching tests from `dev_OAPSAIMI` @ `60010166bb`. mockk is JVM only, so the real snapshot path is
+ * Matching tests from `dev_OAPSAIMI` @ `60010166bb`. mockk is JVM only, so the real read path is
  * driven through [TherapyNotePersistence] with `kotlin.test`. Names have no commas (Kotlin/Native).
  */
 class TherapyContextNoteTest {
@@ -30,7 +30,7 @@ class TherapyContextNoteTest {
     )
 
     private fun therapyWith(vararg notes: TE): Therapy =
-        Therapy(TherapyNotePersistence(notes.toList())).apply { updateStatesBasedOnTherapyEvents(forceRefresh = true) }
+        therapyFromDatabase(notes.toList(), now)
 
     private val slowCarb =
         """AIMI_CONTEXT:abc:{"type":"SlowCarbMeal","int":"MEDIUM","dur":18000000,"start":0,"conf":1.0}"""

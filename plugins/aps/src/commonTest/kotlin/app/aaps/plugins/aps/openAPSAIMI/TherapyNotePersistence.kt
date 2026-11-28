@@ -31,14 +31,15 @@ import app.aaps.core.interfaces.db.VacuumResult
 import app.aaps.core.interfaces.db.PersistenceLayer.Calibration
 import app.aaps.core.interfaces.db.PersistenceLayer.TransactionResult
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.runBlocking
 import kotlin.reflect.KClass
 
 /**
- * CommonTest PersistenceLayer that serves [TE] notes to [Therapy], and glucose readings to
- * whatever asks for a time window of them.
+ * CommonTest PersistenceLayer that serves [TE] notes to [AimiTherapyNotesReader], and glucose
+ * readings to whatever asks for a time window of them.
  *
  * mockk is JVM-only; this stub lets TherapyAnticipation/FCL detection tests run in commonTest
- * through the real snapshot path. [bgReadings] is empty unless a test hands some over, so the
+ * through the real read path, see [therapyFromDatabase]. [bgReadings] is empty unless a test hands some over, so the
  * callers that only need the notes are untouched.
  */
 internal class TherapyNotePersistence(
@@ -270,3 +271,11 @@ internal class TherapyNotePersistence(
     override suspend fun getGlucoseValueByPumpIdAndSource(source: SourceSensor, pumpId: Long): GV? = unused()
     override suspend fun getGlucoseValuesByPumpIdRange(source: SourceSensor, startPumpId: Long, endPumpId: Long): List<GV> = unused()
 }
+
+/**
+ * The modes at [nowMs] when the database holds [events]: the real read of the shell
+ * ([AimiTherapyNotesReader]) on a [TherapyNotePersistence], then the pure [Therapy] computation.
+ * So a test that uses this checks the read and the computation together.
+ */
+internal fun therapyFromDatabase(events: List<TE>, nowMs: Long): Therapy =
+    Therapy(runBlocking { AimiTherapyNotesReader { TherapyNotePersistence(events) }.read(nowMs) }, nowMs)

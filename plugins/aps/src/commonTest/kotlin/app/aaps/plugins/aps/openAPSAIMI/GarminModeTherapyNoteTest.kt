@@ -19,18 +19,16 @@ class GarminModeTherapyNoteTest {
 
     private fun therapy(note: String, ageMs: Long, durationMs: Long): Therapy {
         val now = aimiWallClockMs()
-        val persistenceLayer = TherapyNotePersistence(
-            listOf(
-                TE(
-                    timestamp = now - ageMs,
-                    duration = durationMs,
-                    type = TE.Type.NOTE,
-                    note = note,
-                    glucoseUnit = GlucoseUnit.MGDL,
-                )
+        val events = listOf(
+            TE(
+                timestamp = now - ageMs,
+                duration = durationMs,
+                type = TE.Type.NOTE,
+                note = note,
+                glucoseUnit = GlucoseUnit.MGDL,
             )
         )
-        return Therapy(persistenceLayer).apply { updateStatesBasedOnTherapyEvents(forceRefresh = true) }
+        return therapyFromDatabase(events, now)
     }
 
     @Test

@@ -17,6 +17,7 @@ import app.aaps.plugins.aimicontracts.AimiTickResult
 import app.aaps.plugins.aimicontracts.toAimiTickResult
 import app.aaps.plugins.aimiengine.AimiEngine
 import app.aaps.plugins.aps.openAPSAIMI.extensions.withStableBand
+import kotlinx.coroutines.runBlocking
 
 /**
  * Wires [AimiEngine.evaluate] to [DetermineBasalaimiSMB2.determine_basal].
@@ -31,6 +32,8 @@ import app.aaps.plugins.aps.openAPSAIMI.extensions.withStableBand
 class DetermineBasalAimiEngine(
     private val plugin: DetermineBasalaimiSMB2,
 ) : AimiEngine {
+
+    private val therapyNotesReader = AimiTherapyNotesReader { plugin.persistenceLayer }
 
     override fun evaluate(
         input: AimiInputSnapshot,
@@ -108,6 +111,10 @@ class DetermineBasalAimiEngine(
             input.config.values.apsUseSmb &&
             input.capabilities.closedLoopAllowed
 
+        // The therapy notes are not in the snapshot yet (see GAPS), so they are read here, before the
+        // tick, from the database of the engine. A failed read gives the last good read, or no notes.
+        val therapyNotes = runBlocking { therapyNotesReader.read(input.meta.wallClockEpochMs) }
+
         val rt: RT = plugin.determine_basal(
             glucose_status = glucoseStatus,
             currenttemp = currentTemp,
@@ -120,6 +127,7 @@ class DetermineBasalAimiEngine(
             flatBGsDetected = input.bgQuality.flatBGsDetected,
             dynIsfMode = input.dynIsfMode,
             uiInteraction = SilentUiInteraction,
+            therapyNotes = therapyNotes,
             pkpd_iob_data_array = pkpdIobData,
             effective_dia_hours = input.kinetics.effectiveDiaHours,
             effective_peak_minutes = input.kinetics.effectivePeakMinutes,
@@ -134,6 +142,8 @@ class DetermineBasalAimiEngine(
          *   from the plugin's own glucose calculator, like `OpenAPSAIMIPlugin` does, so a replay of a
          *   captured snapshot on another device sees that device's band
          * - parabola features (left at 0, like `OpenAPSAIMIPlugin`)
+         * - the therapy notes are not in the snapshot: they are read from the plugin's database
+         *   just before the tick, so a replay of a captured snapshot sees the notes of that device
          * - TDD windows, TIR quality, physio windows (partially in snapshot)
          * - 7 persist keys live in AimiCausalState (transitional mirrors, see syncFromLegacyPrebolus)
          *

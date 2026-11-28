@@ -84,8 +84,9 @@ internal class RigGate {
 
     /**
      * True when the coroutine of [context] was started by a `runBlocking` call of the tick thread.
-     * The tick waits for such a coroutine, also when it runs on another thread, so its reads are
-     * reads of the tick. `Therapy.refreshBlocking` is one: `runBlocking(aapsIoDispatcher)`.
+     * The tick waits for such a coroutine, also when it runs on another thread, so its calls are
+     * calls of the tick. The deletes after a stop note are such calls
+     * (`DetermineBasalaimiSMB2.deleteModeNotesOnStop`): `runBlocking(aapsIoDispatcher)`.
      *
      * The thread a `runBlocking` call blocks is a private field of the coroutines library, so it
      * is read by reflection. When the library changes that, this answers false, and the gate then

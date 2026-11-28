@@ -21,6 +21,8 @@ import app.aaps.core.data.ue.Sources
 import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
 import app.aaps.core.interfaces.stats.TIR
 import app.aaps.plugins.aps.openAPSAIMI.AimiBgFeatures
+import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNote
+import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
 import app.aaps.plugins.aps.openAPSAIMI.GlucoseStatusCalculatorAimi
 import app.aaps.plugins.aps.openAPSAIMI.TimestampedBgSample
@@ -266,6 +268,39 @@ fun AimiTherapyEventDto.toModel(): TE = TE(
     glucoseUnit = glucoseUnit,
     location = location,
     arrow = arrow,
+)
+
+/**
+ * Copy of [AimiTherapyNote]: one therapy event as the tick reads it. It has no `ids` and no
+ * `enteredBy`, because the tick does not get them. The note text is kept: the dose path looks for
+ * key words in it.
+ */
+@Serializable
+data class AimiTherapyNoteDto(
+    val timestamp: Long,
+    val duration: Long,
+    val type: TE.Type,
+    val note: String?,
+)
+
+/** Copy of [AimiTherapyNotes]: the `therapyNotes` argument of `determine_basal`. */
+@Serializable
+data class AimiTherapyNotesDto(
+    val events: List<AimiTherapyNoteDto>,
+    val readAtMs: Long,
+    val readFailed: Boolean,
+)
+
+fun AimiTherapyNotes.toReplayDto(): AimiTherapyNotesDto = AimiTherapyNotesDto(
+    events = events.map { AimiTherapyNoteDto(timestamp = it.timestamp, duration = it.duration, type = it.type, note = it.note) },
+    readAtMs = readAtMs,
+    readFailed = readFailed,
+)
+
+fun AimiTherapyNotesDto.toModel(): AimiTherapyNotes = AimiTherapyNotes(
+    events = events.map { AimiTherapyNote(timestamp = it.timestamp, duration = it.duration, type = it.type, note = it.note) },
+    readAtMs = readAtMs,
+    readFailed = readFailed,
 )
 
 /**

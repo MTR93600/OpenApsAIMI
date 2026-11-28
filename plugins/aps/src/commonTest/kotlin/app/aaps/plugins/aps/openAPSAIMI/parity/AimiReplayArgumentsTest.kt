@@ -1,12 +1,17 @@
 package app.aaps.plugins.aps.openAPSAIMI.parity
 
 import app.aaps.core.data.model.SourceSensor
+import app.aaps.core.data.model.TE
 import app.aaps.core.interfaces.aps.AutosensResult
 import app.aaps.core.interfaces.aps.CurrentTemp
 import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
 import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.MealData
+import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNote
+import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.zeroedAimiProfile
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -79,7 +84,34 @@ class AimiReplayArgumentsTest {
         dynIsfMode = true,
         effectiveDiaHours = sum,
         effectivePeakMinutes = null,
+        therapyNotes = therapyNotes,
     )
+
+    private val therapyNotes = AimiTherapyNotes(
+        events = listOf(
+            AimiTherapyNote(timestamp = 1_699_999_000_000L, duration = 3_600_000L, type = TE.Type.NOTE, note = "lunch"),
+            AimiTherapyNote(timestamp = 1_699_999_500_000L, duration = 0L, type = TE.Type.FINGER_STICK_BG_VALUE, note = null),
+        ),
+        readAtMs = 1_700_000_000_500L,
+        readFailed = false,
+    )
+
+    @Test
+    fun theTherapyNotesComeBack() {
+        val back = throughText(arguments())
+
+        assertEquals(therapyNotes, assertNotNull(back.therapyNotes).toModel())
+    }
+
+    @Test
+    fun aFileFromBeforeTheTherapyNotesStillDecodes() {
+        val text = aimiReplayJson.encodeToString(AimiReplayArguments.serializer(), arguments())
+        val element = aimiReplayJson.parseToJsonElement(text).jsonObject
+        val oldText = JsonObject(element.filterKeys { it != "therapyNotes" }).toString()
+
+        assertTrue("therapyNotes" in element)
+        assertNull(aimiReplayJson.decodeFromString(AimiReplayArguments.serializer(), oldText).therapyNotes)
+    }
 
     private fun throughText(arguments: AimiReplayArguments): AimiReplayArguments =
         aimiReplayJson.decodeFromString(AimiReplayArguments.serializer(), aimiReplayJson.encodeToString(AimiReplayArguments.serializer(), arguments))

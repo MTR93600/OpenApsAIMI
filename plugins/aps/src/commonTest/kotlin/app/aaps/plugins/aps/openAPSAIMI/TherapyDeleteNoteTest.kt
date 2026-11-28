@@ -28,7 +28,7 @@ class TherapyDeleteNoteTest {
     )
 
     private fun therapyWith(vararg notes: TE): Therapy =
-        Therapy(TherapyNotePersistence(notes.toList())).apply { updateStatesBasedOnTherapyEvents(forceRefresh = true) }
+        therapyFromDatabase(notes.toList(), now)
 
     @Test
     fun aNoteThatStartsWithDeleteIsReportedWithItsTimeAndText() {

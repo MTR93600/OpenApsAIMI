@@ -46,6 +46,7 @@ import app.aaps.plugins.aps.openAPSAIMI.context.ContextManager
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.AimiDecisionContext
 import app.aaps.plugins.aps.openAPSAIMI.AimiMlTick
+import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.aimiEpochAtLocalTime
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.AimiUamHandler
@@ -2422,10 +2423,11 @@ class ShellDecisionTraceTest {
             ),
         )
         runBlocking {
-            whenever(persistence.getTherapyEventDataFromTime(any(), any())).thenReturn(sport)
             whenever(persistence.getBolusesFromTime(any(), any())).thenReturn(emptyList())
         }
         setField(tick, "persistenceLayer", persistence)
+        // The stage does not read the notes any more: they are given to the tick, as the shell does.
+        tick.useTherapyNotes(AimiTherapyNotes.of(sport, clock), clock)
         val storage = getField(tick, "storage") as AimiStorage
         whenever(storage.file(any<String>())).thenReturn(AimiPath("circadian"))
         whenever(storage.exists(any())).thenReturn(false)
@@ -3003,10 +3005,10 @@ class ShellDecisionTraceTest {
         armShell()
         val persistence = mock(PersistenceLayer::class.java)
         runBlocking {
-            whenever(persistence.getTherapyEventDataFromTime(any(), any())).thenReturn(emptyList())
             whenever(persistence.getBolusesFromTime(any(), any())).thenReturn(emptyList())
         }
         setField(tick, "persistenceLayer", persistence)
+        aimiWallClockMs().let { clock -> tick.useTherapyNotes(AimiTherapyNotes.of(emptyList(), clock), clock) }
         val storage = getField(tick, "storage") as AimiStorage
         whenever(storage.file(any<String>())).thenReturn(AimiPath("circadian"))
         whenever(storage.exists(any())).thenReturn(false)
@@ -3800,10 +3802,11 @@ class ShellDecisionTraceTest {
             emptyList()
         }
         runBlocking {
-            whenever(persistence.getTherapyEventDataFromTime(any(), any())).thenReturn(events)
             whenever(persistence.getBolusesFromTime(any(), any())).thenReturn(emptyList())
         }
         setField(tick, "persistenceLayer", persistence)
+        // The stage does not read the notes any more: they are given to the tick, as the shell does.
+        tick.useTherapyNotes(AimiTherapyNotes.of(events, clock), clock)
         val storage = getField(tick, "storage") as AimiStorage
         whenever(storage.file(any<String>())).thenReturn(AimiPath("circadian"))
         whenever(storage.exists(any())).thenReturn(false)
