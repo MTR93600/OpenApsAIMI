@@ -4,6 +4,7 @@ import androidx.collection.LongSparseArray
 import app.aaps.core.data.aps.AverageTDD
 import app.aaps.core.data.iob.InMemoryGlucoseValue
 import app.aaps.core.data.model.BS
+import app.aaps.core.data.model.SC
 import app.aaps.core.data.model.TDD
 import app.aaps.core.data.model.TE
 import app.aaps.core.interfaces.db.PersistenceLayer.TransactionResult
@@ -432,9 +433,20 @@ internal class ScenarioDatabase(private val scenario: AimiReplayScenario, privat
                 ordered(visibleEvents().filter { it.timestamp >= from && (type == null || it.type == type) }, ascending) { it.timestamp }
             }
 
+            "getStepsCountFromTimeToTime"     -> visibleSteps(arguments[0] as Long, arguments[1] as Long)
+            "getLastStepsCountFromTimeToTime" -> visibleSteps(arguments[0] as Long, arguments[1] as Long).maxByOrNull { it.timestamp }
+            "getHeartRatesFromTimeToTime"     -> {
+                val from = arguments[0] as Long
+                val to = minOf(arguments[1] as Long, clock.tickTimeMs)
+                scenario.heartRates.filter { it.timestamp in from..to }.sortedBy { it.timestamp }
+            }
+
             else                              -> NO_RIG_ANSWER
         }
     }
+
+    private fun visibleSteps(from: Long, to: Long): List<SC> =
+        scenario.steps.filter { it.timestamp in from..minOf(to, clock.tickTimeMs) }.sortedBy { it.timestamp }
 }
 
 /** Answers the dose statistics of a recorded scenario: the same total for every day. */

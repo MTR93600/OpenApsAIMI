@@ -534,6 +534,56 @@ Choix faits en C1.g :
 Taille d'une capture : environ 150 ko de JSON par tick sur les scénarios synthétiques
 (3 h d'historique de glycémie), soit environ 15 Mo pour une session de 100 ticks.
 
+## 12 quater. C2.0 : le verrou de comportement (28/11/2026)
+
+C2 déplace du code dans le chemin de dose. Chaque déplacement doit laisser la dose
+identique. Le verrou le prouve.
+
+- 19 scénarios synthétiques, 158 ticks, dans `AimiReplayScenarios` : stable, montée,
+  descente, repas déclaré, montée rapide non déclarée (Autodrive V3), plateau haut,
+  chute rapide (arrêt sur seuil bas), hypo puis rebond, nuit, cible temporaire haute et
+  basse, SMB coupé par réglage, SMB refusé par l'argument, mode repas par note, mode
+  sport par note, note d'arrêt, marche avec fréquence cardiaque élevée, profil de petit
+  enfant, profil d'adulte à forte TDD.
+- `AimiScenarioCoverageTest` vérifie que chaque scénario fait ce que son nom annonce.
+- `AimiDoseLockTest` compare chaque tick à deux fichiers de référence
+  (`androidHostTest/resources/aimi-dose-lock/`) : `numbers.txt` (tous les champs non
+  textuels de `RT` en bits bruts, écritures de réglages, écritures en base, effets) et
+  `texts.txt` (`reason`, journaux).
+- Règle : une étape de C2 ne change pas `numbers.txt`. Un vrai changement de
+  l'algorithme le réécrit dans le même commit (`AIMI_DOSE_LOCK_WRITE=1`, l'exécution
+  échoue toujours) et se note en section 13.
+
+Limites du verrou : 21 collaborateurs restent des bouchons ; pas de notes d'entrée
+utilisateur ni de glucides en base ; `kinetics_view`, `mlTick`, le profil effectif, TPO,
+l'auditeur, le cycle et la grossesse ne sont pas exercés ; les textes traduits sont tous
+remplacés par un mot fixe.
+
+Nouveaux écarts de rejeu révélés par ces scénarios (liste de travail de C2) :
+
+| Scénario | Écart | Cause |
+|---|---|---|
+| Modes par note (repas, sport, arrêt) | 8 à 12 champs numériques par tick, maintien sûr au rejeu | les notes lues par `Therapy` ne sont pas dans la capture ; quatre clés de prébolus diffèrent |
+| Marche avec fréquence cardiaque | `rate` : 0,0 enregistré, 0,28 à 0,48 rejoué | les réponses de l'adaptateur physio ne sont pas dans la capture |
+| Plateau haut, hypo puis rebond | `learnersInfo` seulement | facteur de `UnifiedReactivityLearner` absent au rejeu |
+| Les 13 autres | aucun champ numérique | — |
+
+État global trouvé : `Therapy` garde sa dernière photo des notes dans un champ statique,
+partagé par tous les moteurs du processus et jamais vidé.
+
+À vérifier hors de ce chantier : sur le banc, le mode dîner demande 2,0 U sur trois
+ticks de suite. Le banc n'écrit jamais de bolus délivré en base, donc ce n'est pas
+forcément le comportement en production.
+
+Ordre de C2 qui en découle :
+
+| # | Étape | État |
+|---|---|---|
+| C2.a | Les notes et événements de `Therapy` deviennent une entrée préparée avant le tick ; plus de champ statique | à faire |
+| C2.b | Les réponses de l'adaptateur physio et le facteur de `UnifiedReactivityLearner` deviennent des paramètres lents en entrée | à faire |
+| C2.c | Les collaborateurs reçoivent l'heure du tick au lieu de lire `DateUtil.now()` | à faire |
+| C2.d | Le calculateur de glycémie perd son état caché | à faire |
+
 ## 13. Modifications d'AIMI à reporter
 
 Toute modification du chemin de dose faite en Kotlin pendant le portage est notée ici,

@@ -51,6 +51,7 @@ import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
 import app.aaps.plugins.aps.openAPSAIMI.GlucoseStatusCalculatorAimi
 import app.aaps.plugins.aps.openAPSAIMI.ISF.SensitivityRatioEstimator
 import app.aaps.plugins.aps.openAPSAIMI.NoOpAapsLogger
+import app.aaps.plugins.aps.openAPSAIMI.Therapy
 import app.aaps.plugins.aps.openAPSAIMI.activity.ActivityManager
 import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorStatusTracker
 import app.aaps.plugins.aps.openAPSAIMI.advisor.gestation.GestationalAutopilot
@@ -123,6 +124,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.mockito.invocation.InvocationOnMock
 import java.util.Collections
+import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -139,6 +141,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * `dateUtil`. The recorder records these reads.
  * @property bucketedGlucose what `IobCobCalculator.ads.getBucketedDataTableCopy()` answers: the
  * bucketed glucose table, newest first.
+ * @property health what the physiology adapter answers right now, or null for fixed answers: a
+ * person at rest with no steps. The recorder does not record these answers.
  * @property glucoseCalculator the glucose calculator of the engine, or null for a real one that
  * reads [bucketedGlucose].
  */
@@ -150,6 +154,7 @@ internal class AimiRigLeaves(
     val nowMs: () -> Long,
     val engineNowMs: () -> Long,
     val bucketedGlucose: () -> List<InMemoryGlucoseValue>?,
+    val health: (() -> AimiReplayScenarioHealth)?,
     val glucoseCalculator: GlucoseStatusCalculatorAimi?,
     val storage: AimiStorage,
     val gate: RigGate,
@@ -200,6 +205,7 @@ internal class AimiRigArguments(
  * @property clockCallers per tick, the places in the AIMI code that asked for the wall clock on the
  * tick thread, in order. Only for telling which read differs when a replay reads the clock more
  * or less often.
+ * @property preferenceWrites per tick, the preference writes the tick made.
  */
 internal class AimiRigSession(
     val captures: List<AimiReplayCapture>,
@@ -207,6 +213,19 @@ internal class AimiRigSession(
     val sideEffects: List<List<String>>,
     val fakedCollaborators: List<String>,
     val clockCallers: List<List<String>>,
+    val preferenceWrites: List<AimiRigPreferenceWrites>,
+)
+
+/**
+ * The preference writes of one recorded tick.
+ *
+ * @property ofTick the writes the tick thread made, in order, each as the key and the value.
+ * @property ofOtherThreads the writes other threads made from the start of the tick until its
+ * background work was over. Their order is not fixed, so they are sorted by key and value.
+ */
+internal class AimiRigPreferenceWrites(
+    val ofTick: List<Pair<String, Any?>>,
+    val ofOtherThreads: List<Pair<String, Any?>>,
 )
 
 /**
@@ -260,6 +279,30 @@ internal object AimiReplayRig {
 
     private const val QUIET_WAIT_SECONDS = 30L
 
+    /**
+     * The locale of the process while the rig records or replays. The tick formats numbers into
+     * its texts, so a session must not follow the locale of the host. Measured on 2026-11-28: with
+     * `Locale.FRANCE` here every number and every text of the dose lock scenarios stays the same.
+     * The fixed locale is kept as a guard for code that will format with the locale later.
+     */
+    private val RIG_LOCALE: Locale = Locale.US
+
+    /**
+     * Forgets the last snapshot of the therapy notes. `Therapy` keeps it in a static field of the
+     * class, for every engine of the process, and has no function to clear it. When a read of the
+     * notes fails, or when the tick asks without a forced refresh, the tick gets this snapshot.
+     * Without this, a session could see the notes of the session before it: a replay would get
+     * the meal mode of its own recording, though the capture does not hold the notes.
+     *
+     * The field is private, so it is cleared by reflection. When it is renamed this throws, and
+     * the rig stops instead of going wrong without a word.
+     */
+    private fun clearTherapySnapshot() {
+        val field = Therapy::class.java.getDeclaredField("snapshot")
+        field.isAccessible = true
+        field.set(null, null)
+    }
+
     /** Process-wide state that outlives an engine. A session must start from a clean one, and must leave a clean one. */
     private fun resetSingletons() {
         DetermineBasalaimiSMB2.resetLegacyPrebolusMemoryForTrace()
@@ -282,6 +325,7 @@ internal object AimiReplayRig {
         AimiCascadeArbitrationArtifacts.clear()
         AimiAppendGuard.resetForTest()
         AimiSmbTrainer.resetForTest()
+        clearTherapySnapshot()
         // The first use of this class in a process reads the wall clock once, when the class is set
         // up. Done here, so that this read does not land in the first tick of the first session only.
         PhysioContextMTR.NEUTRAL
@@ -363,16 +407,19 @@ internal object AimiReplayRig {
                 else                -> NO_RIG_ANSWER
             }
         }
-        val healthSnapshot = HealthContextSnapshot(hrNow = 72, rhrResting = 60)
+        val restingHealth = AimiReplayScenarioHealth(snapshot = HealthContextSnapshot(hrNow = 72, rhrResting = 60), stepsToday = 0, heartRate = 0)
+        val healthNow: () -> AimiReplayScenarioHealth = leaves.health ?: { restingHealth }
         val health = fake(AimiHealthContext::class.java) { invocation ->
-            if (invocation.method.returnType == HealthContextSnapshot::class.java) healthSnapshot else NO_RIG_ANSWER
+            if (invocation.method.returnType == HealthContextSnapshot::class.java) healthNow().snapshot else NO_RIG_ANSWER
         }
         val physioAdapter = fake(AIMIInsulinDecisionAdapterMTR::class.java) { invocation ->
             when (invocation.method.returnType) {
-                HealthContextSnapshot::class.java                           -> healthSnapshot
+                HealthContextSnapshot::class.java                           -> healthNow().snapshot
                 PhysioContextMTR::class.java                                -> PhysioContextMTR.NEUTRAL
                 PhysioMultipliersMTR::class.java                            -> PhysioMultipliersMTR.NEUTRAL
-                AIMIInsulinDecisionAdapterMTR.RealTimeActivity::class.java -> AIMIInsulinDecisionAdapterMTR.RealTimeActivity(stepsToday = 0, heartRate = 0)
+                AIMIInsulinDecisionAdapterMTR.RealTimeActivity::class.java ->
+                    healthNow().let { AIMIInsulinDecisionAdapterMTR.RealTimeActivity(stepsToday = it.stepsToday, heartRate = it.heartRate) }
+
                 else                                                        -> NO_RIG_ANSWER
             }
         }
@@ -524,15 +571,19 @@ internal object AimiReplayRig {
     fun record(scenario: AimiReplayScenario, recording: Boolean = true): AimiRigSession {
         resetSingletons()
         val previousZone = TimeZone.getDefault()
+        val previousLocale = Locale.getDefault()
         TimeZone.setDefault(TimeZone.getTimeZone(scenario.zoneId))
+        Locale.setDefault(RIG_LOCALE)
         val gate = RigGate()
         val clock = RigClock()
         clock.startTick(scenario.ticks.first().timeMs)
         AimiClockSource.overrideSource = clock::read
         try {
             val preferences = RigPreferences()
+            scenario.preferences(preferences)
             preferences.put(BooleanKey.AimiParityCaptureEnable, recording)
             val database = ScenarioDatabase(scenario, clock)
+            val scenarioHealth = scenario.healthAt
             val rig = newEngine(
                 AimiRigLeaves(
                     preferences = preferences,
@@ -542,6 +593,7 @@ internal object AimiReplayRig {
                     nowMs = { clock.tickTimeMs },
                     engineNowMs = clock::readDateUtil,
                     bucketedGlucose = { database.bucketedGlucose() },
+                    health = scenarioHealth?.let { healthAt -> { healthAt(clock.tickTimeMs) } },
                     glucoseCalculator = null,
                     storage = InMemoryAimiStorage(),
                     gate = gate,
@@ -552,10 +604,12 @@ internal object AimiReplayRig {
             val results = mutableListOf<JsonElement>()
             val sideEffects = mutableListOf<List<String>>()
             val clockCallers = mutableListOf<List<String>>()
+            val preferenceWrites = mutableListOf<AimiRigPreferenceWrites>()
             awaitQuiet(rig, gate)
             for (tick in scenario.ticks) {
                 val arguments = scenarioArguments(tick)
                 rig.sideEffects.drain()
+                preferences.drainWrites()
                 clock.startTick(tick.timeMs)
                 gate.closeForTickOn(Thread.currentThread())
                 try {
@@ -597,13 +651,19 @@ internal object AimiReplayRig {
                     gate.open()
                 }
                 awaitQuiet(rig, gate)
+                val (ofTick, ofOtherThreads) = preferences.drainWrites().partition { it.thread === Thread.currentThread() }
+                preferenceWrites += AimiRigPreferenceWrites(
+                    ofTick = ofTick.map { it.key to it.value },
+                    ofOtherThreads = ofOtherThreads.map { it.key to it.value }.sortedBy { (key, value) -> "$key=$value" },
+                )
             }
-            return AimiRigSession(captures, results, sideEffects, rig.fakedCollaborators, clockCallers)
+            return AimiRigSession(captures, results, sideEffects, rig.fakedCollaborators, clockCallers, preferenceWrites)
         } finally {
             gate.open()
             AimiClockSource.endRecording()
             AimiClockSource.overrideSource = null
             TimeZone.setDefault(previousZone)
+            Locale.setDefault(previousLocale)
             // The session filled the process-wide state too. Tests that run later must not see it.
             resetSingletons()
         }
@@ -785,6 +845,8 @@ internal object AimiReplayRig {
         require(captures.isNotEmpty()) { "nothing to replay" }
         resetSingletons()
         val previousZone = TimeZone.getDefault()
+        val previousLocale = Locale.getDefault()
+        Locale.setDefault(RIG_LOCALE)
         val gate = RigGate()
         val reads = ReplayReads(gate)
         val firstPreferences = ReplayPreferences(captures.first().preferencesBefore)
@@ -807,6 +869,8 @@ internal object AimiReplayRig {
                     nowMs = { engineClock.tickTimeMs },
                     engineNowMs = engineClock::read,
                     bucketedGlucose = bucketedGlucose,
+                    // The capture does not hold the answers of the physiology adapter.
+                    health = null,
                     glucoseCalculator = ReplayGlucoseCalculator(reads, gate).calculator,
                     storage = InMemoryAimiStorage(),
                     gate = gate,
@@ -890,6 +954,7 @@ internal object AimiReplayRig {
             gate.open()
             AimiClockSource.stopReplay()
             TimeZone.setDefault(previousZone)
+            Locale.setDefault(previousLocale)
             // The session filled the process-wide state too. Tests that run later must not see it.
             resetSingletons()
         }

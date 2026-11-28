@@ -1,0 +1,88 @@
+package app.aaps.plugins.aps.openAPSAIMI.parity
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+
+/**
+ * What one tick of a scenario did, read from its result alone.
+ *
+ * @property markers the tags in the reason and in the console log: every word in capital letters
+ * with an underscore in it, like `PHYSIO_RT` or `SMB_SWITCH_OFF`. The stages, guards and decisions
+ * of the tick write such tags, so this is the list of what the tick went through.
+ */
+internal class AimiTickEvidence(result: JsonElement) {
+
+    private val fields = result as JsonObject
+
+    private fun number(name: String): Double? = (fields[name] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.doubleOrNull
+
+    val units: Double? = number("units")
+    val rate: Double? = number("rate")
+    val duration: Int? = (fields["duration"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.intOrNull
+    val eventualBg: Double? = number("eventualBG")
+    val targetBg: Double? = number("targetBG")
+    val cob: Double? = number("COB")
+    val sensitivity: Double? = number("variable_sens")
+    val reason: String = (fields["reason"] as? JsonPrimitive)?.content ?: ""
+    val consoleLog: List<String> = (fields["consoleLog"] as? JsonArray)?.map { (it as JsonPrimitive).content } ?: emptyList()
+    val markers: Set<String> = (consoleLog + reason).flatMap { line -> MARKER.findAll(line).map { it.value } }.toSortedSet()
+
+    /** True when the tick asked for a micro bolus. */
+    val smb: Boolean
+        get() = (units ?: 0.0) > 0.0
+
+    /** True when the tick asked for a temp basal, of any rate. */
+    val tempBasal: Boolean
+        get() = rate != null && (duration ?: 0) > 0
+
+    /** True when the tick asked for a temp basal of zero. */
+    val zeroTemp: Boolean
+        get() = tempBasal && rate == 0.0
+
+    /** True when the reason or one line of the console log holds [text]. */
+    fun says(text: String): Boolean = reason.contains(text) || consoleLog.any { it.contains(text) }
+
+    private companion object {
+
+        val MARKER = Regex("\\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\\b")
+    }
+}
+
+/** What every tick of one scenario did. See [AimiTickEvidence]. */
+internal class AimiScenarioEvidence(val scenario: AimiReplayScenario, session: AimiRigSession) {
+
+    val ticks: List<AimiTickEvidence> = session.results.map { AimiTickEvidence(it) }
+
+    /** The markers of all ticks together. */
+    val markers: Set<String> = ticks.flatMap { it.markers }.toSortedSet()
+
+    private fun text(value: Double?): String = value?.toString() ?: "-"
+
+    /** The evidence as text for a person: one line per tick, then the markers. */
+    fun report(markersOfOtherScenarios: Set<String>): String = buildString {
+        appendLine("== ${scenario.name} ==")
+        ticks.forEachIndexed { index, tick ->
+            val arguments = scenario.ticks[index]
+            appendLine(
+                "tick $index: bg=${arguments.glucoseStatus.glucose} delta=${arguments.glucoseStatus.delta} mealCOB=${arguments.mealData.mealCOB}" +
+                    " | units=${text(tick.units)} rate=${text(tick.rate)} duration=${tick.duration ?: "-"}" +
+                    " eventualBG=${text(tick.eventualBg)} targetBG=${text(tick.targetBg)} COB=${text(tick.cob)} variable_sens=${text(tick.sensitivity)}" +
+                    " | smb=${tick.smb} tempBasal=${tick.tempBasal} zeroTemp=${tick.zeroTemp}"
+            )
+            appendLine("    reason: ${tick.reason.replace('\n', ' ').take(REASON_CHARS)}")
+        }
+        appendLine("SMB on ticks: ${ticks.indices.filter { ticks[it].smb }}, temp basal on ticks: ${ticks.indices.filter { ticks[it].tempBasal }}, zero temp on ticks: ${ticks.indices.filter { ticks[it].zeroTemp }}")
+        appendLine("markers only this scenario has: ${(markers - markersOfOtherScenarios).joinToString(" ")}")
+        appendLine("all markers (${markers.size}): ${markers.joinToString(" ")}")
+    }
+
+    private companion object {
+
+        const val REASON_CHARS = 400
+    }
+}
