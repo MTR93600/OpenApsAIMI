@@ -79,6 +79,7 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.AimiSingleFlightCache
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalLearner
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalMlTrainingCoordinator
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalNeuralLearner
+import app.aaps.plugins.aps.openAPSAIMI.learning.AimiReactivityInput
 import app.aaps.plugins.aps.openAPSAIMI.learning.UnifiedReactivityLearner
 import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIInsulinDecisionAdapterMTR
 import app.aaps.plugins.aps.openAPSAIMI.physio.CircadianMealProfileStore
@@ -195,6 +196,7 @@ internal class AimiRigArguments(
     val effectivePeakMinutes: Double?,
     val extraDebug: String,
     val therapyNotes: AimiTherapyNotes,
+    val reactivity: AimiReactivityInput,
 )
 
 /**
@@ -503,6 +505,7 @@ internal object AimiReplayRig {
         dynIsfMode = arguments.dynIsfMode,
         uiInteraction = uiInteraction,
         therapyNotes = arguments.therapyNotes,
+        reactivity = arguments.reactivity,
         pkpd_iob_data_array = arguments.pkpdIobArray,
         effective_dia_hours = arguments.effectiveDiaHours,
         effective_peak_minutes = arguments.effectivePeakMinutes,
@@ -603,7 +606,8 @@ internal object AimiReplayRig {
                 clock.startTick(tick.timeMs)
                 // Read before the gate closes and outside the recording: the read is not a part
                 // of the tick. It runs on another thread, which gets the time of the tick.
-                val arguments = scenarioArguments(tick, runBlocking { therapyNotesReader.read(tick.timeMs) })
+                // The copy of the reactivity learner state is taken here too, as the shell does.
+                val arguments = scenarioArguments(tick, runBlocking { therapyNotesReader.read(tick.timeMs) }, rig.engine.reactivityInputForTick())
                 gate.closeForTickOn(Thread.currentThread())
                 try {
                     // The tick changes the profile and the meal data in place, so the arguments
@@ -626,6 +630,7 @@ internal object AimiReplayRig {
                                 effectiveDiaHours = arguments.effectiveDiaHours,
                                 effectivePeakMinutes = arguments.effectivePeakMinutes,
                                 therapyNotes = arguments.therapyNotes,
+                                reactivity = arguments.reactivity,
                             )
                         },
                     ) {
@@ -641,6 +646,15 @@ internal object AimiReplayRig {
                     } else {
                         check(capture == null) { "replay rig: the recorder gave a capture with recording off" }
                     }
+                    // The shell step after the tick, as in `OpenAPSAIMIPlugin.invoke`: the analysis
+                    // of the reactivity learner, after the recorder closed the tick, so outside the
+                    // recording. The clock still gives the time of this tick. The next tick sees
+                    // what it learned.
+                    // It runs before the gate opens, so that the background reads it starts are
+                    // answered only when it is over. With the gate open, a read could come back
+                    // while the analysis still runs, and the analysis would then work on old or on
+                    // new glucose values from one run to the next. (A phone has this race.)
+                    rig.engine.learnReactivityAfterTick()
                 } finally {
                     gate.open()
                 }
@@ -664,7 +678,7 @@ internal object AimiReplayRig {
     }
 
     /** Fresh objects for one tick, so that a change the tick makes in place cannot reach the scenario. */
-    private fun scenarioArguments(tick: AimiReplayScenarioTick, therapyNotes: AimiTherapyNotes): AimiRigArguments = AimiRigArguments(
+    private fun scenarioArguments(tick: AimiReplayScenarioTick, therapyNotes: AimiTherapyNotes, reactivity: AimiReactivityInput): AimiRigArguments = AimiRigArguments(
         glucoseStatus = tick.glucoseStatus,
         currentTemp = tick.currentTemp.copy(),
         iobArray = Array(tick.iobArray.size) { tick.iobArray[it].copy(iobWithZeroTemp = tick.iobArray[it].iobWithZeroTemp?.copy()) },
@@ -680,6 +694,7 @@ internal object AimiReplayRig {
         effectivePeakMinutes = tick.effectivePeakMinutes,
         extraDebug = tick.extraDebug,
         therapyNotes = therapyNotes,
+        reactivity = reactivity,
     )
 
     /** The full arguments of [capture]. A capture from before step C1.g has none and cannot be replayed. */
@@ -697,6 +712,8 @@ internal object AimiReplayRig {
         val recordedNotes = full.therapyNotes?.toModel()
         if (recordedNotes == null) notes += "therapyNotes: not in the capture, the replay passes a failed read with no notes"
         val replayNotes = recordedNotes ?: AimiTherapyNotes.failed(full.currentTime)
+        if (full.reactivity == null) notes += "reactivity: not in the capture, the replay passes the neutral input (every factor 1.0)"
+        val replayReactivity = full.reactivity ?: AimiReactivityInput.neutral()
         // A copy, because the replayed tick changes the profile and the meal data in place.
         val recorded = with(full) {
             AimiReplayArguments.copyOf(
@@ -714,6 +731,7 @@ internal object AimiReplayRig {
                 effectiveDiaHours = effectiveDiaHours,
                 effectivePeakMinutes = effectivePeakMinutes,
                 therapyNotes = replayNotes,
+                reactivity = replayReactivity,
             )
         }
         val kineticsView = capture.reads.firstOrNull { it.seam == AIMI_SEAM_ARGUMENT && it.method == "kinetics_view" }?.result
@@ -735,6 +753,7 @@ internal object AimiReplayRig {
             effectivePeakMinutes = recorded.effectivePeakMinutes,
             extraDebug = (extraDebug as? JsonPrimitive)?.content ?: "",
             therapyNotes = replayNotes,
+            reactivity = replayReactivity,
         )
     }
 
@@ -831,6 +850,9 @@ internal object AimiReplayRig {
      * capture, the wall clock and the `dateUtil` of the engine give the recorded values back, and
      * the time zone of the process is the recorded one. The `DateUtil.now()` reads of the
      * collaborators of the engine are not recorded: they get the time of the tick and are counted.
+     *
+     * The shell step after a tick (`learnReactivityAfterTick`) is not run: the reactivity learner of
+     * the replay engine learns nothing, and each tick gets the recorded copy of the learner state.
      *
      * A read the capture cannot answer is noted and throws `UnrecordedRead`. The code that made
      * the read decides what happens then: it can catch the error, or the tick ends in a safe hold.

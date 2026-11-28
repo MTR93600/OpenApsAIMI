@@ -3709,9 +3709,8 @@ class ShellDecisionTraceTest {
                 if (inv.method.name == "gs") "phrase" else null
             })
             setField(tick, "basalDecisionEngine", BasalDecisionEngine(rh, adaptive, planner))
-            val reactivity = mock(app.aaps.plugins.aps.openAPSAIMI.learning.UnifiedReactivityLearner::class.java)
-            whenever(reactivity.globalFactor).thenReturn(1.0)
-            setField(tick, "unifiedReactivityLearner", reactivity)
+            // No reactivity learner is set: the tick does not ask one. This slice runs with the
+            // neutral reactivity input of a fresh tick state (every factor 1.0).
             setField(tick, "activityManager", app.aaps.plugins.aps.openAPSAIMI.activity.ActivityManager())
             val behavior = getField(tick, "behaviorProfileSource") as app.aaps.plugins.aps.openAPSAIMI.ports.AimiBehaviorProfileSource
             whenever(behavior.read(any())).thenReturn(
@@ -5738,7 +5737,7 @@ class ShellDecisionTraceTest {
             ═══════════════════════════════
             🛡️ AIMI LEARNERS HEALTH
             Storage: ok
-            UnifiedReactivity: factor=0.000
+            UnifiedReactivity: factor=1.000
             BasalLearner: multiplier=0.000
             PkPdEstimator: runtime-only
             ═══════════════════════════════
@@ -5830,7 +5829,7 @@ class ShellDecisionTraceTest {
             └─────────────────────────────────┘
             🌿 HARMONIA_PROD: not applied blocker=sensor_uncertain
             🌿 HARMONIA_HARMONIZER: block tbr×0.00 smb×0.00 critical_physio_risk
-            📊 Learners applied to finalResult.reason: [Basal×0.00, React×0.00]
+            📊 Learners applied to finalResult.reason: [Basal×0.00]
             📊 RT instrumentation: 2-3 debug lines added to reason
             🧭 BASAL_GOV[MAIN]: action=KEEP conf=0.00 n=0 hypo=0.00 hypoG=0.00 hypoAdj=0.00 ant=0.00 wMean=1.00 high=0.00 mae=0.0 latch=false floorB=- floorA=- wBolus=0.00U wCob=0g reason=trace
             --

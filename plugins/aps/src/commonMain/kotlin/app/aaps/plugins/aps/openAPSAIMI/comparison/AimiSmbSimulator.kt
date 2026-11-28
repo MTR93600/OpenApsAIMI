@@ -157,6 +157,9 @@ class DualEngineSimulator @Inject constructor(
      */
     private fun runAimi(tick: SimulationTick): RT? {
         return try {
+            // As before this step, a simulated tick runs with the live state of the reactivity
+            // learner of the engine, and the learner runs its analysis after it.
+            val reactivity = aimiLogic.reactivityInputForTick()
             aimiLogic.determine_basal(
                 glucose_status = tick.glucoseStatus,
                 currenttemp = tick.currentTemp,
@@ -172,7 +175,8 @@ class DualEngineSimulator @Inject constructor(
                 // A simulation tick holds no therapy notes, so the engine runs with none. Before,
                 // the engine read the notes of today here, also for a tick of last week.
                 therapyNotes = AimiTherapyNotes.none(readAtMs = tick.timestamp),
-            )
+                reactivity = reactivity,
+            ).also { aimiLogic.learnReactivityAfterTick() }
         } catch (e: Exception) {
             aapsLogger.error(LTag.APS, "AIMI engine error: ${e.message}")
             null

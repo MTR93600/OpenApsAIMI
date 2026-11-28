@@ -585,7 +585,8 @@ Ordre de C2 qui en découle :
 | # | Étape | État |
 |---|---|---|
 | C2.a | Les notes et événements de `Therapy` deviennent une entrée préparée avant le tick ; plus de champ statique | écrit (28/11), voir 12 quinquies |
-| C2.b | Les réponses de l'adaptateur physio et le facteur de `UnifiedReactivityLearner` deviennent des paramètres lents en entrée | à faire |
+| C2.b | Le facteur de `UnifiedReactivityLearner` devient une entrée | écrit (28/11), voir 12 sexies |
+| C2.b2 | L'adaptateur physio devient une entrée (4 sous-étapes) | cartographié, à faire |
 | C2.c | Les collaborateurs reçoivent l'heure du tick au lieu de lire `DateUtil.now()` | à faire |
 | C2.d | Le calculateur de glycémie perd son état caché | à faire |
 
@@ -648,6 +649,76 @@ dater l'échantillon avec l'heure du tick.
 Restent dans le tick, pour une étape suivante : les suppressions après une note d'arrêt
 (`deleteModeNotesOnStop`, à transformer en effet) et la lecture bloquante des bolus de
 `AimiLegacyPrebolusDelivered`.
+
+## 12 sexies. C2.b : le facteur de réactivité devient une entrée (28/11/2026)
+
+Avant : l'analyse de `UnifiedReactivityLearner` était déclenchée deux fois par tour de
+boucle, dans `invoke` avant le tick puis dans le tick lui-même, tard, après les sites de
+dose. Le tick lisait l'état de l'apprentissage à six endroits : avant ce second
+déclenchement pour la dose, après pour les textes.
+
+Après :
+- `AimiReactivityInput` : photo immuable (facteur global, facteur court terme, facteurs
+  par tranche horaire, alerte de fréquence cardiaque nocturne, état publié) ;
+- `combinedFactor(heure)` est un calcul pur, partagé avec l'apprentissage ;
+- `determine_basal` reçoit la photo par un paramètre obligatoire ;
+- le second déclenchement de l'analyse sort du tick et tourne **après** lui
+  (`learnReactivityAfterTick`). C'est l'ordre qui garde le même facteur pour le même
+  tick : les sites de dose lisaient déjà l'état d'avant ce déclenchement ;
+- la photo est dans la capture.
+
+Verrou : `numbers.txt` inchangé sur les 158 ticks. `texts.txt` réécrit : le bloc
+`REACTIVITY_LEARNER` et les mentions `React×` montrent maintenant le facteur avec lequel
+le tick a dosé, plus celui appris ensuite dans le même tick ; quinze lignes du
+gouverneur de basal bougent encore à cause du bord des 20 minutes (trois scénarios).
+
+**Rejeu : 150 ticks sur 150 sont exacts dans 18 scénarios sur 19**, textes compris, sans
+aucune lecture non enregistrée ni écart d'horloge. Seul le scénario de marche garde un
+écart (`rate`), dû à l'adaptateur physio.
+
+Différences de comportement sur un téléphone, à valider par l'auteur :
+1. les textes de l'apprentissage et `RT.aimiAdaptationStatus` montrent l'état avec lequel
+   le tick a dosé. Ils peuvent avoir un tick de retard en mode T3C fragile, après une
+   analyse sans assez de données, ou quand la limite de 10 ou 30 minutes tombe entre les
+   deux appels ;
+2. la seconde analyse tourne après la construction du résultat ; ses lectures en base et
+   ses écritures de fichiers se font un instant plus tard ;
+3. une exception dans cette analyse faisait tomber le tick en maintien sûr ; elle est
+   maintenant notée au journal et le résultat du tick reste ;
+4. si le tick est annulé, l'analyse d'après tick ne tourne pas ;
+5. l'alerte de fréquence cardiaque nocturne utilisée pour la dose est inchangée ; sa
+   seconde lecture se fait après le tick ;
+6. `DualEngineSimulator` et l'adaptateur iOS gardent l'ancienne séquence.
+
+Dans `ShellDecisionTraceTest`, une trace attendait un facteur de 0,000 : c'était la
+réponse d'un bouchon Mockito non configuré, valeur que le vrai apprentissage ne peut pas
+donner (bornes 0,5 à 1,5). Le tick n'interroge plus le bouchon ; les deux lignes
+attendues valent maintenant 1,000.
+
+### Adaptateur physio : carte et découpe (C2.b2)
+
+30 sites d'appel dans le chemin du tick. Ce ne sont pas des lectures simples :
+- `getMultipliers` rafraîchit la photo santé (lectures bloquantes en base, nouvelle
+  horloge, lancement de lectures de la plateforme santé), réécrit la photo du dépôt et
+  remplace la trace de décision ;
+- la photo peut être réécrite jusqu'à trois fois dans un même tick ;
+- trois fonctions du tick **écrivent** dans la trace de l'adaptateur ;
+- `invoke` appelle déjà `getMultipliers` avant le tick et applique les facteurs au
+  profil ; le tick applique ensuite ses propres multiplicateurs quand l'assistant physio
+  est activé. À vérifier avec l'auteur : cette double application est-elle voulue ?
+
+Découpe proposée, un commit par sous-étape, sous le verrou :
+1. `AimiPhysioInput` : photo santé après **un seul** rafraîchissement par la coque,
+   contexte effectif, activité, alerte nocturne, fréquence de repos, drapeau de note
+   d'hypo récente ;
+2. les quelque 14 lectures de la photo, le contexte, le garde d'Autodrive et l'auditeur
+   lisent cette entrée ;
+3. `getMultipliers` est coupé en deux : le rafraîchissement reste dans la coque, le
+   calcul devient une fonction pure ;
+4. la trace de décision devient un état local au tick, rendu à la coque à la fin.
+
+La sous-étape 3 change un comportement réel : une photo santé par tick au lieu de
+jusqu'à trois rafraîchissements. Décision de l'auteur.
 
 ## 13. Modifications d'AIMI à reporter
 

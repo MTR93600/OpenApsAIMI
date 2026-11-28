@@ -115,6 +115,10 @@ class DetermineBasalAimiEngine(
         // tick, from the database of the engine. A failed read gives the last good read, or no notes.
         val therapyNotes = runBlocking { therapyNotesReader.read(input.meta.wallClockEpochMs) }
 
+        // The state of the reactivity learner is not in the snapshot yet (see GAPS), so it is copied
+        // here, before the tick, from the learner of the engine.
+        val reactivity = plugin.reactivityInputForTick()
+
         val rt: RT = plugin.determine_basal(
             glucose_status = glucoseStatus,
             currenttemp = currentTemp,
@@ -128,10 +132,13 @@ class DetermineBasalAimiEngine(
             dynIsfMode = input.dynIsfMode,
             uiInteraction = SilentUiInteraction,
             therapyNotes = therapyNotes,
+            reactivity = reactivity,
             pkpd_iob_data_array = pkpdIobData,
             effective_dia_hours = input.kinetics.effectiveDiaHours,
             effective_peak_minutes = input.kinetics.effectivePeakMinutes,
         )
+        // The analysis of the reactivity learner that the tick asked for. The next tick sees it.
+        plugin.learnReactivityAfterTick()
         return rt.toAimiTickResult(state)
     }
 
@@ -144,6 +151,8 @@ class DetermineBasalAimiEngine(
          * - parabola features (left at 0, like `OpenAPSAIMIPlugin`)
          * - the therapy notes are not in the snapshot: they are read from the plugin's database
          *   just before the tick, so a replay of a captured snapshot sees the notes of that device
+         * - the state of the reactivity learner is not in the snapshot: it is copied from the plugin's
+         *   learner just before the tick, so a replay of a captured snapshot sees the learner of that device
          * - TDD windows, TIR quality, physio windows (partially in snapshot)
          * - 7 persist keys live in AimiCausalState (transitional mirrors, see syncFromLegacyPrebolus)
          *

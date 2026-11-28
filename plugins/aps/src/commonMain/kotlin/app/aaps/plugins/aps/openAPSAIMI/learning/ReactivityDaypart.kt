@@ -60,6 +60,27 @@ enum class ReactivityDaypart(
             return (usual + extraShortWeight * (short - 1.0)).coerceIn(FACTOR_MIN, FACTOR_MAX)
         }
 
+        /**
+         * The combined reactivity factor at [hourOfDay] (0 to 23, local time), from the three
+         * learned factors. The one place that holds this arithmetic: the learner and the input of
+         * the tick ([AimiReactivityInput.combinedFactor]) both call it.
+         *
+         * The segment factor is the one of the day part of [hourOfDay]; a day part that is not in
+         * [segmentFactors] counts as [global]. With [nightHeartRateAlert] the short-term part counts
+         * [NIGHT_ALERT_EXTRA_SHORT_WEIGHT] more, see the four-argument [combineFactors].
+         */
+        fun combinedFactorAt(
+            hourOfDay: Int,
+            global: Double,
+            short: Double,
+            segmentFactors: Map<ReactivityDaypart, Double>,
+            nightHeartRateAlert: Boolean,
+        ): Double {
+            val segment = segmentFactors[fromHour(hourOfDay)] ?: global
+            val extra = if (nightHeartRateAlert) NIGHT_ALERT_EXTRA_SHORT_WEIGHT else 0.0
+            return combineFactors(global, short, segment, extra)
+        }
+
         /** Bayesian shrinkage of segment evidence toward the day-global factor. */
         fun shrinkTowardGlobal(rawSegment: Double, global: Double, sampleCount: Int): Double {
             if (sampleCount <= 0) return global.coerceIn(FACTOR_MIN, FACTOR_MAX)

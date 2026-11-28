@@ -126,31 +126,26 @@ class AimiG1ReplayTest {
      * and the full arguments. Since step C2.a the therapy notes are an argument of the tick and
      * are in the capture too (`AimiReplayArguments.therapyNotes`): the tick reads them no more, so
      * no read of the tick thread is unrecorded, and a replay sees the meal, sport and stop modes
-     * of its recording. With that, no tick ends in a safe hold, and the scenarios that do not
-     * start the learner below are exact in every tick (fast fall, raised temp target, micro
-     * bolus not allowed, sport mode by note, large adult profile).
+     * of its recording. With that, no tick ends in a safe hold.
      *
-     * What is left, and keeps the other ticks from being exact:
-     * - `UnifiedReactivityLearner` has its own access to the database and its own `DateUtil`. From
-     *   the tick where it starts on, its lines in the log differ, and it reads the clock one time
-     *   more or less. Its background reads are the unrecorded reads of other threads:
-     *   `getBgReadingsDataFromTime`, and `getTherapyEventDataFromTime` for the exercise events;
-     * - the collaborators of the engine read `DateUtil.now()` through their own `DateUtil`, which
-     *   the recorder does not see;
+     * Since step C2.b the state of `UnifiedReactivityLearner` is an argument of the tick too
+     * (`AimiReplayArguments.reactivity`), and the analysis of the learner runs after the tick,
+     * outside the recording. The tick asks the learner nothing, so its log lines and the factor
+     * in `learnersInfo` replay as recorded, the learner reads no clock and no `DateUtil.now()`
+     * inside the tick, and its background reads (`getBgReadingsDataFromTime`,
+     * `getTherapyEventDataFromTime`) are no part of a tick. With that, 18 of the 19 scenarios are
+     * exact in every tick, see `exactFindings`.
+     *
+     * What is left, and keeps the ticks of the walk scenario from being exact:
      * - the answers of the physiology adapter (health snapshot, steps, heart rate) are not in the
      *   capture. In the walk scenario the replayed tick gets a person at rest, and its temp basal
-     *   `rate` is not the recorded one;
-     * - where the reactivity factor of `UnifiedReactivityLearner` is not 1, the recorded
-     *   `learnersInfo` holds it and the replayed one does not (high plateau, low then rebound).
+     *   `rate` is not the recorded one.
+     *
+     * Not seen by these scenarios, and still open: a collaborator of the engine that reads
+     * `DateUtil.now()` through its own `DateUtil` (`ContextManager`), which the recorder does not see.
      *
      * The numbers here must only go down. When a fix closes a gap this test fails, and the list
      * must then be brought up to date. Do not make the comparison weaker to keep it green.
-     *
-     * One count went UP in step C2.a, and that is not a new gap: "clock reads, recorded minus
-     * replayed" went from 1 to 4 on the ticks where `UnifiedReactivityLearner` runs its analysis.
-     * The learner used to take the hour of the day from `Clock.System`, which no recording could
-     * see. It now takes it from `aimiWallClockMs()`, so these reads are recorded clock reads of
-     * the tick thread, and the replay, where the learner does not run, shows them as missing.
      */
     @Test
     fun `gate G1 - the known gaps of a replay from the captures alone`() {
@@ -191,375 +186,63 @@ class AimiG1ReplayTest {
         )
 
         /**
+         * The findings of a scenario of [ticks] ticks that replays exactly: every tick gives the
+         * recorded result bit for bit, with the same texts, the same writes and the same number of
+         * clock reads, and the replay asked for nothing the capture does not hold.
+         *
+         * "clock reads of other threads during the tick: some" is not a difference of the replay:
+         * the background jobs of a tick read the clock while the tick runs.
+         */
+        fun exactFindings(ticks: Int): String {
+            val zeros = List(ticks) { "0" }.joinToString(" ")
+            return """
+                ticks $ticks, exact $ticks, safe holds 0
+                first difference: none
+                number fields of the result that differ, per tick: $zeros
+                text fields of the result that differ, per tick: $zeros
+                preference writes that differ:
+                database writes and side effects that differ, per tick: $zeros
+                unrecorded preference keys:
+                unrecorded reads of the tick:
+                unrecorded reads of other threads:
+                recorded reads the replay did not ask for:
+                clock reads, recorded minus replayed, per tick: $zeros
+                clock reads past the end of the record, per tick: $zeros
+                clock reads of other threads during the tick: some
+                DateUtil.now reads of the engine, recorded minus replayed, per tick: $zeros
+                DateUtil.now reads of the engine past the end of the record, per tick: $zeros
+                DateUtil.now reads of the engine on other threads during the tick, per tick: $zeros
+                DateUtil.now reads of the collaborators, never recorded, per tick: $zeros
+                notes:
+            """.trimIndent()
+        }
+
+        /**
          * The measured gap list of each scenario, as `findings` gives it. The test writes the list
          * it measures to `build/reports/aimi-dose-lock/g1-findings.txt` of the module.
          */
         val G1_FINDINGS: Map<String, String> = mapOf(
-            "flat at target" to """
-                ticks 6, exact 0, safe holds 0
-                first difference: tick 0, no field of the result, see the reads
-                number fields of the result that differ, per tick: 0 0 0 0 0 0
-                text fields of the result that differ, per tick: 0 28 28 28 28 28
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads: persistenceLayer.getBgReadingsDataFromTime, persistenceLayer.getTherapyEventDataFromTime
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 4 0 0 0 0
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 3 2 3 2 3 2
-                notes: clock reads differ from the record: first other entry is UnifiedReactivityLearner.currentHourOfDay in the record and DetermineBasalaimiSMB2.runPostBasalEngineLearnersRtInstrumentationAndAuditorStage in the replay
-            """.trimIndent(),
-            "steady rise" to """
-                ticks 8, exact 0, safe holds 0
-                first difference: tick 0, no field of the result, see the reads
-                number fields of the result that differ, per tick: 0 0 0 0 0 0 0 0
-                text fields of the result that differ, per tick: 0 29 29 29 29 29 30 30
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads: persistenceLayer.getBgReadingsDataFromTime, persistenceLayer.getTherapyEventDataFromTime
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 4 0 0 0 0 0 4
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 3 2 3 2 3 2 3 2
-                notes: clock reads differ from the record: first other entry is UnifiedReactivityLearner.currentHourOfDay in the record and DetermineBasalaimiSMB2.runPostBasalEngineLearnersRtInstrumentationAndAuditorStage in the replay
-            """.trimIndent(),
-            "fall toward low" to """
-                ticks 6, exact 0, safe holds 0
-                first difference: tick 0, no field of the result, see the reads
-                number fields of the result that differ, per tick: 0 0 0 0 0 0
-                text fields of the result that differ, per tick: 0 27 27 27 27 27
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads: persistenceLayer.getBgReadingsDataFromTime, persistenceLayer.getTherapyEventDataFromTime
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 4 0 0 0 0
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 3 2 3 2 3 2
-                notes: clock reads differ from the record: first other entry is UnifiedReactivityLearner.currentHourOfDay in the record and DetermineBasalaimiSMB2.runPostBasalEngineLearnersRtInstrumentationAndAuditorStage in the replay
-            """.trimIndent(),
-            "declared meal with carbs on board" to """
-                ticks 10, exact 0, safe holds 0
-                first difference: tick 0, no field of the result, see the reads
-                number fields of the result that differ, per tick: 0 0 0 0 0 0 0 0 0 0
-                text fields of the result that differ, per tick: 0 29 29 29 29 29 29 29 29 29
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads: persistenceLayer.getBgReadingsDataFromTime, persistenceLayer.getTherapyEventDataFromTime
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 4 0 0 0 0 0 4 0 0
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 3 2 3 2 3 2 3 2 3 2
-                notes: clock reads differ from the record: first other entry is UnifiedReactivityLearner.currentHourOfDay in the record and DetermineBasalaimiSMB2.runPostBasalEngineLearnersRtInstrumentationAndAuditorStage in the replay
-            """.trimIndent(),
-            "undeclared fast rise" to """
-                ticks 10, exact 0, safe holds 0
-                first difference: tick 0, no field of the result, see the reads
-                number fields of the result that differ, per tick: 0 0 0 0 0 0 0 0 0 0
-                text fields of the result that differ, per tick: 0 29 29 29 29 29 29 29 29 29
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads: persistenceLayer.getBgReadingsDataFromTime, persistenceLayer.getTherapyEventDataFromTime
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 4 0 0 0 0 0 4 0 0
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 3 2 3 2 3 2 3 2 3 2
-                notes: clock reads differ from the record: first other entry is UnifiedReactivityLearner.currentHourOfDay in the record and DetermineBasalaimiSMB2.runPostBasalEngineLearnersRtInstrumentationAndAuditorStage in the replay
-            """.trimIndent(),
-            "high plateau with insulin on board" to """
-                ticks 8, exact 4, safe holds 0
-                first difference: tick 4, no field of the result, see the reads
-                number fields of the result that differ, per tick: 0 0 0 0 0 1 1 1
-                text fields of the result that differ, per tick: 0 0 0 0 0 31 1 40
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads: persistenceLayer.getBgReadingsDataFromTime, persistenceLayer.getTherapyEventDataFromTime
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 0 0 0 0 4 0 0
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 0 0 0 0 3 2 0 3
-                notes: clock reads differ from the record: first other entry is UnifiedReactivityLearner.currentHourOfDay in the record and DetermineBasalaimiSMB2.runPostBasalEngineLearnersRtInstrumentationAndAuditorStage in the replay
-            """.trimIndent(),
-            "fast fall with insulin on board" to """
-                ticks 9, exact 9, safe holds 0
-                first difference: none
-                number fields of the result that differ, per tick: 0 0 0 0 0 0 0 0 0
-                text fields of the result that differ, per tick: 0 0 0 0 0 0 0 0 0
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads:
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0 0
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 0 0 0 0 0 0 0 0 0
-                notes:
-            """.trimIndent(),
-            "low then rebound" to """
-                ticks 12, exact 4, safe holds 0
-                first difference: tick 0, no field of the result, see the reads
-                number fields of the result that differ, per tick: 0 0 0 0 0 0 0 1 1 1 1 1
-                text fields of the result that differ, per tick: 0 0 0 0 0 30 30 31 40 40 40 40
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads: persistenceLayer.getBgReadingsDataFromTime, persistenceLayer.getTherapyEventDataFromTime
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 0 0 0 0 4 0 0 0 0 0 4
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 3 0 0 0 0 3 2 3 2 3 2 3
-                notes: clock reads differ from the record: first other entry is UnifiedReactivityLearner.currentHourOfDay in the record and DetermineBasalaimiSMB2.runPostBasalEngineLearnersRtInstrumentationAndAuditorStage in the replay
-            """.trimIndent(),
-            "steady rise at night" to """
-                ticks 8, exact 0, safe holds 0
-                first difference: tick 0, no field of the result, see the reads
-                number fields of the result that differ, per tick: 0 0 0 0 0 0 0 0
-                text fields of the result that differ, per tick: 0 29 29 29 29 29 30 30
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads: persistenceLayer.getBgReadingsDataFromTime, persistenceLayer.getTherapyEventDataFromTime
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 4 0 0 0 0 0 4
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 3 2 3 2 3 2 3 2
-                notes: clock reads differ from the record: first other entry is UnifiedReactivityLearner.currentHourOfDay in the record and DetermineBasalaimiSMB2.runPostBasalEngineLearnersRtInstrumentationAndAuditorStage in the replay
-            """.trimIndent(),
-            "raised temp target" to """
-                ticks 8, exact 8, safe holds 0
-                first difference: none
-                number fields of the result that differ, per tick: 0 0 0 0 0 0 0 0
-                text fields of the result that differ, per tick: 0 0 0 0 0 0 0 0
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads:
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 0 0 0 0 0 0 0 0
-                notes:
-            """.trimIndent(),
-            "lowered temp target" to """
-                ticks 8, exact 7, safe holds 0
-                first difference: tick 0, no field of the result, see the reads
-                number fields of the result that differ, per tick: 0 0 0 0 0 0 0 0
-                text fields of the result that differ, per tick: 0 0 0 0 0 0 0 0
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads: persistenceLayer.getBgReadingsDataFromTime, persistenceLayer.getTherapyEventDataFromTime
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 3 0 0 0 0 0 0 0
-                notes:
-            """.trimIndent(),
-            "SMB off by preference" to """
-                ticks 10, exact 0, safe holds 0
-                first difference: tick 0, no field of the result, see the reads
-                number fields of the result that differ, per tick: 0 0 0 0 0 0 0 0 0 0
-                text fields of the result that differ, per tick: 0 28 28 28 28 28 28 28 28 28
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads: persistenceLayer.getBgReadingsDataFromTime, persistenceLayer.getTherapyEventDataFromTime
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 4 0 0 0 0 0 4 0 0
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 3 2 3 2 3 2 3 2 3 2
-                notes: clock reads differ from the record: first other entry is UnifiedReactivityLearner.currentHourOfDay in the record and DetermineBasalaimiSMB2.runPostBasalEngineLearnersRtInstrumentationAndAuditorStage in the replay
-            """.trimIndent(),
-            "micro bolus not allowed" to """
-                ticks 8, exact 8, safe holds 0
-                first difference: none
-                number fields of the result that differ, per tick: 0 0 0 0 0 0 0 0
-                text fields of the result that differ, per tick: 0 0 0 0 0 0 0 0
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads:
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 0 0 0 0 0 0 0 0
-                notes:
-            """.trimIndent(),
-            "lunch mode by note" to """
-                ticks 10, exact 7, safe holds 0
-                first difference: tick 7, no field of the result, see the reads
-                number fields of the result that differ, per tick: 0 0 0 0 0 0 0 0 0 0
-                text fields of the result that differ, per tick: 0 0 0 0 0 0 0 0 28 28
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads: persistenceLayer.getBgReadingsDataFromTime, persistenceLayer.getTherapyEventDataFromTime
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0 4 0
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 0 0 0 0 0 0 0 3 2 3
-                notes: clock reads differ from the record: first other entry is UnifiedReactivityLearner.currentHourOfDay in the record and DetermineBasalaimiSMB2.runPostBasalEngineLearnersRtInstrumentationAndAuditorStage in the replay
-            """.trimIndent(),
-            "sport mode by note" to """
-                ticks 6, exact 6, safe holds 0
-                first difference: none
-                number fields of the result that differ, per tick: 0 0 0 0 0 0
-                text fields of the result that differ, per tick: 0 0 0 0 0 0
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads:
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 0 0 0 0 0
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 0 0 0 0 0 0
-                notes:
-            """.trimIndent(),
-            "stop note ends a meal mode" to """
-                ticks 7, exact 3, safe holds 0
-                first difference: tick 3, no field of the result, see the reads
-                number fields of the result that differ, per tick: 0 0 0 0 0 0 0
-                text fields of the result that differ, per tick: 0 0 0 0 29 29 29
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads: persistenceLayer.getBgReadingsDataFromTime, persistenceLayer.getTherapyEventDataFromTime
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 0 0 0 4 0 0
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 0 0 0 3 2 3 2
-                notes: clock reads differ from the record: first other entry is UnifiedReactivityLearner.currentHourOfDay in the record and DetermineBasalaimiSMB2.runPostBasalEngineLearnersRtInstrumentationAndAuditorStage in the replay
-            """.trimIndent(),
+            "flat at target" to exactFindings(ticks = 6),
+            "steady rise" to exactFindings(ticks = 8),
+            "fall toward low" to exactFindings(ticks = 6),
+            "declared meal with carbs on board" to exactFindings(ticks = 10),
+            "undeclared fast rise" to exactFindings(ticks = 10),
+            "high plateau with insulin on board" to exactFindings(ticks = 8),
+            "fast fall with insulin on board" to exactFindings(ticks = 9),
+            "low then rebound" to exactFindings(ticks = 12),
+            "steady rise at night" to exactFindings(ticks = 8),
+            "raised temp target" to exactFindings(ticks = 8),
+            "lowered temp target" to exactFindings(ticks = 8),
+            "SMB off by preference" to exactFindings(ticks = 10),
+            "micro bolus not allowed" to exactFindings(ticks = 8),
+            "lunch mode by note" to exactFindings(ticks = 10),
+            "sport mode by note" to exactFindings(ticks = 6),
+            "stop note ends a meal mode" to exactFindings(ticks = 7),
             "walk with raised heart rate" to """
                 ticks 8, exact 0, safe holds 0
                 first difference: tick 0, field consoleLog[7]
                 number fields of the result that differ, per tick: 0 1 1 1 1 1 1 1
-                text fields of the result that differ, per tick: 43 82 92 92 92 92 92 92
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads: persistenceLayer.getBgReadingsDataFromTime, persistenceLayer.getTherapyEventDataFromTime
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 0 4 0 0 0 0 0
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 0 3 2 3 2 3 2 3
-                notes: clock reads differ from the record: first other entry is UnifiedReactivityLearner.currentHourOfDay in the record and DetermineBasalaimiSMB2.runPostBasalEngineLearnersRtInstrumentationAndAuditorStage in the replay
-            """.trimIndent(),
-            "small child profile" to """
-                ticks 8, exact 0, safe holds 0
-                first difference: tick 0, no field of the result, see the reads
-                number fields of the result that differ, per tick: 0 0 0 0 0 0 0 0
-                text fields of the result that differ, per tick: 0 29 29 29 29 29 30 30
-                preference writes that differ:
-                database writes and side effects that differ, per tick: 0 0 0 0 0 0 0 0
-                unrecorded preference keys:
-                unrecorded reads of the tick:
-                unrecorded reads of other threads: persistenceLayer.getBgReadingsDataFromTime, persistenceLayer.getTherapyEventDataFromTime
-                recorded reads the replay did not ask for:
-                clock reads, recorded minus replayed, per tick: 0 4 0 0 0 0 0 4
-                clock reads past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                clock reads of other threads during the tick: some
-                DateUtil.now reads of the engine, recorded minus replayed, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine past the end of the record, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the engine on other threads during the tick, per tick: 0 0 0 0 0 0 0 0
-                DateUtil.now reads of the collaborators, never recorded, per tick: 3 2 3 2 3 2 3 2
-                notes: clock reads differ from the record: first other entry is UnifiedReactivityLearner.currentHourOfDay in the record and DetermineBasalaimiSMB2.runPostBasalEngineLearnersRtInstrumentationAndAuditorStage in the replay
-            """.trimIndent(),
-            "large adult profile" to """
-                ticks 8, exact 8, safe holds 0
-                first difference: none
-                number fields of the result that differ, per tick: 0 0 0 0 0 0 0 0
-                text fields of the result that differ, per tick: 0 0 0 0 0 0 0 0
+                text fields of the result that differ, per tick: 43 82 82 92 92 92 92 92
                 preference writes that differ:
                 database writes and side effects that differ, per tick: 0 0 0 0 0 0 0 0
                 unrecorded preference keys:
@@ -575,6 +258,8 @@ class AimiG1ReplayTest {
                 DateUtil.now reads of the collaborators, never recorded, per tick: 0 0 0 0 0 0 0 0
                 notes:
             """.trimIndent(),
+            "small child profile" to exactFindings(ticks = 8),
+            "large adult profile" to exactFindings(ticks = 8),
         )
     }
 }

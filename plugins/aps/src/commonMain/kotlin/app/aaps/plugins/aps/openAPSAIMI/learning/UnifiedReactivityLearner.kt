@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -57,11 +58,13 @@ class UnifiedReactivityLearner @Inject constructor(
 ) {
     internal data class BgSample(val value: Double, val timestamp: Long)
 
+    @Serializable
     data class SegmentFactorSnapshot(
         val daypart: ReactivityDaypart,
         val factor: Double,
     )
 
+    @Serializable
     data class StatusSnapshot(
         val globalFactor: Double,
         val shortTermFactor: Double,
@@ -98,8 +101,8 @@ class UnifiedReactivityLearner @Inject constructor(
     @Volatile private var exerciseRefreshInFlight = false
 
     // Single writer: both counters are only incremented from processIfNeeded() / computeAdjustment(),
-    // which only run inside the Loop tick's determine-basal call chain (OpenAPSAIMIPlugin.invoke() and
-    // DetermineBasalAIMI2.determine_basal()). That chain is serialized end-to-end by LoopPlugin's
+    // which only run inside the Loop tick's determine-basal call chain (OpenAPSAIMIPlugin.invoke(), before
+    // the tick and after it through DetermineBasalaimiSMB2.learnReactivityAfterTick()). That chain is serialized end-to-end by LoopPlugin's
     // invokeMutex, so no two ticks ever execute concurrently. A plain increment on a @Volatile field is
     // safe here; a lock would only add contention nothing needs.
     @Volatile private var shortAnalysisCount = 0L
@@ -120,6 +123,7 @@ class UnifiedReactivityLearner @Inject constructor(
 
     
     // 📊 Expose last analysis for rT display
+    @Serializable
     data class AnalysisSnapshot(
         val timestamp: Long,
         val tir70_180: Double,
@@ -203,12 +207,24 @@ class UnifiedReactivityLearner @Inject constructor(
      * Retourne le facteur combiné (40% global, 30% court terme, 30% segment horaire).
      * After an elevated night the short-term part counts 50 % instead of 30 %. See [nightHeartRateAlert].
      */
-    fun getCombinedFactor(hourOfDay: Int = currentHourOfDay()): Double {
-        val daypart = ReactivityDaypart.fromHour(hourOfDay)
-        val segment = segmentFactors[daypart] ?: globalFactor
-        val extra = if (nightHeartRateAlert) ReactivityDaypart.NIGHT_ALERT_EXTRA_SHORT_WEIGHT else 0.0
-        return ReactivityDaypart.combineFactors(globalFactor, shortTermFactor, segment, extra)
-    }
+    fun getCombinedFactor(hourOfDay: Int = currentHourOfDay()): Double =
+        ReactivityDaypart.combinedFactorAt(hourOfDay, globalFactor, shortTermFactor, segmentFactors, nightHeartRateAlert)
+
+    /**
+     * A copy of what a tick needs from this learner, for the `reactivity` argument of
+     * `determine_basal`. The caller takes it just before the tick. It reads no clock, no database
+     * and no file, and it starts no analysis.
+     *
+     * Call it on the thread that runs the ticks: the factors are plain fields that the analysis
+     * writes on that thread.
+     */
+    fun tickInput(): AimiReactivityInput = AimiReactivityInput(
+        globalFactor = globalFactor,
+        shortTermFactor = shortTermFactor,
+        segmentFactors = segmentFactors.toMap(),
+        nightHeartRateAlert = nightHeartRateAlert,
+        status = statusSnapshot(),
+    )
 
     fun segmentFactorFor(hourOfDay: Int): Double {
         val daypart = ReactivityDaypart.fromHour(hourOfDay)
@@ -567,8 +583,11 @@ class UnifiedReactivityLearner @Inject constructor(
         Instant.fromEpochMilliseconds(timestamp).toLocalDateTime(TimeZone.currentSystemDefault()).hour
     
     /**
-     * Appeler toutes les 5 min depuis DetermineBasalAIMI2.
-     * Gère deux échelles de temps: court terme (10 min) et long terme (30 min).
+     * Appeler toutes les 5 min. Gère deux échelles de temps: court terme (10 min) et long terme (30 min).
+     *
+     * Called by the shell of the tick, never from inside `determine_basal`: by `OpenAPSAIMIPlugin.invoke`
+     * before the tick, and by `DetermineBasalaimiSMB2.learnReactivityAfterTick` after it. A tick only
+     * sees the copy that [tickInput] gave before it started.
      */
     fun processIfNeeded(isConfirmedRise: Boolean = false) {
         val now = dateUtil.now()

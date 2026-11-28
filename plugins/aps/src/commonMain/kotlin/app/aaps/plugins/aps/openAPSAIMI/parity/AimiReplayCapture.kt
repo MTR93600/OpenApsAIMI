@@ -12,6 +12,7 @@ import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.plugins.aimicontracts.AimiTickCapture
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.aimiCurrentThread
+import app.aaps.plugins.aps.openAPSAIMI.learning.AimiReactivityInput
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.json.Json
@@ -98,6 +99,9 @@ const val AIMI_REPLAY_SCHEMA_VERSION: Int = 2
  * @property therapyNotes the therapy events the shell read before the tick. Null in a file
  * written before this field was added: the tick then read the events itself, and such a capture
  * cannot give them back.
+ * @property reactivity the copy of the reactivity learner state the shell took before the tick.
+ * Null in a file written before this field was added: the tick then asked the learner itself, and
+ * such a capture cannot give the factor back.
  */
 @Serializable
 data class AimiReplayArguments(
@@ -115,6 +119,7 @@ data class AimiReplayArguments(
     val effectiveDiaHours: Double?,
     val effectivePeakMinutes: Double?,
     val therapyNotes: AimiTherapyNotesDto? = null,
+    val reactivity: AimiReactivityInput? = null,
 ) {
 
     companion object {
@@ -139,6 +144,7 @@ data class AimiReplayArguments(
             effectiveDiaHours: Double?,
             effectivePeakMinutes: Double?,
             therapyNotes: AimiTherapyNotes,
+            reactivity: AimiReactivityInput,
         ): AimiReplayArguments = AimiReplayArguments(
             // All properties of the glucose status are `val`, so it needs no copy.
             glucoseStatus = glucoseStatusAimi,
@@ -156,6 +162,8 @@ data class AimiReplayArguments(
             effectivePeakMinutes = effectivePeakMinutes,
             // The notes value cannot be changed, so it needs no copy.
             therapyNotes = therapyNotes.toReplayDto(),
+            // The reactivity input cannot be changed and can be written as it is, so it needs no copy and no transfer type.
+            reactivity = reactivity,
         )
 
         /** A copy of this IOB point and of the IOB points inside it. */

@@ -9,6 +9,9 @@ import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.MealData
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNote
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
+import app.aaps.plugins.aps.openAPSAIMI.learning.AimiReactivityInput
+import app.aaps.plugins.aps.openAPSAIMI.learning.ReactivityDaypart
+import app.aaps.plugins.aps.openAPSAIMI.learning.UnifiedReactivityLearner
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.zeroedAimiProfile
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -85,7 +88,68 @@ class AimiReplayArgumentsTest {
         effectiveDiaHours = sum,
         effectivePeakMinutes = null,
         therapyNotes = therapyNotes,
+        reactivity = reactivity,
     )
+
+    /** A learner state with no round number in it, with an analysis, and with one day part missing. */
+    private val reactivity: AimiReactivityInput
+        get() {
+            val analysis = UnifiedReactivityLearner.AnalysisSnapshot(
+                timestamp = 1_699_999_800_000L,
+                tir70_180 = 100.0 / 3.0,
+                cv_percent = sum * 100.0,
+                hypo_count = 2,
+                globalFactor = 0.9 + sum,
+                shortTermFactor = 1.0 / 3.0 + 0.5,
+                segmentFactor = 0.7 + sum / 7.0,
+                segmentDaypart = ReactivityDaypart.EVENING_16_24,
+                previousFactor = 1.1,
+                adjustmentReason = "Hypo burden 2.1% (2 ep, new) → factor ×0.88, \"quoted\"",
+                floorLocked = true,
+                floorLockReason = "Recent hypo burden",
+                floorReleased = false,
+                totalReadings = 287,
+            )
+            return AimiReactivityInput(
+                globalFactor = 0.9 + sum,
+                shortTermFactor = 1.0 / 3.0 + 0.5,
+                segmentFactors = mapOf(
+                    ReactivityDaypart.NIGHT_0_6 to 0.7 + sum / 7.0,
+                    ReactivityDaypart.MORNING_6_11 to 1.5,
+                    ReactivityDaypart.EVENING_16_24 to 0.5,
+                ),
+                nightHeartRateAlert = true,
+                status = AimiReactivityInput.neutral().status.copy(
+                    globalFactor = 0.9 + sum,
+                    lastAnalysis = analysis,
+                    last24hSampleCount = 287,
+                    lastAnalysisTime = 1_699_999_800_000L,
+                    updatedAt = 1_699_999_800_000L,
+                ),
+            )
+        }
+
+    @Test
+    fun theReactivityInputComesBackBitForBit() {
+        val back = assertNotNull(throughText(arguments()).reactivity)
+
+        assertEquals(reactivity, back)
+        assertEquals(reactivity.globalFactor.toRawBits(), back.globalFactor.toRawBits())
+        assertEquals(reactivity.shortTermFactor.toRawBits(), back.shortTermFactor.toRawBits())
+        assertEquals(reactivity.segmentFactors.getValue(ReactivityDaypart.NIGHT_0_6).toRawBits(), back.segmentFactors.getValue(ReactivityDaypart.NIGHT_0_6).toRawBits())
+        assertNull(back.segmentFactors[ReactivityDaypart.MIDDAY_11_16])
+        for (hour in 0..23) assertEquals(reactivity.combinedFactor(hour).toRawBits(), back.combinedFactor(hour).toRawBits(), "hour $hour")
+    }
+
+    @Test
+    fun aFileFromBeforeTheReactivityInputStillDecodes() {
+        val text = aimiReplayJson.encodeToString(AimiReplayArguments.serializer(), arguments())
+        val element = aimiReplayJson.parseToJsonElement(text).jsonObject
+        val oldText = JsonObject(element.filterKeys { it != "reactivity" }).toString()
+
+        assertTrue("reactivity" in element)
+        assertNull(aimiReplayJson.decodeFromString(AimiReplayArguments.serializer(), oldText).reactivity)
+    }
 
     private val therapyNotes = AimiTherapyNotes(
         events = listOf(

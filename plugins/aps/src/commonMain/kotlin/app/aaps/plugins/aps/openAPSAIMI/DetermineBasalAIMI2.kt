@@ -498,6 +498,7 @@ import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioContextMTR
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioLatentState
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioLatentStateBuilder
 import app.aaps.plugins.aps.openAPSAIMI.physio.SleepLiveDetector
+import app.aaps.plugins.aps.openAPSAIMI.learning.AimiReactivityInput
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalAdaptiveMultiplier
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalNeuralLearner
 import app.aaps.plugins.aps.openAPSAIMI.physio.CircadianMealProfileStore
@@ -876,15 +877,48 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     // exporter, or when the Android one could not be built - see AndroidHormonitorStudyExporterProvider.
     @Inject lateinit var hormonitorStudyExporterProvider: HormonitorStudyExporterProvider
 
-    // Helper to safely access learner (handles potential early access before injection)
+    // The reactivity factor of this tick: from the `reactivity` argument of `determine_basal` and the
+    // hour of the tick. The tick does not ask the learner.
     private val safeReactivityFactor: Double
         get() {
             // 🛡️ PHYSIO: Integration Refactored.
             // Aggressive boosts removed. All physio modulation is now handled
             // by AIMIInsulinDecisionAdapterMTR via getMultipliers().
             // We return only the Learner's factor here.
-            return if (::unifiedReactivityLearner.isInitialized) unifiedReactivityLearner.getCombinedFactor(work.hourOfDay) else 1.0
+            return work.reactivity.combinedFactor(work.hourOfDay)
         }
+
+    /**
+     * The `reactivity` argument for the next `determine_basal` call: a copy of the state of the
+     * reactivity learner of this engine. Call it just before the tick, on the thread of the tick.
+     */
+    fun reactivityInputForTick(): AimiReactivityInput = unifiedReactivityLearner.tickInput()
+
+    /**
+     * Runs the analysis of the reactivity learner when the last tick asked for it. Call it after
+     * every `determine_basal` call, on the same thread, when the result of the tick is already
+     * taken (and after the replay recorder closed the tick).
+     *
+     * This is the step that used to run inside the tick, at its learner stage. It reads the
+     * database in the background and writes the files of the learner. What it learns is first
+     * seen by the next tick, through [reactivityInputForTick]. A tick that left before its learner
+     * stage does not ask, as before.
+     *
+     * It never throws: a failed analysis must not lose the result of the tick.
+     */
+    fun learnReactivityAfterTick() {
+        if (!work.reactivityLearningDue) return
+        work.reactivityLearningDue = false
+        try {
+            // An elevated night gives the glucose-driven short-term factor more weight today. See NocturnalHeartRate.
+            unifiedReactivityLearner.nightHeartRateAlert = physioAdapter.nightHeartRateAlert()
+            unifiedReactivityLearner.processIfNeeded()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            aapsLogger.error(LTag.APS, "Reactivity learner: the analysis after the tick failed", failed)
+        }
+    }
     @Inject lateinit var aapsLogger: AAPSLogger  // 📊 Logger for health monitoring
 
     @Inject lateinit var trajectoryGuard: app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryGuard
@@ -4522,7 +4556,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     /**
      * TDD→`basalaimi`, carb index / `aimilimit`, grossesse+TIR basales, accélération BG / early basal, puis PAI sur ISF.
      * Runs **after** [runPostBasalBootstrapIobTickStepsAndHeartRate], **before** [applyEndoAndActivityAdjustments].
-     * Mutates [basalaimi], [ci], [aimilimit], [variableSensitivity]; reads [causalState.adaptiveMult], prefs, [unifiedReactivityLearner], [basalDecisionEngine].
+     * Mutates [basalaimi], [ci], [aimilimit], [variableSensitivity]; reads [causalState.adaptiveMult], prefs, the reactivity input of the tick (`work.reactivity`), [basalDecisionEngine].
      */
     private fun runBasalAimiTddCarbLimitsTirEarlyBasalAndPaiIsf(
         glucoseStatus: GlucoseStatusAIMI,
@@ -4577,7 +4611,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 basalDecisionEngine.smoothBasalRate(tddRecent, tddPrevious, currentBasalRate)
             },
             hour = AimiDecisionLocalHour { aimiLocalHour() },
-            reactivity = AimiUnifiedReactivityFactor { unifiedReactivityLearner.globalFactor },
+            reactivity = AimiUnifiedReactivityFactor { work.reactivity.globalFactor },
         )
         return AimiBasalAimiThroughPaiStageSnapshot(
             timenowHour = stage.timenowHour,
@@ -6587,20 +6621,20 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         work.consoleLog.add("  │ longTerm: ${aimiFmt3(basalLearner.longTermMultiplier)}")
         work.consoleLog.add("  └ combined: ${aimiFmt3(basalLearner.getMultiplier())}")
 
-        // 🎯 Process UnifiedReactivityLearner
-        // An elevated night gives the glucose-driven short-term factor more weight today. Set before
-        // any read of the combined factor in this tick. See NocturnalHeartRate.
-        unifiedReactivityLearner.nightHeartRateAlert = physioAdapter.nightHeartRateAlert()
-        unifiedReactivityLearner.processIfNeeded()
+        // 🎯 UnifiedReactivityLearner: the tick only asks for the analysis. The caller runs it after
+        // the tick (learnReactivityAfterTick), so the tick reads no learner state that can change.
+        work.reactivityLearningDue = true
 
-        // 📊 Expose UnifiedReactivityLearner state in rT for visibility
-        unifiedReactivityLearner.lastAnalysis?.let { analysis ->
+        // 📊 Expose UnifiedReactivityLearner state in rT for visibility: the state this tick dosed
+        // with, from the `reactivity` argument.
+        val reactivity = work.reactivity
+        reactivity.status.lastAnalysis?.let { analysis ->
             work.consoleLog.add("📊 REACTIVITY_LEARNER:")
             work.consoleLog.add("  │ globalFactor: ${aimiFmt3(analysis.globalFactor)}")
             work.consoleLog.add("  │ shortTermFactor: ${aimiFmt3(analysis.shortTermFactor)}")
             work.consoleLog.add("  │ segmentFactor (${analysis.segmentDaypart.name}): ${aimiFmt3(analysis.segmentFactor)}")
-            work.consoleLog.add("  │ combinedFactor: ${aimiFmt3(unifiedReactivityLearner.getCombinedFactor(work.hourOfDay))}")
-            if (unifiedReactivityLearner.nightHeartRateAlert) {
+            work.consoleLog.add("  │ combinedFactor: ${aimiFmt3(reactivity.combinedFactor(work.hourOfDay))}")
+            if (reactivity.nightHeartRateAlert) {
                 work.consoleLog.add("  │ nightHR: ELEVATED -> short-term part counts 50% (follows the last 2 h of glucose)")
             }
             work.consoleLog.add("  │ TIR 70-180: ${analysis.tir70_180.toInt()}%")
@@ -6729,7 +6763,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 learnersParts.add("ISF:" + runtime.fusedIsf.toInt())
             }
         }
-        val reactivityFactor = unifiedReactivityLearner.getCombinedFactor(work.hourOfDay)
+        val reactivityFactor = reactivity.combinedFactor(work.hourOfDay)
         if (kotlin.math.abs(reactivityFactor - 1.0) > 0.01) {
             learnersParts.add("React×" + aimiFmt2(reactivityFactor))
         }
@@ -6978,7 +7012,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             work.consoleLog.add("📊 Learners applied to finalResult.reason: [" + learnersSummary + "]")
         }
 
-        val urFactor = unifiedReactivityLearner.getCombinedFactor(work.hourOfDay)
+        val urFactor = reactivity.combinedFactor(work.hourOfDay)
         val profileIsf = b.profile.sens
         val fusedIsf = b.pkpdRuntime?.fusedIsf
         val pkpdDiaMin = b.pkpdRuntime?.params?.diaHrs?.let { (it * 60).toInt() }
@@ -10555,11 +10589,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     null
                 },
                 unifiedReactivityEnabled = preferences.get(BooleanKey.OApsAIMIUnifiedReactivityEnabled),
-                unifiedReactivity = if (::unifiedReactivityLearner.isInitialized) {
-                    unifiedReactivityLearner.statusSnapshot()
-                } else {
-                    null
-                },
+                unifiedReactivity = work.reactivity.status,
                 // BasalLearner.process runs on every AIMI tick; it has no independent feature switch.
                 basalLearnerEnabled = true,
                 basalLearner = if (::basalLearner.isInitialized) basalLearner.statusSnapshot() else null,
@@ -14902,6 +14932,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      *   [AimiTherapyNotesReader]. The tick does not read them itself. It has no default on purpose: a
      *   caller that forgot the notes would run with every meal, sport and stop mode off, and nothing
      *   would show it. After a failed read pass what the reader gave, see [AimiTherapyNotes.readFailed].
+     * @param reactivity What the tick knows about the reactivity learner, taken by the caller just before
+     *   the tick with [reactivityInputForTick]. The tick does not ask the learner itself. It has no default
+     *   on purpose: a default would mean "factor 1.0", and a caller that forgot the input would dose with a
+     *   neutral factor and nothing would show it. After the tick the caller must call [learnReactivityAfterTick].
      * @param extraDebug Optional debug string injected from external gateways (e.g., Cosine Gate).
      * @param mlTick Connects this tick to the AIMI ML plugin (spec 7, section 2.1). Only [OpenAPSAIMIPlugin]
      *   passes one. Without it (simulations, replays, tests) the tick runs exactly as before. See [AimiMlTick].
@@ -14913,6 +14947,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         glucose_status: GlucoseStatusAIMI, currenttemp: CurrentTemp, iob_data_array: Array<IobTotal>, profile: OapsProfileAimi, autosens_data: AutosensResult, mealData: MealData,
         microBolusAllowed: Boolean, currentTime: Long, flatBGsDetected: Boolean, dynIsfMode: Boolean, uiInteraction: UiInteraction,
         therapyNotes: AimiTherapyNotes,
+        reactivity: AimiReactivityInput,
         pkpd_iob_data_array: Array<IobTotal>? = null,
         effective_dia_hours: Double? = null,
         effective_peak_minutes: Double? = null,
@@ -15025,6 +15060,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             work = AimiTickWorkingState()
             carryOverFromPreviousTick(previousTick, work)
             useTherapyNotes(therapyNotes, ctx.currentTime)
+            work.reactivity = reactivity
             work.smbSwitchOnThisTick = ctx.microBolusAllowed
             // Set under the tick lock, on the fresh scratch: calculateSMBFromModel reads it there.
             work.mlTick = mlTick

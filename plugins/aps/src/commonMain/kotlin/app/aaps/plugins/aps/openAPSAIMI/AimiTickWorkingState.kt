@@ -9,6 +9,7 @@ import app.aaps.plugins.aps.openAPSAIMI.context.ContextSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiRecentSteps
 import app.aaps.plugins.aps.openAPSAIMI.effects.RbtLiveCommitResult
 import app.aaps.plugins.aps.openAPSAIMI.inflammatory.InflammationAdjuster
+import app.aaps.plugins.aps.openAPSAIMI.learning.AimiReactivityInput
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.PredictionAuthorityApplyResult
 import app.aaps.plugins.aps.openAPSAIMI.patient.HarmoniaDecision
 import app.aaps.plugins.aps.openAPSAIMI.patient.HarmoniaHarmonizer
@@ -172,6 +173,20 @@ internal class AimiTickWorkingState {
      * Until the first tick sets it there are no notes, so every mode is off.
      */
     var therapy: Therapy = Therapy(AimiTherapyNotes.failed(readAtMs = 0L), nowMs = 0L)
+
+    /**
+     * What this tick knows about the reactivity learner, set at the start of the tick from the
+     * `reactivity` argument of `determine_basal`. Until the first tick sets it, it is the neutral
+     * input: only a test that runs one stage alone sees that value.
+     */
+    var reactivity: AimiReactivityInput = AimiReactivityInput.neutral()
+
+    /**
+     * True when this tick reached its learner stage and so asks for the analysis of the reactivity
+     * learner. The tick does not run the analysis. The caller runs it after the tick, see
+     * `DetermineBasalaimiSMB2.learnReactivityAfterTick`.
+     */
+    var reactivityLearningDue: Boolean = false
 
     /** Last declared meal note, up to 5 h back. The *runtime clocks above stop at 60 min. PK/PD curve gate only. */
     var lastDeclaredMeal: Therapy.DeclaredMeal? = null

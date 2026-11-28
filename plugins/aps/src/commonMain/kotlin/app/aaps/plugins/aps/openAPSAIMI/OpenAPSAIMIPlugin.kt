@@ -1854,6 +1854,10 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
             // recording. A failed read gives the last good read, or no notes, marked as failed.
             val therapyNotes = therapyNotesReader.read(now)
 
+            // The state of the reactivity learner is an input of the tick too: copied here, after
+            // the analysis that this function ran above (`processIfNeeded`) and before the tick.
+            val reactivity = determineBasalaimiSMB2.reactivityInputForTick()
+
             // The replay recorder watches this one call. It must stay the only thing in the block,
             // and `endTick` must be the first thing after it. See AimiReplayRecorder.
             // The tick changes the profile and the meal data in place. A replay needs the arguments
@@ -1876,6 +1880,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                         effectiveDiaHours = kineticsView.effective.diaHours,
                         effectivePeakMinutes = kineticsView.effective.peakMinutes,
                         therapyNotes = therapyNotes,
+                        reactivity = reactivity,
                     )
                 },
             ) {
@@ -1892,6 +1897,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     dynIsfMode = dynIsfMode,
                     uiInteraction = uiInteraction,
                     therapyNotes = therapyNotes,
+                    reactivity = reactivity,
                     pkpd_iob_data_array = pkpdIobDataArray,
                     effective_dia_hours = kineticsView.effective.diaHours,
                     effective_peak_minutes = kineticsView.effective.peakMinutes,
@@ -1908,6 +1914,10 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     extraDebug = physioMults.detailedReason,
                     rt = it,
                 )?.let { replayCapture -> tickCaptureHook.writeReplayCapture(storage, replayCapture) }
+                // The analysis of the reactivity learner that the tick asked for. It used to run
+                // inside the tick; it runs here, after the recorder closed the tick, so its database
+                // reads and file writes are no part of the tick. The next tick sees what it learned.
+                determineBasalaimiSMB2.learnReactivityAfterTick()
                 // Parity capture: records this tick's inputs + RT for byte-for-byte
                 // replay. Off by default: the expert preference AimiParityCaptureEnable is false.
                 // Zero behavior change when off: single volatile read.
