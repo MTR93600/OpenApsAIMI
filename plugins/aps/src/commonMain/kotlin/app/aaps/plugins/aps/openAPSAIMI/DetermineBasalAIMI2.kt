@@ -419,6 +419,7 @@ import app.aaps.plugins.aps.openAPSAIMI.orchestration.PredictionAuthorityApplier
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.PredictionAuthorityApplyResult
 import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReadLog
 import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReplaySeams
+import app.aaps.plugins.aps.openAPSAIMI.parity.aimiTpoStateBeforeTick
 import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingDateUtil
 import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingIobCobCalculator
 import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingPersistenceLayer
@@ -627,12 +628,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlin.time.Clock
 import kotlin.time.Instant as KotlinInstant
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate as KxLocalDate
 import kotlinx.datetime.LocalTime as KxLocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.todayIn
 import kotlinx.serialization.json.JsonObject
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiJson
 import app.aaps.plugins.aps.openAPSAIMI.utils.JsonArr
@@ -1038,6 +1041,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * every call on unchanged. It adds one volatile read per call while no tick is recorded. Before
      * the first call there is no decorator at all.
      *
+     * The state of TPO (its files in [storage] and its "preferences changed" flag) is noted one
+     * time per recorded tick, before the tick, so that a replay can start from the same session.
+     *
      * The tick reads no glucose table: the rows are its `glucose` argument. The decorator around
      * [iobCobCalculator] stays, so that a table read someone adds to the tick later is recorded.
      */
@@ -1056,6 +1062,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             ),
             invocationCaches = determineBasalInvocationCaches,
             ticksSinceEngineCreated = ticksSinceEngineCreated,
+            tpoState = { aimiTpoStateBeforeTick(storage, if (::tpoOrchestrator.isInitialized) tpoOrchestrator else null) },
         )
     }
 
@@ -1843,7 +1850,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         decisionCtx: AimiDecisionContext,
     ): AimiRealtimePhysioIobBootstrap {
         work.consoleLog.add("PHYSIO_RT Steps=${work.physio.stepsToday} HR=${work.physio.heartRateNow}bpm")
-        applyTpoTickSmbCeiling(dateUtil.now())
+        applyTpoTickSmbCeiling(tickMsOrDateUtil())
         val physioSnapshot = work.physio.snapshot
         val snsDominance = physioSnapshot.toSNSDominance()
         decisionCtx.adjustments.physiological_context = AimiDecisionContext.PhysioContext(
@@ -2723,6 +2730,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         CircadianMealProfileStore.observeDawnPhase(
             storage = storage,
             eventTimeMs = tickMsOrDateUtil(),
+            zone = tickZone(),
             phaseOutput = fused.phaseOutput,
             mealSignalsActive = work.mealTime || bfastTime || lunchTime || dinnerTime || highCarbTime || work.snackTime || work.cob > 1.0,
         )
@@ -2949,7 +2957,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * Session expiry, then the SMB ceiling.
      *
      * `onTickStart` reverts an expired session into [preferences]. The two reads afterwards are
-     * [tpoTickSmbCeiling]. [nowMs] is `dateUtil.now()`, the clock this tick already used.
+     * [tpoTickSmbCeiling]. [nowMs] is the time of the tick.
      */
     private fun applyTpoTickSmbCeiling(nowMs: Long) {
         if (::tpoOrchestrator.isInitialized) {
@@ -2987,7 +2995,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 causalState.lastPhysioLatentState = state
             }
             override fun refreshEffort() = refreshEffortActivityBelief()
-            override fun nowMs() = dateUtil.now()
+            override fun nowMs() = tickMsOrDateUtil()
             override fun contextSnapshot() = work.lastContextSnapshot
             override fun refreshPatient(
                 nowMs: Long,
@@ -3179,7 +3187,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             if (!active) return
             if (runtimeMinutes !in 0L..10L) return
             val eventTimeMs = nowMs - (runtimeMinutes * 60_000L)
-            CircadianMealProfileStore.observeMealWindow(storage, slotLabel, eventTimeMs)
+            CircadianMealProfileStore.observeMealWindow(storage, slotLabel, eventTimeMs, tickZone())
         }
 
         observeIfFresh(bfastTime, work.bfastruntime, "bfast")
@@ -3194,7 +3202,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         if (estimatedCarbs > 10.0 && estimatedCarbsTime > 0L) {
             val estimatedAgeMinutes = ((nowMs - estimatedCarbsTime) / 60_000L).coerceAtLeast(0L)
             if (estimatedAgeMinutes in 0L..10L) {
-                CircadianMealProfileStore.observeEstimatedMeal(storage, estimatedCarbsTime)
+                CircadianMealProfileStore.observeEstimatedMeal(storage, estimatedCarbsTime, tickZone())
             }
         }
     }
@@ -6731,7 +6739,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
 
         // 🔮 WCycle Active Learning
         if (wCyclePreferences.enabled()) {
-            val phase = wCycleFacade.getPhase()
+            val phase = wCycleFacade.getPhase(tickDateOrSystem())
             if (phase != app.aaps.plugins.aps.openAPSAIMI.wcycle.CyclePhase.UNKNOWN) {
                 wCycleFacade.updateLearning(phase, b.ctx.autosensData.ratio)
             }
@@ -7108,8 +7116,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         )
         finalResult.reason.append("\n").append(learnersDebugLine)
         if (wCyclePreferences.enabled()) {
-            val wcyclePhase = wCycleFacade.getPhase()?.name
-            val wcycleFactor = wCycleFacade.getIcMultiplier()
+            val wcyclePhase = wCycleFacade.getPhase(tickDateOrSystem())?.name
+            val wcycleFactor = wCycleFacade.getIcMultiplier(tickDateOrSystem())
             val wcycleLine = app.aaps.plugins.aps.openAPSAIMI.utils.RtInstrumentationHelpers.buildWCycleLine(
                 enabled = true,
                 phase = wcyclePhase,
@@ -7179,8 +7187,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     else -> null
                 }?.takeIf { it >= 0 }
                 val autodriveState = causalState.lastAutodriveState.toString()
-                val wcyclePhase = wCycleFacade.getPhase()?.name
-                val wcycleFactor = wCycleFacade.getIcMultiplier()
+                val wcyclePhase = wCycleFacade.getPhase(tickDateOrSystem())?.name
+                val wcycleFactor = wCycleFacade.getIcMultiplier(tickDateOrSystem())
                 val reasonTags = finalResult.reason.toString().split(". ").map { it.trim() }
                 val auditorEffectiveProfile: EffectiveProfile? = effectiveProfileCached(dateUtil.now())
                 lastAuditorAuditStartedAtMs = dateUtil.now()
@@ -9438,6 +9446,13 @@ class DetermineBasalaimiSMB2 @Inject constructor(
 
     /** The time zone of the running tick. Outside a tick: the zone of the phone. */
     private fun tickZone(): TimeZone = tickTime?.zone ?: TimeZone.currentSystemDefault()
+
+    /**
+     * The local date of the running tick, in the zone of the tick. The cycle and the pregnancy code
+     * count their days from it. Outside a tick (a test that runs one stage): the date of the system
+     * clock in the zone of the phone, as before.
+     */
+    private fun tickDateOrSystem(): KxLocalDate = tickTime?.localDate ?: Clock.System.todayIn(TimeZone.currentSystemDefault())
     private var recentSteps5Minutes: Int? = null
     private var recentSteps10Minutes: Int? = null
     private var recentSteps15Minutes: Int? = null
@@ -11066,6 +11081,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 val profileForLog = lastProfile
                 if (profileForLog != null) {
                     wCycleFacade.infoAndLog(
+                        tickDateOrSystem(),
                         mapOf(
                             "ts" to aimiCsvTimestamp(tickMsOrWallClock(), tickZone()),
                             "trackingMode" to wCyclePreferences.trackingMode().name,
@@ -11969,6 +11985,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun logEndocrineSmb(need: Double?, endocrineSmbAmp: Double) {
                     val profile = lastProfile ?: return
                     wCycleFacade.infoAndLog(
+                        tickDateOrSystem(),
                         mapOf(
                             "ts" to aimiCsvTimestamp(tickMsOrWallClock(), tickZone()),
                             "trackingMode" to wCyclePreferences.trackingMode().name,
@@ -12899,6 +12916,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val profile = lastProfile ?: return null
         work.wCycleInfoForRun?.let { return it }
         val info = wCycleFacade.infoAndLog(
+            tickDateOrSystem(),
             mapOf(
                 "ts" to aimiCsvTimestamp(tickMsOrWallClock(), tickZone()),
                 "trackingMode" to wCyclePreferences.trackingMode().name,
@@ -13081,7 +13099,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 if (dueDateString.isNotEmpty()) {
                     try {
                         val dueDate = KxLocalDate.parse(dueDateString)
-                        val gState = gestationalAutopilot.calculateState(dueDate)
+                        val gState = gestationalAutopilot.calculateState(dueDate, tickDateOrSystem())
                         val mult = gestationalAutopilot.getProfileMultipliers(gState)
 
                         val factorBasal = mult["basal"] ?: 1.0

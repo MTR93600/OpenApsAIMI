@@ -272,6 +272,23 @@ const val AIMI_SEAM_GLUCOSE_TABLE: String = "iobCobCalculator.ads"
 const val AIMI_SEAM_GLUCOSE_CALCULATOR: String = "glucoseStatusCalculatorAimi"
 
 /**
+ * Seam name of the state of TPO just before the tick. It is not a read of the tick: the recorder
+ * notes it one time, when the tick starts. There are four reads, by [AimiRecordedRead.method]:
+ * - the three files of TPO (session, episode ledger, revert times), each by its file name. The
+ *   result is the text of the file, or JSON `null` when the file does not exist;
+ * - [AIMI_TPO_PREFS_CHANGED_NAME]: true when TPO changed preferences and no tick has asked about
+ *   it yet.
+ *
+ * The tick reads all four through TPO, and a session can start between two ticks (the manual Boost
+ * is started from a screen). So a replay puts them back before each tick. A capture written
+ * before this seam has no such read: its replay keeps what its own ticks left.
+ */
+const val AIMI_SEAM_TPO_STATE: String = "tpoState"
+
+/** The name of the "preferences changed" flag of TPO in the reads of [AIMI_SEAM_TPO_STATE]. */
+const val AIMI_TPO_PREFS_CHANGED_NAME: String = "prefsChangedThisTick"
+
+/**
  * Key of the [AimiRecordedRead.result] object of a read that repeats an earlier read of the same
  * tick. The value is the position of that earlier read in [AimiReplayCapture.reads].
  */

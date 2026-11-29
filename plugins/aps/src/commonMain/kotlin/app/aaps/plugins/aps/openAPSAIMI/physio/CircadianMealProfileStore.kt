@@ -132,9 +132,14 @@ internal object CircadianMealProfileStore {
             .coerceIn(0.10, 0.95)
     }
 
-    fun observeMealWindow(storage: AimiStorage, slotLabel: String, eventTimeMs: Long) {
+    /**
+     * Learns the hour of a declared meal.
+     *
+     * @param zone the time zone of the tick. The local hour of [eventTimeMs] is worked out in it.
+     */
+    fun observeMealWindow(storage: AimiStorage, slotLabel: String, eventTimeMs: Long, zone: TimeZone) {
         ensureLoaded(storage)
-        val eventHour = hourOfDayFrom(eventTimeMs)
+        val eventHour = hourOfDayFrom(eventTimeMs, zone)
         val slot = when (slotLabel.lowercase()) {
             "bfast", "breakfast" -> Slot.BREAKFAST
             "lunch" -> Slot.LUNCH
@@ -143,22 +148,34 @@ internal object CircadianMealProfileStore {
             "highcarb", "meal" -> inferMealSlot(eventHour)
             else -> inferMealSlot(eventHour)
         }
-        observeSlot(storage, slot, eventTimeMs, MEAL_DEDUPE_WINDOW_MS)
+        observeSlot(storage, slot, eventTimeMs, MEAL_DEDUPE_WINDOW_MS, zone)
     }
 
-    fun observeEstimatedMeal(storage: AimiStorage, eventTimeMs: Long) {
+    /**
+     * Learns the hour of an estimated meal.
+     *
+     * @param zone the time zone of the tick. The local hour of [eventTimeMs] is worked out in it.
+     */
+    fun observeEstimatedMeal(storage: AimiStorage, eventTimeMs: Long, zone: TimeZone) {
         ensureLoaded(storage)
         observeSlot(
             storage = storage,
-            slot = inferMealSlot(hourOfDayFrom(eventTimeMs)),
+            slot = inferMealSlot(hourOfDayFrom(eventTimeMs, zone)),
             eventTimeMs = eventTimeMs,
             dedupeWindowMs = MEAL_DEDUPE_WINDOW_MS,
+            zone = zone,
         )
     }
 
+    /**
+     * Learns the hour of a dawn phase.
+     *
+     * @param zone the time zone of the tick. The local hour of [eventTimeMs] is worked out in it.
+     */
     fun observeDawnPhase(
         storage: AimiStorage,
         eventTimeMs: Long,
+        zone: TimeZone,
         phaseOutput: PhysiologicalPhaseClassifier.Output?,
         mealSignalsActive: Boolean,
     ) {
@@ -166,7 +183,7 @@ internal object CircadianMealProfileStore {
         if (mealSignalsActive) return
         val phase = phaseOutput?.phase ?: return
         if (!(phase.isHormonalRisk || phase.isEndogenousRisk)) return
-        observeSlot(storage, Slot.DAWN, eventTimeMs, DAWN_DEDUPE_WINDOW_MS)
+        observeSlot(storage, Slot.DAWN, eventTimeMs, DAWN_DEDUPE_WINDOW_MS, zone)
     }
 
     internal fun defaultPriorForHour(hourOfDay: Int): Double = when (hourOfDay) {
@@ -197,10 +214,11 @@ internal object CircadianMealProfileStore {
         slot: Slot,
         eventTimeMs: Long,
         dedupeWindowMs: Long,
+        zone: TimeZone,
     ) {
         val lastObserved = lastObservedBySlot[slot]
         if (lastObserved != null && abs(eventTimeMs - lastObserved) < dedupeWindowMs) return
-        val hour = hourOfDayFrom(eventTimeMs)
+        val hour = hourOfDayFrom(eventTimeMs, zone)
         profile = when (slot) {
             Slot.BREAKFAST -> profile.copy(
                 breakfastCenterHour = blendHour(profile.breakfastCenterHour, profile.breakfastSamples, hour),
@@ -268,9 +286,9 @@ internal object CircadianMealProfileStore {
         return normalizeHour(currentCenter + delta * alpha)
     }
 
-    private fun hourOfDayFrom(timeMs: Long): Double {
+    private fun hourOfDayFrom(timeMs: Long, zone: TimeZone): Double {
         val localDateTime = Instant.fromEpochMilliseconds(timeMs)
-            .toLocalDateTime(TimeZone.currentSystemDefault())
+            .toLocalDateTime(zone)
         val localHour = localDateTime.hour + (localDateTime.minute / 60.0)
         return normalizeHour(localHour)
     }

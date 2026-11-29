@@ -1,13 +1,15 @@
 package app.aaps.plugins.aps.openAPSAIMI.wcycle
 
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
+import kotlinx.datetime.LocalDate
 
 class WCycleAdjuster(
     private val prefs: WCyclePreferences,
     private val estimator: WCycleEstimator,
     private val learner: WCycleLearner
 ) {
-    fun getInfo(): WCycleInfo {
+    /** The cycle day, the phase and the multipliers on the date [today]. The dose path gives the local date of the tick. */
+    fun getInfo(today: LocalDate): WCycleInfo {
         if (!prefs.enabled()) return WCycleInfo(
             enabled = false,
             dayInCycle = 0,
@@ -27,7 +29,7 @@ class WCycleAdjuster(
             prefs.startDom(), prefs.avgLen(), prefs.shadow(), prefs.requireConfirm(),
             prefs.clampMin(), prefs.clampMax()
         )
-        val (day, phase0) = estimator.estimate()
+        val (day, phase0) = estimator.estimate(today)
         val (b0, s0) = WCycleDefaults.baseMultipliers(phase0)
 
         val ampContraceptive = WCycleDefaults.amplitudeScale(profile.contraceptive)

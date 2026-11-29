@@ -47,8 +47,15 @@ class TpoOrchestrator @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + aapsIoDispatcher)
     private val historyRepo by lazy { AdvisorHistoryRepository(keyValueCache) }
 
+    /**
+     * True from a change of the preferences by TPO until the tick asks with [consumePrefsChangedThisTick].
+     *
+     * A manual Boost started from a screen sets it between two ticks. So the tick capture notes it
+     * before each tick, and the replay of a capture sets it again. Nothing else reads or writes it
+     * from outside this class.
+     */
     @Volatile
-    private var prefsChangedThisTick: Boolean = false
+    internal var prefsChangedThisTick: Boolean = false
 
     @Volatile
     private var llmValidationInFlight: Boolean = false
@@ -97,7 +104,7 @@ class TpoOrchestrator @Inject constructor(
         if (plan.changes.isEmpty()) return null
         val session = sessionManager.startSession(plan, preferences, nowMs, llmResult = null, historyRepo = historyRepo, ttlMs = TpoBoostPlan.TTL_MS)
         prefsChangedThisTick = true
-        notifySessionStarted(session)
+        notifySessionStarted(session, nowMs)
         aapsLogger.info(LTag.APS, "TPO manual boost started, ${plan.changes.size} keys")
         session
     }
@@ -225,7 +232,7 @@ class TpoOrchestrator @Inject constructor(
         if (!llmConfirmEnabled) {
             val session = sessionManager.startSession(plan, preferences, nowMs, llmResult = null, historyRepo)
             prefsChangedThisTick = true
-            notifySessionStarted(session)
+            notifySessionStarted(session, nowMs)
             aapsLogger.info(LTag.APS, "TPO applied ${proposal.packId.name} algo-only")
             return true
         }
@@ -241,7 +248,8 @@ class TpoOrchestrator @Inject constructor(
                 if (llmValidator.shouldApply(result, llmConfirmEnabled = true)) {
                     if (sessionManager.activatePendingSession(pending, preferences, result, historyRepo)) {
                         prefsChangedThisTick = true
-                        sessionManager.currentSession()?.let { notifySessionStarted(it) }
+                        // The answer of the LLM comes some time after the tick, on another thread.
+                        sessionManager.currentSession()?.let { notifySessionStarted(it, aimiWallClockMs()) }
                     }
                     aapsLogger.info(LTag.APS, "TPO applied ${proposal.packId.name} LLM=${result.verdict}")
                 } else {
@@ -269,11 +277,14 @@ class TpoOrchestrator @Inject constructor(
      * - a session that is not yet active (still waiting for the LLM) has nothing to announce. The
      *   caller inside the LLM branch re-reads the session after activating it, so it arrives here
      *   as ACTIVE.
+     *
+     * @param nowMs the time the notification counts the minutes left from: the time of the caller
+     * (the tick, or the screen that started a Boost), so that the tick reads no clock here.
      */
-    private fun notifySessionStarted(session: TpoSessionDocument) {
+    private fun notifySessionStarted(session: TpoSessionDocument, nowMs: Long) {
         if (!preferences.get(BooleanKey.OApsAIMITpoNotifyOnApply)) return
         if (session.status != TpoSessionStatus.ACTIVE) return
-        val notification = TpoNotificationText.sessionStarted(rh, session, aimiWallClockMs()) ?: return
+        val notification = TpoNotificationText.sessionStarted(rh, session, nowMs) ?: return
         tpoNotifications.show(notification)
     }
 

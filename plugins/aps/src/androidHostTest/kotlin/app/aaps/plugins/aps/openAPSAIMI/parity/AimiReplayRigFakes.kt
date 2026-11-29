@@ -12,6 +12,9 @@ import app.aaps.core.interfaces.stats.TIR
 import app.aaps.core.interfaces.stats.TddCalculator
 import app.aaps.core.interfaces.stats.TirCalculator
 import app.aaps.core.interfaces.utils.DateUtil
+import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoOrchestrator
+import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoSessionStatus
+import app.aaps.plugins.aps.openAPSAIMI.utils.AimiKeyValueCache
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import org.mockito.Mockito.mock
@@ -19,6 +22,7 @@ import org.mockito.invocation.InvocationOnMock
 import org.mockito.stubbing.Answer
 import java.lang.reflect.Method
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
@@ -414,6 +418,106 @@ internal fun <T : Any> rigFake(type: Class<T>, gate: RigGate, answer: (Invocatio
             }
         },
     )
+
+/**
+ * A fake of [type] that must never be called: every call is noted in [calls] and then throws.
+ *
+ * The caller may catch the exception (the LLM check of TPO does), so the rig also looks at [calls]
+ * after each tick and stops the session when the list is not empty.
+ */
+internal fun <T : Any> rigForbidden(type: Class<T>, calls: MutableList<String>): T =
+    mock(
+        type,
+        Answer { invocation ->
+            when (invocation.method.name) {
+                "equals"   -> invocation.arguments[0] === invocation.mock
+                "hashCode" -> System.identityHashCode(invocation.mock)
+                "toString" -> "forbidden rig fake of ${type.simpleName}"
+                else       -> {
+                    calls += "${type.simpleName}.${invocation.method.name}"
+                    error("replay rig: ${type.simpleName}.${invocation.method.name} must not be called, it needs a network")
+                }
+            }
+        },
+    )
+
+/**
+ * An [AimiKeyValueCache] in memory. The real TPO of the rig keeps its action history here. The tick
+ * never reads that history back into a dose: it is for the screens.
+ */
+internal class RigKeyValueCache : AimiKeyValueCache {
+
+    private val values = ConcurrentHashMap<String, Any>()
+
+    private fun name(store: String, key: String): String = "$store/$key"
+
+    /** Every text value of the cache, joined, for a check that looks for a word in it. */
+    fun allText(): String = values.values.filterIsInstance<String>().joinToString("\n")
+
+    override fun getString(store: String, key: String): String? = values[name(store, key)] as? String
+
+    override fun putString(store: String, key: String, value: String): Boolean {
+        values[name(store, key)] = value
+        return true
+    }
+
+    override fun getLong(store: String, key: String, default: Long): Long = values[name(store, key)] as? Long ?: default
+
+    override fun putLong(store: String, key: String, value: Long): Boolean {
+        values[name(store, key)] = value
+        return true
+    }
+
+    // An age test needs a clock. Nothing on the dose path asks for it, so it fails loudly.
+    override fun isFresh(store: String, key: String, ttlMs: Long): Boolean = error("replay rig: AimiKeyValueCache.isFresh($store, $key) is not answered")
+}
+
+/**
+ * The real TPO of a rig engine, with what the rig needs to watch it.
+ *
+ * @property orchestrator the real [TpoOrchestrator], built on the preferences and the storage of the session.
+ */
+internal class RigTpo(
+    val orchestrator: TpoOrchestrator,
+    private val history: RigKeyValueCache,
+    private val aiServiceCalls: List<String>,
+) {
+
+    /**
+     * The session TPO holds now, as one line for a report, or `no session`. The times are given as a
+     * distance from [tickTimeMs], so the line is the same for every start time of a scenario.
+     */
+    fun sessionText(tickTimeMs: Long): String {
+        val session = orchestrator.currentSession() ?: return "no session"
+        val changes = session.overlay.entries.joinToString(", ") { (key, value) -> "$key ${session.baseline[key]} -> $value" }
+        return "${session.packId.name} ${session.tier.name} ${session.status.name}, started at tick time ${signed(session.startedAtMs - tickTimeMs)} ms, " +
+            "ends at tick time ${signed(session.expiresAtMs - tickTimeMs)} ms, reasons ${session.triggerReasonCodes}, changes [$changes], " +
+            "keys of the user ${session.userOwnedKeys.sorted()}"
+    }
+
+    private fun signed(value: Long): String = if (value >= 0) "+$value" else value.toString()
+
+    /**
+     * Stops the session when TPO took the way of the LLM confirmation. That way ends on another
+     * thread, some time after the tick, so two runs of one scenario would not give the same result.
+     * A scenario in which a session may start must set `OApsAIMITpoLlmConfirmEnabled` to false.
+     *
+     * The way leaves one of three marks: a call of the AI service, a session that waits for the LLM,
+     * or a line of the action history that the LLM branch writes.
+     */
+    fun checkNoLlmPath(where: String) {
+        val calls = synchronized(aiServiceCalls) { aiServiceCalls.toList() }
+        check(calls.isEmpty()) { "replay rig: $where called the AI service: $calls" }
+        check(orchestrator.currentSession()?.status != TpoSessionStatus.PENDING_LLM) { "replay rig: $where left a TPO session that waits for the LLM. $HOW_TO_AVOID" }
+        val historyText = history.allText()
+        check(!historyText.contains("LLM confirmed") && !historyText.contains("TPO_LLM_VETO")) { "replay rig: in $where TPO asked for the LLM confirmation. $HOW_TO_AVOID" }
+    }
+
+    private companion object {
+
+        const val HOW_TO_AVOID = "Set OApsAIMITpoLlmConfirmEnabled to false in the scenario."
+    }
+}
 
 /** Notes the calls to the services that only have an effect outside the tick (notifications, alarms, reports). */
 internal class RigSideEffects {

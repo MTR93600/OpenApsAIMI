@@ -1,6 +1,9 @@
 package app.aaps.plugins.aps.openAPSAIMI
 
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 /**
  * The time of one AIMI tick: one instant and one time zone, for the whole tick.
@@ -9,8 +12,8 @@ import kotlinx.datetime.TimeZone
  * every time and every local hour from it and reads no clock. So two reads inside one tick give the
  * same value, and a recorded tick can be run again with the same time.
  *
- * The local fields ([hour], [minute], [second], [calendarDayOfWeek]) are worked out one time, when
- * the value is made.
+ * The local fields ([hour], [minute], [second], [calendarDayOfWeek], [localDate]) are worked out
+ * one time, when the value is made.
  *
  * @property epochMs the instant of the tick, in milliseconds since the epoch.
  * @property zone the time zone the tick reads local time in.
@@ -21,6 +24,9 @@ class AimiTickTime private constructor(
 ) {
 
     internal val civil: AimiCivilClock = aimiCivilClock(epochMs, zone)
+
+    /** The local date of the tick in [zone]. The cycle and the pregnancy code count their days from it. */
+    val localDate: LocalDate = Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(zone).date
 
     /** The id of [zone], for example `Europe/Paris`. This is what a capture stores. */
     val zoneId: String

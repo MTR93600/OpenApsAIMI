@@ -1884,6 +1884,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
             // as they were before the tick, so they are copied, but only when this tick is recorded.
             replayRecorder.recordTick(
                 preferences,
+                today = tickTime.localDate,
                 argumentsBeforeTick = {
                     AimiReplayArguments.copyOf(
                         glucoseStatusAimi = glucoseStatusAimi,

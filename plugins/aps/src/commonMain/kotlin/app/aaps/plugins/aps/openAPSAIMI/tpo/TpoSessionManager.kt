@@ -7,7 +7,6 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPSAIMI.advisor.data.AdvisorHistoryRepository
 import app.aaps.plugins.aps.openAPSAIMI.advisor.tuning.TuningChange
 import app.aaps.plugins.aps.openAPSAIMI.advisor.tuning.TuningStepTier
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -46,6 +45,7 @@ internal class TpoSessionManager(
             preferences = preferences,
             historyRepo = historyRepo,
             reason = "expired",
+            nowMs = nowMs,
         )
         return true
     }
@@ -61,6 +61,7 @@ internal class TpoSessionManager(
             preferences = preferences,
             historyRepo = historyRepo,
             reason = "manual",
+            nowMs = nowMs,
         )
         return true
     }
@@ -77,6 +78,7 @@ internal class TpoSessionManager(
             preferences = preferences,
             historyRepo = historyRepo,
             reason = "superseded",
+            nowMs = nowMs,
         )
     }
 
@@ -120,6 +122,7 @@ internal class TpoSessionManager(
             "TPO ${plan.proposal.packId.name} (${plan.proposal.tier.name}, $applied keys)",
             "bundle",
             applied.toString(),
+            timestampMs = nowMs,
         )
         return session
     }
@@ -189,11 +192,17 @@ internal class TpoSessionManager(
         )
     }
 
+    /**
+     * @param nowMs the time of the revert, from the caller: the time of the tick, or the wall clock
+     * of a screen. It is the revert time of a session that has none of its own (a session that ran
+     * out), and the time of the line in the action history.
+     */
     private fun revertSession(
         session: TpoSessionDocument,
         preferences: Preferences,
         historyRepo: AdvisorHistoryRepository?,
         reason: String,
+        nowMs: Long,
     ) {
         var restored = 0
         // Counted and reported: a key that is skipped because somebody else owns it now is normal,
@@ -216,7 +225,7 @@ internal class TpoSessionManager(
             if (restoreValue(preferences, key, oldValue)) restored++ else refused++
         }
         val revertMap = persistence.loadLastRevertAtMsByPack().toMutableMap()
-        revertMap[session.packId] = session.lastRevertAtMs ?: aimiWallClockMs()
+        revertMap[session.packId] = session.lastRevertAtMs ?: nowMs
         persistence.saveLastRevertAtMsByPack(revertMap)
         persistence.saveSession(null)
         historyRepo?.logAction(
@@ -225,6 +234,7 @@ internal class TpoSessionManager(
             "TPO revert ($reason, $restored keys, $skipped skipped, $refused refused)",
             session.packId.name,
             restored.toString(),
+            timestampMs = nowMs,
         )
     }
 

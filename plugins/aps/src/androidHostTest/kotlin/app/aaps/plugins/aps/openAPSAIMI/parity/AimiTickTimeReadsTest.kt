@@ -11,8 +11,9 @@ import java.io.File
  * Step C2.c of the Rust core plan: the tick uses one time, its own, and reads no clock.
  *
  * The rig notes every time read the tick thread makes during a tick: `aimiWallClockMs()`,
- * `DateUtil.now()` of the engine and `DateUtil.now()` of its collaborators. This test holds the
- * list of the places that still read, so that a change that adds a clock read to the tick fails.
+ * `DateUtil.now()` of the engine and `DateUtil.now()` of its collaborators. No such read is left but
+ * the ones that are kept on purpose ([KEPT_READS]). This test holds that list, so that a change
+ * that adds a clock read to the tick fails.
  *
  * What the rig cannot see, and this test does not cover: a direct `Clock.System.now()`, a
  * `TimeZone.currentSystemDefault()`, and the functions of `DateUtil` that read the zone inside.
@@ -30,12 +31,13 @@ class AimiTickTimeReadsTest {
         reads.wallClock.map { place(WALL, it) } + reads.engineDateUtil.map { place(ENGINE, it) } + reads.collaboratorDateUtil.map { place(COLLABORATOR, it) }
 
     /**
-     * Every place that reads a time on the tick thread, in any tick of any scenario, is in one of
-     * the two known lists, and every place of the lists still reads.
+     * Every place that reads a time on the tick thread, in any tick of any scenario, is in the list
+     * of the kept reads, and every place of the list still reads.
      *
-     * When this test fails because a place is new: do not add it to a list. Give that code the time
-     * of the tick (`AimiTickTime`) instead. When it fails because a place reads no more: take it out
-     * of its list.
+     * When this test fails because a place is new: do not add it to the list. Give that code the time
+     * of the tick (`AimiTickTime`) instead. A new scenario can show such a place too: a part of the
+     * dose path that no scenario ran before. When the test fails because a place reads no more: take
+     * it out of the list.
      *
      * The test also writes what it measured to `build/reports/aimi-dose-lock/time-reads.txt`, with
      * the line of each read and how often it was made.
@@ -64,10 +66,10 @@ class AimiTickTimeReadsTest {
         file.parentFile.mkdirs()
         file.writeText(report.toString())
 
-        val known = (KEPT_READS + READS_STILL_TO_REMOVE).toSortedSet()
-        assertEquals("a place is in both lists", KEPT_READS.size + READS_STILL_TO_REMOVE.size, known.size)
-        assertEquals("new places that read a clock in the tick", emptyList<String>(), (seen - known).toList())
-        assertEquals("places of the lists that read no clock any more", emptyList<String>(), (known - seen).toList())
+        val kept = KEPT_READS.toSortedSet()
+        assertEquals("a place is in the list twice", KEPT_READS.size, kept.size)
+        assertEquals("new places that read a clock in the tick", emptyList<String>(), (seen - kept).toList())
+        assertEquals("places of the list that read no clock any more", emptyList<String>(), (kept - seen).toList())
     }
 
     private companion object {
@@ -92,22 +94,6 @@ class AimiTickTimeReadsTest {
             "wall DetermineBasalInvocationCaches.loadTddCalculate1DaySparseState < DetermineBasalInvocationCaches.getTddCalculate1DaySparseState",
             "wall DetermineBasalInvocationCaches.loadTirCalculate1Day65180State < DetermineBasalInvocationCaches.getTirCalculate1Day65180State",
             "wall DetermineBasalaimiSMB2.determine_basal",
-        )
-
-        /**
-         * Reads that must go. Each gives an age or a duration that the tick compares with a threshold
-         * or puts into a calculation. This list must only get shorter.
-         *
-         * It got longer once, on 2026-11-29, when new scenarios ran parts of the dose path that no
-         * scenario had run before. Those places are converted now.
-         *
-         * Each part of the list says why its places are still here.
-         */
-        val READS_STILL_TO_REMOVE: List<String> = listOf(
-            // The two reads that feed TPO. The `AimiTpo` of the rig does nothing, so no scenario runs
-            // their effect. The second place is `applyTpoTickSmbCeiling(dateUtil.now())`.
-            "engineDateUtil DetermineBasalaimiSMB2\$updatePhysioLatentState\$1.nowMs < DecidePhysioLatentKt.decideUpdatePhysioLatentState",
-            "engineDateUtil DetermineBasalaimiSMB2.runRealtimePhysioIobProfilerAndInsulinObserver < DetermineBasalaimiSMB2.access",
         )
     }
 }

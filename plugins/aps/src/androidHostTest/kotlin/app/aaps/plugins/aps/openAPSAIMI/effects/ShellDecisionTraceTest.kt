@@ -3016,7 +3016,7 @@ class ShellDecisionTraceTest {
         whenever(cycle.thyroid()).thenReturn(ThyroidStatus.EUTHYROID)
         whenever(cycle.verneuil()).thenReturn(VerneuilStatus.NONE)
         val facade = getField(tick, "wCycleFacade") as WCycleFacade
-        whenever(facade.infoAndLog(any())).thenReturn(
+        whenever(facade.infoAndLog(any(), any())).thenReturn(
             WCycleInfo(
                 enabled = false,
                 dayInCycle = 0,
@@ -3777,7 +3777,7 @@ class ShellDecisionTraceTest {
         whenever(cyclePrefs.verneuil()).thenReturn(VerneuilStatus.NONE)
         whenever(cyclePrefs.avgLen()).thenReturn(28)
         val facade = getField(tick, "wCycleFacade") as WCycleFacade
-        whenever(facade.infoAndLog(any())).thenReturn(
+        whenever(facade.infoAndLog(any(), any())).thenReturn(
             WCycleInfo(
                 enabled = false,
                 dayInCycle = 0,

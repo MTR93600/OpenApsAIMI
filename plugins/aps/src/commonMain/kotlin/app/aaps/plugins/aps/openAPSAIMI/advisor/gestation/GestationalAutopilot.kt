@@ -4,11 +4,8 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
-import kotlinx.datetime.todayIn
 import kotlin.math.round
-import kotlin.time.Clock
 
 /**
  * 🤰 AIMI Gestational Autopilot (Prototype)
@@ -24,8 +21,6 @@ import kotlin.time.Clock
 @SingleIn(AppScope::class)
 class GestationalAutopilot @Inject constructor() {
     
-    private val dateProvider: () -> LocalDate = { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
-
     data class GestationalState(
         val gestationalWeek: Double, // SA (Semaines d'Aménorrhée)
         val trimester: Int, // 1, 2, 3
@@ -37,9 +32,10 @@ class GestationalAutopilot @Inject constructor() {
     /**
      * Calculate current gestational state based on Due Date
      * @param dueDate Expected date of delivery (40 SA)
+     * @param today the date the weeks are counted on. The dose path gives the local date of the
+     * tick. This function reads no clock.
      */
-    fun calculateState(dueDate: LocalDate): GestationalState {
-        val today = dateProvider()
+    fun calculateState(dueDate: LocalDate, today: LocalDate): GestationalState {
         val daysUntilDue = today.daysUntil(dueDate)
         
         // Standard pregnancy is 280 days (40 weeks)

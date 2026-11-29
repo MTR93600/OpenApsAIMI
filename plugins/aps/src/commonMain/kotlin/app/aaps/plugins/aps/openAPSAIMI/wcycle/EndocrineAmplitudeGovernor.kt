@@ -2,9 +2,6 @@ package app.aaps.plugins.aps.openAPSAIMI.wcycle
 
 import app.aaps.core.data.format.NumberFormat
 import app.aaps.core.data.format.NumberFormatPlatform
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
-import kotlin.time.Clock
 
 /**
  * Production endocrine amplitude owner (Lots B–D).
@@ -20,12 +17,16 @@ object EndocrineAmplitudeGovernor {
     /** Under HYPO_GUARD, lower threshold for hard unity. */
     const val HARD_UNITY_HYPO_GUARD_LOAD = 0.25
 
+    /**
+     * @param hourOfDay the local hour of the tick, 0 to 23. It decides the dawn bias of the luteal
+     * phase. This function reads no clock.
+     */
     fun from(
         info: WCycleInfo?,
         prefs: WCyclePreferences,
         hypoLoad: Double = 0.0,
         hypoGuardActive: Boolean = false,
-        hourOfDay: Int = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).hour,
+        hourOfDay: Int,
     ): WCycleBelief {
         if (info == null || !info.enabled) return WCycleBelief.DISABLED
 

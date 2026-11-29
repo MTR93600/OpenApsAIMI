@@ -40,6 +40,7 @@ import app.aaps.plugins.aps.openAPSAIMI.AimiTickTime
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotesReader
 import app.aaps.plugins.aps.openAPSAIMI.AimiUamHandler
 import app.aaps.plugins.aps.openAPSAIMI.IsfSourceTelemetry
+import app.aaps.plugins.aps.openAPSAIMI.advisor.AiCoachingService
 import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorProfileFactorCache
 import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorVerdictCache
 import app.aaps.plugins.aps.openAPSAIMI.ml.AimiSmbTrainer
@@ -101,10 +102,12 @@ import app.aaps.plugins.aps.openAPSAIMI.ports.AimiBehaviorProfileSource
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiContextLlm
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiEmergencySos
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiSmbComparison
-import app.aaps.plugins.aps.openAPSAIMI.ports.AimiTpo
 import app.aaps.plugins.aps.openAPSAIMI.retention.AimiAppendCap
 import app.aaps.plugins.aps.openAPSAIMI.scenario.InsulinSlopePreserveHysteresis
 import app.aaps.plugins.aps.openAPSAIMI.tpo.InMemoryAimiStorage
+import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoNotifications
+import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoOrchestrator
+import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoPersistence
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryGuard
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryHistoryProvider
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiLogger
@@ -123,6 +126,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.float
 import kotlinx.serialization.json.jsonObject
@@ -168,6 +172,7 @@ internal class AimiRigLeaves(
  * far, on any thread. The recorder does not record these reads.
  * @property fakedCollaborators the collaborators of the engine that are fakes with fixed answers.
  * What the real ones would read is not exercised by the rig.
+ * @property tpo the real TPO of the engine.
  */
 internal class AimiRigEngine(
     val engine: DetermineBasalaimiSMB2,
@@ -175,6 +180,7 @@ internal class AimiRigEngine(
     val sideEffects: RigSideEffects,
     val dateUtilNowReads: AtomicInteger,
     val fakedCollaborators: List<String>,
+    val tpo: RigTpo,
 )
 
 /** The arguments of one `determine_basal` call, as the rig passes them. */
@@ -214,6 +220,7 @@ internal class AimiRigArguments(
  * @property timeReads per tick, every time read of the tick thread, see [RigTimeReads].
  * @property glucoseStatuses per tick, the glucose status the tick got as its argument: the one of
  * the scenario, or the one the rig made from the table (`AimiReplayScenario.statusFromTable`).
+ * @property tpoSessions per tick, the session TPO holds after the tick, see [RigTpo.sessionText].
  */
 internal class AimiRigSession(
     val captures: List<AimiReplayCapture>,
@@ -224,6 +231,7 @@ internal class AimiRigSession(
     val preferenceWrites: List<AimiRigPreferenceWrites>,
     val timeReads: List<RigTimeReads>,
     val glucoseStatuses: List<GlucoseStatusAIMI>,
+    val tpoSessions: List<String>,
 )
 
 /**
@@ -335,8 +343,11 @@ internal object AimiReplayRig {
      * guard and history provider, the tube advisor and the sensitivity estimator.
      *
      * Fakes with fixed answers, see [AimiRigEngine.fakedCollaborators]: the big interfaces of the
-     * app (profile, pump, IOB calculator, date), the auditor, the TPO and
-     * the side-effect services.
+     * app (profile, pump, IOB calculator, date), the auditor and the side-effect services.
+     *
+     * The TPO is the real `TpoOrchestrator`, on the preferences and the storage of the leaves. Its
+     * notifications are a side-effect fake, its action history is kept in memory, and its AI service
+     * is a fake that fails when it is called, see [RigTpo].
      *
      * The glucose calculator is real. The tick does not use it; the rig, as the shell, makes the
      * status of a tick with it, see [shellGlucoseStatus].
@@ -479,8 +490,20 @@ internal object AimiReplayRig {
         engine.straightLineTubeAdvisor = StraightLineTubeAdvisor(preferences, logger)
         engine.sensitivityRatioEstimator = SensitivityRatioEstimator(storage)
         engine.continuousStateEstimator = continuousStateEstimator
-        engine.tpoOrchestrator = fake(AimiTpo::class.java)
-        return AimiRigEngine(engine, uiInteraction, sideEffects, nowReads, faked.sorted())
+        val aiServiceCalls = Collections.synchronizedList(mutableListOf<String>())
+        faked += AiCoachingService::class.java.simpleName
+        val tpoHistory = RigKeyValueCache()
+        val tpoOrchestrator = TpoOrchestrator(
+            preferences = preferences,
+            storage = storage,
+            aiCoachingService = rigForbidden(AiCoachingService::class.java, aiServiceCalls),
+            aapsLogger = logger,
+            tpoNotifications = effectFake(TpoNotifications::class.java),
+            keyValueCache = tpoHistory,
+            rh = textResolver,
+        )
+        engine.tpoOrchestrator = tpoOrchestrator
+        return AimiRigEngine(engine, uiInteraction, sideEffects, nowReads, faked.sorted(), RigTpo(tpoOrchestrator, tpoHistory, aiServiceCalls))
     }
 
     private fun AimiRigEngine.tick(arguments: AimiRigArguments): RT = engine.determine_basal(
@@ -554,12 +577,15 @@ internal object AimiReplayRig {
      * @param statusWithoutFit only for a scenario with `statusFromTable`: true to set what the fit
      * gives (acceleration, both parabola deltas, R²) to 0 in the status of each tick. The calculator
      * is called in the same way. A test uses this twin to show that the fit reaches the dose.
+     * @param processZoneId the time zone of the process while the session runs, or null for the zone
+     * of the scenario. The tick gets the zone of the scenario as its input in both cases. A test gives
+     * another zone here to show that a part of the dose path does not read the zone of the process.
      */
-    fun record(scenario: AimiReplayScenario, recording: Boolean = true, statusWithoutFit: Boolean = false): AimiRigSession {
+    fun record(scenario: AimiReplayScenario, recording: Boolean = true, statusWithoutFit: Boolean = false, processZoneId: String? = null): AimiRigSession {
         resetSingletons()
         val previousZone = TimeZone.getDefault()
         val previousLocale = Locale.getDefault()
-        TimeZone.setDefault(TimeZone.getTimeZone(scenario.zoneId))
+        TimeZone.setDefault(TimeZone.getTimeZone(processZoneId ?: scenario.zoneId))
         Locale.setDefault(RIG_LOCALE)
         val gate = RigGate()
         val clock = RigClock()
@@ -599,7 +625,15 @@ internal object AimiReplayRig {
             val preferenceWrites = mutableListOf<AimiRigPreferenceWrites>()
             val timeReads = mutableListOf<RigTimeReads>()
             val glucoseStatuses = mutableListOf<GlucoseStatusAIMI>()
+            val tpoSessions = mutableListOf<String>()
             awaitQuiet(rig, gate)
+            scenario.seed?.let { seed ->
+                // The clock shows the time of the seed, on this thread too. The first tick sets it again.
+                clock.startTick(seed.timeMs)
+                seed.run(AimiRigSeedTarget(rig.tpo.orchestrator, preferences))
+                awaitQuiet(rig, gate)
+                rig.tpo.checkNoLlmPath("the seed of '${scenario.name}'")
+            }
             for (tick in scenario.ticks) {
                 rig.sideEffects.drain()
                 preferences.drainWrites()
@@ -635,6 +669,7 @@ internal object AimiReplayRig {
                     // are copied before it, in the same way as in `OpenAPSAIMIPlugin.invoke`.
                     val rt = recorder.recordTick(
                         preferences,
+                        today = arguments.tickTime.localDate,
                         argumentsBeforeTick = {
                             AimiReplayArguments.copyOf(
                                 glucoseStatusAimi = arguments.glucoseStatus,
@@ -684,13 +719,15 @@ internal object AimiReplayRig {
                     gate.open()
                 }
                 awaitQuiet(rig, gate)
+                rig.tpo.checkNoLlmPath("tick ${results.size - 1} of '${scenario.name}'")
+                tpoSessions += rig.tpo.sessionText(tick.timeMs)
                 val (ofTick, ofOtherThreads) = preferences.drainWrites().partition { it.thread === Thread.currentThread() }
                 preferenceWrites += AimiRigPreferenceWrites(
                     ofTick = ofTick.map { it.key to it.value },
                     ofOtherThreads = ofOtherThreads.map { it.key to it.value }.sortedBy { (key, value) -> "$key=$value" },
                 )
             }
-            return AimiRigSession(captures, results, sideEffects, rig.fakedCollaborators, clockCallers, preferenceWrites, timeReads, glucoseStatuses)
+            return AimiRigSession(captures, results, sideEffects, rig.fakedCollaborators, clockCallers, preferenceWrites, timeReads, glucoseStatuses, tpoSessions)
         } finally {
             gate.open()
             AimiClockSource.endRecording()
@@ -771,6 +808,16 @@ internal object AimiReplayRig {
     private fun fullArguments(capture: AimiReplayCapture): AimiReplayArguments =
         checkNotNull(capture.fullArguments) { "capture ${capture.tickIndex} has no full arguments: it was recorded before they were added" }
 
+    /** The time of the tick of [capture], in the zone of the tick. An old capture has no tick zone: the zone of the phone is taken. */
+    private fun replayTickTime(capture: AimiReplayCapture): AimiTickTime {
+        val full = fullArguments(capture)
+        return AimiTickTime.of(full.currentTime, KotlinTimeZone.of(full.tickZoneId ?: capture.zoneId))
+    }
+
+    /** The preferences of the replay of [capture]. The local date of the tick gives the pregnancy due date back, see [ReplayPreferences]. */
+    private fun replayPreferences(capture: AimiReplayCapture): ReplayPreferences =
+        ReplayPreferences(capture.preferencesBefore, tickDate = replayTickTime(capture).localDate)
+
     /**
      * The arguments of `determine_basal` from [AimiReplayCapture.fullArguments], plus `extraDebug`
      * from the reads. The version 1 part of the capture is not used: it loses fields.
@@ -788,7 +835,7 @@ internal object AimiReplayRig {
         val replayPhysio = full.physio?.toModel() ?: AimiPhysioInput.noData()
         val replayGlucose = full.glucose?.toModel() ?: glucoseOfOldCapture(capture, notes)
         if (full.tickZoneId == null) notes += "tickZoneId: not in the capture, the replay takes the zone of the phone from the capture"
-        val replayTickTime = AimiTickTime.of(full.currentTime, KotlinTimeZone.of(full.tickZoneId ?: capture.zoneId))
+        val replayTickTime = replayTickTime(capture)
         // A copy, because the replayed tick changes the profile and the meal data in place.
         val recorded = with(full) {
             AimiReplayArguments.copyOf(
@@ -926,6 +973,18 @@ internal object AimiReplayRig {
         )
     }
 
+    /**
+     * Puts the state of TPO back as it was just before the recorded tick, from the reads with the
+     * seam [AIMI_SEAM_TPO_STATE]: its files in [storage] and the "preferences changed" flag of [tpo].
+     * A capture with no such read leaves both as they are.
+     */
+    private fun restoreTpoState(capture: AimiReplayCapture, storage: AimiStorage, tpo: TpoOrchestrator) {
+        val state = capture.reads.filter { it.seam == AIMI_SEAM_TPO_STATE }.associate { it.method to it.result }
+        val texts = (state - AIMI_TPO_PREFS_CHANGED_NAME).mapValues { (_, value) -> (value as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content }
+        TpoPersistence(storage).restoreFileTexts(texts)
+        state[AIMI_TPO_PREFS_CHANGED_NAME]?.let { tpo.prefsChangedThisTick = it.jsonPrimitive.boolean }
+    }
+
     /** Says where two lists of names first differ. The lists must not be equal. */
     private fun firstOtherEntry(recorded: List<String>, replayed: List<String>): String {
         val position = recorded.zip(replayed).indexOfFirst { (first, second) -> first != second }
@@ -943,7 +1002,8 @@ internal object AimiReplayRig {
      *
      * For each tick: the preferences are a `ReplayPreferences` over the dump of the tick, every
      * cache is frozen on its recorded value, the database and the calculators answer from the
-     * recorded reads, the arguments are the full arguments of the capture (the glucose rows are
+     * recorded reads, the TPO files are put back as they were before the tick (see [restoreTpoState]),
+     * the arguments are the full arguments of the capture (the glucose rows are
      * one of them; for a capture from before that, see [glucoseOfOldCapture]), the wall clock and the `dateUtil` of the engine give the recorded values back, and
      * the time zone of the process is the recorded one. The `DateUtil.now()` reads of the
      * collaborators of the engine are not recorded: they get the time of the tick and are counted.
@@ -969,10 +1029,11 @@ internal object AimiReplayRig {
         Locale.setDefault(RIG_LOCALE)
         val gate = RigGate()
         val reads = ReplayReads(gate)
-        val firstPreferences = ReplayPreferences(captures.first().preferencesBefore)
+        val firstPreferences = replayPreferences(captures.first())
         val switching = SwitchingPreferences(firstPreferences)
         val database = ReplayPersistenceLayer(reads, gate)
         val engineClock = ReplayDateUtilClock(fullArguments(captures.first()).currentTime)
+        val storage = InMemoryAimiStorage()
         val bucketedGlucose: () -> List<InMemoryGlucoseValue>? = {
             reads.answer<List<InMemoryGlucoseValue>?>(AIMI_SEAM_GLUCOSE_TABLE, "getBucketedDataTableCopy", emptyList()) { element ->
                 if (element is JsonNull) null else replayDecodeList(AimiBucketedGlucoseDto.serializer(), element) { it.toModel() }.toMutableList()
@@ -989,7 +1050,7 @@ internal object AimiReplayRig {
                     nowMs = { engineClock.tickTimeMs },
                     engineNowMs = engineClock::read,
                     bucketedGlucose = bucketedGlucose,
-                    storage = InMemoryAimiStorage(),
+                    storage = storage,
                     gate = gate,
                 )
             )
@@ -1001,7 +1062,7 @@ internal object AimiReplayRig {
                     "capture $index was the tick number ${capture.ticksSinceEngineCreated} of its engine: a replay must start at the first tick"
                 }
                 TimeZone.setDefault(TimeZone.getTimeZone(capture.zoneId))
-                val preferences = if (index == 0) firstPreferences else ReplayPreferences(capture.preferencesBefore)
+                val preferences = if (index == 0) firstPreferences else replayPreferences(capture)
                 switching.current = preferences
                 reads.load(capture)
                 val cacheNotes = mutableListOf<String>()
@@ -1012,6 +1073,7 @@ internal object AimiReplayRig {
                 for (cache in seams.caches) observeCache(cache) { name -> if (gate.onTickThread) cacheReads += name }
                 seams.invocationCaches.observe { name, _ -> if (gate.onTickThread) cacheReads += name }
                 val arguments = captureArguments(capture, argumentNotes)
+                restoreTpoState(capture, storage, rig.tpo.orchestrator)
                 rig.sideEffects.drain()
                 val nowReadsBefore = rig.dateUtilNowReads.get()
                 var clockReads = 0
@@ -1044,6 +1106,7 @@ internal object AimiReplayRig {
                 val nowReads = rig.dateUtilNowReads.get() - nowReadsBefore
                 val sideEffects = rig.sideEffects.drain()
                 awaitQuiet(rig, gate)
+                rig.tpo.checkNoLlmPath("the replay of tick $index")
                 val recordedCacheReads = capture.reads.filter { it.seam == AIMI_SEAM_CACHE || it.seam == AIMI_SEAM_INVOCATION_CACHE }.map { it.method }
                 val replayedCacheReads = synchronized(cacheReads) { cacheReads.toList() }
                 if (recordedCacheReads != replayedCacheReads) cacheNotes += "cache reads differ from the record: " + firstOtherEntry(recordedCacheReads, replayedCacheReads)

@@ -2,15 +2,17 @@ package app.aaps.plugins.aps.openAPSAIMI.wcycle
 
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
-import kotlinx.datetime.todayIn
-import kotlin.time.Clock
 
 class WCycleEstimator(private val prefs: WCyclePreferences) {
-    fun estimate(now: LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())): Pair<Int, CyclePhase> {
+    /**
+     * The day in the cycle (0 for the first day) and the phase on the date [now].
+     *
+     * The dose path gives the local date of the tick. This function reads no clock.
+     */
+    fun estimate(now: LocalDate): Pair<Int, CyclePhase> {
         val mode = prefs.trackingMode()
         return when (mode) {
             CycleTrackingMode.MENOPAUSE      -> 0 to CyclePhase.UNKNOWN

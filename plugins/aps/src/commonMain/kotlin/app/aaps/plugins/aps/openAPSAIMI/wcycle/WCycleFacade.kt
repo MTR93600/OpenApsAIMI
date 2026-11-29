@@ -1,11 +1,18 @@
 package app.aaps.plugins.aps.openAPSAIMI.wcycle
 
+import kotlinx.datetime.LocalDate
+
+/**
+ * The entry point of the cycle module for the dose path. Every function that needs the cycle day
+ * takes the date as `today`: the dose path gives the local date of the tick, and nothing here
+ * reads a clock.
+ */
 class WCycleFacade(
     private val adjuster: WCycleAdjuster,
     private val logger: WCycleCsvLogger
 ) {
-    fun infoAndLog(contextRow: Map<String, Any?>): WCycleInfo {
-        val info = adjuster.getInfo()
+    fun infoAndLog(today: LocalDate, contextRow: Map<String, Any?>): WCycleInfo {
+        val info = adjuster.getInfo(today)
         val ok = logger.append(
             contextRow + mapOf(
                 "phase" to info.phase.name,
@@ -33,11 +40,11 @@ class WCycleFacade(
         adjuster.listenerUpdate(phase, needScale, needScale)
     }
     
-    fun getPhase(): CyclePhase {
-        return adjuster.getInfo().phase
+    fun getPhase(today: LocalDate): CyclePhase {
+        return adjuster.getInfo(today).phase
     }
 
-    fun getIcMultiplier(): Double {
-        return adjuster.getInfo().icMultiplier
+    fun getIcMultiplier(today: LocalDate): Double {
+        return adjuster.getInfo(today).icMultiplier
     }
 }

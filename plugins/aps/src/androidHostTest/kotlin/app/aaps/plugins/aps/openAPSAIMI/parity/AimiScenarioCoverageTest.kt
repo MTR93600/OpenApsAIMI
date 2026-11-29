@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.parity
 
+import app.aaps.core.keys.DoubleKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -39,6 +40,9 @@ class AimiScenarioCoverageTest {
         val file = File(REPORT_FILE)
         file.parentFile.mkdirs()
         file.writeText(report)
+
+        // What the real TPO did in each scenario, for the person who wants to see it.
+        File(TPO_REPORT_FILE).writeText(evidence.values.joinToString("\n") { it.tpoReport() })
 
         assertTrue("there are ${evidence.size} scenarios", evidence.size >= 10)
         for (one in evidence.values) {
@@ -220,6 +224,130 @@ class AimiScenarioCoverageTest {
             check("the twin without the time does not", evidence.getValue(AimiReplayScenarios.steadyRise).ticks.none { it.says("lastBolusAge=22.0 min") })
         }
 
+        // The cycle and the pregnancy scenarios, against the same session with both features off.
+        val riseTwin = AimiScenarioEvidence(
+            AimiReplayScenarios.riseWithoutCycleOrPregnancy,
+            AimiReplayRig.record(AimiReplayScenarios.riseWithoutCycleOrPregnancy, recording = false),
+        )
+        file.appendText("\n" + riseTwin.report(markersOfOtherScenarios = emptySet()))
+        fun AimiScenarioEvidence.doses(): List<List<Any?>> = ticks.map { listOf(it.units, it.rate, it.duration, it.eventualBg, it.sensitivity) }
+        with(riseTwin) {
+            check("the twin runs no cycle and no pregnancy code", ticks.none { it.says("WCycle:") || it.says("🤰") })
+        }
+        with(evidence.getValue(AimiReplayScenarios.cycleNoBleedMode)) {
+            check("the phase is LUTEAL on every tick, with the amplitude of the mode", ticks.all { it.says("WCycle: ♀️ LUTEAL J1 | amp=0.60 | base=(1.15,1.07) ic=1.09") })
+            check("the multipliers are applied, not only shown", ticks.all { it.says("dawn=gov apply") })
+            check("the row of the cycle log is written on every tick", ticks.none { it.says("CSV FAIL") })
+            check("the cycle learner starts at 1.00 and learns from tick to tick", ticks[0].says("learn=(1.00,1.00)") && ticks[1].says("learn=(1.02,1.01)"))
+            assertNotEquals("scenario '${scenario.name}' no longer does what it is for: the dose is not the same as in the twin", riseTwin.doses(), doses())
+        }
+        with(evidence.getValue(AimiReplayScenarios.pregnancySwitchNoDueDate)) {
+            check("the tick says that there is no due date", ticks.all { it.says("PREGNANCY MODE ON but No Due Date") })
+            check("no factor of the week of pregnancy", ticks.none { it.says("GESTATION ACTIVE") })
+            // Measured on 2026-11-29: in this session the switch alone changes no bolus, no temp
+            // basal, no eventual glucose and no sensitivity. Held here, so that a change shows.
+            assertEquals("scenario '${scenario.name}': the dose against the twin", riseTwin.doses(), doses())
+        }
+        with(evidence.getValue(AimiReplayScenarios.pregnancyAtTermClamp)) {
+            check("the weeks are held at 42 on every tick", ticks.all { it.says("GESTATION ACTIVE: 42 SA (T3 High Resistance (Aggressive))") })
+            check("the factors of the profile are 1.70 and 1/1.70", ticks.all { it.says("Factors: Basal x1.70 | ISF x0.59 | CR x0.59") })
+            check("the profile basal and the profile sensitivity are changed", ticks.all { it.says("Adjusted: Basal 0.90->1.53 | ISF 45->26") })
+            assertNotEquals("scenario '${scenario.name}' no longer does what it is for: the dose is not the same as in the twin", riseTwin.doses(), doses())
+        }
+
+        // The two scenarios that cross local midnight, against the same session with both features off.
+        val midnightTwin = AimiScenarioEvidence(
+            AimiReplayScenarios.riseAcrossMidnightWithoutCycleOrPregnancy,
+            AimiReplayRig.record(AimiReplayScenarios.riseAcrossMidnightWithoutCycleOrPregnancy, recording = false),
+        )
+        file.appendText("\n" + midnightTwin.report(markersOfOtherScenarios = emptySet()))
+        with(midnightTwin) {
+            check("the twin runs no cycle and no pregnancy code", ticks.none { it.says("WCycle:") || it.says("🤰") })
+        }
+        with(evidence.getValue(AimiReplayScenarios.cycleDayChangesAtMidnight)) {
+            check("ticks 0 to 3 are on day 28 of the cycle, LUTEAL", ticks.take(4).all { it.says("WCycle: ♀️ LUTEAL J28 | amp=1.00 | base=(1.25,1.12) ic=1.15") })
+            check("ticks 4 to 7 are on day 1 of the next cycle, MENSTRUATION", ticks.drop(4).all { it.says("WCycle: ♀️ MENSTRUATION J1 | amp=1.00 | base=(0.92,1.00) ic=0.95") })
+            check("the multipliers are applied, not only shown", ticks.all { it.says("dawn=gov apply") })
+            check("the row of the cycle log is written on every tick", ticks.none { it.says("CSV FAIL") })
+            assertNotEquals("scenario '${scenario.name}' no longer does what it is for: the dose is not the same as in the twin", midnightTwin.doses(), doses())
+        }
+        with(evidence.getValue(AimiReplayScenarios.pregnancyWeek8AtMidnight)) {
+            check("ticks 0 to 3 are in week 7, with the factor 0.95", ticks.take(4).all { it.says("GESTATION ACTIVE: 7 SA") && it.says("Factors: Basal x0.95 | ISF x1.05 | CR x1.05") })
+            check("ticks 4 to 7 are in week 8, with the factor 0.85", ticks.drop(4).all { it.says("GESTATION ACTIVE: 8 SA") && it.says("Factors: Basal x0.85 | ISF x1.18 | CR x1.18") })
+            check("the sensitivity of the tick is higher from midnight on", (ticks[3].sensitivity ?: 0.0) < (ticks[4].sensitivity ?: 0.0))
+            assertNotEquals("scenario '${scenario.name}' no longer does what it is for: the dose is not the same as in the twin", midnightTwin.doses(), doses())
+        }
+        // The two TPO scenarios.
+        fun AimiScenarioEvidence.tpoCalls(tick: Int): List<String> = sideEffects[tick].filter { it.startsWith("TpoNotifications.") }
+        fun AimiScenarioEvidence.writesTo(tick: Int, key: String): Boolean = preferenceWrites[tick].any { (name, _) -> name == key }
+        with(evidence.getValue(AimiReplayScenarios.tpoManualBoostRunsOut)) {
+            val ceilings = listOf(DoubleKey.OApsAIMIHighBGMaxSMB, DoubleKey.ApsMaxBasal, DoubleKey.autodriveMaxBasal)
+            check("the Boost runs on ticks 0 to 4, with the three ceilings raised by 30 %", (0..4).all { tick ->
+                tpoSessions[tick].startsWith("MANUAL_BOOST MICRO ACTIVE") && ceilings.all { tpoSessions[tick].contains("${it.key} ${it.defaultValue} -> ${it.defaultValue * 1.3}") }
+            })
+            check("the Boost ends 22 minutes after the first tick", tpoSessions[0].contains("ends at tick time +${22 * 60_000L} ms"))
+            // Ticks 0 and 6 end in the drift terminator, which gives a result with no target.
+            check("the target is 80 mg/dL while the Boost runs", ticks[0].targetBg == null && (1..4).all { ticks[it].targetBg == 80.0 })
+            check("the target is the 100 mg/dL of the profile after the Boost", ticks[6].targetBg == null && listOf(5, 7, 8, 9).all { ticks[it].targetBg == 100.0 })
+            check("no session from tick 5", (5..9).all { tpoSessions[it] == "no session" })
+            check("the tick that sees the end writes the three ceilings back", ceilings.all { wrote(5, it.key, it.defaultValue) })
+            check("no other tick writes a ceiling", (0..9).filter { it != 5 }.none { tick -> ceilings.any { writesTo(tick, it.key) } })
+            check("the tick that sees the end takes the start notification away and shows the end notification", tpoCalls(5) == listOf("TpoNotifications.cancel", "TpoNotifications.show"))
+            check("no other tick calls the notifications of TPO", (0..9).filter { it != 5 }.all { tpoCalls(it).isEmpty() })
+            check("the twin without the Boost has a target above 80 mg/dL on every tick", evidence.getValue(AimiReplayScenarios.highPlateau).ticks.mapNotNull { it.targetBg }.let { targets -> targets.size >= 4 && targets.all { it > 80.0 } })
+        }
+        val postHypoTwin = AimiScenarioEvidence(AimiReplayScenarios.postHypoWithoutTpo, AimiReplayRig.record(AimiReplayScenarios.postHypoWithoutTpo, recording = false))
+        File(TPO_REPORT_FILE).appendText("\n" + postHypoTwin.tpoReport())
+        with(evidence.getValue(AimiReplayScenarios.tpoPostHypoSessionStarts)) {
+            val maxSmb = DoubleKey.OApsAIMIMaxSMB
+            check("no session on ticks 0 and 1", (0..1).all { tpoSessions[it] == "no session" })
+            check("the session starts on tick $TPO_POST_HYPO_START_TICK", tpoSessions[TPO_POST_HYPO_START_TICK].startsWith("POST_HYPO_RECOVERY STRONG ACTIVE, started at tick time +"))
+            check("the tick that starts the session writes a lower max SMB", wrote(TPO_POST_HYPO_START_TICK, maxSmb.key, 0.8) && maxSmb.defaultValue == 1.0)
+            check("the tick that starts the session shows the start notification", tpoCalls(TPO_POST_HYPO_START_TICK) == listOf("TpoNotifications.show"))
+            check("the session runs up to tick 10", (TPO_POST_HYPO_START_TICK..10).all { tpoSessions[it].startsWith("POST_HYPO_RECOVERY STRONG ACTIVE") })
+            check("the session is over on the last tick", tpoSessions[11] == "no session")
+            check("the last tick writes the max SMB of the person back", wrote(11, maxSmb.key, maxSmb.defaultValue))
+            check("the last tick takes the start notification away and shows the end notification", tpoCalls(11) == listOf("TpoNotifications.cancel", "TpoNotifications.show"))
+            check("no other tick writes the max SMB", (0..11).filter { it != TPO_POST_HYPO_START_TICK && it != 11 }.none { writesTo(it, maxSmb.key) })
+            check("the twin with TPO off has no session", postHypoTwin.tpoSessions.all { it == "no session" })
+            check("the twin with TPO off never writes the max SMB", (0..11).none { postHypoTwin.writesTo(it, maxSmb.key) })
+            check("the twin with TPO off never calls the notifications of TPO", (0..11).all { postHypoTwin.tpoCalls(it).isEmpty() })
+        }
+
+        // The date and the zone of the cycle and pregnancy code come from the tick alone: the same
+        // sessions in a process whose zone is 13 hours ahead of Paris (so on another local date, and
+        // not near midnight there) give the same result, texts included.
+        val zoneReport = StringBuilder()
+        val linesThatFollowTheProcessZone = sortedSetOf<String>()
+        for (scenario in listOf(
+            AimiReplayScenarios.cycleNoBleedMode,
+            AimiReplayScenarios.pregnancySwitchNoDueDate,
+            AimiReplayScenarios.pregnancyAtTermClamp,
+            AimiReplayScenarios.cycleDayChangesAtMidnight,
+            AimiReplayScenarios.pregnancyWeek8AtMidnight,
+        )) {
+            val elsewhere = AimiScenarioEvidence(scenario, AimiReplayRig.record(scenario, recording = false, processZoneId = "Pacific/Kiritimati"))
+            val here = evidence.getValue(scenario)
+            for (tick in here.ticks.indices) {
+                assertEquals("${scenario.name}, tick $tick, dose in another process zone", here.doses()[tick], elsewhere.doses()[tick])
+                assertEquals("${scenario.name}, tick $tick, reason in another process zone", here.ticks[tick].reason, elsewhere.ticks[tick].reason)
+                assertEquals("${scenario.name}, tick $tick, console log size in another process zone", here.ticks[tick].consoleLog.size, elsewhere.ticks[tick].consoleLog.size)
+                for ((one, other) in here.ticks[tick].consoleLog.zip(elsewhere.ticks[tick].consoleLog)) {
+                    if (one == other) continue
+                    zoneReport.appendLine("${scenario.name}, tick $tick: ${one.take(SHOWN_LINE_CHARS)} | ${other.take(SHOWN_LINE_CHARS)}")
+                    assertFalse("${scenario.name}, tick $tick: a cycle or pregnancy line follows the zone of the process: $one | $other", one.contains("WCycle") || one.contains("🤰") || one.contains("└"))
+                    linesThatFollowTheProcessZone += one.substringBefore(':')
+                }
+            }
+        }
+        File(ZONE_REPORT_FILE).writeText(zoneReport.toString())
+        // Not from the cycle or the pregnancy code. One other place still reads the zone of the process:
+        // `UnifiedReactivityLearner` picks the part of the day of its segment factor with the zone
+        // of the process. Its analysis runs in the shell, and the tick gets the result as an input.
+        // (`CircadianMealProfileStore` was the second place. It now gets the zone of the tick.)
+        // This list must only get shorter.
+        assertEquals(LINES_THAT_FOLLOW_THE_PROCESS_ZONE, linesThatFollowTheProcessZone.toList())
+
         // Step C2.d: the scenarios whose glucose status the rig makes from the table.
         val twinReport = StringBuilder()
         for (scenario in AimiReplayScenarios.withStatusFromTable) {
@@ -320,5 +448,23 @@ class AimiScenarioCoverageTest {
 
         const val REPORT_FILE = "build/reports/aimi-dose-lock/coverage.txt"
         const val TWIN_REPORT_FILE = "build/reports/aimi-dose-lock/coverage-fit-twins.txt"
+        const val ZONE_REPORT_FILE = "build/reports/aimi-dose-lock/coverage-process-zone.txt"
+        const val TPO_REPORT_FILE = "build/reports/aimi-dose-lock/coverage-tpo.txt"
+        const val SHOWN_LINE_CHARS = 200
+
+        /**
+         * The tick on which the post-hypo session of TPO starts. The same pack must be proposed for
+         * 10 minutes, and the ticks are 5 minutes apart, so the test of the 10 minutes is made exactly
+         * on its limit. TPO gets the time of the tick, so the third tick (tick 2) is exactly 10 minutes
+         * after the first, and the test (`>=`) passes there, always. When TPO read a clock, the count
+         * of the clock reads of the two ticks decided between tick 2 and tick 3.
+         */
+        const val TPO_POST_HYPO_START_TICK = 2
+
+        /** The start, up to the first colon, of each console log line that is not the same in another process zone. */
+        val LINES_THAT_FOLLOW_THE_PROCESS_ZONE: List<String> = listOf(
+            "  │ segmentFactor (EVENING_16_24)",
+            "  │ segmentFactor (MORNING_6_11)",
+        )
     }
 }

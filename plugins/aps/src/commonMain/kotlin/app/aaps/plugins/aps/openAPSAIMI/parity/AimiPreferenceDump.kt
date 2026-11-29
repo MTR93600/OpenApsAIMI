@@ -46,9 +46,10 @@ import kotlin.time.Clock
  * Two string preferences are not copied as they are stored:
  * - the stored context list (`StringKey.OApsAIMIContextStorage`) is in [strings] with every
  *   free text emptied, see [contextStorageWithoutFreeText];
- * - the pregnancy due date (`AimiStringKey.PregnancyDueDateString`) is not in [strings]. Only the
- *   number of days from the day of the dump to the due date is kept, in [ints] under
- *   [AIMI_PREGNANCY_DAYS_TO_DUE_KEY].
+ * - the pregnancy due date (`AimiStringKey.PregnancyDueDateString`) is not in [strings], but for
+ *   an empty text. Only the number of days from the day of the dump to the due date is kept, in
+ *   [ints] under [AIMI_PREGNANCY_DAYS_TO_DUE_KEY]. The recorder of a tick gives the local date of
+ *   the tick as the day of the dump, so a replay gets the due date back as that date plus the days.
  *
  * @property unset keys that have no stored value, so `getIfExists` gives null. Their default value
  * is still in the value map. Only key types that have a `getIfExists` call can be here.
@@ -214,10 +215,18 @@ private class PreferenceDumpReader(private val preferences: Preferences, private
     /**
      * Keeps the number of days from [today] to the due date and never the date text. The text is
      * parsed with the same call as in the dose path (`applyGestationalAutopilot`), and the days
-     * are counted as `GestationalAutopilot.calculateState` counts them. Keeps nothing when the
-     * text is not a date.
+     * are counted as `GestationalAutopilot.calculateState` counts them.
+     *
+     * An empty text is kept as it is, in [strings]: it tells no date, and the dose path has its own
+     * branch for it ("no due date"), so a replay must be able to tell it from a text that is not a
+     * date. Keeps nothing when the text is not empty and not a date.
      */
-    private fun keepDaysToDueDate(dueDateText: String) {
+    private fun keepDueDate(key: StringPreferenceKey) {
+        val dueDateText = preferences.get(key)
+        if (dueDateText.isEmpty()) {
+            keep(strings, key.key, dueDateText, preferences.getIfExists(key) != null)
+            return
+        }
         val dueDate = try {
             LocalDate.parse(dueDateText)
         } catch (_: Exception) {
@@ -250,7 +259,7 @@ private class PreferenceDumpReader(private val preferences: Preferences, private
             is DoubleNonPreferenceKey  -> keep(doubles, name, preferences.get(key), stored = true)
 
             is StringPreferenceKey     -> when {
-                name == AimiStringKey.PregnancyDueDateString.key                -> keepDaysToDueDate(preferences.get(key))
+                name == AimiStringKey.PregnancyDueDateString.key                -> keepDueDate(key)
                 name == StringKey.OApsAIMIContextStorage.key                    -> keepContextStorage(key)
                 name !in AIMI_DUMPED_STRING_KEYS || key.isPassword || key.isPin -> return
                 else                                                            -> keep(strings, name, preferences.get(key), preferences.getIfExists(key) != null)

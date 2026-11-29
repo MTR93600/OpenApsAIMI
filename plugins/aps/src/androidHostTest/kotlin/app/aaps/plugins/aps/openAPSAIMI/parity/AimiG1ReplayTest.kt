@@ -59,6 +59,10 @@ class AimiG1ReplayTest {
      * The collaborators of the engine that the rig replaces by fakes with fixed answers. What the
      * real ones would read from the database, the clock or the preferences is not seen by the
      * rig, so this is the list of its blind spots. It must only get shorter.
+     *
+     * It got longer by one name when the real TPO replaced the `AimiTpo` fake: two leaves of the real
+     * TPO are fakes now. `AiCoachingService` fails when it is called, and `TpoNotifications` only
+     * notes its calls.
      */
     @Test
     fun `the faked collaborators of the rig engine are the known list`() {
@@ -173,12 +177,12 @@ class AimiG1ReplayTest {
 
         val FAKED_COLLABORATORS: List<String> = listOf(
             "ActivePlugin",
+            "AiCoachingService",
             "AimiAuditor",
             "AimiBehaviorProfileSource",
             "AimiContextLlm",
             "AimiEmergencySos",
             "AimiSmbComparison",
-            "AimiTpo",
             "AutosensDataStore",
             "BgSource",
             "DateUtil",
@@ -190,6 +194,7 @@ class AimiG1ReplayTest {
             "ProfileUtil",
             "PumpWithConcentration",
             "TextResolver",
+            "TpoNotifications",
             "UiInteraction",
         )
 
@@ -258,6 +263,13 @@ class AimiG1ReplayTest {
             "T3C legacy way, Autodrive in shadow" to exactFindings(ticks = 6),
             "endometriosis pain flare ends" to exactFindings(ticks = 10),
             "IOB with a last bolus time" to exactFindings(ticks = 8),
+            "cycle, mode with no bleeding" to exactFindings(ticks = 8),
+            "pregnancy switch with no due date" to exactFindings(ticks = 8),
+            "pregnancy at the upper limit of the weeks" to exactFindings(ticks = 8),
+            "cycle day changes at midnight" to exactFindings(ticks = 8),
+            "pregnancy reaches week 8 at midnight" to exactFindings(ticks = 8),
+            "TPO, manual Boost runs out" to exactFindings(ticks = 10),
+            "TPO, post-hypo session starts and runs out" to exactFindings(ticks = 12),
             "table status, noisy trace" to exactFindings(ticks = 8),
             "table status, rise onset" to exactFindings(ticks = 10),
             "table status, peak turn-around" to exactFindings(ticks = 12),

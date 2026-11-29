@@ -74,7 +74,7 @@ internal class ReplayReads(private val gate: RigGate) {
     /** The recorded database and calculator reads the replayed tick did not ask for, each as `seam.method`. */
     @Synchronized
     fun unused(): List<String> = answers.entries
-        .filter { (key, _) -> !key.startsWith("$AIMI_SEAM_CACHE|") && !key.startsWith("$AIMI_SEAM_INVOCATION_CACHE|") && !key.startsWith("$AIMI_SEAM_ARGUMENT|") }
+        .filter { (key, _) -> NOT_ASKED_SEAMS.none { seam -> key.startsWith("$seam|") } }
         .flatMap { (key, left) -> List(left.size) { key.split("|").take(2).joinToString(".") } }
         .sorted()
 
@@ -105,6 +105,9 @@ internal class ReplayReads(private val gate: RigGate) {
         return decode(element)
     }
 }
+
+/** The seams whose reads the replay gives back itself, before the tick. The replayed tick does not ask for them. */
+private val NOT_ASKED_SEAMS: List<String> = listOf(AIMI_SEAM_CACHE, AIMI_SEAM_INVOCATION_CACHE, AIMI_SEAM_ARGUMENT, AIMI_SEAM_TPO_STATE)
 
 /** How each recorded function of `RecordingPersistenceLayer` gets its value back from JSON. */
 private val PERSISTENCE_DECODERS: Map<String, (JsonElement) -> Any?> = mapOf(

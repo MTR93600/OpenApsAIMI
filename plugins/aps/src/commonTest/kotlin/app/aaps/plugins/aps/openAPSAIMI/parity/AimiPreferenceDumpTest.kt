@@ -316,8 +316,17 @@ class AimiPreferenceDumpTest {
     }
 
     @Test
-    fun `a due date that is empty or not a date leaves nothing in the dump`() {
-        for (text in listOf("", "soon", "01/03/2027")) {
+    fun `an empty due date is kept as an empty text`() {
+        val dump = dumpAimiPreferences(withString(AimiStringKey.PregnancyDueDateString, ""), today = LocalDate(2026, 11, 27))
+
+        assertTrue(dump.ints.isEmpty())
+        assertEquals(mapOf(AimiStringKey.PregnancyDueDateString.key to ""), dump.strings)
+        assertTrue(dump.failed.isEmpty())
+    }
+
+    @Test
+    fun `a due date that is not a date leaves nothing in the dump`() {
+        for (text in listOf("soon", "01/03/2027")) {
             val dump = dumpAimiPreferences(withString(AimiStringKey.PregnancyDueDateString, text), today = LocalDate(2026, 11, 27))
 
             assertTrue(dump.ints.isEmpty(), text)

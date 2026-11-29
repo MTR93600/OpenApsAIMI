@@ -23,7 +23,10 @@ import app.aaps.core.keys.IntKey
 import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPSAIMI.keys.AimiLongKey
+import app.aaps.plugins.aps.openAPSAIMI.keys.AimiStringKey
 import app.aaps.plugins.aps.openAPSAIMI.physio.HealthContextSnapshot
+import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoBoostPlan
+import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoOrchestrator
 import kotlin.math.exp
 import kotlin.math.roundToLong
 import kotlin.math.sin
@@ -82,6 +85,7 @@ internal class AimiReplayScenarioHealth(
  * per reading of [glucose]. The table fake only shows the rows up to the time of the tick that is
  * running. A scenario sets it to put rows in the table that are no readings (filled gaps), or to
  * hold fewer rows than readings (a sensor with one reading per minute).
+ * @property seed what happened before the first tick and is not a preference, or null for nothing.
  */
 internal class AimiReplayScenario(
     val name: String,
@@ -97,7 +101,26 @@ internal class AimiReplayScenario(
     val preferences: (Preferences) -> Unit,
     val statusFromTable: Boolean,
     val bucketedRows: List<InMemoryGlucoseValue>?,
+    val seed: AimiReplayScenarioSeed? = null,
 )
+
+/**
+ * Something that happened before the first tick of a scenario, like a manual Boost a person started
+ * from a screen.
+ *
+ * @property timeMs the time the clock of the rig shows while [run] runs.
+ * @property run does it, on the engine of the session. It runs one time, after the engine is built
+ * and before the first tick. A replay does not run it: what it leaves must be in the captures.
+ */
+internal class AimiReplayScenarioSeed(val timeMs: Long, val run: (AimiRigSeedTarget) -> Unit)
+
+/**
+ * What a seed can reach.
+ *
+ * @property tpo the real TPO of the engine.
+ * @property preferences the preferences of the session.
+ */
+internal class AimiRigSeedTarget(val tpo: TpoOrchestrator, val preferences: Preferences)
 
 /**
  * The synthetic scenarios of gate G1 and of the dose lock (`AimiDoseLockTest`).
@@ -133,6 +156,37 @@ internal object AimiReplayScenarios {
         note = text,
         glucoseUnit = GlucoseUnit.MGDL,
     )
+
+    /**
+     * For a scenario in which TPO starts a session: the confirmation by the LLM is off, so the session
+     * starts inside the tick. With the confirmation on (the default of a phone) the session starts on
+     * another thread, some time after the tick, and the rig could not give the same result twice.
+     * The rig stops a session that takes the way of the LLM, see `RigTpo.checkNoLlmPath`.
+     */
+    private val tpoStartsWithoutLlm: (Preferences) -> Unit = { it.put(BooleanKey.OApsAIMITpoLlmConfirmEnabled, false) }
+
+    private val highPlateauGlucose: (Int) -> Double = { minutes ->
+        when {
+            minutes <= -60 -> 180.0
+            minutes <= 0   -> 250.0 + 70.0 * minutes / 60.0
+            else           -> 250.0 + 3.0 * sin(minutes / 10.0)
+        }
+    }
+
+    private val lowThenReboundGlucose: (Int) -> Double = { minutes ->
+        when {
+            minutes <= -30 -> 110.0
+            minutes <= 0   -> 72.0 - 38.0 * minutes / 30.0
+            minutes <= 15  -> 72.0 - 14.0 * minutes / 15.0
+            else           -> 58.0 + 1.6 * (minutes - 15)
+        }
+    }
+
+    /** The hard limit of the max basal of an adult, in U/h. The manual Boost stays under it. */
+    private const val ADULT_HARD_MAX_BASAL = 10.0
+
+    /** When the manual Boost of [tpoManualBoostRunsOut] was started: 38 minutes before the first tick. */
+    private const val BOOST_START_MS = START_MS - 38 * MINUTE_MS
 
     private val steadyRiseGlucose: (Int) -> Double = { minutes -> if (minutes <= 0) 120.0 else 120.0 + 100.0 * minutes / 35.0 }
 
@@ -220,13 +274,7 @@ internal object AimiReplayScenarios {
         name = "high plateau with insulin on board",
         zoneId = "Europe/Paris",
         tickCount = 8,
-        glucoseAt = { minutes ->
-            when {
-                minutes <= -60 -> 180.0
-                minutes <= 0   -> 250.0 + 70.0 * minutes / 60.0
-                else           -> 250.0 + 3.0 * sin(minutes / 10.0)
-            }
-        },
+        glucoseAt = highPlateauGlucose,
         iobAtStart = 3.5,
         boluses = listOf(bolus(START_MS, -62, 2.0, BS.Type.SMB), bolus(START_MS, -32, 1.5, BS.Type.SMB)),
         fullArguments = true,
@@ -250,22 +298,18 @@ internal object AimiReplayScenarios {
     /**
      * A real low and a rebound: a fall to 58 mg/dL in the first 15 minutes, then a rise to about
      * 120 mg/dL. Meant to reach the hypo guards first and the post-hypo path after.
+     *
+     * TPO starts a post-hypo session here, see [tpoStartsWithoutLlm].
      */
     val lowThenRebound: AimiReplayScenario = scenario(
         name = "low then rebound",
         zoneId = "Europe/Paris",
         tickCount = 12,
-        glucoseAt = { minutes ->
-            when {
-                minutes <= -30 -> 110.0
-                minutes <= 0   -> 72.0 - 38.0 * minutes / 30.0
-                minutes <= 15  -> 72.0 - 14.0 * minutes / 15.0
-                else           -> 58.0 + 1.6 * (minutes - 15)
-            }
-        },
+        glucoseAt = lowThenReboundGlucose,
         iobAtStart = 0.8,
         boluses = listOf(bolus(START_MS, -70, 1.2, BS.Type.SMB)),
         fullArguments = true,
+        preferences = tpoStartsWithoutLlm,
     )
 
     /**
@@ -728,6 +772,114 @@ internal object AimiReplayScenarios {
         iobLastBolusTimeMs = START_MS - 22 * MINUTE_MS,
     )
 
+    /**
+     * The session of the cycle and pregnancy scenarios: the rise of [steadyRise] with both boluses
+     * 2 minutes off the 5 minute grid of the ticks.
+     */
+    private fun riseSession(name: String, startMs: Long = START_MS, preferences: (Preferences) -> Unit = {}): AimiReplayScenario = scenario(
+        name = name,
+        zoneId = "Europe/Paris",
+        tickCount = 8,
+        glucoseAt = steadyRiseGlucose,
+        iobAtStart = 1.4,
+        boluses = listOf(bolus(startMs, -52, 0.8, BS.Type.SMB), bolus(startMs, -22, 0.9, BS.Type.SMB)),
+        fullArguments = true,
+        startMs = startMs,
+        preferences = preferences,
+    )
+
+    /**
+     * The twin of the cycle and pregnancy scenarios of the morning: the same session with both
+     * features off. Not in [all]: `AimiScenarioCoverageTest` runs it to show what the features change.
+     */
+    val riseWithoutCycleOrPregnancy: AimiReplayScenario = riseSession(name = "twin: rise without cycle or pregnancy")
+
+    /**
+     * The cycle module on, in the tracking mode for a person with no bleeding (`NO_MENSES_LARC`).
+     * The phase is then LUTEAL on every day, so the result does not depend on the date. Meant to
+     * reach the cycle multipliers of the dose path.
+     */
+    val cycleNoBleedMode: AimiReplayScenario = riseSession(
+        name = "cycle, mode with no bleeding",
+        preferences = {
+            it.put(BooleanKey.OApsAIMIwcycle, true)
+            it.put(StringKey.OApsAIMIWCycleTrackingMode, "NO_MENSES_LARC")
+            it.put(BooleanKey.OApsAIMIWCycleShadow, false)
+            it.put(BooleanKey.OApsAIMIWCycleRequireConfirm, false)
+        },
+    )
+
+    /**
+     * The pregnancy switch on with no due date. No factor of the week of pregnancy is applied, so
+     * the result does not depend on the date. Meant to reach what the switch alone changes.
+     */
+    val pregnancySwitchNoDueDate: AimiReplayScenario = riseSession(
+        name = "pregnancy switch with no due date",
+        preferences = {
+            it.put(BooleanKey.OApsAIMIpregnancy, true)
+            it.put(AimiStringKey.PregnancyDueDateString, "")
+        },
+    )
+
+    /**
+     * The pregnancy switch on with a due date far in the past (a made-up date). The weeks of
+     * pregnancy are then held at their upper limit of 42 on any date from 2020-01-15 on, so the
+     * result does not depend on the date. Meant to reach the profile factors of the pregnancy.
+     */
+    val pregnancyAtTermClamp: AimiReplayScenario = riseSession(
+        name = "pregnancy at the upper limit of the weeks",
+        preferences = {
+            it.put(BooleanKey.OApsAIMIpregnancy, true)
+            it.put(AimiStringKey.PregnancyDueDateString, "2020-01-01")
+        },
+    )
+
+    /**
+     * 2026-03-10 22:42 UTC: 23:42 in Paris. With one tick every 5 minutes, tick 3 is at 23:57 and
+     * tick 4 at 00:02 of 2026-03-11, so the local date changes between two ticks and on none.
+     */
+    private const val BEFORE_MIDNIGHT_START_MS = START_MS + 13 * HOUR_MS + 42 * MINUTE_MS
+
+    /**
+     * The twin of the two scenarios that cross midnight: the same session with both features off.
+     * Not in [all], as [riseWithoutCycleOrPregnancy].
+     */
+    val riseAcrossMidnightWithoutCycleOrPregnancy: AimiReplayScenario =
+        riseSession(name = "twin: rise across midnight without cycle or pregnancy", startMs = BEFORE_MIDNIGHT_START_MS)
+
+    /**
+     * The cycle module on with a cycle of 28 days that starts on day 11 of the month (a made-up
+     * day). The session crosses local midnight from 2026-03-10 to 2026-03-11: ticks 0 to 3 are on
+     * the last day of a cycle (day 28, LUTEAL), ticks 4 to 7 on the first day of the next one
+     * (day 1, MENSTRUATION). Meant to reach the date of the tick in the cycle module.
+     */
+    val cycleDayChangesAtMidnight: AimiReplayScenario = riseSession(
+        name = "cycle day changes at midnight",
+        startMs = BEFORE_MIDNIGHT_START_MS,
+        preferences = {
+            it.put(BooleanKey.OApsAIMIwcycle, true)
+            it.put(StringKey.OApsAIMIWCycleTrackingMode, "FIXED_28")
+            it.put(DoubleKey.OApsAIMIwcycledateday, 11.0)
+            it.put(BooleanKey.OApsAIMIWCycleShadow, false)
+            it.put(BooleanKey.OApsAIMIWCycleRequireConfirm, false)
+        },
+    )
+
+    /**
+     * The pregnancy switch on with a due date of 2026-10-21 (a made-up date). The session crosses
+     * local midnight from 2026-03-10 to 2026-03-11: ticks 0 to 3 are 55 days into the pregnancy
+     * (week 7, factor 0.95), ticks 4 to 7 are 56 days into it (week 8.0, factor 0.85). Meant to
+     * reach the date of the tick in the pregnancy module.
+     */
+    val pregnancyWeek8AtMidnight: AimiReplayScenario = riseSession(
+        name = "pregnancy reaches week 8 at midnight",
+        startMs = BEFORE_MIDNIGHT_START_MS,
+        preferences = {
+            it.put(BooleanKey.OApsAIMIpregnancy, true)
+            it.put(AimiStringKey.PregnancyDueDateString, "2026-10-21")
+        },
+    )
+
     // Every scenario below was added for step C2.d. The glucose status of each tick is not written
     // by hand: the rig makes it from the bucketed table with the real glucose calculator, as the
     // shell does (`statusFromTable`). So the quadratic fit, the stable band and the deltas of the
@@ -799,6 +951,8 @@ internal object AimiReplayScenarios {
      * A compression low: glucose near 112 mg/dL, four readings that drop to 74 mg/dL and come back,
      * as when a person lies on the sensor. Meant to reach the tick with the strong negative and then
      * the strong positive acceleration of such a false low.
+     *
+     * TPO starts a post-hypo session here, see [tpoStartsWithoutLlm].
      */
     val tableCompressionLow: AimiReplayScenario = tableScenario(
         name = "table status, compression low",
@@ -814,6 +968,7 @@ internal object AimiReplayScenarios {
             }
         },
         iobAtStart = 0.6,
+        preferences = tpoStartsWithoutLlm,
     )
 
     /**
@@ -835,12 +990,15 @@ internal object AimiReplayScenarios {
     /**
      * A fall to the floor of the sensor: three readings of 39 mg/dL or below on ticks 3 to 5, then a
      * rise. Meant to reach the tick with a newest row at the floor, and with rows the fit leaves out.
+     *
+     * TPO starts a post-hypo session here, see [tpoStartsWithoutLlm].
      */
     val tableLowReadings: AimiReplayScenario = tableScenario(
         name = "table status, values of 39 or below",
         tickMinutes = (0..45 step 5).toList(),
         glucoseAt = { minutes -> if (minutes < 0) minOf(110.0, 62.0 - 1.6 * minutes) else lowReadings[minutes / 5] },
         iobAtStart = 1.0,
+        preferences = tpoStartsWithoutLlm,
     )
 
     /**
@@ -859,6 +1017,58 @@ internal object AimiReplayScenarios {
         glucoseAt = { minutes -> if (minutes <= 0) maxOf(100.0, 140.0 + 1.2 * minutes) else 140.0 + 1.2 * minutes + 0.03 * minutes * minutes },
         iobAtStart = 0.4,
         readingStepMinutes = 1,
+    )
+
+    /**
+     * A manual Boost runs out. A person started it 38 minutes before the first tick, on the glucose
+     * of [highPlateau]. A Boost lasts 60 minutes, so it ends 22 minutes after the first tick, between
+     * ticks 4 and 5. Meant to reach: the target of 80 mg/dL while the Boost runs, then the tick that
+     * sees its end and gives the three raised ceilings back to the preferences.
+     */
+    val tpoManualBoostRunsOut: AimiReplayScenario = scenario(
+        name = "TPO, manual Boost runs out",
+        zoneId = "Europe/Paris",
+        tickCount = 10,
+        glucoseAt = highPlateauGlucose,
+        iobAtStart = 3.5,
+        boluses = listOf(bolus(START_MS, -62, 2.0, BS.Type.SMB), bolus(START_MS, -32, 1.5, BS.Type.SMB)),
+        fullArguments = true,
+        seed = AimiReplayScenarioSeed(timeMs = BOOST_START_MS) { target ->
+            val boost = target.tpo.startManualBoost(BOOST_START_MS) { TpoBoostPlan.build(target.preferences, hardMaxBasal = ADULT_HARD_MAX_BASAL) }
+            checkNotNull(boost) { "the manual Boost of the scenario did not start" }
+        },
+    )
+
+    /**
+     * TPO starts a post-hypo session and the session runs out, on the glucose of [lowThenRebound].
+     * The ticks are the same as there, but the last one: it is 57 minutes after the first tick, not
+     * 55. A session lasts 45 minutes, so the session that starts on tick 2 (10 minutes) is over
+     * 2 minutes before the last tick. Meant to reach: the tick that starts the session and writes the
+     * lower ceilings, and the tick that sees its end and writes the values of the person back.
+     */
+    val tpoPostHypoSessionStarts: AimiReplayScenario = scenario(
+        name = "TPO, post-hypo session starts and runs out",
+        zoneId = "Europe/Paris",
+        tickCount = 12,
+        glucoseAt = lowThenReboundGlucose,
+        iobAtStart = 0.8,
+        boluses = listOf(bolus(START_MS, -70, 1.2, BS.Type.SMB)),
+        fullArguments = true,
+        tickMinutes = (0..50 step 5).toList() + 57,
+        preferences = tpoStartsWithoutLlm,
+    )
+
+    /** The same session as [tpoPostHypoSessionStarts] with TPO switched off. Not in [all]: `AimiScenarioCoverageTest` uses it to show what TPO does. */
+    val postHypoWithoutTpo: AimiReplayScenario = scenario(
+        name = "twin: low then rebound with TPO off",
+        zoneId = "Europe/Paris",
+        tickCount = 12,
+        glucoseAt = lowThenReboundGlucose,
+        iobAtStart = 0.8,
+        boluses = listOf(bolus(START_MS, -70, 1.2, BS.Type.SMB)),
+        fullArguments = true,
+        tickMinutes = (0..50 step 5).toList() + 57,
+        preferences = { it.put(BooleanKey.OApsAIMITpoEnabled, false) },
     )
 
     /** The scenarios whose glucose status the rig makes from the table. */
@@ -902,6 +1112,13 @@ internal object AimiReplayScenarios {
         t3cLegacyShadowAutodrive,
         endoPainFlareEnds,
         iobWithLastBolusTime,
+        cycleNoBleedMode,
+        pregnancySwitchNoDueDate,
+        pregnancyAtTermClamp,
+        cycleDayChangesAtMidnight,
+        pregnancyWeek8AtMidnight,
+        tpoManualBoostRunsOut,
+        tpoPostHypoSessionStarts,
     ) + withStatusFromTable
 
     /**
@@ -918,6 +1135,7 @@ internal object AimiReplayScenarios {
      * or zero for none.
      * @param tickMinutes the time of each tick in minutes from the first tick, or null for one tick
      * every 5 minutes. With it, [tickCount] is not used.
+     * @param seed see [AimiReplayScenario.seed].
      */
     private fun scenario(
         name: String,
@@ -940,6 +1158,7 @@ internal object AimiReplayScenarios {
         iobLastBolusTimeMs: Long = 0L,
         tickMinutes: List<Int>? = null,
         preferences: (Preferences) -> Unit = {},
+        seed: AimiReplayScenarioSeed? = null,
     ): AimiReplayScenario {
         val minutesOfTicks = tickMinutes ?: (0 until tickCount).map { it * 5 }
         val lastMinute = minutesOfTicks.last()
@@ -1007,6 +1226,7 @@ internal object AimiReplayScenarios {
             preferences = preferences,
             statusFromTable = false,
             bucketedRows = null,
+            seed = seed,
         )
     }
 
@@ -1031,6 +1251,7 @@ internal object AimiReplayScenarios {
         historyMinutes: Int = HISTORY_HOURS * 60,
         readingStepMinutes: Int = 5,
         isMissing: (minutes: Int) -> Boolean = { false },
+        preferences: (Preferences) -> Unit = {},
     ): AimiReplayScenario {
         val base = scenario(
             name = name,
@@ -1041,6 +1262,7 @@ internal object AimiReplayScenarios {
             boluses = emptyList(),
             fullArguments = true,
             tickMinutes = tickMinutes,
+            preferences = preferences,
         )
         val slots = (-historyMinutes..tickMinutes.last() + 2 step readingStepMinutes).toList()
         fun timeOf(minutes: Int): Long = START_MS + minutes * MINUTE_MS - READING_LEAD_MS

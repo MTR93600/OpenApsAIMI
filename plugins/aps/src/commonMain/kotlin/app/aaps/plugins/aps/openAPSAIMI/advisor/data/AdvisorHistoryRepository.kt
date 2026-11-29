@@ -61,11 +61,14 @@ class AdvisorHistoryRepository(private val cache: AimiKeyValueCache) {
 
     /**
      * Log a new action.
+     *
+     * @param timestampMs the time of the action. A caller inside the AIMI tick gives the time of the
+     * tick, so that the tick reads no clock. The default is the wall clock, for a screen.
      */
-    fun logAction(type: ActionType, key: String, desc: String, oldVal: Any, newVal: Any) {
+    fun logAction(type: ActionType, key: String, desc: String, oldVal: Any, newVal: Any, timestampMs: Long = aimiWallClockMs()) {
         val currentList = loadHistory().toMutableList()
         val entry = AdvisorActionLog(
-            timestamp = aimiWallClockMs(),
+            timestamp = timestampMs,
             type = type,
             description = desc,
             key = key,

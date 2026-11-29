@@ -83,6 +83,38 @@ internal class TpoPersistence(
         storage.replaceText(metaFile(), prettyJson.encodeToString(serializer<JsonElement>(), json))
     }
 
+    /**
+     * The text of each of the three TPO files, by its file name. Null for a file that does not exist.
+     *
+     * The tick capture keeps it: TPO reads these files in the tick, and they are in no other part of
+     * a capture. A replay puts them back with [restoreFileTexts] before it runs the tick.
+     */
+    fun fileTexts(): Map<String, String?> = fileNames.associateWith { name ->
+        val path = storage.file(directoryName, name)
+        if (storage.exists(path)) storage.readText(path) else null
+    }
+
+    /**
+     * Puts the TPO files back as [texts] holds them, for the replay of a capture: a name with a text
+     * is written, a name with null is deleted, and a file that [texts] does not name is left as it is.
+     * A name that is not one of the three TPO files is not written.
+     */
+    fun restoreFileTexts(texts: Map<String, String?>) {
+        for (name in fileNames) {
+            if (name !in texts) continue
+            val path = storage.file(directoryName, name)
+            val text = texts[name]
+            if (text != null) {
+                storage.replaceText(path, text)
+            } else if (storage.exists(path)) {
+                storage.delete(path)
+            }
+        }
+    }
+
+    private val fileNames: List<String>
+        get() = listOf(sessionFileName, ledgerFileName, metaFileName)
+
     private fun sessionFile(): AimiPath = storage.file(directoryName, sessionFileName)
 
     private fun ledgerFile(): AimiPath = storage.file(directoryName, ledgerFileName)

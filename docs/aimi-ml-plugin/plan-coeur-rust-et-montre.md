@@ -587,7 +587,7 @@ Ordre de C2 qui en découle :
 | C2.a | Les notes et événements de `Therapy` deviennent une entrée préparée avant le tick ; plus de champ statique | écrit (28/11), voir 12 quinquies |
 | C2.b | Le facteur de `UnifiedReactivityLearner` devient une entrée | écrit (28/11), voir 12 sexies |
 | C2.b2 | L'adaptateur physio devient une entrée (4 sous-étapes) | écrit (29/11), voir 12 septies |
-| C2.c | Une seule heure par tick | écrit (29/11) sauf 8 endroits : 3 partent avec C2.d, 2 attendent le vrai TPO dans le banc, 3 attendent une décision ; voir 12 octies |
+| C2.c | Une seule heure par tick | fait (30/11) : plus aucune lecture d'horloge dans le tick hors des 11 gardées exprès ; voir 12 octies et 12 nonies |
 | C2.d | Le calculateur de glycémie perd son état caché | étapes 1 à 3 écrites (29/11) : 22 tests de caractérisation, 8 scénarios dont le statut vient de la table (verrou : 36 scénarios, 316 ticks, rejeu exact), fonction pure `AimiGlucoseFeatureRules` ; étapes 4 à 7 écrites (30/11) : filtre sans état, la table de glycémie est une entrée du tick, plus de cache ; voir 12 nonies |
 
 ## 12 quinquies. C2.a : les notes deviennent une entrée (28/11/2026)
@@ -1030,6 +1030,59 @@ nombres vers moins d'insuline en montée, donc ce n'est pas fait ; c'est un chan
 part, à décider avec une mesure sur des données réelles.
 
 Il reste 2 lectures d'horloge dans le tick, celles qui alimentent TPO.
+
+### La date du tick pour le cycle et la grossesse (30/11)
+
+`WCycleEstimator.estimate`, `WCycleAdjuster`, `WCycleFacade` et
+`GestationalAutopilot.calculateState` reçoivent la date locale du tick
+(`AimiTickTime.localDate`) ; plus de date du système sur le chemin de dose. Aucun appelant
+hors du tick n'existe. Le verrou n'a bougé à aucune étape.
+
+Cinq scénarios ajoutés : cycle sans règles, grossesse sans date de terme, grossesse à
+terme, puis deux scénarios qui passent minuit (jour 28 → jour 1 du cycle ; 7 → 8 semaines
+de grossesse). Verrou : 41 scénarios, 356 ticks, rejeu exact.
+
+La capture a changé (code de parité, pas de dose) : elle ne gardait que « jours avant le
+terme » sans pouvoir rendre la date au rejeu, et ne gardait pas une date de terme vide.
+`AimiReplayRecorder` reçoit la date du tick, et le rejeu rend la date de terme comme date
+du tick + jours.
+
+Le fuseau du processus fuyait à deux endroits, trouvés en rejouant les scénarios avec un
+autre fuseau : `CircadianMealProfileStore.hourOfDayFrom` (dans le tick, corrigé le même
+jour : il reçoit le fuseau du tick) et le segment horaire de `UnifiedReactivityLearner`
+(dans la coque, à faire).
+
+### Le vrai TPO dans le banc, et la fin de C2.c (30/11)
+
+Le banc construit le vrai `TpoOrchestrator`, à l'enregistrement et au rejeu. Un service
+d'IA qui échoue s'il est appelé, des notifications en double d'effet, un cache en mémoire.
+La capture a un nouveau point de lecture `tpoState` (les trois fichiers de TPO et le
+drapeau « réglages changés »), noté avant chaque tick.
+
+TPO n'agit que dans 3 des 41 scénarios existants, toujours une session « après hypo » de
+45 minutes : « hypo puis rebond » et « valeurs à 39 ou moins » (niveau fort, 9 réglages
+écrits, dont `OApsAIMIMaxSMB` 1,0 → 0,8), et « compression » (niveau modéré). Seul
+`result.insulinReq` bouge, de −11 à −20 %, sur 8 ticks ; aucun bolus, débit ni durée.
+
+**Limite du verrou.** Avec les réglages par défaut d'un téléphone
+(`OApsAIMITpoLlmConfirmEnabled` vrai), TPO enregistre une session en attente et l'active
+depuis un autre fil pendant que le tick tourne. Deux exécutions ne donneraient pas le même
+résultat, donc ces trois scénarios et le nouveau scénario après hypo mettent ce réglage à
+faux. Le chemin asynchrone n'est couvert par aucun scénario, et le banc arrête une session
+qui le prend.
+
+Deux scénarios ajoutés : fin d'un Boost manuel, et une session après hypo qui démarre puis
+se termine. Verrou : 43 scénarios, 378 ticks, rejeu exact.
+
+Les deux dernières lectures d'horloge du tick utilisent l'heure du tick, avec quatre
+autres que le vrai TPO a fait apparaître (historique des actions, heure de retour d'une
+session terminée, minutes restantes de la notification). Effet sur le verrou : aucun champ
+du résultat ; dans « hypo puis rebond » la session se termine au tick 11 et non un tick
+plus tard (45 minutes font exactement 9 ticks, le test est `maintenant < fin`).
+
+**`AimiTickTimeReadsTest` n'a plus de liste « à retirer ».** Il compare avec les 11
+lectures gardées exprès (télémétrie de durée, trois chargeurs de cache, `determine_basal`)
+et échoue dès qu'un nouvel endroit lit une horloge dans le tick.
 
 ## 13. Modifications d'AIMI à reporter
 

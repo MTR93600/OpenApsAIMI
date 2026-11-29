@@ -10,7 +10,7 @@ class EndocrineAmplitudeGovernorTest {
     @Test
     fun from_disabledInfo_returnsDisabledBelief() {
         val prefs = mockPrefs()
-        val belief = EndocrineAmplitudeGovernor.from(info = null, prefs = prefs)
+        val belief = EndocrineAmplitudeGovernor.from(info = null, prefs = prefs, hourOfDay = 12)
         assertThat(belief.enabled).isFalse()
         assertThat(belief.applicationMode).isEqualTo(EndocrineApplicationMode.DISABLED)
         assertThat(belief.effectiveBasalAmp).isEqualTo(1.0)
@@ -78,7 +78,7 @@ class EndocrineAmplitudeGovernorTest {
         val prefs = mockPrefs()
         whenever(prefs.shadow()).thenReturn(true)
         val info = lutealInfo(basal = 1.25, smb = 1.12, applied = false)
-        val belief = EndocrineAmplitudeGovernor.from(info = info, prefs = prefs, hypoLoad = 0.0)
+        val belief = EndocrineAmplitudeGovernor.from(info = info, prefs = prefs, hypoLoad = 0.0, hourOfDay = 12)
         assertThat(belief.applicationMode).isEqualTo(EndocrineApplicationMode.SHADOW)
         assertThat(EndocrineAmplitudeGovernor.productionAmp(belief, EndocrineAmpAxis.BASAL)).isEqualTo(1.0)
     }

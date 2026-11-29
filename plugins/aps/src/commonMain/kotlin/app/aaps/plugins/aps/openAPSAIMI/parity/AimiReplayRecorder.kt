@@ -24,7 +24,12 @@ import app.aaps.plugins.aps.openAPSAIMI.aimiCurrentThread
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiSingleFlightCache
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.EffectiveKinetics
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.InsulinKineticsView
+import app.aaps.plugins.aps.openAPSAIMI.ports.AimiTpo
+import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoOrchestrator
+import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoPersistence
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.PhaseSpaceState
+import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
@@ -44,13 +49,28 @@ import kotlin.random.Random
  * @property caches the read-ahead caches of the engine. Each has a name.
  * @property invocationCaches the per-tick statistics caches of the engine.
  * @property ticksSinceEngineCreated how many times `determine_basal` ran on this engine so far.
+ * @property tpoState gives the state of TPO just before the tick, by name, see
+ * [AIMI_SEAM_TPO_STATE] and [aimiTpoStateBeforeTick]. The default gives nothing, for an engine with no TPO.
  */
 internal class AimiReplaySeams(
     val readLog: AimiReadLog,
     val caches: List<AimiSingleFlightCache<*>>,
     val invocationCaches: DetermineBasalInvocationCaches,
     val ticksSinceEngineCreated: Int,
+    val tpoState: () -> Map<String, JsonElement> = { emptyMap() },
 )
+
+/**
+ * The state of TPO just before a tick, for the reads of [AIMI_SEAM_TPO_STATE]: the text of each of
+ * its three files in [storage], and the "preferences changed" flag of [tpo].
+ *
+ * @param tpo the TPO of the engine, or null when the engine has none. Only the real
+ * [TpoOrchestrator] has the flag. For another implementation the flag is not noted.
+ */
+internal fun aimiTpoStateBeforeTick(storage: AimiStorage, tpo: AimiTpo?): Map<String, JsonElement> = buildMap {
+    for ((name, text) in TpoPersistence(storage).fileTexts()) put(name, if (text == null) JsonNull else JsonPrimitive(text))
+    if (tpo is TpoOrchestrator) put(AIMI_TPO_PREFS_CHANGED_NAME, JsonPrimitive(tpo.prefsChangedThisTick))
+}
 
 /** A new session id: 16 hex digits from a random number. It says nothing about the person or the phone. */
 internal fun newReplaySessionId(): String = Random.nextLong().toULong().toString(16).padStart(16, '0')
@@ -64,8 +84,8 @@ internal fun newReplaySessionId(): String = Random.nextLong().toULong().toString
  *
  * Use [recordTick] around the `determine_basal` call and [endTick] right after it, on the same
  * thread, with no other work in between:
- * - [beginTick] copies the preferences, opens the read log, sets an observer on every cache and
- *   starts to record the clock;
+ * - [beginTick] copies the preferences, opens the read log, notes the state of TPO, sets an observer
+ *   on every cache and starts to record the clock;
  * - [recordTick] then keeps a copy of the arguments of the tick, as they are before the tick;
  * - [endTick] stops all of that, copies the preferences again and builds the capture;
  * - [abortTick] stops all of that and builds nothing. [recordTick] calls it when the tick throws.
@@ -115,6 +135,7 @@ internal class AimiReplayRecorder(
         val thread: Any,
         val seams: AimiReplaySeams,
         val preferencesBefore: AimiPreferenceDump,
+        val today: LocalDate,
         val zoneId: String,
     ) {
 
@@ -171,8 +192,8 @@ internal class AimiReplayRecorder(
      * run, so no copy is made. When it throws, the capture of this tick is dropped and [tick]
      * still runs.
      */
-    inline fun <T> recordTick(preferences: Preferences, argumentsBeforeTick: () -> AimiReplayArguments, tick: () -> T): T {
-        beginTick(preferences)
+    inline fun <T> recordTick(preferences: Preferences, today: LocalDate, argumentsBeforeTick: () -> AimiReplayArguments, tick: () -> T): T {
+        beginTick(preferences, today)
         if (isRecording) {
             try {
                 keepArguments(argumentsBeforeTick())
@@ -188,8 +209,13 @@ internal class AimiReplayRecorder(
         }
     }
 
-    /** Starts to record a tick. Returns at once when recording is off or the session is full. */
-    fun beginTick(preferences: Preferences) {
+    /**
+     * Starts to record a tick. Returns at once when recording is off or the session is full.
+     *
+     * @param today the local date of the tick (`AimiTickTime.localDate`). The preference dumps of the
+     * tick count the days to the pregnancy due date from it.
+     */
+    fun beginTick(preferences: Preferences, today: LocalDate) {
         try {
             val leftOpen = openTick
             if (leftOpen != null) {
@@ -207,11 +233,13 @@ internal class AimiReplayRecorder(
             val tick = OpenTick(
                 thread = aimiCurrentThread(),
                 seams = tickSeams,
-                preferencesBefore = dumpAimiPreferences(preferences),
+                preferencesBefore = dumpAimiPreferences(preferences, today),
+                today = today,
                 zoneId = TimeZone.currentSystemDefault().id,
             )
             openTick = tick
             tickSeams.readLog.begin()
+            for ((name, value) in tickSeams.tpoState()) tick.addRead(AIMI_SEAM_TPO_STATE, name) { value }
             for (cache in tickSeams.caches) observeCache(cache, tick)
             tickSeams.invocationCaches.observe { name, state ->
                 tick.addRead(AIMI_SEAM_INVOCATION_CACHE, name) { replayStateElement(state) }
@@ -273,7 +301,7 @@ internal class AimiReplayRecorder(
                     tickIndex = index,
                 ),
                 preferencesBefore = detached.tick.preferencesBefore,
-                preferencesAfter = dumpAimiPreferences(preferences),
+                preferencesAfter = dumpAimiPreferences(preferences, detached.tick.today),
                 clockReads = detached.clockReads,
                 reads = shortenRepeatedReads(argumentReads(kineticsView, extraDebug) + log.reads),
                 effects = log.effects,

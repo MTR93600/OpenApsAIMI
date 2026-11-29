@@ -20,7 +20,11 @@ import app.aaps.core.keys.interfaces.StringComposedNonPreferenceKey
 import app.aaps.core.keys.interfaces.StringNonPreferenceKey
 import app.aaps.core.keys.interfaces.StringPreferenceKey
 import app.aaps.core.keys.interfaces.UnitDoublePreferenceKey
+import app.aaps.plugins.aps.openAPSAIMI.keys.AimiStringKey
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 /**
  * Thrown by [ReplayPreferences] when the replayed code asks for something the record cannot answer.
@@ -59,8 +63,13 @@ internal sealed interface ReplayWrite {
  * of them today.
  *
  * Not safe for use from more than one thread at a time.
+ *
+ * @param tickDate the local date of the replayed tick, or null for a replay with no tick. A dump
+ * holds no pregnancy due date, only the days from the date of the tick to it
+ * ([AIMI_PREGNANCY_DAYS_TO_DUE_KEY]). With [tickDate] the due date is given back as that date plus
+ * the days. Without it, a read of the due date of such a dump is unrecorded.
  */
-internal class ReplayPreferences(dump: AimiPreferenceDump) : Preferences {
+internal class ReplayPreferences(dump: AimiPreferenceDump, tickDate: LocalDate? = null) : Preferences {
 
     private val booleans = dump.booleans.toMutableMap()
     private val ints = dump.ints.toMutableMap()
@@ -68,6 +77,13 @@ internal class ReplayPreferences(dump: AimiPreferenceDump) : Preferences {
     private val doubles = dump.doubles.toMutableMap()
     private val strings = dump.strings.toMutableMap()
     private val unset = dump.unset.toMutableSet()
+
+    init {
+        val daysToDue = dump.ints[AIMI_PREGNANCY_DAYS_TO_DUE_KEY]
+        if (daysToDue != null && tickDate != null) {
+            strings[AimiStringKey.PregnancyDueDateString.key] = tickDate.plus(DatePeriod(days = daysToDue)).toString()
+        }
+    }
 
     /** The name of every key read, in order. A key read twice is here twice. */
     val readKeys: MutableList<String> = mutableListOf()

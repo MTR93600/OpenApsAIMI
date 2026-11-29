@@ -1,6 +1,7 @@
 package app.aaps.plugins.aps.openAPSAIMI.parity
 
 import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
+import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoPreferenceKeys
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -64,6 +65,28 @@ internal class AimiScenarioEvidence(val scenario: AimiReplayScenario, session: A
 
     /** Per tick, the preference writes the tick thread made, each as the key and the value. */
     val preferenceWrites: List<List<Pair<String, Any?>>> = session.preferenceWrites.map { it.ofTick }
+
+    /** Per tick, the session TPO holds after the tick, as one line of text. */
+    val tpoSessions: List<String> = session.tpoSessions
+
+    /** Per tick, the calls to notifications, alarms and reports. */
+    val sideEffects: List<List<String>> = session.sideEffects
+
+    /**
+     * What TPO did, as text for a person: per tick the session after the tick, the notifications of
+     * TPO, and the writes to the preferences TPO may write. Such a write can also come from another
+     * part of the tick.
+     */
+    fun tpoReport(): String = buildString {
+        appendLine("== ${scenario.name} ==")
+        ticks.indices.forEach { index ->
+            val writes = preferenceWrites[index].filter { (key, _) -> TpoPreferenceKeys.isWhitelisted(key) }
+            val calls = sideEffects[index].filter { it.startsWith("TpoNotifications.") }
+            appendLine("tick $index: bg=${statuses[index].glucose} delta=${statuses[index].delta} | ${tpoSessions[index]}")
+            if (writes.isNotEmpty()) appendLine("    writes: " + writes.joinToString(", ") { (key, value) -> "$key <- $value" })
+            if (calls.isNotEmpty()) appendLine("    notifications: " + calls.joinToString(", "))
+        }
+    }
 
     /** The markers of all ticks together. */
     val markers: Set<String> = ticks.flatMap { it.markers }.toSortedSet()
