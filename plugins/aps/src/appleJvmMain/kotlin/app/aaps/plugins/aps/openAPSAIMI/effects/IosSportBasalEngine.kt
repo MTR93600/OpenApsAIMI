@@ -61,6 +61,8 @@ internal fun iosNeutralSportBasal(
     val currentTemp = CurrentTemp(duration = 0, rate = 1.0, minutesrunning = 0)
     val meal = MealData(mealCOB = 0.0)
     val rT = RT(runningDynamicIsf = false)
+    // This scene is not a tick with its own time: it reads the clock one time, here.
+    val nowMs = aimiWallClockMs()
     val decision = decideBasalDecisionEngine(
         currentTemp = currentTemp,
         mealData = meal,
@@ -69,7 +71,7 @@ internal fun iosNeutralSportBasal(
         glucoseStatus = GlucoseStatusAIMI(
             glucose = 180.0,
             delta = onsetDelta.toDouble(),
-            date = aimiWallClockMs(),
+            date = nowMs,
         ),
         featuresCombinedDelta = 5.0,
         profileCurrentBasal = 1.0,
@@ -118,6 +120,7 @@ internal fun iosNeutralSportBasal(
         honeymoon = false,
         preferences = preferences,
         consoleLog = consoleLog,
+        nowMs = nowMs,
         calls = object : AimiBasalDecisionEngineCalls {
             override fun snackTime() = false
             override fun snackRuntime() = 0L

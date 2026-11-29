@@ -64,7 +64,7 @@ internal fun decideApplyAdvancedPredictions(
         val effectiveCOB = declaredOrAdvisorCob + virtualCob
         val curves = AdvancedPredictionEngine.predictCurves(
             currentBG = bg, iobArray = iobDataArray, finalSensitivity = sens,
-            cobG = effectiveCOB, profile = profile, delta = delta.toDouble(),
+            cobG = effectiveCOB, profile = profile, nowMs = calls.nowMs(), delta = delta.toDouble(),
             endogenousReversionEnabled = preferences.get(BooleanKey.OApsAIMIPkpdEndogenousReversion),
             hyperReversionEnabled = preferences.get(BooleanKey.OApsAIMIPkpdHyperReversion),
             stackAwareGuardBEnabled = preferences.get(BooleanKey.OApsAIMIPkpdStackAwareGuardB),

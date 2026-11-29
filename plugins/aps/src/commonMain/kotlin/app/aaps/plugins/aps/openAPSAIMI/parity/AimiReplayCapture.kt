@@ -11,6 +11,7 @@ import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.plugins.aimicontracts.AimiTickCapture
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
+import app.aaps.plugins.aps.openAPSAIMI.AimiTickTime
 import app.aaps.plugins.aps.openAPSAIMI.aimiCurrentThread
 import app.aaps.plugins.aps.openAPSAIMI.learning.AimiReactivityInput
 import app.aaps.plugins.aps.openAPSAIMI.physio.AimiPhysioInput
@@ -106,6 +107,10 @@ const val AIMI_REPLAY_SCHEMA_VERSION: Int = 2
  * @property physio the physiology input the shell took before the tick. Null in a file written
  * before this field was added: the tick then asked the physiology adapter itself, and such a
  * capture cannot give the health data back.
+ * @property currentTime the instant of the tick (`AimiTickTime.epochMs`), in milliseconds.
+ * @property tickZoneId the id of the time zone of the tick (`AimiTickTime.zoneId`). Null in a file
+ * written before this field was added: the tick then read the zone of the phone itself, and a
+ * replay takes [AimiReplayCapture.zoneId].
  */
 @Serializable
 data class AimiReplayArguments(
@@ -125,6 +130,7 @@ data class AimiReplayArguments(
     val therapyNotes: AimiTherapyNotesDto? = null,
     val reactivity: AimiReactivityInput? = null,
     val physio: AimiPhysioInputDto? = null,
+    val tickZoneId: String? = null,
 ) {
 
     companion object {
@@ -143,7 +149,7 @@ data class AimiReplayArguments(
             autosensResult: AutosensResult,
             mealData: MealData,
             microBolusAllowed: Boolean,
-            currentTime: Long,
+            tickTime: AimiTickTime,
             flatBGsDetected: Boolean,
             dynIsfMode: Boolean,
             effectiveDiaHours: Double?,
@@ -161,7 +167,7 @@ data class AimiReplayArguments(
             autosens = autosensResult.copy(),
             mealData = mealData.copy(),
             microBolusAllowed = microBolusAllowed,
-            currentTime = currentTime,
+            currentTime = tickTime.epochMs,
             flatBGsDetected = flatBGsDetected,
             dynIsfMode = dynIsfMode,
             effectiveDiaHours = effectiveDiaHours,
@@ -172,6 +178,7 @@ data class AimiReplayArguments(
             reactivity = reactivity,
             // The physiology input cannot be changed, so it needs no copy.
             physio = physio.toReplayDto(),
+            tickZoneId = tickTime.zoneId,
         )
 
         /** A copy of this IOB point and of the IOB points inside it. */

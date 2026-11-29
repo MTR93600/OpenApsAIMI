@@ -3,6 +3,7 @@ package app.aaps.plugins.aps.openAPSAIMI.learning
 import app.aaps.core.keys.BooleanKey
 import app.aaps.plugins.aps.openAPSAIMI.MapPreferences
 import app.aaps.plugins.aps.openAPSAIMI.NoOpAapsLogger
+import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.tpo.InMemoryAimiStorage
 import kotlin.math.abs
 import kotlin.test.Test
@@ -50,6 +51,7 @@ class BasalNeuralLearnerGovernanceTest {
     /** One learning tick. The governance window gets one sample without an outcome, so it is not scored. */
     private fun learnTick(bgBefore: Double, deltaMgDl: Double) {
         learner.updateLearning(
+            nowMs = aimiWallClockMs(),
             bgBefore = bgBefore,
             bgAfter = bgBefore + deltaMgDl,
             basalDelivered = 1.0,
@@ -67,7 +69,7 @@ class BasalNeuralLearnerGovernanceTest {
     @Test
     fun hysteresisKeepsHoldWhenHypoRateIsBetweenExitAndEnterThresholds() {
         learner.replaceGovernanceSamplesForTesting(List(60) { 75.0 })
-        learner.evaluateGovernance()
+        learner.evaluateGovernance(aimiWallClockMs())
         val snap1 = learner.getGovernanceSnapshot()
         assertEquals(BasalNeuralLearner.GovernanceAction.HOLD_CONSERVATIVE, snap1.action)
         assertFalse(snap1.hypoHoldLatched)
@@ -75,13 +77,13 @@ class BasalNeuralLearnerGovernanceTest {
         // 9/60 = 15 % hypo: below the 20 % enter, above the 12 % exit, so HOLD must stay, latched.
         val mixed = List(51) { 120.0 } + List(9) { 75.0 }
         learner.replaceGovernanceSamplesForTesting(mixed)
-        learner.evaluateGovernance()
+        learner.evaluateGovernance(aimiWallClockMs())
         val snap2 = learner.getGovernanceSnapshot()
         assertEquals(BasalNeuralLearner.GovernanceAction.HOLD_CONSERVATIVE, snap2.action)
         assertTrue(snap2.hypoHoldLatched)
 
         learner.replaceGovernanceSamplesForTesting(List(60) { 120.0 })
-        learner.evaluateGovernance()
+        learner.evaluateGovernance(aimiWallClockMs())
         assertEquals(BasalNeuralLearner.GovernanceAction.KEEP, learner.getGovernanceSnapshot().action)
         assertFalse(learner.getGovernanceSnapshot().hypoHoldLatched)
     }
@@ -89,11 +91,11 @@ class BasalNeuralLearnerGovernanceTest {
     @Test
     fun severeHypoInWindowUsesStricterBasalFloorThanRateOnlyHypoPressure() {
         learner.replaceGovernanceSamplesForTesting(List(60) { 75.0 })
-        learner.evaluateGovernance()
+        learner.evaluateGovernance(aimiWallClockMs())
         assertEquals(0.85, learner.getGovernanceSnapshot().activeBasalFloor)
 
         learner.replaceGovernanceSamplesForTesting(listOf(65.0) + List(59) { 120.0 })
-        learner.evaluateGovernance()
+        learner.evaluateGovernance(aimiWallClockMs())
         assertEquals(0.88, learner.getGovernanceSnapshot().activeBasalFloor)
     }
 
@@ -102,7 +104,7 @@ class BasalNeuralLearnerGovernanceTest {
         val bg = List(15) { 75.0 } + List(45) { 120.0 }
         val noises = List(15) { 3.0 } + List(45) { 0.0 }
         learner.replaceGovernanceSamplesForTesting(bg, sensorNoises = noises)
-        learner.evaluateGovernance()
+        learner.evaluateGovernance(aimiWallClockMs())
         val snap = learner.getGovernanceSnapshot()
         assertNear(0.25, snap.hypoRate, 0.001)
         assertTrue(snap.hypoRateGovernance < snap.hypoRate)
@@ -115,7 +117,7 @@ class BasalNeuralLearnerGovernanceTest {
     fun shortHorizonMinPredAboveHypoBandLowersAdjustedHypoRateAndCanExitHoldPressure() {
         val bg = List(15) { 75.0 } + List(45) { 120.0 }
         learner.replaceGovernanceSamplesForTesting(bg)
-        learner.evaluateGovernance()
+        learner.evaluateGovernance(aimiWallClockMs())
         val withoutPred = learner.getGovernanceSnapshot()
         assertNear(withoutPred.hypoRateGovernance, withoutPred.hypoGovernanceAdjusted, 0.001)
         assertNear(0.0, withoutPred.anticipationRelief, 0.001)
@@ -123,7 +125,7 @@ class BasalNeuralLearnerGovernanceTest {
 
         val preds = List(42) { Double.NaN } + List(18) { 130.0 }
         learner.replaceGovernanceSamplesForTesting(bg, shortMinPredBgs = preds)
-        learner.evaluateGovernance()
+        learner.evaluateGovernance(aimiWallClockMs())
         val withPred = learner.getGovernanceSnapshot()
         assertTrue(withPred.anticipationRelief > 0.8)
         assertTrue(withPred.hypoGovernanceAdjusted < withPred.hypoRateGovernance)
@@ -138,7 +140,7 @@ class BasalNeuralLearnerGovernanceTest {
         val outcomes = List(60) { 110.0 }
         val eventual = List(55) { 110.0 } + List(5) { 39.0 }
         learner.replaceGovernanceSamplesForTesting(outcomes, eventualBgs = eventual)
-        learner.evaluateGovernance()
+        learner.evaluateGovernance(aimiWallClockMs())
 
         val snap = learner.getGovernanceSnapshot()
         assertEquals(0, snap.severeHypoCount)
@@ -152,7 +154,7 @@ class BasalNeuralLearnerGovernanceTest {
         val outcomes = listOf(60.0) + List(59) { 120.0 }
         val eventual = List(60) { 120.0 }
         learner.replaceGovernanceSamplesForTesting(outcomes, eventualBgs = eventual)
-        learner.evaluateGovernance()
+        learner.evaluateGovernance(aimiWallClockMs())
 
         val snap = learner.getGovernanceSnapshot()
         assertEquals(1, snap.severeHypoCount)
@@ -172,7 +174,7 @@ class BasalNeuralLearnerGovernanceTest {
 
         // Rate tier HOLD (75 mg/dL is a hypo, not a severe one), no anticipation relief.
         learner.replaceGovernanceSamplesForTesting(List(60) { 75.0 })
-        learner.evaluateGovernance()
+        learner.evaluateGovernance(aimiWallClockMs())
         assertEquals(BasalNeuralLearner.GovernanceAction.HOLD_CONSERVATIVE, learner.getGovernanceSnapshot().action)
 
         // 1 + (0.98 - 1) * 0.98 and 1 + (0.90 - 1) * 0.97. The old `x * decay` gave 0.9604 and 0.873.
@@ -189,7 +191,7 @@ class BasalNeuralLearnerGovernanceTest {
         var previousBasal = basalFactor()
         var previousAgg = aggressivenessFactor()
         repeat(200) {
-            learner.evaluateGovernance()
+            learner.evaluateGovernance(aimiWallClockMs())
             val basal = basalFactor()
             val agg = aggressivenessFactor()
             assertTrue(basal >= previousBasal, "basal factor went down: $previousBasal -> $basal")
@@ -211,7 +213,7 @@ class BasalNeuralLearnerGovernanceTest {
         assertNear(1.05, aggressivenessFactor())
 
         learner.replaceGovernanceSamplesForTesting(List(60) { 75.0 })
-        learner.evaluateGovernance()
+        learner.evaluateGovernance(aimiWallClockMs())
 
         assertNear(1.0098, basalFactor())
         assertNear(1.0485, aggressivenessFactor())

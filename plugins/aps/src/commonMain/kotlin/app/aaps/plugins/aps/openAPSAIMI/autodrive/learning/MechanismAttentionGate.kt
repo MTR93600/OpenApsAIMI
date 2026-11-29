@@ -3,7 +3,6 @@ package app.aaps.plugins.aps.openAPSAIMI.autodrive.learning
 import app.aaps.core.data.json.OrgJsonCompat.optDoubleCompat
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.models.AutoDriveState
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 import app.aaps.core.data.math.exp
@@ -29,7 +28,12 @@ class MechanismAttentionGate @Inject constructor(
     
     // Cache en mémoire pour ne pas tuer les I/O à chaque tique de 5 minutes
     private var weightsCache: AttentionWeights? = null
-    private var lastLoadTime: Long = 0
+
+    /**
+     * The time of the tick that loaded [weightsCache] last, or null when no tick did yet. The load at
+     * start has no tick time, so the first tick reads the file again.
+     */
+    private var lastLoadTickMs: Long? = null
     // Pour l'UI
     var lastAttentionMultiplier: Double = 1.0
         private set
@@ -41,9 +45,12 @@ class MechanismAttentionGate @Inject constructor(
     /**
      * Module l'état perçu par l'Autodrive avant même que le MPC ou l'UKF ne le traitent.
      * C'est ici que l'Intelligence Artificielle Pure modifie la trajectoire du Contrôleur Automatique.
+     *
+     * @param nowMs the time of the tick. The weights file is read again when the last read by a tick
+     * is more than one hour before it. This function reads no clock.
      */
-    fun applyAttention(state: AutoDriveState): AutoDriveState {
-        val weights = getWeights()
+    fun applyAttention(state: AutoDriveState, nowMs: Long): AutoDriveState {
+        val weights = getWeights(nowMs)
         
         // Si la V3 n'a pas encore eu le temps de s'entraîner (Data Gate fermée), on reste en V2 = Neutre
         if (weights == null || state.physiologicalStressMask.isEmpty()) {
@@ -103,22 +110,23 @@ class MechanismAttentionGate @Inject constructor(
         return 1.0 / (1.0 + exp(-safeZ))
     }
 
-    private fun getWeights(): AttentionWeights? {
-        val now = aimiWallClockMs()
+    private fun getWeights(nowMs: Long): AttentionWeights? {
         // On recharge les poids du JSON au maximum une fois par heure
-        if (weightsCache == null || (now - lastLoadTime > 60 * 60 * 1000L)) {
-            loadWeights()
+        val lastLoad = lastLoadTickMs
+        if (weightsCache == null || lastLoad == null || nowMs - lastLoad > RELOAD_AFTER_MS) {
+            if (loadWeights()) lastLoadTickMs = nowMs
         }
         return weightsCache
     }
 
-    private fun loadWeights() {
+    /** Reads the weights file into [weightsCache]. True when weights were read. */
+    private fun loadWeights(): Boolean {
         try {
             val path = storage.file(weightsFileName)
-            if (!storage.exists(path)) return
+            if (!storage.exists(path)) return false
 
             val content = storage.readText(path)
-            if (content.isNullOrBlank()) return
+            if (content.isNullOrBlank()) return false
 
             val json = Json.parseToJsonElement(content).jsonObject
             weightsCache = AttentionWeights(
@@ -130,12 +138,18 @@ class MechanismAttentionGate @Inject constructor(
                 // 0.0 keeps those files behaving exactly as they did.
                 wEngaged = json.optDoubleCompat("weight_engaged", 0.0)
             )
-            lastLoadTime = aimiWallClockMs()
             aapsLogger.info(LTag.AIMI, "IA Attention Gate: Nouveaux Poids d'Apprentissage chargés en mémoire.")
-            
+            return true
         } catch (e: Exception) {
             aapsLogger.error(LTag.AIMI, "Erreur lecture des Poids IA de l'Attention Gate: ${e.message}")
+            return false
         }
+    }
+
+    private companion object {
+
+        /** The weights file is read again when the last read by a tick is older than this. */
+        const val RELOAD_AFTER_MS = 60 * 60 * 1000L
     }
 
     private data class AttentionWeights(

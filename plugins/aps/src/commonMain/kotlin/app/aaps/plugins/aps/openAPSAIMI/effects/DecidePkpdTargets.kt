@@ -114,6 +114,8 @@ internal interface AimiPkpdTargetCalls : AimiPkpdCurveCalls {
  * correction of 2.00 U once the target drops to 80. The prediction engine used to swallow
  * [Exception] and substitute a flat curve. That fallback is unchanged, and the failure stays the
  * line `Error in AdvancedPredictionEngine: <message>`.
+ *
+ * @param nowMs the time of the tick, given on to the prediction engine.
  */
 internal fun decideComputePkpdPredictions(
     currentBg: Double,
@@ -122,6 +124,7 @@ internal fun decideComputePkpdPredictions(
     cobG: Double,
     profile: OapsProfileAimi,
     rT: RT,
+    nowMs: Long,
     delta: Double,
     pkpdRuntime: PkPdRuntime?,
     mealAbsorptionOutput: MealAbsorptionPhaseEngine.Output?,
@@ -151,6 +154,7 @@ internal fun decideComputePkpdPredictions(
             finalSensitivity = finalSensitivity,
             cobG = cobG,
             profile = profile,
+            nowMs = nowMs,
             delta = delta,
             modulation = predictionModulation,
             endogenousReversionEnabled = preferences.get(BooleanKey.OApsAIMIPkpdEndogenousReversion),
@@ -239,6 +243,7 @@ internal fun decidePkpdPredictionsAndNoisyTargets(
         cobG = ctx.mealData.mealCOB,
         profile = profile,
         rT = rT,
+        nowMs = ctx.currentTime,
         delta = delta.toDouble(),
         pkpdRuntime = pkpdRuntime,
         mealAbsorptionOutput = calls.mealAbsorptionOutput(),

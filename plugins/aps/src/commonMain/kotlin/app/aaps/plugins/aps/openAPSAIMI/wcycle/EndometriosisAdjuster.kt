@@ -5,9 +5,7 @@ import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.IntKey
 import app.aaps.core.keys.interfaces.Preferences
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.keys.AimiLongKey
-import app.aaps.plugins.aps.openAPSAIMI.physio.AimiPhysioInputs
 
 /**
  * AIMI Endometriosis Adjuster (Based on MTR "Basal-First / SMB-Sober" Strategy)
@@ -34,7 +32,13 @@ class EndometriosisAdjuster(
         val reason: String = ""
     )
 
-    fun calculateFactors(bg: Double, delta: Double, inputs: AimiPhysioInputs? = null, nowMs: Long = aimiWallClockMs()): EndoFactors {
+    /**
+     * The basal, ISF and SMB factors of endometriosis for one tick.
+     *
+     * @param nowMs the time of the tick. The start and the end of a pain flare are counted from it.
+     * This function reads no clock.
+     */
+    fun calculateFactors(bg: Double, delta: Double, nowMs: Long): EndoFactors {
         if (!preferences.get(BooleanKey.AimiEndometriosisEnable)) {
             return EndoFactors()
         }

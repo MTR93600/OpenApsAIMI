@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.effects
 
+import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalLearner
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalNeuralLearner
 import app.aaps.plugins.aps.openAPSAIMI.learning.UnifiedReactivityLearner
@@ -72,6 +73,7 @@ class LearnerFileParityTest {
             storage.writeText(storage.file("t3c_brain_weights.json"), "not-a-network")
             val neural = BasalNeuralLearner(prefs, DirectoryAimiStorage(root.absolutePath), LearnerColdLogger())
             neural.updateLearning(
+                nowMs = aimiWallClockMs(),
                 bgBefore = 120.0,
                 bgAfter = 120.0,
                 basalDelivered = 1.0,

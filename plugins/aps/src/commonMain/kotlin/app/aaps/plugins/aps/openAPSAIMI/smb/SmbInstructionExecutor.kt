@@ -13,7 +13,6 @@ import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
-import app.aaps.plugins.aps.openAPSAIMI.aimiLocalHour
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkPdCsvLogger
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkPdLogRow
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkPdRuntime
@@ -80,6 +79,8 @@ object SmbInstructionExecutor {
         val threshold: Double?,
         val dateUtil: DateUtil,
         val currentTime: Long,
+        /** The local hour of the tick, 0 to 23. */
+        val currentHour: Int,
         val windowSinceDoseInt: Int,
         val currentInterval: Int?,
         val insulinStep: Float,
@@ -310,7 +311,7 @@ object SmbInstructionExecutor {
             else -> base * defaultFactor.toFloat()
         }.coerceAtLeast(0f)
 
-        val currentHour = aimiLocalHour()
+        val currentHour = input.currentHour
         val adjustedDIAInMinutes = hooks.calculateAdjustedDia(
             input.profile.dia.toFloat(),
             currentHour,

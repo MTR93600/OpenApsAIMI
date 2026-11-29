@@ -4,7 +4,6 @@ import app.aaps.core.interfaces.aps.AutosensResult
 import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
 import app.aaps.core.interfaces.aps.OapsProfileAimi
 import app.aaps.core.interfaces.aps.RT
-import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.StringKey
@@ -40,7 +39,6 @@ import app.aaps.plugins.aps.openAPSAIMI.recursive.RbtExtendedSignals
 import app.aaps.plugins.aps.openAPSAIMI.release.HyperTrajectoryReleaseResult
 import app.aaps.plugins.aps.openAPSAIMI.risk.IobConsensus
 import app.aaps.plugins.aps.openAPSAIMI.safety.CompressionReboundGuard
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.safety.CorrectionAggressionGate
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoAggressiveRiseExit
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoDeliveryAuthority
@@ -105,6 +103,13 @@ internal class RbtExtendedTickState(
     val lastMealCertainty: MealCertainty?,
 )
 
+/**
+ * Builds the extended signals of the recursive belief tree for one tick.
+ *
+ * @param nowMs the time of the tick. The age of the meal advisor estimate, the night growth
+ * check, the pain flare of endometriosis and the age of the last trajectory analysis use it. This
+ * function reads no clock.
+ */
 internal fun buildRbtExtendedSignals(
     rT: RT,
     profile: OapsProfileAimi,
@@ -115,7 +120,7 @@ internal fun buildRbtExtendedSignals(
     mpcFeedForwardRa: Double?,
     cbfShieldDeltaU: Double?,
     preferences: Preferences,
-    dateUtil: DateUtil,
+    nowMs: Long,
     consoleLog: MutableList<String>,
     state: RbtExtendedTickState,
     pkpd: PkPdRuntime?,
@@ -155,7 +160,7 @@ internal fun buildRbtExtendedSignals(
         slopeFromMinDeviation = 0.0,
         estimatedCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs),
         estimatedCarbsAgeMs = CorrectionAggressionGate.estimatedCarbsAgeMs(
-            preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong(), aimiWallClockMs()
+            preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong(), nowMs
         ),
         localHour = state.hourOfDay,
         reason = StringBuilder(),
@@ -168,7 +173,7 @@ internal fun buildRbtExtendedSignals(
     tickWrites.setLastPostHypoOrdinal(postHypoOrdinal)
     val ngrConfig = nightGrowthConfig.buildNightGrowthResistanceConfig(profile, autosens, glucoseStatus, state.targetBg.toDouble())
     val ngrResult = nightGrowthResistanceMode.evaluate(
-        now = KotlinInstant.fromEpochMilliseconds(dateUtil.now()),
+        now = KotlinInstant.fromEpochMilliseconds(nowMs),
         bg = state.bg,
         delta = state.delta.toDouble(),
         shortAvgDelta = state.shortAvgDelta.toDouble(),
@@ -184,7 +189,7 @@ internal fun buildRbtExtendedSignals(
     // Expose the NGR nocturnal basal multiplier to the T3C engine (executeT3cBrittleMode consumes it).
     tickWrites.setLastNgrBasalMultiplier(ngrResult.basalMultiplier)
     val endoFactors = readRbtOptional("endometriosis", consoleLog) {
-        endoAdjuster.calculateFactors(state.bg, state.delta.toDouble())
+        endoAdjuster.calculateFactors(state.bg, state.delta.toDouble(), nowMs)
     }.valueOrNull()
     val physioTrace = physio.getLastDecisionTrace()
     val physioCtx = physio.getEffectiveContext()
@@ -192,7 +197,7 @@ internal fun buildRbtExtendedSignals(
     val auditorVerdict = readRbtOptional("auditorCache", consoleLog) {
         app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorVerdictCache.get(300_000)?.verdict
     }.valueOrNull()
-    val traj = trajectoryGuard.getLastAnalysis()
+    val traj = trajectoryGuard.getLastAnalysis(nowMs)
     val spiralCap = if (traj?.classification == TrajectoryType.TIGHT_SPIRAL) {
         max(state.maxSMBHB, state.maxSMB) * (1.0 - (traj.metrics.energyBalance / 10.0).coerceIn(0.0, 0.75))
     } else {

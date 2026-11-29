@@ -35,6 +35,7 @@ import app.aaps.plugins.aps.openAPS.DeltaCalculator
 import app.aaps.plugins.aps.openAPSAIMI.AIMIAdaptiveBasal
 import app.aaps.plugins.aps.openAPSAIMI.AimiClockSource
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
+import app.aaps.plugins.aps.openAPSAIMI.AimiTickTime
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotesReader
 import app.aaps.plugins.aps.openAPSAIMI.AimiUamHandler
 import app.aaps.plugins.aps.openAPSAIMI.IsfSourceTelemetry
@@ -70,6 +71,7 @@ import app.aaps.plugins.aps.openAPSAIMI.basal.BasalDecisionEngine
 import app.aaps.plugins.aps.openAPSAIMI.basal.BasalPlanner
 import app.aaps.plugins.aps.openAPSAIMI.basal.DynamicBasalController
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiAutonomyMode
+import app.aaps.plugins.aps.openAPSAIMI.extensions.aimiTickGlucoseStatus
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiBehaviorRuntimeProfile
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextInfluenceEngine
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextManager
@@ -115,6 +117,7 @@ import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleFacade
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleLearner
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCyclePreferences
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.TimeZone as KotlinTimeZone
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -185,7 +188,7 @@ internal class AimiRigArguments(
     val autosens: AutosensResult,
     val mealData: MealData,
     val microBolusAllowed: Boolean,
-    val currentTime: Long,
+    val tickTime: AimiTickTime,
     val flatBGsDetected: Boolean,
     val dynIsfMode: Boolean,
     val effectiveDiaHours: Double?,
@@ -208,6 +211,9 @@ internal class AimiRigArguments(
  * tick thread, in order. Only for telling which read differs when a replay reads the clock more
  * or less often.
  * @property preferenceWrites per tick, the preference writes the tick made.
+ * @property timeReads per tick, every time read of the tick thread, see [RigTimeReads].
+ * @property glucoseStatuses per tick, the glucose status the tick got as its argument: the one of
+ * the scenario, or the one the rig made from the table (`AimiReplayScenario.statusFromTable`).
  */
 internal class AimiRigSession(
     val captures: List<AimiReplayCapture>,
@@ -216,6 +222,8 @@ internal class AimiRigSession(
     val fakedCollaborators: List<String>,
     val clockCallers: List<List<String>>,
     val preferenceWrites: List<AimiRigPreferenceWrites>,
+    val timeReads: List<RigTimeReads>,
+    val glucoseStatuses: List<GlucoseStatusAIMI>,
 )
 
 /**
@@ -281,6 +289,9 @@ internal object AimiReplayRig {
 
     private const val QUIET_WAIT_SECONDS = 30L
 
+    /** How often `OpenAPSAIMIPlugin.invoke` asks for a fresh glucose status before it makes the status of the tick. See [shellGlucoseStatus]. */
+    private const val SHELL_FRESH_STATUS_CALLS = 4
+
     /**
      * The locale of the process while the rig records or replays. The tick formats numbers into
      * its texts, so a session must not follow the locale of the host. Measured on 2026-11-28: with
@@ -311,6 +322,10 @@ internal object AimiReplayRig {
         AimiCascadeArbitrationArtifacts.clear()
         AimiAppendGuard.resetForTest()
         AimiSmbTrainer.resetForTest()
+        // The acceleration filter of the glucose calculator is shared by the whole process and moves
+        // on every fit. Without this, the status a scenario gets from the table would depend on the
+        // scenarios that ran before it.
+        GlucoseStatusCalculatorAimi.resetAccelerationFilterForTest()
         // The first use of each of these classes in a process reads the wall clock once, when the
         // class is set up. Done here, so that this read does not land in the first tick of the
         // first session only. The rig makes the physiology input of a tick from these classes.
@@ -483,7 +498,7 @@ internal object AimiReplayRig {
         autosens_data = arguments.autosens,
         mealData = arguments.mealData,
         microBolusAllowed = arguments.microBolusAllowed,
-        currentTime = arguments.currentTime,
+        tickTime = arguments.tickTime,
         flatBGsDetected = arguments.flatBGsDetected,
         dynIsfMode = arguments.dynIsfMode,
         uiInteraction = uiInteraction,
@@ -541,8 +556,12 @@ internal object AimiReplayRig {
      * With [recording] on, the real `AimiReplayRecorder` is used around each tick in the same way
      * as in `OpenAPSAIMIPlugin.invoke`, so a capture is what a phone would write. With it off the
      * capture preference is off, the recorder does nothing, and only the results come back.
+     *
+     * @param statusWithoutFit only for a scenario with `statusFromTable`: true to set what the fit
+     * gives (acceleration, both parabola deltas, R²) to 0 in the status of each tick. The calculator
+     * is called in the same way. A test uses this twin to show that the fit reaches the dose.
      */
-    fun record(scenario: AimiReplayScenario, recording: Boolean = true): AimiRigSession {
+    fun record(scenario: AimiReplayScenario, recording: Boolean = true, statusWithoutFit: Boolean = false): AimiRigSession {
         resetSingletons()
         val previousZone = TimeZone.getDefault()
         val previousLocale = Locale.getDefault()
@@ -571,7 +590,7 @@ internal object AimiReplayRig {
                     persistenceLayer = persistenceLayer,
                     tddCalculator = ScenarioTddCalculator(scenario, clock, gate),
                     tirCalculator = ScenarioTirCalculator(clock, gate),
-                    nowMs = { clock.tickTimeMs },
+                    nowMs = clock::readCollaboratorDateUtil,
                     engineNowMs = clock::readDateUtil,
                     bucketedGlucose = { database.bucketedGlucose() },
                     glucoseCalculator = null,
@@ -585,17 +604,26 @@ internal object AimiReplayRig {
             val sideEffects = mutableListOf<List<String>>()
             val clockCallers = mutableListOf<List<String>>()
             val preferenceWrites = mutableListOf<AimiRigPreferenceWrites>()
+            val timeReads = mutableListOf<RigTimeReads>()
+            val glucoseStatuses = mutableListOf<GlucoseStatusAIMI>()
             awaitQuiet(rig, gate)
             for (tick in scenario.ticks) {
                 rig.sideEffects.drain()
                 preferences.drainWrites()
                 clock.startTick(tick.timeMs)
+                val tableStatus = if (scenario.statusFromTable) shellGlucoseStatus(scenario, rig.engine.glucoseStatusCalculatorAimi, statusWithoutFit) else null
+                // The calculator read the clock of the rig on this thread. These reads are reads of
+                // the shell, not of the tick, so the count of the tick starts again here.
+                if (tableStatus != null) clock.startTick(tick.timeMs)
                 // Read before the gate closes and outside the recording: the read is not a part
                 // of the tick. It runs on another thread, which gets the time of the tick.
                 // The copy of the reactivity learner state is taken here too, as the shell does.
                 // The physiology input is made here too, from the health data of the scenario.
                 val arguments = scenarioArguments(
                     tick = tick,
+                    glucoseStatus = tableStatus ?: tick.glucoseStatus,
+                    // The rig is the shell: it makes the time of the tick, in the zone of the scenario.
+                    tickTime = AimiTickTime.of(tick.timeMs, KotlinTimeZone.of(scenario.zoneId)),
                     therapyNotes = runBlocking { therapyNotesReader.read(tick.timeMs) },
                     reactivity = rig.engine.reactivityInputForTick(),
                     physio = rigPhysioInput(scenarioHealth?.invoke(tick.timeMs) ?: restingHealth),
@@ -616,7 +644,7 @@ internal object AimiReplayRig {
                                 autosensResult = arguments.autosens,
                                 mealData = arguments.mealData,
                                 microBolusAllowed = arguments.microBolusAllowed,
-                                currentTime = arguments.currentTime,
+                                tickTime = arguments.tickTime,
                                 flatBGsDetected = arguments.flatBGsDetected,
                                 dynIsfMode = arguments.dynIsfMode,
                                 effectiveDiaHours = arguments.effectiveDiaHours,
@@ -631,7 +659,9 @@ internal object AimiReplayRig {
                     }
                     val capture = recorder.endTick(preferences = preferences, kineticsView = null, extraDebug = arguments.extraDebug, rt = rt)
                     results += AimiReplayDiff.resultJson(rt)
+                    glucoseStatuses += arguments.glucoseStatus
                     clockCallers += clock.callers()
+                    timeReads += clock.timeReads()
                     sideEffects += rig.sideEffects.drain()
                     if (recording) {
                         checkNotNull(capture) { "replay rig: the recorder gave no capture for tick ${captures.size} of '${scenario.name}'" }
@@ -658,7 +688,7 @@ internal object AimiReplayRig {
                     ofOtherThreads = ofOtherThreads.map { it.key to it.value }.sortedBy { (key, value) -> "$key=$value" },
                 )
             }
-            return AimiRigSession(captures, results, sideEffects, rig.fakedCollaborators, clockCallers, preferenceWrites)
+            return AimiRigSession(captures, results, sideEffects, rig.fakedCollaborators, clockCallers, preferenceWrites, timeReads, glucoseStatuses)
         } finally {
             gate.open()
             AimiClockSource.endRecording()
@@ -670,14 +700,47 @@ internal object AimiReplayRig {
         }
     }
 
+    /**
+     * The glucose status of a tick, made from the bucketed table the way `OpenAPSAIMIPlugin.invoke`
+     * makes it, on the glucose calculator of the engine (a phone has one calculator for the shell
+     * and the tick, so they share its 30 second cache).
+     *
+     * Before the call that gives the status, `invoke` asks the calculator 5 times on every loop run:
+     * [SHELL_FRESH_STATUS_CALLS] times for a status that must be fresh (`getGlucoseStatusData(false)`:
+     * once itself, three times through `GlucoseStatusProvider.glucoseStatusData`), each of which
+     * runs the fit again and moves the acceleration filter, and once for a status that may be old
+     * (`getGlucoseStatusData(true)` in `getRecentDeltas`), which the cache answers. Then
+     * `compute(allowOldData = true)` runs the fit once more and its result goes to the tick through
+     * `aimiTickGlucoseStatus`.
+     *
+     * Not mirrored: with dynamic sensitivity on and no stored sensitivity near the time of the run,
+     * `calculateVariableIsf` asks 2 more times for a fresh status and once for an old one. Calls of
+     * other threads (the screen, the automations, the watch) are not mirrored either.
+     *
+     * A phone does not run the loop when the first call gives no status (no table, or a newest row
+     * more than 7 minutes old). A scenario must not have such a tick.
+     */
+    private fun shellGlucoseStatus(scenario: AimiReplayScenario, calculator: GlucoseStatusCalculatorAimi, withoutFit: Boolean): GlucoseStatusAIMI {
+        repeat(SHELL_FRESH_STATUS_CALLS) {
+            checkNotNull(calculator.getGlucoseStatusData(allowOldData = false)) { "replay rig: '${scenario.name}' has a tick with no fresh glucose, the shell would not run the loop" }
+        }
+        calculator.getGlucoseStatusData(allowOldData = true)
+        val pack = calculator.compute(allowOldData = true)
+        val status = checkNotNull(pack.gs) { "replay rig: '${scenario.name}' has a tick with no glucose status" }
+        val features = if (withoutFit) pack.features?.copy(accel = 0.0, delta5Prev = 0.0, delta5Next = 0.0, corrR2 = 0.0) else pack.features
+        return aimiTickGlucoseStatus(status, features)
+    }
+
     /** Fresh objects for one tick, so that a change the tick makes in place cannot reach the scenario. */
     private fun scenarioArguments(
         tick: AimiReplayScenarioTick,
+        glucoseStatus: GlucoseStatusAIMI,
+        tickTime: AimiTickTime,
         therapyNotes: AimiTherapyNotes,
         reactivity: AimiReactivityInput,
         physio: AimiPhysioInput,
     ): AimiRigArguments = AimiRigArguments(
-        glucoseStatus = tick.glucoseStatus,
+        glucoseStatus = glucoseStatus,
         currentTemp = tick.currentTemp.copy(),
         iobArray = Array(tick.iobArray.size) { tick.iobArray[it].copy(iobWithZeroTemp = tick.iobArray[it].iobWithZeroTemp?.copy()) },
         pkpdIobArray = tick.pkpdIobArray?.let { source -> Array(source.size) { source[it].copy() } },
@@ -685,7 +748,7 @@ internal object AimiReplayRig {
         autosens = tick.autosens.copy(),
         mealData = tick.mealData.copy(),
         microBolusAllowed = tick.microBolusAllowed,
-        currentTime = tick.timeMs,
+        tickTime = tickTime,
         flatBGsDetected = tick.flatBGsDetected,
         dynIsfMode = tick.dynIsfMode,
         effectiveDiaHours = tick.effectiveDiaHours,
@@ -731,6 +794,8 @@ internal object AimiReplayRig {
         val replayReactivity = full.reactivity ?: AimiReactivityInput.neutral()
         if (full.physio == null) notes += "physio: not in the capture, the replay passes the input with no health data"
         val replayPhysio = full.physio?.toModel() ?: AimiPhysioInput.noData()
+        if (full.tickZoneId == null) notes += "tickZoneId: not in the capture, the replay takes the zone of the phone from the capture"
+        val replayTickTime = AimiTickTime.of(full.currentTime, KotlinTimeZone.of(full.tickZoneId ?: capture.zoneId))
         // A copy, because the replayed tick changes the profile and the meal data in place.
         val recorded = with(full) {
             AimiReplayArguments.copyOf(
@@ -742,7 +807,7 @@ internal object AimiReplayRig {
                 autosensResult = autosens,
                 mealData = mealData,
                 microBolusAllowed = microBolusAllowed,
-                currentTime = currentTime,
+                tickTime = replayTickTime,
                 flatBGsDetected = flatBGsDetected,
                 dynIsfMode = dynIsfMode,
                 effectiveDiaHours = effectiveDiaHours,
@@ -764,7 +829,7 @@ internal object AimiReplayRig {
             autosens = recorded.autosens,
             mealData = recorded.mealData,
             microBolusAllowed = recorded.microBolusAllowed,
-            currentTime = recorded.currentTime,
+            tickTime = replayTickTime,
             flatBGsDetected = recorded.flatBGsDetected,
             dynIsfMode = recorded.dynIsfMode,
             effectiveDiaHours = recorded.effectiveDiaHours,
@@ -942,7 +1007,7 @@ internal object AimiReplayRig {
                 val result: JsonElement
                 val extraClockReads: Int
                 val otherThreadClockReads: Int
-                engineClock.startTick(capture.dateUtilReads, arguments.currentTime)
+                engineClock.startTick(capture.dateUtilReads, arguments.tickTime.epochMs)
                 gate.closeForTickOn(Thread.currentThread())
                 try {
                     AimiClockSource.replayFrom(capture.clockReads)

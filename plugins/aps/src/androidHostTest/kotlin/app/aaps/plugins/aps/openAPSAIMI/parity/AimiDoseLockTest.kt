@@ -87,6 +87,10 @@ class AimiDoseLockTest {
         val differences = now.filter { lockedByPlace[it.place]?.value != it.value }.map { line ->
             "${line.place}: locked ${lockedByPlace[line.place]?.value ?: "(no such line)"} | now ${line.value}"
         } + locked.filter { it.place !in nowByPlace }.map { line -> "${line.place}: locked ${line.value} | now (no such line)" }
+        // Every difference as a file, for the person who has to explain each changed line.
+        val report = File(REPORT_DIRECTORY, "$fileName-differences.txt")
+        report.parentFile.mkdirs()
+        report.writeText(differences.joinToString("\n"))
         if (differences.isNotEmpty()) {
             fail(
                 "The $what of the dose path changed: ${differences.size} of ${now.size} lines differ from ${file.path}.\n" +
@@ -204,6 +208,7 @@ class AimiDoseLockTest {
     private companion object {
 
         const val LOCK_DIRECTORY = "src/androidHostTest/resources/aimi-dose-lock"
+        const val REPORT_DIRECTORY = "build/reports/aimi-dose-lock"
         const val NUMBERS_FILE = "numbers.txt"
         const val TEXTS_FILE = "texts.txt"
         const val WRITE_VARIABLE = "AIMI_DOSE_LOCK_WRITE"

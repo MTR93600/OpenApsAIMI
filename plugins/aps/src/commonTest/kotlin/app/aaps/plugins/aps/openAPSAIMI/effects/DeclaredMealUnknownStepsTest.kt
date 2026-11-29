@@ -189,6 +189,7 @@ class DeclaredMealUnknownStepsTest {
             preferences = StepsWatchPreferences(enabled = true),
             consoleLog = mutableListOf(),
             consoleError = mutableListOf(),
+            nowMs = now,
             calls = object : AimiHeartRateIsfCalls {
                 override fun iob(): Float = 1.0f
                 override fun roundDisplay(value: Double): Int = value.roundToInt()

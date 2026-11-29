@@ -20,6 +20,7 @@ import app.aaps.core.keys.interfaces.NonPreferenceKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPSAIMI.AimiClockSource
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
+import app.aaps.plugins.aps.openAPSAIMI.AimiTickTime
 import app.aaps.plugins.aps.openAPSAIMI.AsyncDataState
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalInvocationCaches
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
@@ -31,6 +32,7 @@ import app.aaps.plugins.aps.openAPSAIMI.physio.AimiPhysioInput
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.ActivityStage
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.zeroedAimiProfile
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.PhaseSpaceState
+import kotlinx.datetime.TimeZone
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -140,7 +142,7 @@ class AimiReplayRecorderTest {
         autosensResult = autosensResult,
         mealData = mealData,
         microBolusAllowed = true,
-        currentTime = 1_000L,
+        tickTime = AimiTickTime.of(1_000L, TimeZone.UTC),
         flatBGsDetected = false,
         dynIsfMode = false,
         effectiveDiaHours = 5.0,

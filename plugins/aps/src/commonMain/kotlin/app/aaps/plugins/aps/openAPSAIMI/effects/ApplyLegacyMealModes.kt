@@ -48,12 +48,21 @@ internal class LegacyMealTickState(
     var lastSmbFinal: Double,
 )
 
+/**
+ * The legacy meal modes: the prebolus of a declared meal, its carry while it is not confirmed, and
+ * the temp basal of the mode.
+ *
+ * @param nowMs the time of the tick. Every stamp this function writes and every age it tests uses
+ * this one time, so a stamp and the age read from it in the next tick are exact tick times.
+ * @param dateUtil only to write a time as text in a log line. No clock is read from it.
+ */
 internal fun applyLegacyMealModes(
     profile: OapsProfileAimi,
     rT: RT,
     currenttemp: CurrentTemp,
     modeTbrLimit: Double,
     preferences: Preferences,
+    nowMs: Long,
     dateUtil: DateUtil,
     texts: TextResolver,
     notifications: NotificationManager,
@@ -66,7 +75,7 @@ internal fun applyLegacyMealModes(
     fun rbf(key: DoubleKey) = preferences.get(key)
 
     fun prebolusAlreadyFiredThisActivation(tag: String, runtimeMin: Long): Boolean =
-        legacyPrebolusLatchBlocks(LegacyPrebolusMemory.firedAt[tag], dateUtil.now(), runtimeMin)
+        legacyPrebolusLatchBlocks(LegacyPrebolusMemory.firedAt[tag], nowMs, runtimeMin)
 
     fun markLegacyMealDecision() {
         recordSmbActionType(smbAction, if ((rT.units ?: 0.0) > 0.0) "smb" else "none")
@@ -75,11 +84,11 @@ internal fun applyLegacyMealModes(
             state.lastBolusSmbUnit = units.toFloat()
             state.lastSmbCapped = units
             state.lastSmbFinal = units
-            LegacyPrebolusMemory.setLastSmbMillis(preferences, dateUtil.now())
+            LegacyPrebolusMemory.setLastSmbMillis(preferences, nowMs)
             LegacyPrebolusMemory.setPendingUnit(preferences, units.toFloat())
-            LegacyPrebolusMemory.setPendingExpiry(preferences, dateUtil.now() + LegacyPrebolusMemory.DELIVERY_TTL_MS)
-            LegacyPrebolusMemory.setLastLegacyPrebolusMillis(preferences, dateUtil.now())
-            LegacyPrebolusMemory.lastCarryRetryFireMillis = dateUtil.now()
+            LegacyPrebolusMemory.setPendingExpiry(preferences, nowMs + LegacyPrebolusMemory.DELIVERY_TTL_MS)
+            LegacyPrebolusMemory.setLastLegacyPrebolusMillis(preferences, nowMs)
+            LegacyPrebolusMemory.lastCarryRetryFireMillis = nowMs
         }
     }
 
@@ -109,8 +118,8 @@ internal fun applyLegacyMealModes(
             return
         }
         effects.applySmbUnits(rT, units, "LegacyMealModes")
-        rT.deliverAt = dateUtil.now()
-        LegacyPrebolusMemory.firedAt[logTag] = dateUtil.now()
+        rT.deliverAt = nowMs
+        LegacyPrebolusMemory.firedAt[logTag] = nowMs
         onAllowed(units)
     }
 
@@ -140,6 +149,7 @@ internal fun applyLegacyMealModes(
     checkLegacyPrebolusDeliveryAndAlert(
         rT = rT,
         preferences = preferences,
+        nowMs = nowMs,
         dateUtil = dateUtil,
         texts = texts,
         notifications = notifications,
@@ -149,7 +159,7 @@ internal fun applyLegacyMealModes(
     )
 
     if (LegacyPrebolusMemory.pendingUnit(preferences) > 0.0f &&
-        dateUtil.now() < LegacyPrebolusMemory.pendingExpiry(preferences)
+        nowMs < LegacyPrebolusMemory.pendingExpiry(preferences)
     ) {
         val activeModeRuntime = when {
             state.mealTime -> state.mealRuntimeMin
@@ -175,13 +185,13 @@ internal fun applyLegacyMealModes(
                 rT.units = 0.0
                 return rT
             }
-            val timeSinceLastCarryRetry = dateUtil.now() - LegacyPrebolusMemory.lastCarryRetryFireMillis
+            val timeSinceLastCarryRetry = nowMs - LegacyPrebolusMemory.lastCarryRetryFireMillis
             val carryOnCooldown = LegacyPrebolusMemory.lastCarryRetryFireMillis > 0L &&
                 timeSinceLastCarryRetry < LegacyPrebolusMemory.CARRY_RETRY_COOLDOWN_MS
             if (!carryOnCooldown) {
                 effects.applySmbUnits(rT, LegacyPrebolusMemory.pendingUnit(preferences).toDouble(), "LegacyPrebolus")
-                rT.deliverAt = dateUtil.now()
-                LegacyPrebolusMemory.lastCarryRetryFireMillis = dateUtil.now()
+                rT.deliverAt = nowMs
+                LegacyPrebolusMemory.lastCarryRetryFireMillis = nowMs
                 log.add(
                     "🍱 LEGACY_PB1_PRIORITY_CARRY: re-propose ${LegacyPrebolusMemory.pendingUnit(preferences)}U (non confirmé en base)",
                 )
@@ -331,6 +341,7 @@ private fun legacyPrebolusBlockedByPostHypo(
 private fun checkLegacyPrebolusDeliveryAndAlert(
     rT: RT,
     preferences: Preferences,
+    nowMs: Long,
     dateUtil: DateUtil,
     texts: TextResolver,
     notifications: NotificationManager,
@@ -365,12 +376,11 @@ private fun checkLegacyPrebolusDeliveryAndAlert(
     }
     val (runtimeMin, tags) = activeModeTags
     val lastSmbConfirmedMs = latestSmb.latestSmbCached()
-    val now = dateUtil.now()
     for ((tag, prefKey) in tags) {
         val firedAt = LegacyPrebolusMemory.firedAt[tag] ?: continue
-        if (legacyPrebolusLatchBlocks(LegacyPrebolusMemory.missAlertedAt[tag], now, runtimeMin)) continue
-        if (!legacyPrebolusMissedDelivery(firedAt, lastSmbConfirmedMs, now, runtimeMin)) continue
-        LegacyPrebolusMemory.missAlertedAt[tag] = now
+        if (legacyPrebolusLatchBlocks(LegacyPrebolusMemory.missAlertedAt[tag], nowMs, runtimeMin)) continue
+        if (!legacyPrebolusMissedDelivery(firedAt, lastSmbConfirmedMs, nowMs, runtimeMin)) continue
+        LegacyPrebolusMemory.missAlertedAt[tag] = nowMs
         val requestedU = preferences.get(prefKey)
         val msg = texts.gs(
             ApsStrings.aimi_prebolus_not_delivered,

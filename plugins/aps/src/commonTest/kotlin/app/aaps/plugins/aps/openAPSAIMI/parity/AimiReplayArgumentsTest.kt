@@ -9,6 +9,7 @@ import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.MealData
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNote
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
+import app.aaps.plugins.aps.openAPSAIMI.AimiTickTime
 import app.aaps.plugins.aps.openAPSAIMI.learning.AimiReactivityInput
 import app.aaps.plugins.aps.openAPSAIMI.learning.ReactivityDaypart
 import app.aaps.plugins.aps.openAPSAIMI.learning.UnifiedReactivityLearner
@@ -24,6 +25,7 @@ import app.aaps.plugins.aps.openAPSAIMI.physio.thermal.ThermalBeliefDigest
 import app.aaps.plugins.aps.openAPSAIMI.physio.thermal.ThermalHypothesis
 import app.aaps.plugins.aps.openAPSAIMI.physio.thermal.ThermalSourceTier
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.zeroedAimiProfile
+import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
@@ -94,7 +96,7 @@ class AimiReplayArgumentsTest {
             usedMinCarbsImpact = 8.0,
         ),
         microBolusAllowed = true,
-        currentTime = 1_700_000_000_500L,
+        tickTime = AimiTickTime.of(1_700_000_000_500L, TimeZone.of("Europe/Paris")),
         flatBGsDetected = true,
         dynIsfMode = true,
         effectiveDiaHours = sum,
@@ -411,6 +413,7 @@ class AimiReplayArgumentsTest {
         assertEquals(8.0, back.mealData.usedMinCarbsImpact)
         assertTrue(back.microBolusAllowed)
         assertEquals(1_700_000_000_500L, back.currentTime)
+        assertEquals("Europe/Paris", back.tickZoneId)
         assertTrue(back.flatBGsDetected)
         assertTrue(back.dynIsfMode)
         assertNull(back.effectivePeakMinutes)

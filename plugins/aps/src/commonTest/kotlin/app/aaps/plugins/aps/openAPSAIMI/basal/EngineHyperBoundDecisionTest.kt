@@ -53,7 +53,7 @@ class EngineHyperBoundDecisionTest {
 
     private fun decide(input: BasalDecisionEngine.Input): Pair<BasalDecisionEngine.Decision, RT> {
         val rt = RT(algorithm = APSResult.Algorithm.AIMI, runningDynamicIsf = true)
-        val decision = fixtures.engine.decide(input, rt, fixtures.noMealOnsetHelpers())
+        val decision = fixtures.engine.decide(input, rt, fixtures.noMealOnsetHelpers(), nowMs = 0L)
         assertFalse(rt.reason.toString().contains("BasalPlanner"), "the planner must give no plan here: ${rt.reason}")
         return decision to rt
     }

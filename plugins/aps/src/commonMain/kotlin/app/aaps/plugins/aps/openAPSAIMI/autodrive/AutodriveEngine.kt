@@ -2,7 +2,6 @@ package app.aaps.plugins.aps.openAPSAIMI.autodrive
 
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.models.AutoDriveCommand
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.models.AutoDriveState
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.estimator.ContinuousStateEstimator // 🧠 PSE
@@ -252,7 +251,8 @@ class AutodriveEngine @Inject constructor(
         steps: Int,
         hr: Int,
         rhr: Int,
-        currentEpochMs: Long = aimiWallClockMs(),
+        /** The time of the tick, relayed to `tick`. */
+        currentEpochMs: Long,
         tickId: Long = 0L,
         observationId: Long = 0L,
         /** Relayed to `tick`; without it this path silently took the 0.0 default. */
@@ -307,7 +307,12 @@ class AutodriveEngine @Inject constructor(
         steps: Int,
         hr: Int,
         rhr: Int,
-        currentEpochMs: Long = aimiWallClockMs(),
+        /**
+         * The time of the tick. The caller gives it; no clock is read here. The attention gate, the
+         * estimator, the online learner, the staged row and the aggressive window all use this one
+         * time.
+         */
+        currentEpochMs: Long,
         /**
          * Hyper-trajectory Ra floor, in mg/dL/min, or 0.0 for none.
          *
@@ -388,12 +393,12 @@ class AutodriveEngine @Inject constructor(
         // 1. Attention Gate (Phase 9 - ML On-Device)
         // L'intelligence artificielle vient potentiellement biaiser la sensibilité perçue 
         // pour corriger de manière prédictive le comportement du MPC face à des menaces physio.
-        val attentionState = attentionGate.applyAttention(learningAdjustedState)
+        val attentionState = attentionGate.applyAttention(learningAdjustedState, nowMs = currentEpochMs)
 
         // 2. PSE (Physiological State Estimator) Update
         // [FIX CRITIQUE]: On réinjecte le Ra précédemment appris pour garder le momentum de la courbe
         val stateWithMomentum = attentionState.copy(estimatedRa = stateEstimator.getLastRa())
-        val estimatedState = stateEstimator.updateAndPredict(stateWithMomentum, tickId = observationId)
+        val estimatedState = stateEstimator.updateAndPredict(stateWithMomentum, nowMs = currentEpochMs, tickId = observationId)
 
         // 2. MPC (Model Predictive Controller) Calculation
         // The floor lifts what the controller anticipates, never what the estimator believes: it is a

@@ -1,7 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.physio
 
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 
 /**
  * Evidence-based "patient is asleep now" signal — complements clock `isNight`.
@@ -31,7 +30,6 @@ object SleepLiveDetector {
     }
 
     data class Input(
-        val nowMs: Long = aimiWallClockMs(),
         val therapySleepTime: Boolean = false,
         val stepsLast15m: Int = 0,
         val stepsLast5m: Int = 0,

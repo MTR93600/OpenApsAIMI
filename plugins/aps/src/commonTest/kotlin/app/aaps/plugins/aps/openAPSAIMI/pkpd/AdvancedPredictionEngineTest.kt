@@ -22,6 +22,7 @@ class AdvancedPredictionEngineTest {
             finalSensitivity = 50.0,
             cobG = 0.0,
             profile = profile,
+            nowMs = aimiWallClockMs(),
             horizonMinutes = 0
         )
         assertEquals(1, result.size)
@@ -38,6 +39,7 @@ class AdvancedPredictionEngineTest {
             finalSensitivity = 50.0,
             cobG = 0.0,
             profile = profile,
+            nowMs = aimiWallClockMs(),
             horizonMinutes = 60
         )
         // Should remain flat at 100
@@ -57,6 +59,7 @@ class AdvancedPredictionEngineTest {
             finalSensitivity = 50.0,
             cobG = 0.0,
             profile = profile,
+            nowMs = aimiWallClockMs(),
             horizonMinutes = 60
         )
         // Should drop
@@ -75,6 +78,7 @@ class AdvancedPredictionEngineTest {
             finalSensitivity = 50.0,
             cobG = 0.0,
             profile = profile,
+            nowMs = aimiWallClockMs(),
             delta = 5.0,
             horizonMinutes = 60,
         )
@@ -95,6 +99,7 @@ class AdvancedPredictionEngineTest {
             finalSensitivity = 50.0,
             cobG = 18.0,
             profile = profile,
+            nowMs = aimiWallClockMs(),
             delta = 6.0,
             horizonMinutes = 60,
         )
@@ -104,6 +109,7 @@ class AdvancedPredictionEngineTest {
             finalSensitivity = 50.0,
             cobG = 18.0,
             profile = profile,
+            nowMs = aimiWallClockMs(),
             delta = 6.0,
             horizonMinutes = 60,
             modulation = PredictionPhysioModulation(
@@ -132,6 +138,7 @@ class AdvancedPredictionEngineTest {
             finalSensitivity = 50.0,
             cobG = 28.0,
             profile = profile,
+            nowMs = aimiWallClockMs(),
             delta = 4.5,
             horizonMinutes = 60,
         )
@@ -141,6 +148,7 @@ class AdvancedPredictionEngineTest {
             finalSensitivity = 50.0,
             cobG = 28.0,
             profile = profile,
+            nowMs = aimiWallClockMs(),
             delta = 4.5,
             horizonMinutes = 60,
             modulation = PredictionPhysioModulation(
@@ -176,7 +184,7 @@ class AdvancedPredictionEngineTest {
     private fun runHyperReversion(currentBG: Double, delta: Double, hyper: Boolean) =
         AdvancedPredictionEngine.predictCurves(
             currentBG = currentBG, iobArray = bolusTailArray(), finalSensitivity = 36.0,
-            cobG = 0.0, profile = hyperReversionProfile(), delta = delta, horizonMinutes = 240,
+            cobG = 0.0, profile = hyperReversionProfile(), nowMs = aimiWallClockMs(), delta = delta, horizonMinutes = 240,
             endogenousReversionEnabled = true, hyperReversionEnabled = hyper,
         )
 
@@ -230,6 +238,7 @@ class AdvancedPredictionEngineTest {
             finalSensitivity = 37.3,
             cobG = 0.0,
             profile = profile,
+            nowMs = aimiWallClockMs(),
             delta = -7.5,
             horizonMinutes = 240,
         )
@@ -255,6 +264,7 @@ class AdvancedPredictionEngineTest {
             finalSensitivity = 30.0,
             cobG = 0.0,
             profile = profile,
+            nowMs = aimiWallClockMs(),
             delta = 0.0,
             horizonMinutes = 240,
         )
@@ -277,6 +287,7 @@ class AdvancedPredictionEngineTest {
             finalSensitivity = 45.0,
             cobG = 20.0,
             profile = profile,
+            nowMs = aimiWallClockMs(),
             delta = 3.0,
             horizonMinutes = 240,
         )

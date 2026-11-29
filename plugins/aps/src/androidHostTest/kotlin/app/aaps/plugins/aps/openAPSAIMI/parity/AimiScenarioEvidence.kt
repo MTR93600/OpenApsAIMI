@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.parity
 
+import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -58,6 +59,12 @@ internal class AimiScenarioEvidence(val scenario: AimiReplayScenario, session: A
 
     val ticks: List<AimiTickEvidence> = session.results.map { AimiTickEvidence(it) }
 
+    /** Per tick, the glucose status the tick got: the one of the scenario, or the one the rig made from the table. */
+    val statuses: List<GlucoseStatusAIMI> = session.glucoseStatuses
+
+    /** Per tick, the preference writes the tick thread made, each as the key and the value. */
+    val preferenceWrites: List<List<Pair<String, Any?>>> = session.preferenceWrites.map { it.ofTick }
+
     /** The markers of all ticks together. */
     val markers: Set<String> = ticks.flatMap { it.markers }.toSortedSet()
 
@@ -68,8 +75,10 @@ internal class AimiScenarioEvidence(val scenario: AimiReplayScenario, session: A
         appendLine("== ${scenario.name} ==")
         ticks.forEachIndexed { index, tick ->
             val arguments = scenario.ticks[index]
+            val status = statuses[index]
+            val fit = if (scenario.statusFromTable) " accel=${status.bgAcceleration} deltaPl=${status.deltaPl} deltaPn=${status.deltaPn} r2=${status.corrSqu} band=${status.duraISFminutes}" else ""
             appendLine(
-                "tick $index: bg=${arguments.glucoseStatus.glucose} delta=${arguments.glucoseStatus.delta} mealCOB=${arguments.mealData.mealCOB}" +
+                "tick $index: bg=${status.glucose} delta=${status.delta}$fit mealCOB=${arguments.mealData.mealCOB}" +
                     " | units=${text(tick.units)} rate=${text(tick.rate)} duration=${tick.duration ?: "-"}" +
                     " eventualBG=${text(tick.eventualBg)} targetBG=${text(tick.targetBg)} COB=${text(tick.cob)} variable_sens=${text(tick.sensitivity)}" +
                     " | smb=${tick.smb} tempBasal=${tick.tempBasal} zeroTemp=${tick.zeroTemp}"

@@ -75,6 +75,7 @@ internal fun decideHeartRateIsfFromTherapyReads(
         preferences = preferences,
         consoleLog = consoleLog,
         consoleError = mutableListOf(),
+        nowMs = nowMs,
         calls = object : AimiHeartRateIsfCalls {
             override fun iob(): Float = iob.toFloat()
             override fun roundDisplay(value: Double): Int = value.roundToInt()

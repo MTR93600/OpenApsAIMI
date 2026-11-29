@@ -37,7 +37,10 @@ class WCycleCsvLogger(
         )
         val sb = StringBuilder()
         if (header) sb.append(keys.joinToString(",")).append("\n")
-        val map = row.toMutableMap(); map["ts"] = aimiCsvTimestamp()
+        val map = row.toMutableMap()
+        // The loop tick gives its own time in "ts", so that it reads no clock. Another caller gives
+        // none and gets the wall clock.
+        if (map["ts"] == null) map["ts"] = aimiCsvTimestamp()
         sb.append(keys.joinToString(",") { (map[it] ?: "").toString() }).append("\n")
         return sb.toString()
     }

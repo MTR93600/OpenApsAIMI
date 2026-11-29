@@ -14,6 +14,7 @@ import org.mockito.kotlin.whenever
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
+import app.aaps.plugins.aps.openAPSAIMI.aimiLocalHour
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiPath
 
 class SmbInstructionExecutorTest {
@@ -88,6 +89,7 @@ class SmbInstructionExecutorTest {
             threshold = 70.0,
             dateUtil = dateUtil,
             currentTime = System.currentTimeMillis(),
+            currentHour = aimiLocalHour(),
             windowSinceDoseInt = 5,
             currentInterval = null,
             insulinStep = 0.05f,

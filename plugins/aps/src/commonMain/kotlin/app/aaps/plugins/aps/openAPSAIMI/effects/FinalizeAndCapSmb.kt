@@ -116,7 +116,7 @@ internal interface AimiFinalizeContextSmb {
     fun ceilingU(): Double?
 }
 
-/** Slow-carb early start. The shell calls `dateUtil.now()` only inside the `takeIf`, as the reference does. */
+/** Slow-carb early start. The shell tests the age with the time of the tick, inside the `takeIf`. */
 internal fun interface AimiFinalizeSlowCarb {
     fun earlyStartMs(): Long?
 }
@@ -135,7 +135,7 @@ internal fun interface AimiFinalizeClock {
     fun nowMs(): Long
 }
 
-/** `internalLastSmbMillis = dateUtil.now()`, which writes `LastPrebolusTime`. */
+/** Sets `internalLastSmbMillis` to the time of the tick, which writes `LastPrebolusTime`. */
 internal fun interface AimiFinalizeLatch {
     fun markDelivered(nowMs: Long)
 }

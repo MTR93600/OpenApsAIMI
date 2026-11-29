@@ -6,7 +6,6 @@ import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.ActivityStage
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -45,22 +44,26 @@ class TrajectoryGuard @Inject constructor(
 
     /**
      * The analysis of the last loop run, or null when that run had none (guard off, not enough
-     * history, error) or when it is older than [MAX_ANALYSIS_AGE_MS]. The age uses the wall clock,
-     * as [recordTickAnalysis] does.
+     * history, error) or when it is older than [MAX_ANALYSIS_AGE_MS].
+     *
+     * @param nowMs the time of the tick that asks. The age is counted from the time of the tick that
+     * stored the analysis, see [recordTickAnalysis]. This function reads no clock.
      */
-    fun getLastAnalysis(): TrajectoryAnalysis? {
+    fun getLastAnalysis(nowMs: Long): TrajectoryAnalysis? {
         val analysis = lastAnalysis ?: return null
-        val ageMs = aimiWallClockMs() - lastAnalysisAtMs
+        val ageMs = nowMs - lastAnalysisAtMs
         return if (ageMs in 0..MAX_ANALYSIS_AGE_MS) analysis else null
     }
 
     /**
      * Stores what the loop run decided: its analysis, or null to clear the old one. Called by the loop
      * run only, also when the guard is off, so an old analysis can never act after the switch is off.
+     *
+     * @param nowMs the time of the tick that stores the analysis. This function reads no clock.
      */
-    fun recordTickAnalysis(analysis: TrajectoryAnalysis?) {
+    fun recordTickAnalysis(analysis: TrajectoryAnalysis?, nowMs: Long) {
         lastAnalysis = analysis
-        lastAnalysisAtMs = aimiWallClockMs()
+        lastAnalysisAtMs = nowMs
     }
 
     companion object {

@@ -8,7 +8,6 @@ import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiPath
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 import dev.zacsweers.metro.AppScope
@@ -168,15 +167,19 @@ class BasalLearner @Inject constructor(
 
     /**
      * Main processing function. Called every 5 minutes from DetermineBasalAIMI2.
+     *
+     * @param nowMs the time of the tick. It is the time stamp of the observation, and the three update
+     * intervals and the window after a low are counted from it. This function reads no clock.
      */
     fun process(
         currentBg: Double,
         currentDelta: Double,
         tdd7Days: Double,
         tdd30Days: Double,
-        isFastingTime: Boolean
+        isFastingTime: Boolean,
+        nowMs: Long,
     ) {
-        val now = aimiWallClockMs()
+        val now = nowMs
         val observation = TimestampedBg(now, currentBg, currentDelta)
 
         // 🧪 Lot 4 — fenêtre d'exclusion post-hypo.
@@ -239,26 +242,32 @@ class BasalLearner @Inject constructor(
     /**
      * Event-driven update: Force recalculation after hypo events.
      * Called externally when hypo is detected.
+     *
+     * @param nowMs the time of the tick that saw the low. The window after a low starts at it. This
+     * function reads no clock.
      */
-    fun onHypoDetected() {
+    fun onHypoDetected(nowMs: Long) {
         log.info(LTag.AIMI, "BasalLearner: Hypo detected, reducing short-term multiplier")
         // Lot 4 — ouvre la fenêtre d'exclusion : le rebond qui suit ne doit pas entraîner à la hausse.
-        lastHypoDetectedAt = aimiWallClockMs()
+        lastHypoDetectedAt = nowMs
         shortTermMultiplier = (shortTermMultiplier * 0.90).coerceIn(CLAMP_MIN, CLAMP_MAX)
         save()
-        publishStatus(aimiWallClockMs())
+        publishStatus(nowMs)
     }
 
     /**
      * Event-driven update: Force recalculation after persistent hyper.
      * Called externally when hyper > 180 for > 60 min.
+     *
+     * @param nowMs the time of the tick. The window after a low is counted from it. This function
+     * reads no clock.
      */
-    fun onPersistentHyper() {
+    fun onPersistentHyper(nowMs: Long) {
         // 🧪 Lot 4 — garde de cohérence : un rebond consécutif à une hypo est haut et montant, il peut
         // franchir le seuil d'hyper persistante alors qu'il est précisément l'artefact que la fenêtre
         // d'exclusion écarte de l'apprentissage. Le laisser passer ici rouvrirait par la porte
         // événementielle ce que [process] vient de fermer côté buffers.
-        val now = aimiWallClockMs()
+        val now = nowMs
         if (now - lastHypoDetectedAt < POST_HYPO_EXCLUSION_MS) {
             log.info(LTag.AIMI, "BasalLearner: Persistent hyper ignored (post-hypo rebound window)")
             return

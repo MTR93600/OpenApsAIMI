@@ -12,7 +12,6 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.model.DecisionResult
 import kotlin.math.max
 import kotlin.math.min
@@ -26,6 +25,12 @@ internal const val MEAL_ADVISOR_STALE_ESTIMATE_MAX_MIN = 24.0 * 60.0
 /** At least 25% of the carb insulin is delivered, even when IOB would otherwise zero the SMB. */
 internal const val MEAL_ADVISOR_MIN_CARB_COVERAGE = 0.25
 
+/**
+ * The meal advisor: a bolus and a temp basal for a fresh carb estimate.
+ *
+ * @param nowMs the time of the tick. The age of the estimate is counted from it. This function
+ * reads no clock.
+ */
 internal fun decideTryMealAdvisor(
     bg: Double,
     delta: Float,
@@ -38,11 +43,12 @@ internal fun decideTryMealAdvisor(
     preferences: Preferences,
     consoleLog: MutableList<String>,
     logger: AAPSLogger,
+    nowMs: Long,
 ): DecisionResult {
     var estimatedCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
     val estimatedCarbsTime = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong()
     val timeSinceEstimateMin = if (estimatedCarbsTime > 0L) {
-        (aimiWallClockMs() - estimatedCarbsTime) / 60000.0
+        (nowMs - estimatedCarbsTime) / 60000.0
     } else {
         Double.POSITIVE_INFINITY
     }
@@ -98,7 +104,7 @@ internal fun decideTryMealAdvisor(
                 bolusU = netNeeded,
                 tbrUph = safeMax,
                 tbrMin = 30,
-                reason = "📸 Meal Advisor: ${estimatedCarbs.toInt()}g -> ${aimiFmt2(netNeeded)}U + TBR ${aimiFmt1(safeMax)}U/h"
+                reason = "📸 Meal Advisor: ${estimatedCarbs.toInt()}g -> ${aimiFmt2(netNeeded)}U + TBR ${aimiFmt1(safeMax)}U/h",
             )
         } else {
             consoleLog.add("ADVISOR_SKIP reason=modesCondition_false (legacy mode active)")
@@ -137,6 +143,7 @@ internal fun decideMealAdvisorOrReturn(
     onSmbDelivered: (Double) -> Unit,
     logFinal: (RT) -> Unit,
     markFinal: (RT, CurrentTemp) -> Unit,
+    nowMs: Long,
 ): RT? {
     val advisorRes = decideTryMealAdvisor(
         bg = bg,
@@ -150,6 +157,7 @@ internal fun decideMealAdvisorOrReturn(
         preferences = preferences,
         consoleLog = consoleLog,
         logger = logger,
+        nowMs = nowMs,
     )
     if (advisorRes !is DecisionResult.Applied) return null
 

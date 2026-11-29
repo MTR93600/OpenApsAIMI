@@ -45,7 +45,7 @@ class ForcedTbrPredictedDeltaTest {
             predictedDelta = predictedDelta,
         )
         val rt = RT(algorithm = APSResult.Algorithm.AIMI, runningDynamicIsf = true)
-        fixtures.engine.decide(input, rt, helpers)
+        fixtures.engine.decide(input, rt, helpers, nowMs = 0L)
         return seenPredicted!!
     }
 

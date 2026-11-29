@@ -1850,6 +1850,10 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 uamMemory = mlUamMemory,
             )
 
+            // The time of the tick and its time zone are an input of the tick: made here one time, from
+            // the time this function took at its start and the zone of the phone. The tick reads no zone.
+            val tickTime = AimiTickTime.of(now)
+
             // The therapy notes are an input of the tick: read here, before the tick and outside the
             // recording. A failed read gives the last good read, or no notes, marked as failed.
             val therapyNotes = therapyNotesReader.read(now)
@@ -1881,7 +1885,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                         autosensResult = autosensResult,
                         mealData = mealData,
                         microBolusAllowed = microBolusAllowed,
-                        currentTime = now,
+                        tickTime = tickTime,
                         flatBGsDetected = flatBGsDetected,
                         dynIsfMode = dynIsfMode,
                         effectiveDiaHours = kineticsView.effective.diaHours,
@@ -1900,7 +1904,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     autosens_data = autosensResult,
                     mealData = mealData,
                     microBolusAllowed = microBolusAllowed,
-                    currentTime = now,
+                    tickTime = tickTime,
                     flatBGsDetected = flatBGsDetected,
                     dynIsfMode = dynIsfMode,
                     uiInteraction = uiInteraction,

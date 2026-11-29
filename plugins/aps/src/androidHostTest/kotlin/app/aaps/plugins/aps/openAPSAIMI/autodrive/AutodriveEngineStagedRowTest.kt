@@ -58,7 +58,7 @@ class AutodriveEngineStagedRowTest : TestBase() {
     )
 
     private fun engine(): AutodriveEngine {
-        whenever(attention.applyAttention(any())).thenAnswer { it.getArgument(0) }
+        whenever(attention.applyAttention(any(), any())).thenAnswer { it.getArgument(0) }
         whenever(estimator.getLastRa()).thenReturn(state.estimatedRa)
         whenever(estimator.updateAndPredict(any(), any(), any())).thenAnswer { it.getArgument(0) }
         whenever(mpc.calculateOptimalDose(any(), any(), any())).thenReturn(request)

@@ -50,7 +50,7 @@ class StepDataAbsenceBasalTest {
             recentSteps5Minutes = steps,
         )
         val rt = RT(algorithm = APSResult.Algorithm.AIMI, runningDynamicIsf = true)
-        return fixtures.engine.decide(input, rt, fixtures.noMealOnsetHelpers()).rate
+        return fixtures.engine.decide(input, rt, fixtures.noMealOnsetHelpers(), nowMs = 0L).rate
     }
 
     @Test

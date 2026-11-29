@@ -133,7 +133,8 @@ class DetermineBasalAimiEngine(
             autosens_data = autosensData,
             mealData = mealData,
             microBolusAllowed = microBolusAllowed,
-            currentTime = input.meta.wallClockEpochMs,
+            // The snapshot holds no time zone yet (see GAPS), so the tick runs in the zone of this device.
+            tickTime = AimiTickTime.of(input.meta.wallClockEpochMs),
             flatBGsDetected = input.bgQuality.flatBGsDetected,
             dynIsfMode = input.dynIsfMode,
             uiInteraction = SilentUiInteraction,

@@ -628,7 +628,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.time.Instant as KotlinInstant
-import kotlin.time.Clock
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate as KxLocalDate
 import kotlinx.datetime.LocalTime as KxLocalTime
@@ -1084,7 +1083,11 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     private var lastLoopCgmNoise: Double = 0.0
 
     // 🦋 Thyroid (Basedow) Module
-    private val thyroidPreferences by lazy { app.aaps.plugins.aps.openAPSAIMI.physio.thyroid.ThyroidPreferences(preferences) }
+    // The stamp of the first inputs is still a clock read, made one time in the first tick of this
+    // engine. Nothing reads the stamp, but the read itself counts: `ContinuousStateEstimator` works
+    // out its time step from two clock reads, and one read less in the first tick moved an SMB of
+    // the dose lock in its last bits. Take it away together with the clock read of the estimator.
+    private val thyroidPreferences by lazy { app.aaps.plugins.aps.openAPSAIMI.physio.thyroid.ThyroidPreferences(preferences, createdAtMs = tickMsOrWallClock()) }
     private val thyroidStateEstimator = app.aaps.plugins.aps.openAPSAIMI.physio.thyroid.ThyroidStateEstimator()
     private val thyroidEffectModel = app.aaps.plugins.aps.openAPSAIMI.physio.thyroid.ThyroidEffectModel()
     private val thyroidSafetyGates = app.aaps.plugins.aps.openAPSAIMI.physio.thyroid.ThyroidSafetyGates()
@@ -1103,8 +1106,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                         .sortedByDescending { it.timestamp }
                         .toList()
                 },
-                // Optionnel : aligne "now" sur ton utilitaire de date
-                nowProvider = { dateUtil.now() }
+                // The time of the tick when a tick runs, so the ages of the temp basals use one time.
+                nowProvider = { tickMsOrDateUtil() }
             )
         )
     }
@@ -1316,7 +1319,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         if (hypoFloor >= 70.0 && bg >= 70.0) return
         if (nowMs - lastBasalLearnerHypoNotifyMs < 30 * 60_000L) return
         lastBasalLearnerHypoNotifyMs = nowMs
-        basalLearner.onHypoDetected()
+        basalLearner.onHypoDetected(nowMs)
     }
 
     /**
@@ -1337,7 +1340,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         if (minBgInLastMinutes(PERSISTENT_HYPER_LOOKBACK_MINUTES) <= PERSISTENT_HYPER_BG_MGDL) return
         if (nowMs - lastBasalLearnerHyperNotifyMs < 30 * 60_000L) return
         lastBasalLearnerHyperNotifyMs = nowMs
-        basalLearner.onPersistentHyper()
+        basalLearner.onPersistentHyper(nowMs)
     }
 
     private fun stepsCountsCached(now: Long): List<SC> {
@@ -1676,8 +1679,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             consoleLog = work.consoleLog,
             consoleError = work.consoleError,
             aapsLogger = aapsLogger,
-            nowMs = dateUtil.now(),
-            hour = AimiDecisionLocalHour { aimiLocalHour() },
+            nowMs = tickMsOrDateUtil(),
+            hour = AimiDecisionLocalHour { tickHourOrWallClock() },
             state = object : AimiDecisionBootstrapState<AimiDecisionContext> {
                 override fun resetPerTickShadow(nowMs: Long) = resetDecisionShadow(nowMs)
                 override fun lastBgRiseFastNightMs() = this@DetermineBasalaimiSMB2.causalState.lastBgRiseFastNightMs
@@ -1851,7 +1854,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             minutesToPeak = minutesToPeak,
             diaHours = observerDiaHours,
             carbsActiveG = work.cob.toDouble(),
-            now = dateUtil.now()
+            now = tickMsOrDateUtil()
         )
         work.consoleLog.add("PKPD_OBS ${insulinActionState.reason}")
         work.tickInsulinActionState = insulinActionState
@@ -2009,7 +2012,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         runtime = AimiT9EarlyRuntime { earlySens, totalIob, allowLearning ->
             val iobForEarlyPkpd = ctx.iobDataArray.firstOrNull()
             val window = if (iobForEarlyPkpd != null && iobForEarlyPkpd.lastBolusTime > 0L) {
-                ((dateUtil.now() - iobForEarlyPkpd.lastBolusTime) / 60000.0).toInt().coerceAtLeast(0)
+                ((tickMsOrDateUtil() - iobForEarlyPkpd.lastBolusTime) / 60000.0).toInt().coerceAtLeast(0)
             } else {
                 90
             }
@@ -2019,10 +2022,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 targetBgMgdl = ctx.profile.target_bg,
             )
             pkpdIntegration.setRecentBolusSamples(
-                buildRecentPkpdBolusSamples(nowMillis = dateUtil.now(), fallbackWindowMin = window),
+                buildRecentPkpdBolusSamples(nowMillis = tickMsOrDateUtil(), fallbackWindowMin = window),
             )
             pkpdIntegration.computeRuntime(
-                epochMillis = dateUtil.now(),
+                epochMillis = tickMsOrDateUtil(),
                 bg = glucoseStatus.glucose,
                 deltaMgDlPer5 = glucoseStatus.delta,
                 iobU = totalIob,
@@ -2154,8 +2157,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         consoleLog = work.consoleLog,
         state = object : AimiTickClockState {
             override fun nowMs() = now
-            override fun setNow(ms: Long) { now = ms }
-            override fun epochMs(): Long = injectedTickEpochMs ?: aimiWallClockMs()
+            override fun civilNow(): AimiCivilClock = tickCivilClock()
             override fun setHourOfDay(hour: Int) { work.hourOfDay = hour }
             override fun setBg(bg: Double) { this@DetermineBasalaimiSMB2.bg = bg }
             override fun bg() = this@DetermineBasalaimiSMB2.bg
@@ -2308,7 +2310,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     work.stable = if (fieldDelta > -3 && fieldDelta < 3 && fieldShort > -3 && fieldShort < 3 && fieldLong > -3 && fieldLong < 3) 1 else 0
                     return work.hourOfDay <= 7
                 }
-                override fun refreshActivity() = refreshAimiContextActivityFlag()
+                override fun refreshActivity() = refreshAimiContextActivityFlag(tickMsOrWallClock())
                 override fun sportTime() = work.sportTime
                 override fun aimiActivity() = work.aimiContextActivityActive
                 override fun setLockout(active: Boolean) {
@@ -2458,7 +2460,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 )
             }
             override fun eventualBg() = work.eventualBG
-            override fun lastTrajectoryAnalysis() = trajectoryGuard.getLastAnalysis()
+            override fun lastTrajectoryAnalysis() = trajectoryGuard.getLastAnalysis(tickMsOrWallClock())
             override fun treeSnapshotMissing() = work.lastPhysiologicalTreeSnapshot == null
             override fun deployPhysioTree(sourceSensor: SourceSensor?) {
                 updatePhysioLatentState(
@@ -2540,12 +2542,13 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         adaptiveMult = causalState.adaptiveMult,
         statusLine = { display -> rh.gs(ApsStrings.autodrive_status, display, "Meal Advisor") },
         onSmbDelivered = { units ->
-            internalLastSmbMillis = dateUtil.now()
+            internalLastSmbMillis = tickMsOrDateUtil()
             work.lastSmbCapped = units
             work.lastSmbFinal = units
         },
         logFinal = { decided -> logDecisionFinal("MEAL_ADVISOR", decided, bg, delta) },
         markFinal = { decided, temp -> markFinalLoopDecisionFromRT(decided, temp) },
+        nowMs = tickMsOrWallClock(),
     )
 
     /**
@@ -2578,7 +2581,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         return rT
     }
 
-    private fun updateHyperDwellAboveHighBgClock(nowMs: Long = aimiWallClockMs()) {
+    private fun updateHyperDwellAboveHighBgClock(nowMs: Long) {
         val highBgPref = preferences.get(DoubleKey.OApsAIMIHighBg)
         val band = HyperTrajectoryHypoCredibility.highBgBandMgdl(targetBg.toDouble(), highBgPref)
         if (bg >= targetBg + band) {
@@ -2590,7 +2593,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         }
     }
 
-    private fun dwellAboveHighBgMinutes(nowMs: Long = aimiWallClockMs()): Int {
+    private fun dwellAboveHighBgMinutes(nowMs: Long): Int {
         if (causalState.hyperDwellAboveHighBgSinceMs <= 0L) return 0
         return ((nowMs - causalState.hyperDwellAboveHighBgSinceMs) / 60_000L).toInt().coerceAtLeast(0)
     }
@@ -2617,8 +2620,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 floorTerminalMgdl = floorTerminal,
                 bestTerminalMgdl = bestTerminal,
                 tdd24hU = tdd24hU,
-                dwellAboveHighBgMinutes = dwellAboveHighBgMinutes(),
-                trajectoryType = trajectoryGuard.getLastAnalysis()?.classification,
+                dwellAboveHighBgMinutes = dwellAboveHighBgMinutes(tickMsOrWallClock()),
+                trajectoryType = trajectoryGuard.getLastAnalysis(tickMsOrWallClock())?.classification,
                 establishedDevOverrideMgdl = htrPrefs.establishedDevOverrideMgdl,
                 deepDevOverrideMgdl = htrPrefs.deepDevOverrideMgdl,
                 mealAbsorptionPhase = work.lastMealAbsorptionOutput?.phase ?: MealAbsorptionPhase.NONE,
@@ -2654,7 +2657,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             restingHeartRateBpm = restingHeartRateBpm,
             bestTerminalMgdl = bestTerminalMgdl,
             floorTerminalMgdl = floorTerminalMgdl,
-            dwellAboveHighBgMinutes = dwellAboveHighBgMinutes(),
+            dwellAboveHighBgMinutes = dwellAboveHighBgMinutes(tickMsOrWallClock()),
             wCycleEnabled = wCyclePreferences.enabled(),
             wCycleTrackingMode = wCyclePreferences.trackingMode(),
             wCyclePhase = wInfo?.phase,
@@ -2688,7 +2691,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 restingHeartRateBpm = restingHeartRateBpm,
                 bestTerminalMgdl = rawBestT,
                 floorTerminalMgdl = floorT,
-                mealAbsorptionMemoryActive = MealAbsorptionMemory.isActive(dateUtil.now()),
+                mealAbsorptionMemoryActive = MealAbsorptionMemory.isActive(tickMsOrDateUtil()),
             ),
             basePhysioMultipliers,
         )
@@ -2696,7 +2699,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         work.lastFusedPhysioMultipliers = fused.multipliers
         CircadianMealProfileStore.observeDawnPhase(
             storage = storage,
-            eventTimeMs = dateUtil.now(),
+            eventTimeMs = tickMsOrDateUtil(),
             phaseOutput = fused.phaseOutput,
             mealSignalsActive = work.mealTime || bfastTime || lunchTime || dinnerTime || highCarbTime || work.snackTime || work.cob > 1.0,
         )
@@ -3261,7 +3264,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             mpcFeedForwardRa = mpcFeedForwardRa,
             cbfShieldDeltaU = cbfShieldDeltaU,
             preferences = preferences,
-            dateUtil = dateUtil,
+            nowMs = tickMsOrWallClock(),
             consoleLog = work.consoleLog,
             state = state,
             pkpd = cachedPkpdRuntime,
@@ -3284,6 +3287,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     estimatedCarbsAgeMs = estimatedCarbsAgeMs,
                     localHour = localHour,
                     reason = reason,
+                    now = tickMsOrWallClock(),
                 )
             },
             nightGrowthConfig = AimiNightGrowthConfig { ngrProfile, ngrAutosens, ngrGlucose, ngrTarget ->
@@ -3397,8 +3401,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             override fun authoritativeEventualBg(fallback: Double) =
                 this@DetermineBasalaimiSMB2.authoritativeEventualBg(fallback)
         },
-        dwell = AimiRbtDwell { dwellAboveHighBgMinutes() },
-        trajectory = AimiRbtTrajectory { trajectoryGuard.getLastAnalysis() },
+        dwell = AimiRbtDwell { dwellAboveHighBgMinutes(tickMsOrWallClock()) },
+        trajectory = AimiRbtTrajectory { trajectoryGuard.getLastAnalysis(tickMsOrWallClock()) },
         recentGlucose = AimiRecentGlucose { recentGlucoseOfCalculator() },
         uamConfidence = AimiUamConfidence { AimiUamHandler.confidenceOrZero() },
         wCycle = AimiRbtWCycleEnsure { ensureWCycleInfo() },
@@ -3425,6 +3429,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             updatePhysioLatentState(snapshot, sourceSensor, patternSnapshot)
         },
         deltaPrev = AimiRbtDeltaPrev { mealAbsorptionDeltaPrevOfTick() },
+        // Still a clock, on purpose. With the time of the tick a dominant pattern that is exactly
+        // 20 minutes old is still held (`PhysiologicalPatternHysteresis`), and that changed
+        // predictions of the dose lock. To convert only when the author has agreed to that change.
         clock = AimiRbtResolveClock { dateUtil.now() },
     )
 
@@ -3494,7 +3501,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 work.lastLoadGovernorMultiplierG = multiplierG
             }
             override fun trajectoryUncertain() =
-                trajectoryGuard.getLastAnalysis()?.classification == TrajectoryType.UNCERTAIN
+                trajectoryGuard.getLastAnalysis(tickMsOrWallClock())?.classification == TrajectoryType.UNCERTAIN
             override fun patternCapFlapping() = patternCapHold.holding
             override fun storeChaos(chaos: RbtChaosEvaluator.Result?) {
                 work.lastRbtChaosEvaluation = chaos
@@ -3627,7 +3634,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val htrPrefs = htrPreferences()
         val (floorTerminal, bestTerminal) = resolveHtrScenarioTerminals(rT)
         if (htrPrefs.masterEnabled) {
-            updateHyperDwellAboveHighBgClock()
+            updateHyperDwellAboveHighBgClock(tickMsOrWallClock())
         }
         val isNight = work.hourOfDay >= 23 || work.hourOfDay < 6
         val physioOut = work.lastPhysiologicalPhaseOutput
@@ -3658,8 +3665,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 maxIobU = work.maxIob,
                 maxSmbEffectiveU = work.maxSMBHB.coerceAtLeast(work.maxSMB),
                 v3SmbU = v3SmbU,
-                dwellAboveHighBgMinutes = dwellAboveHighBgMinutes(),
-                trajectoryType = trajectoryGuard.getLastAnalysis()?.classification,
+                dwellAboveHighBgMinutes = dwellAboveHighBgMinutes(tickMsOrWallClock()),
+                trajectoryType = trajectoryGuard.getLastAnalysis(tickMsOrWallClock())?.classification,
                 minPredictedBgMgdl = minPredictedAcrossCurves(rT.predBGs),
                 aggressive = htrPrefs.aggressive,
                 isNight = isNight,
@@ -4081,7 +4088,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         state: app.aaps.plugins.aps.openAPSAIMI.autodrive.models.AutoDriveState,
     ) {
         runCatching {
-            autodriveEngine.stageDisengagedSnapshot(state, tickId = ctx.currentTime, currentEpochMs = dateUtil.now())
+            autodriveEngine.stageDisengagedSnapshot(state, tickId = ctx.currentTime, currentEpochMs = tickMsOrDateUtil())
         }
     }
 
@@ -4099,7 +4106,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val state = buildRaObservationState(ctx, combinedDelta, shortAvgDeltaAdj, pkpdRuntime, hasRecentMealEstimate)
             ?: return
         val observed = runCatching {
-            continuousStateEstimator.updateAndPredict(state, tickId = raObservationId(ctx))
+            continuousStateEstimator.updateAndPredict(state, nowMs = ctx.currentTime, tickId = raObservationId(ctx))
         }.getOrNull() ?: state
         work.consoleLog.add("🍽️ RA_OBSERVE[$reason]: Ra=${aimiFmt2(continuousStateEstimator.getLastRa())}")
         stageDisengagedTrainingRow(ctx, observed)
@@ -4151,7 +4158,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             hypoThresholdMgdl = hypoThresholdMgdl,
             pkpdRuntime = pkpdRuntime,
             preferences = preferences,
-            dateUtil = dateUtil,
+            nowMs = tickMsOrDateUtil(),
             consoleLog = work.consoleLog,
             gater = AimiAutodriveGater { bg, combined, cob, uamConfidence, explicitMeal, recentMeal, minBg75, ra, mealChannel, rise ->
                 autodriveGater.shouldEngageV3(
@@ -4468,6 +4475,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val vitals = decideHeartRateIsf(
             glucoseStatus, profile, iobData, bg, preferences, work.consoleLog, work.consoleError,
             calls = heartRateIsfCalls(),
+            nowMs = tickMsOrWallClock(),
         )
         return AimiPostBasalBootstrapActivityVitals(vitals.tick, vitals.minDelta, vitals.minAvgDelta)
     }
@@ -4588,6 +4596,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun setAverageBpm180(value: Double) = Unit
                 override fun setBaselineReal(value: Boolean) = Unit
             },
+            nowMs = tickMsOrWallClock(),
         )
         postHypoSportVitals = vitals
     }
@@ -4656,7 +4665,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             smooth = AimiSmoothBasalRate { tddRecent, tddPrevious, currentBasalRate ->
                 basalDecisionEngine.smoothBasalRate(tddRecent, tddPrevious, currentBasalRate)
             },
-            hour = AimiDecisionLocalHour { aimiLocalHour() },
+            hour = AimiDecisionLocalHour { tickHourOrWallClock() },
             reactivity = AimiUnifiedReactivityFactor { work.reactivity.globalFactor },
         )
         return AimiBasalAimiThroughPaiStageSnapshot(
@@ -5046,7 +5055,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             override fun riskEnvelope() = cachedRiskEnvelopeDecision
             override fun sanitizedPredictedEventual(rT: RT, predictedBg: Double, eventualBg: Double) =
                 sanitizedHypoGuardPredictedEventual(rT, predictedBg, eventualBg)
-            override fun nowMs() = aimiWallClockMs()
+            override fun nowMs() = tickMsOrWallClock()
             override fun hypoState() = AimiHypoSmbSafety.HypoHysteresisState(
                 causalState.lastHypoBlockAt,
                 causalState.hypoClearCandidateSince,
@@ -5552,7 +5561,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     adaptiveMultiplier = adaptiveMultiplier,
                 )
             },
-            clock = AimiMealHyperClock { dateUtil.now() },
+            clock = AimiMealHyperClock { tickMsOrDateUtil() },
         )
     }
 
@@ -5588,7 +5597,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         estimatedCarbsTimeMs: Long,
     ): AimiMealHyperBasalBoostTickResult {
         val timeSinceEstimateMin =
-            if (estimatedCarbsTimeMs > 0L) (aimiWallClockMs() - estimatedCarbsTimeMs) / 60000.0 else Double.MAX_VALUE
+            if (estimatedCarbsTimeMs > 0L) (tickMsOrWallClock() - estimatedCarbsTimeMs) / 60000.0 else Double.MAX_VALUE
         return when (
             val o = resolveMealHyperBasalBoostOutcome(
                 ctx = ctx,
@@ -6231,6 +6240,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         honeymoon = bundle.honeymoon,
         preferences = preferences,
         consoleLog = work.consoleLog,
+        nowMs = bundle.ctx.currentTime,
         calls = object : AimiBasalDecisionEngineCalls {
             override fun snackTime() = work.snackTime
             override fun snackRuntime() = work.snackrunTime
@@ -6464,7 +6474,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         reason: String,
     ) {
         work.lastHarmoniaProductionDecision = HarmoniaProductionDecision(
-            timestampMs = dateUtil.now(),
+            timestampMs = tickMsOrDateUtil(),
             mode = mode,
             selectedForProduction = selectedForProduction,
             requestedRateUph = requestedRateUph,
@@ -6646,7 +6656,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val iob_data = b.ctx.iobDataArray[0]
 
         // --- Update Learners BEFORE building final result ---
-        val currentHour = aimiLocalHour()
+        val currentHour = tickHourOrWallClock()
         val anyMealActive = work.mealTime || bfastTime || lunchTime || dinnerTime || highCarbTime
         val isNight = currentHour >= 22 || currentHour <= 6
 
@@ -6655,7 +6665,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             currentDelta = delta.toDouble(),
             tdd7Days = b.tdd7Days,
             tdd30Days = resolveTdd30DaysForLearner(b.tdd7Days),
-            isFastingTime = isNight && !anyMealActive
+            isFastingTime = isNight && !anyMealActive,
+            nowMs = b.ctx.currentTime,
         )
         notifyBasalLearnerHypoIfNeeded(b.ctx.currentTime)
         notifyBasalLearnerPersistentHyperIfNeeded(b.ctx.currentTime)
@@ -6692,7 +6703,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 work.consoleLog.add("  │ floorLock: RELEASED progressively")
             }
             work.consoleLog.add("  │ Reason: ${analysis.adjustmentReason}")
-            work.consoleLog.add("  └ Analyzed at: ${aimiCsvTimestamp(analysis.timestamp)}")
+            work.consoleLog.add("  └ Analyzed at: ${aimiCsvTimestamp(analysis.timestamp, tickZone())}")
         }
 
         // 🔮 WCycle Active Learning
@@ -6705,7 +6716,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
 
         // 🌀 TRAJECTORY VISUALIZATION (AIMI 2.1)
         try {
-            val now = aimiWallClockMs()
+            val now = tickMsOrWallClock()
             val currentActivity = (iob_data.iob * 1.0) // simplified activity equivalent
             val targetOrb = app.aaps.plugins.aps.openAPSAIMI.trajectory.StableOrbit(targetBg = targetBg.toDouble(), targetActivity = 0.0)
 
@@ -7417,7 +7428,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             observedSensitivityMeter.observe(
                 ObservedSensitivityMeter.Sample(
                     timestampMs = decisionCtx.timestamp,
-                    localHourOfDay = aimiLocalHour(decisionCtx.timestamp),
+                    localHourOfDay = aimiLocalHour(decisionCtx.timestamp, tickZone()),
                     bgMgdl = decisionCtx.baseline_state.current_bg_mgdl,
                     // Net of the profile basal: it goes negative when the loop cuts the basal for a
                     // long time, which is why the basal integral below is needed.
@@ -7881,7 +7892,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         AimiLoopTelemetry.enterPhase(AimiLoopPhase.EXPORT, hormonitorStudyExporter)
         try {
             val fallbackTrace = PhysioDecisionTraceMTR(
-                timestamp = dateUtil.now(),
+                timestamp = tickMsOrDateUtil(),
                 finalLoopDecisionType = inferFinalLoopDecisionFromResult(finalResult),
                 source = "fallback_no_physio_trace"
             )
@@ -7957,7 +7968,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 tirAbovePct = currentTIRAbove,
                 tdd24hTotalU = resolveTdd24hForExport(),
                 snapshotSource = latestSnapshot.source,
-                snapshotAgeSeconds = ((dateUtil.now() - latestSnapshot.timestamp) / 1000L).coerceAtLeast(0L),
+                snapshotAgeSeconds = ((tickMsOrDateUtil() - latestSnapshot.timestamp) / 1000L).coerceAtLeast(0L),
                 snapshotConfidence = latestSnapshot.confidence
             )
         } catch (e: Exception) {
@@ -7996,7 +8007,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         lastAuditorTickDisposition = disposition
         lastAuditorLoopSnapshot = AuditorJsonlExport.TickSnapshot(
             disposition = disposition,
-            recordedAtMs = dateUtil.now(),
+            recordedAtMs = tickMsOrDateUtil(),
             loopSmbU = loopSmbU,
             loopTbrUph = loopTbrUph,
             loopIntervalMin = loopIntervalMin,
@@ -8175,7 +8186,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             mealClockActiveForSpiralRelax = mealClockActiveForSpiralRelax,
             consoleLog = work.consoleLog,
             calls = object : AimiTrajectorySpiralCalls {
-                override fun lastAnalysis() = trajectoryGuard.getLastAnalysis()
+                override fun lastAnalysis() = trajectoryGuard.getLastAnalysis(tickMsOrWallClock())
                 override fun shortAvgDelta() = this@DetermineBasalaimiSMB2.shortAvgDelta
                 override fun maxIob() = work.maxIob.toDouble()
                 override fun uamConfidence() = AimiUamHandler.confidenceOrZero()
@@ -8316,7 +8327,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun sleepTime() = work.sleepTime
                 override fun lowCarbTime() = work.lowCarbTime
                 override fun recentBgs() = getRecentBGs()
-                override fun nowMs() = now
+                // The time of the tick. A bolus that is exactly one hour old counts in the last hour.
+                override fun nowMs() = tickMsOrWallClock()
                 override fun bolusesSince(startMs: Long, ascending: Boolean) = getBolusesFromTimeCached(startMs, ascending)
                 override fun calculateBgTrend(recentBGs: List<Float>, reason: StringBuilder) {
                     this@DetermineBasalaimiSMB2.calculateBgTrend(recentBGs, reason)
@@ -8357,6 +8369,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     maxSMB = maxSmb,
                     lastBolusTimeMs = lastBolusTimeMs,
                     mealFlags = MealFlags(mealTime, bfastTime, lunchTime, dinnerTime, highCarbTime),
+                    nowMs = tickMsOrDateUtil(),
                 )
                 override fun setLateFatRiseFlag(value: Boolean) {
                     lateFatRiseFlagForExport = value
@@ -8626,7 +8639,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             consoleLog = work.consoleLog,
             consoleError = work.consoleError,
             calls = object : AimiPredPipeCalls {
-                override fun nowMs() = dateUtil.now()
+                override fun nowMs() = tickMsOrDateUtil()
                 override fun setAdvancedCurves(curves: AdvancedPredictionCurves) {
                     work.lastAdvancedPredictionCurves = curves
                 }
@@ -8649,7 +8662,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     bestTerminalMgdl, floorTerminalMgdl, mealAbsorptionMemoryActive,
                 )
                 override fun targetBg() = this@DetermineBasalaimiSMB2.targetBg
-                override fun trajectoryAnalysis() = trajectoryGuard.getLastAnalysis()
+                override fun trajectoryAnalysis() = trajectoryGuard.getLastAnalysis(tickMsOrWallClock())
                 override fun activityProtection() = work.activityProtectionMode
                 override fun contextActivityActive() = work.aimiContextActivityActive
                 override fun setScenario(scenario: ScenarioProjectionPair) {
@@ -8934,6 +8947,12 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      */
     private var heartRateBaselineIsReal = false
     private var averageBeatsPerMinute180 = 0.0
+
+    /**
+     * The time of the running tick, in milliseconds. [determine_basal] sets it at the start of the
+     * tick, so every reader in the tick sees the time of this tick. Before the first tick it is the
+     * time the engine was made.
+     */
     private var now = aimiWallClockMs()
     private var predictedBg = 0.0f
     private var lastCarbAgeMin: Int = 0
@@ -9204,7 +9223,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             override fun hypothesis() = causalState.lastUamHypothesisState
             override fun latent() = causalState.lastPhysioLatentState
             override fun causalPosterior() = work.lastPatientState?.causalPosterior
-            override fun trajectoryAnalysis() = trajectoryGuard.getLastAnalysis()
+            override fun trajectoryAnalysis() = trajectoryGuard.getLastAnalysis(tickMsOrWallClock())
             override fun physioPolicy() = work.lastPhysiologicalPhaseOutput?.policy
             override fun uamConfidence() = AimiUamHandler.confidenceOrZero()
             override fun postHypo() = work.lastPostHypoDeliveryAuthority
@@ -9364,10 +9383,38 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     private var tdd24HrsPerHour = 0.0f
 
     /**
-     * Null in production: the tick clock port calls [aimiWallClockMs], which is `Clock.System`.
-     * Tests set a fixed epoch so `hourOfDay` and `nightbis` do not follow the machine clock.
+     * The time of the tick that runs now. [determine_basal] sets it for the length of one tick, so it
+     * is null between two ticks.
+     *
+     * Code of the tick must take its time from here and must not read a clock. A function of this
+     * class can also be called outside a tick (a test that runs one stage, a call from the plugin):
+     * for that case use [tickMsOrDateUtil], [tickMsOrWallClock], [tickHourOrWallClock] and
+     * [tickCivilClock], which read the clock as before when no tick runs.
+     */
+    @Volatile
+    private var tickTime: AimiTickTime? = null
+
+    /**
+     * Only for tests that run one stage of the tick outside [determine_basal]: a fixed epoch for the
+     * civil clock of the tick, so that `hourOfDay` and `nightbis` do not follow the machine clock.
+     * Null in production. Inside a tick [tickTime] is used and this is not read.
      */
     internal var injectedTickEpochMs: Long? = null
+
+    /** The time of the running tick. Outside a tick: `dateUtil.now()`, as before step C2.c. */
+    private fun tickMsOrDateUtil(): Long = tickTime?.epochMs ?: dateUtil.now()
+
+    /** The time of the running tick. Outside a tick: [aimiWallClockMs], as before step C2.c. */
+    private fun tickMsOrWallClock(): Long = tickTime?.epochMs ?: aimiWallClockMs()
+
+    /** The local hour of the running tick. Outside a tick: the hour of the wall clock, as before step C2.c. */
+    private fun tickHourOrWallClock(): Int = tickTime?.hour ?: aimiLocalHour()
+
+    /** The local civil time of the running tick. Outside a tick: [injectedTickEpochMs], or the wall clock. */
+    private fun tickCivilClock(): AimiCivilClock = tickTime?.civil ?: aimiCivilClock(injectedTickEpochMs ?: aimiWallClockMs())
+
+    /** The time zone of the running tick. Outside a tick: the zone of the phone. */
+    private fun tickZone(): TimeZone = tickTime?.zone ?: TimeZone.currentSystemDefault()
     private var recentSteps5Minutes: Int? = null
     private var recentSteps10Minutes: Int? = null
     private var recentSteps15Minutes: Int? = null
@@ -9768,7 +9815,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
 
     /** Référence du dernier prébolus legacy demandé — sert d'origine à la recherche de confirmation en base. */
     private var internalLastLegacyPrebolusMillis: Long
-        get() = LegacyPrebolusMemory.lastLegacyPrebolusMillis(preferences, dateUtil.now())
+        get() = LegacyPrebolusMemory.lastLegacyPrebolusMillis(preferences, tickMsOrDateUtil())
         set(value) {
             LegacyPrebolusMemory.setLastLegacyPrebolusMillis(preferences, value)
         }
@@ -10194,7 +10241,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val recentEstimateCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
         val recentEstimateTime = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong()
         val estimateAgeMin = if (recentEstimateTime > 0L) {
-            (aimiWallClockMs() - recentEstimateTime) / 60000.0
+            (tickMsOrWallClock() - recentEstimateTime) / 60000.0
         } else {
             Double.MAX_VALUE
         }
@@ -10342,10 +10389,11 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             slopeFromMinDeviation = slopeFromMinDeviation,
             estimatedCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs),
             estimatedCarbsAgeMs = CorrectionAggressionGate.estimatedCarbsAgeMs(
-                preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong(), aimiWallClockMs()
+                preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong(), tickMsOrWallClock()
             ),
             localHour = work.hourOfDay,
             reason = reason,
+            now = tickMsOrWallClock(),
         )
         val postHypoHint = mapPostHypoToAggressionHint(postHypoState)
         val aggressionInputForRefine = buildCorrectionAggressionInput(
@@ -10622,7 +10670,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     }
 
     private fun assignAimiAdaptationStatus(rT: RT) {
-        val now = dateUtil.now()
+        val now = tickMsOrDateUtil()
         rT.aimiAdaptationStatus = AimiAdaptationStatusBuilder.build(
             AimiAdaptationStatusBuilder.BuildInput(
                 now = now,
@@ -10749,7 +10797,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val floor = PredictiveHypoEvaluator.floor(hypoGuard)
         val effectiveMealContext = mealContext ?: MealSafetyContext(
             mealModeActive = work.mealTime || lunchTime || dinnerTime || work.snackTime || highCarbTime || bfastTime,
-            manualBolusAgeMin = internalLastSmbMillis.takeIf { it > 0L }?.let { (dateUtil.now() - it) / 60000.0 },
+            manualBolusAgeMin = internalLastSmbMillis.takeIf { it > 0L }?.let { (tickMsOrDateUtil() - it) / 60000.0 },
             inferredMealSignal = inferredMealSafetyIntent(),
         )
 
@@ -10870,7 +10918,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val isMealMode = therapy.snackTime || therapy.highCarbTime || therapy.mealTime
             || therapy.lunchTime || therapy.dinnerTime || therapy.bfastTime
 
-        val hour = aimiLocalHour()
+        val hour = tickHourOrWallClock()
         val night = hour <= 7 // (OK tel quel, utilisé pour l’autodrive)
         val predDelta = predictedDelta(getRecentDeltas()).toFloat()
         val isAutodriveV3Local = preferences.get(BooleanKey.OApsAIMIautoDriveActive)
@@ -11008,6 +11056,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 if (profileForLog != null) {
                     wCycleFacade.infoAndLog(
                         mapOf(
+                            "ts" to aimiCsvTimestamp(tickMsOrWallClock(), tickZone()),
                             "trackingMode" to wCyclePreferences.trackingMode().name,
                             "contraceptive" to wCyclePreferences.contraceptive().name,
                             "thyroid" to wCyclePreferences.thyroid().name,
@@ -11199,7 +11248,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * `finalizeAndCapSMB`, and this function runs well before that.
      */
     private fun logDataMLToCsv(predictedSMB: Float) {
-        val dateStr = dateUtil.dateAndTimeString(dateUtil.now())
+        val dateStr = dateUtil.dateAndTimeString(tickMsOrDateUtil())
         val latentFeatures = SmbRefinementFeatureSchema.latentFeatureValues(causalState.lastPhysioLatentState)
         val modeFeatures = SmbRefinementFeatureSchema.modeFeatureValues(work.lastPatientModeDecision)
         val causalFeatures = SmbRefinementFeatureSchema.causalFeatureValues(work.lastPatientState?.causalPosterior)
@@ -11306,7 +11355,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         runCatching {
             val marker = storage.file(trainingCorpusRestartMarker)
             if (storage.exists(marker)) return@runCatching
-            val archiveName = "oapsaimiML2_records_archive_${dateUtil.now()}.csv"
+            val archiveName = "oapsaimiML2_records_archive_${tickMsOrDateUtil()}.csv"
             // Both files, not just the primary: when shared storage is denied the rows go to the
             // app-scoped fallback instead, and that copy carries the same censored history.
             listOf(csvfilePath, storage.fallbackFile("oapsaimiML2_records.csv")).distinct().forEach { old ->
@@ -11325,7 +11374,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
 
     private fun logDataToCsv(predictedSMB: Float, smbToGive: Float) {
 
-        val dateStr = dateUtil.dateAndTimeString(dateUtil.now())
+        val dateStr = dateUtil.dateAndTimeString(tickMsOrDateUtil())
 
         // Column names, not code: the `work.` move of the tick state must not reach them, or the
         // header check rewrites the header of a file dev_OAPSAIMI already wrote.
@@ -11364,7 +11413,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         // KMP: "yyyyMMdd_HHmmss" via kotlinx.datetime. Gregorian year always; the reference's
         // `Locale.getDefault()` could write a Buddhist year (2569) on a Thai-locale device.
         // That edge case is not reproduced here (see KDoc above); the digit layout is identical.
-        val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+        val now = KotlinInstant.fromEpochMilliseconds(tickMsOrWallClock()).toLocalDateTime(tickZone())
         val timestamp = buildString {
             append(now.year)
             append(now.monthNumber.toString().padStart(2, '0'))
@@ -11719,7 +11768,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 work.lastContextSnapshot?.activeIntents
                     ?.filterIsInstance<app.aaps.plugins.aps.openAPSAIMI.context.ContextIntent.SlowCarbMeal>()
                     ?.maxByOrNull { it.intensity }
-                    ?.takeIf { (dateUtil.now() - it.startTimeMs) < it.absorptionDelay.inWholeMilliseconds }
+                    ?.takeIf { (tickMsOrDateUtil() - it.startTimeMs) < it.absorptionDelay.inWholeMilliseconds }
                     ?.startTimeMs
             },
             thyroidGate = AimiFinalizeThyroid {
@@ -11741,7 +11790,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun limitsSmb(proposed: Float, allowed: Float): String =
                     rh.gs(ApsStrings.limits_smb, proposed, allowed)
             },
-            clock = AimiFinalizeClock { dateUtil.now() },
+            clock = AimiFinalizeClock { tickMsOrDateUtil() },
             latch = AimiFinalizeLatch { nowMs -> internalLastSmbMillis = nowMs },
             seal = AimiFinalizeSeal { sealSmbTerminal() },
             riseExport = AimiFinalizeRiseExport { block, reason, repeats, withheldU ->
@@ -11910,6 +11959,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     val profile = lastProfile ?: return
                     wCycleFacade.infoAndLog(
                         mapOf(
+                            "ts" to aimiCsvTimestamp(tickMsOrWallClock(), tickZone()),
                             "trackingMode" to wCyclePreferences.trackingMode().name,
                             "contraceptive" to wCyclePreferences.contraceptive().name,
                             "thyroid" to wCyclePreferences.thyroid().name,
@@ -11966,7 +12016,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     }
     // Helper to check for recent bolus activity (prevent double dosing)
     private fun hasReceivedRecentBolus(minutes: Int, lastBolusTimeMs: Long): Boolean {
-        val lookbackTime = dateUtil.now() - minutes * 60 * 1000L
+        val lookbackTime = tickMsOrDateUtil() - minutes * 60 * 1000L
 
         // 1. Check DB
         val boluses = getBolusesFromTimeCached(lookbackTime, true)
@@ -12072,7 +12122,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         estimatedCarbsAgeMs: Long,
         localHour: Int,
         reason: StringBuilder,
-        now: Long = aimiWallClockMs()
+        now: Long,
     ): PostHypoState {
         val step = AimiPostHypoClassifier.classify(
             recentBGs = recentBGs,
@@ -12120,11 +12170,11 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         snackTime: Boolean,
         reason: StringBuilder,
     ): AimiPostAutodrivePostHypoBundle {
-        val localHour = aimiLocalHour(injectedTickEpochMs ?: aimiWallClockMs())
+        val localHour = tickCivilClock().hour
         val estimatedCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
         val estimatedCarbsTimeDouble = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime)
         val estimatedCarbsTime = estimatedCarbsTimeDouble.toLong()
-        val estimatedCarbsAgeMs = CorrectionAggressionGate.estimatedCarbsAgeMs(estimatedCarbsTime, aimiWallClockMs())
+        val estimatedCarbsAgeMs = CorrectionAggressionGate.estimatedCarbsAgeMs(estimatedCarbsTime, tickMsOrWallClock())
         val explicitMealMode =
             mealTime || lunchTime || dinnerTime || bfastTime || highCarbTime || snackTime
         val postHypoState = classifyPostHypoState(
@@ -12138,6 +12188,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             estimatedCarbsAgeMs = estimatedCarbsAgeMs,
             localHour = localHour,
             reason = reason,
+            now = tickMsOrWallClock(),
         )
         return AimiPostAutodrivePostHypoBundle(
             postHypoState = postHypoState,
@@ -12291,7 +12342,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     acceleratingDown = rh.gs(ApsStrings.condition_acceleratingdown),
                 ),
                 hysteresis = AimiHypoSmbSafety.HypoHysteresisState(causalState.lastHypoBlockAt, causalState.hypoClearCandidateSince),
-                nowMs = aimiWallClockMs(),
+                nowMs = tickMsOrWallClock(),
             ),
         )
         causalState.lastHypoBlockAt = scan.hysteresis.lastHypoBlockAt
@@ -12347,7 +12398,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 maxSmb = work.maxSMB,
                 honeymoon = preferences.get(BooleanKey.OApsAIMIhoneymoon),
                 night = preferences.get(BooleanKey.OApsAIMInight),
-                currentHour = aimiLocalHour(),
+                currentHour = tickHourOrWallClock(),
                 snackTime = work.snackTime,
                 mealTime = work.mealTime,
                 bfastTime = bfastTime,
@@ -12408,7 +12459,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     }
 
     private fun applySpecificAdjustments(smbAmount: Float, ignoreSafetyRestrictions: Boolean = false): Float {
-        val currentHour = aimiLocalHour()
+        val currentHour = tickHourOrWallClock()
         return AimiHypoSmbSafety.specificAdjustment(
             AimiHypoSmbSafety.SpecificAdjustmentInput(
                 smbAmount = smbAmount,
@@ -12495,7 +12546,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         maxSMB: Double,
         lastBolusTimeMs: Long?,           // null si inconnu
         mealFlags: MealFlags,
-        nowMs: Long = dateUtil.now()      // ou aimiWallClockMs()
+        nowMs: Long,
     ): Boolean = decideLateFatProteinRise(
         bg = bg,
         predictedBg = predictedBg,
@@ -12523,7 +12574,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * It looks for the late part of an absorption episode while a large insulin stack is already
      * working, which is where extra SMB overshoots.
      */
-    private fun isLateFatDampingWindow(nowMs: Long = dateUtil.now()): Boolean {
+    private fun isLateFatDampingWindow(nowMs: Long): Boolean {
         val ageMin = MealAbsorptionMemory.onsetAgeMin(nowMs) ?: return false
         if (ageMin !in 120.0..420.0) return false
         if (work.cob > 1.0f) return false
@@ -12672,7 +12723,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             recentSteps180 = recentSteps180Minutes,
             averageHr = averageBeatsPerMinute,
             averageHr10 = averageBeatsPerMinute10,
-            currentHour = aimiLocalHour(),
+            currentHour = tickHourOrWallClock(),
             normalBgThreshold = work.normalBgThreshold,
         ),
     )
@@ -12700,7 +12751,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             averageHr = averageBeatsPerMinute,
             averageHr10 = averageBeatsPerMinute10,
             insulinDivisor = insulinDivisor,
-            currentHour = aimiLocalHour(),
+            currentHour = tickHourOrWallClock(),
             phrase = safetyPhraseBook(),
         ),
     )
@@ -12735,7 +12786,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 averageHr = averageBeatsPerMinute,
                 averageHr10 = averageBeatsPerMinute10,
                 insulinDivisor = insulinDivisor,
-                currentHour = aimiLocalHour(),
+                currentHour = tickHourOrWallClock(),
                 phrase = safetyPhraseBook(),
             ),
             recentSteps5 = recentSteps5min,
@@ -12792,6 +12843,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             cobG = cobG,
             profile = profile,
             rT = rT,
+            nowMs = tickMsOrWallClock(),
             delta = delta,
             pkpdRuntime = pkpdRuntime,
             mealAbsorptionOutput = mealAbsorptionOutput,
@@ -12849,6 +12901,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         work.wCycleInfoForRun?.let { return it }
         val info = wCycleFacade.infoAndLog(
             mapOf(
+                "ts" to aimiCsvTimestamp(tickMsOrWallClock(), tickZone()),
                 "trackingMode" to wCyclePreferences.trackingMode().name,
                 "contraceptive" to wCyclePreferences.contraceptive().name,
                 "thyroid" to wCyclePreferences.thyroid().name,
@@ -13065,7 +13118,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     private fun applyThyroidModule(profile: OapsProfileAimi) {
         work.currentThyroidEffects = app.aaps.plugins.aps.openAPSAIMI.physio.thyroid.ThyroidEffects()
         try {
-            thyroidPreferences.update()
+            thyroidPreferences.update(tickMsOrWallClock())
             val thyroidInputs = thyroidPreferences.inputsFlow.value
             if (thyroidInputs.isEnabled) {
                 thyroidStateEstimator.updateState(thyroidInputs)
@@ -13153,7 +13206,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 exerciseInsulinLockout = exerciseInsulinLockout,
                 lateFatRiseFlag = causalState.lateFatRiseFlag,
                 highCarbRunTime = highCarbrunTime, threshold = threshold,
-                dateUtil = dateUtil, currentTime = currentTime,
+                dateUtil = dateUtil, currentTime = currentTime, currentHour = tickHourOrWallClock(),
                 windowSinceDoseInt = windowSinceDoseInt, currentInterval = intervalsmb,
                 insulinStep = insulinStep,
                 highBgOverrideUsed = causalState.highBgOverrideUsed,
@@ -13293,6 +13346,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             currenttemp = currenttemp,
             modeTbrLimit = modeTbrLimit,
             preferences = preferences,
+            nowMs = tickMsOrDateUtil(),
             dateUtil = dateUtil,
             texts = rh,
             notifications = notificationManager,
@@ -13315,7 +13369,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         recentSteps5Minutes: Int, recentSteps10Minutes: Int,
         averageBeatsPerMinute: Double, averageBeatsPerMinute60: Double
     ) {
-        val endoFactors = endoAdjuster.calculateFactors(bg, delta.toDouble())
+        val endoFactors = endoAdjuster.calculateFactors(bg, delta.toDouble(), tickMsOrWallClock())
         if (endoFactors.reason.isNotEmpty()) {
             work.consoleLog.add("Endo: ${endoFactors.reason} (Basal x${endoFactors.basalMult}, SMB x${endoFactors.smbMult}, ISF x${endoFactors.isfMult})")
             this.variableSensitivity *= endoFactors.isfMult.toFloat()
@@ -13362,7 +13416,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         }
     }
 
-    private fun refreshAimiContextActivityFlag(nowMs: Long = aimiWallClockMs()) {
+    private fun refreshAimiContextActivityFlag(nowMs: Long) {
         work.aimiContextActivityActive = false
         if (!preferences.get(app.aaps.core.keys.BooleanKey.OApsAIMIContextEnabled)) return
         try {
@@ -13437,7 +13491,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             protectionEnabled = protection,
             t3cEnabled = t3c,
             snapshot = work.physio.snapshot,
-            nowMs = dateUtil.now(),
+            nowMs = tickMsOrDateUtil(),
             stressResistanceProb = causalState.lastPhysioLatentState?.transientResistanceProb ?: 0.0,
             prior = causalState.lastEffortMemory,
         )
@@ -13503,7 +13557,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             override fun writeSuppressSmb(value: Boolean) {
                 work.lastContextSuppressSmb = value
             }
-            override fun snapshot() = contextManager.getSnapshot(aimiWallClockMs())
+            override fun snapshot() = contextManager.getSnapshot(tickMsOrWallClock())
             override fun writeSnapshot(snapshot: ContextSnapshot) {
                 work.lastContextSnapshot = snapshot
             }
@@ -13597,7 +13651,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         preferences = preferences,
         consoleLog = work.consoleLog,
         calls = object : AimiAdvancedPredictionCalls {
-            override fun nowMs() = dateUtil.now()
+            override fun nowMs() = tickMsOrDateUtil()
             override fun virtualCob(
                 bg: Double,
                 delta: Float,
@@ -13676,7 +13730,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     orbit: app.aaps.plugins.aps.openAPSAIMI.trajectory.StableOrbit,
                 ) = trajectoryGuard.analyzeTrajectory(history, orbit)
                 override fun recordAnalysis(analysis: TrajectoryAnalysis?) {
-                    trajectoryGuard.recordTickAnalysis(analysis)
+                    trajectoryGuard.recordTickAnalysis(analysis, tickMsOrWallClock())
                 }
                 override fun uamConfidence() = AimiUamHandler.confidenceOrZero()
                 override fun maxSmb() = work.maxSMB
@@ -14441,7 +14495,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 }
 
                 override fun tightSpiralCapIfNeeded() {
-                    trajectoryGuard.getLastAnalysis()?.takeIf { it.classification == TrajectoryType.TIGHT_SPIRAL }?.let { analysis ->
+                    trajectoryGuard.getLastAnalysis(tickMsOrWallClock())?.takeIf { it.classification == TrajectoryType.TIGHT_SPIRAL }?.let { analysis ->
                         applyTrajectoryTightSpiralStandardSmbCapIfNeeded(
                             energy = analysis.metrics.energyBalance,
                             iobNow = iob_data.iob,
@@ -14481,7 +14535,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     )
                     // The Glass dashboard's Trajectory card reads the curves from here, and only from here.
                     // Same place as on dev (after the PKPD targets stage). Display only: nothing that doses reads it.
-                    work.lastAdvancedPredictionCurves?.let { TrajectoryRuntimeRepository.publish(it) }
+                    work.lastAdvancedPredictionCurves?.let { TrajectoryRuntimeRepository.publish(it, publishedAtMs = tickMsOrWallClock()) }
                     return AimiSchedulePkpdTargets(stage.bgi, stage.deviation, stage.minBg, stage.targetBg, stage.maxBg)
                 }
 
@@ -14960,7 +15014,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * @param autosens_data Results from autosens sensitivity analysis.
      * @param mealData Current carb data (COB and recent meal announcements).
      * @param microBolusAllowed Feature toggle: true if the pump supports and allows SMB.
-     * @param currentTime Current epoch timestamp in milliseconds.
+     * @param tickTime The time of this tick and its time zone, made by the caller one time before the tick with
+     *   [AimiTickTime.of]. The tick takes its time and its local hour from it. It has no default on purpose:
+     *   a default would read the clock and the zone of the phone inside the tick.
      * @param flatBGsDetected True if the sensor signals a period of unchanging glucose.
      * @param dynIsfMode True if Dynamic ISF modulation is active.
      * @param uiInteraction Interface for communicating status/warnings to the user interface.
@@ -14986,7 +15042,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      */
     fun determine_basal(
         glucose_status: GlucoseStatusAIMI, currenttemp: CurrentTemp, iob_data_array: Array<IobTotal>, profile: OapsProfileAimi, autosens_data: AutosensResult, mealData: MealData,
-        microBolusAllowed: Boolean, currentTime: Long, flatBGsDetected: Boolean, dynIsfMode: Boolean, uiInteraction: UiInteraction,
+        microBolusAllowed: Boolean, tickTime: AimiTickTime, flatBGsDetected: Boolean, dynIsfMode: Boolean, uiInteraction: UiInteraction,
         therapyNotes: AimiTherapyNotes,
         reactivity: AimiReactivityInput,
         physio: AimiPhysioInput,
@@ -14998,13 +15054,15 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         mlTick: AimiMlTick? = null,
     ): RT {
         ticksSinceEngineCreated++
+        val currentTime = tickTime.epochMs
         // AIMI ML plugin (spec 7, section 2.1): the inputs every request needs, also on a skipped or failed tick.
         mlTick?.begin(currentTime, glucose_status, iob_data_array.firstOrNull()?.iob, mealData, autosens_data.ratio, profile)
         // Sync legacy prebolus latch into causal state for the replay harness.
         // Transitional: the getters below read preferences (shell concern).
         causalState.syncFromLegacyPrebolus(
             lastSmbMillis = internalLastSmbMillis,
-            lastLegacyPrebolusMillis = internalLastLegacyPrebolusMillis,
+            // Not the property: this runs before the tick has its time, so the time is given here.
+            lastLegacyPrebolusMillis = LegacyPrebolusMemory.lastLegacyPrebolusMillis(preferences, currentTime),
             pendingUnit = pendingLegacyPrebolusUnit,
             pendingExpiry = pendingLegacyPrebolusExpiry,
         )
@@ -15098,33 +15156,41 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             // Fresh tick-local scratch. Helpers access via work.field.
             // Reset under the tick lock: a tick that cannot acquire the lock must not
             // clobber the scratch of the tick currently holding it.
-            val previousTick = work
-            work = AimiTickWorkingState()
-            carryOverFromPreviousTick(previousTick, work)
-            useTherapyNotes(therapyNotes, ctx.currentTime)
-            work.reactivity = reactivity
-            work.physio = physio
-            // The tick works on its own copy of the physiology decision trace, see `physioTraceAfterTick`.
-            work.physioTrace = physio.trace
-            // An input the caller could not prepare is a tick error: it takes the error path of
-            // the tick (safe hold), as when the tick made the failed read itself.
-            (reactivity.failure ?: physio.failure)?.let { cause ->
-                throw AimiTickInputFailedException("an input of the tick could not be prepared ($cause)")
+            // Set under the tick lock, like the scratch below, and taken away when the tick is over:
+            // only code that runs inside this tick may see the time of this tick.
+            this.tickTime = tickTime
+            now = tickTime.epochMs
+            try {
+                val previousTick = work
+                work = AimiTickWorkingState()
+                carryOverFromPreviousTick(previousTick, work)
+                useTherapyNotes(therapyNotes, ctx.currentTime)
+                work.reactivity = reactivity
+                work.physio = physio
+                // The tick works on its own copy of the physiology decision trace, see `physioTraceAfterTick`.
+                work.physioTrace = physio.trace
+                // An input the caller could not prepare is a tick error: it takes the error path of
+                // the tick (safe hold), as when the tick made the failed read itself.
+                (reactivity.failure ?: physio.failure)?.let { cause ->
+                    throw AimiTickInputFailedException("an input of the tick could not be prepared ($cause)")
+                }
+                work.smbSwitchOnThisTick = ctx.microBolusAllowed
+                // Set under the tick lock, on the fresh scratch: calculateSMBFromModel reads it there.
+                work.mlTick = mlTick
+                // The next tick resolves its kinetics with the posterior of this one.
+                val tickResult = runTickKeepingKineticsContext(ctx.currentTime) { AimiDetermineBasalTickOrchestrator.run(this, ctx) }
+                // A tick that never reached calculateSMBFromModel still gives the plugin its one call (no baseline).
+                mlTick?.endOfTick(tickResult, log = { work.consoleLog.add(it) }) { mlTickState(tickResult, live = false) }
+                tickResult
+            } finally {
+                this.tickTime = null
             }
-            work.smbSwitchOnThisTick = ctx.microBolusAllowed
-            // Set under the tick lock, on the fresh scratch: calculateSMBFromModel reads it there.
-            work.mlTick = mlTick
-            // The next tick resolves its kinetics with the posterior of this one.
-            val tickResult = runTickKeepingKineticsContext(ctx.currentTime) { AimiDetermineBasalTickOrchestrator.run(this, ctx) }
-            // A tick that never reached calculateSMBFromModel still gives the plugin its one call (no baseline).
-            mlTick?.endOfTick(tickResult, log = { work.consoleLog.add(it) }) { mlTickState(tickResult, live = false) }
-            tickResult
         }
     }
 
     /** See [takeCarryOverFrom]: the hour comes from the tick clock, the rest from [previous]. */
     private fun carryOverFromPreviousTick(previous: AimiTickWorkingState, next: AimiTickWorkingState) {
-        next.takeCarryOverFrom(previous, hourNow = aimiCivilClock(injectedTickEpochMs ?: aimiWallClockMs()).hour)
+        next.takeCarryOverFrom(previous, hourNow = tickCivilClock().hour)
     }
 
     /**
@@ -15305,6 +15371,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val windowBolusU = basalLearningBolusUnits(rT)
         val windowCobG = basalLearningCobGrams(rT)
         basalNeuralLearner.updateLearning(
+            nowMs = tickMsOrWallClock(),
             bgBefore = bg,
             bgAfter = eventual,
             basalDelivered = tbrUph,
@@ -15360,7 +15427,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     internal fun basalLearningBolusUnits(rT: RT): Double {
         val smbNowU = (rT.units ?: 0.0).coerceAtLeast(0.0)
         val recentU = try {
-            val since = dateUtil.now() - BASAL_LEARN_BOLUS_LOOKBACK_MIN * 60_000L
+            val since = tickMsOrDateUtil() - BASAL_LEARN_BOLUS_LOOKBACK_MIN * 60_000L
             getBolusesFromTimeCached(since, ascending = false)
                 .filter { it.type == BS.Type.SMB || it.type == BS.Type.NORMAL }
                 .sumOf { it.amount }
@@ -15403,7 +15470,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
 
     private fun appendDecisionFinalTickLine(diag: DecisionFinalDiagSnapshot, activityThreshold: Double) {
         val tickLine =
-            "TICK ts=${aimiWallClockMs()} bg=${diag.bgValue.roundToInt()} d=${aimiFmt1(diag.deltaValue)} iob=${aimiFmt2(work.iob)} act=${aimiFmt3(work.iobActivityNow)} th=${aimiFmt3(activityThreshold)} " +
+            "TICK ts=${tickMsOrWallClock()} bg=${diag.bgValue.roundToInt()} d=${aimiFmt1(diag.deltaValue)} iob=${aimiFmt2(work.iob)} act=${aimiFmt3(work.iobActivityNow)} th=${aimiFmt3(activityThreshold)} " +
                 "cob=${aimiFmt1(work.cob)} mode=${diag.modeLabel} autodriveState=${causalState.lastAutodriveState} pred=${diag.predChunk} " +
                 "safety=${work.lastSafetySource} ref=${diag.refractoryStatus} maxIOB=${aimiFmt2(work.maxIob)} maxSMB=${aimiFmt2(work.maxSMB)} " +
                 "smb=${aimiFmt2(work.lastSmbProposed)}->${aimiFmt2(work.lastSmbCapped)}->${aimiFmt2(diag.smbFinal)} " +
@@ -15457,9 +15524,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     private fun buildMealSafetyContext(isExplicitAdvisorRun: Boolean, iobData: IobTotal): MealSafetyContext {
         val advisorTime = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong()
         val advisorCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
-        val advisorFresh = advisorCarbs > 0.0 && (dateUtil.now() - advisorTime) < 60 * 60_000L
+        val advisorFresh = advisorCarbs > 0.0 && (tickMsOrDateUtil() - advisorTime) < 60 * 60_000L
         val effectiveLastBolusMs = kotlin.math.max(iobData.lastBolusTime, internalLastSmbMillis).takeIf { it > 0L }
-        val manualBolusAgeMin = effectiveLastBolusMs?.let { (dateUtil.now() - it) / 60000.0 }
+        val manualBolusAgeMin = effectiveLastBolusMs?.let { (tickMsOrDateUtil() - it) / 60000.0 }
         return MealSafetyContext(
             mealModeActive = work.mealTime || lunchTime || dinnerTime || work.snackTime || highCarbTime || bfastTime,
             manualBolusAgeMin = manualBolusAgeMin,
@@ -15577,6 +15644,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 steps = snapshot.stepsLast15m,
                 hr = snapshot.hrNow,
                 rhr = snapshot.rhrResting,
+                currentEpochMs = ctx.currentTime,
                 // No `mpcRaFloorMgdlPerMin`: the floor is a hyper-trajectory feed-forward produced
                 // by the engaged branch, and this path has no classification to derive it from. The
                 // 0.0 default is the intended value here, not an oversight.
@@ -15656,6 +15724,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 steps = snapshot.stepsLast15m,
                 hr = snapshot.hrNow,
                 rhr = snapshot.rhrResting,
+                currentEpochMs = ctx.currentTime,
                 tickId = ctx.currentTime,
                 observationId = raObservationId(ctx),
                 // Same reasoning as the shadow tick: no hyper-trajectory classification on this path.
@@ -15702,6 +15771,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         maxIob = maxIob,
         eventualBg = eventualBg,
         rT = rT,
+        nowMs = tickMsOrWallClock(),
         trajectoryContext = trajectoryContext,
         autodriveBasalProposal = autodriveBasalProposal,
         exerciseInsulinLockoutActive = work.exerciseInsulinLockoutActive,

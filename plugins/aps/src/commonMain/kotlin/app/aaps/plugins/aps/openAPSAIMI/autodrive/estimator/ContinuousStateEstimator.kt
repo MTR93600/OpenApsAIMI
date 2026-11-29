@@ -5,7 +5,6 @@ import app.aaps.core.data.format.NumberFormatPlatform
 import app.aaps.core.data.model.SourceSensor
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.InsulinActionModel
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.models.AutoDriveState
 import dev.zacsweers.metro.AppScope
@@ -51,10 +50,8 @@ class ContinuousStateEstimator @Inject constructor(
      * Nombre d'avances réelles depuis le démarrage du process.
      *
      * N'est **pas** incrémenté quand [updateAndPredict] rejoue un tick déjà pris en compte, donc il
-     * compte les avances, pas les appels. Ne pas réutiliser [lastUpdateMs] à sa place : il est
-     * alimenté par `System.currentTimeMillis()` alors que le tick raisonne en `dateUtil.now()`, et
-     * mélanger deux horloges dans une garde est la façon la plus sûre de laisser passer un double
-     * appel.
+     * compte les avances, pas les appels. Do not use [lastUpdateMs] in its place: that field is
+     * the time of the last advance, for the decay of Ra, and not the identity of a tick.
      */
     var runCount: Long = 0L
         private set
@@ -107,10 +104,13 @@ class ContinuousStateEstimator @Inject constructor(
      * [FCL 11.0] Modification : state.estimatedSI contient DÉJÀ la super-sensibilité
      * calculée par AIMI V1 (WCycle + Heart Rate + Autosens). Le PSE va donc l'utiliser
      * comme "truth" robuste et se focaliser sur l'estimation du repas fantôme (Ra).
+     *
+     * @param nowMs the time of the tick. The decay of Ra uses the time between two calls, so with
+     * the tick time this interval is exactly the difference of two tick times. No clock is read here.
      */
     fun updateAndPredict(
         actualState: AutoDriveState,
-        nowMs: Long = aimiWallClockMs(),
+        nowMs: Long,
         tickId: Long = 0L,
     ): AutoDriveState {
         // ⏱️ Une seule avance par tick, quel que soit le nombre de chemins qui appellent.

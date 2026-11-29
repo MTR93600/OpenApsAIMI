@@ -587,8 +587,8 @@ Ordre de C2 qui en découle :
 | C2.a | Les notes et événements de `Therapy` deviennent une entrée préparée avant le tick ; plus de champ statique | écrit (28/11), voir 12 quinquies |
 | C2.b | Le facteur de `UnifiedReactivityLearner` devient une entrée | écrit (28/11), voir 12 sexies |
 | C2.b2 | L'adaptateur physio devient une entrée (4 sous-étapes) | écrit (29/11), voir 12 septies |
-| C2.c | Les collaborateurs reçoivent l'heure du tick au lieu de lire `DateUtil.now()` | à faire |
-| C2.d | Le calculateur de glycémie perd son état caché | à faire |
+| C2.c | Une seule heure par tick | écrit (29/11) sauf 8 endroits : 3 partent avec C2.d, 2 attendent le vrai TPO dans le banc, 3 attendent une décision ; voir 12 octies |
+| C2.d | Le calculateur de glycémie perd son état caché | étapes 1 à 3 écrites (29/11) : 22 tests de caractérisation, 8 scénarios dont le statut vient de la table (verrou : 36 scénarios, 316 ticks, rejeu exact), fonction pure `AimiGlucoseFeatureRules` ; étapes 4 à 7 en attente du choix du filtre ; voir 12 nonies |
 
 ## 12 quinquies. C2.a : les notes deviennent une entrée (28/11/2026)
 
@@ -784,6 +784,214 @@ Un tick enregistré en échec se rejoue en échec.
 Multiplicateurs physio, constat de lecture (comportement voulu par l'auteur, non
 modifié) : la coque les applique une fois au profil à chaque tick ; avec l'assistant
 physio activé, le tick les applique encore à deux endroits.
+
+## 12 octies. C2.c : une seule heure par tick (29/11/2026)
+
+### Inventaire mesuré sur le banc
+
+138 chemins d'appel lisent une horloge sur le fil du tick, soit 105 à 138 lectures par
+tick : 70 par `aimiWallClockMs()`, 65 par `dateUtil.now()` du moteur, 3 par des
+collaborateurs.
+
+| Usage de la valeur lue | Environ |
+|---|---|
+| Âge ou durée comparé à un seuil | 82 |
+| Horodatage dans un journal ou un enregistrement | 30 |
+| Heure du jour, jour de la semaine | 10 |
+| Mesure de durée d'un étage | 8 |
+| Fraîcheur d'un cache | 7 |
+| Autre | 1 |
+
+| Classement | Chemins |
+|---|---|
+| Sûr, converti dans ce passage | 27 |
+| À garder (mesure de durée du tick, fraîcheur de trois caches jusqu'à C2.4) | 11 |
+| Reste à convertir, un par un | 100, soit 67 endroits |
+
+### Fait
+
+- (i) `AimiTickTime` : heure du tick, fuseau, et heure locale, jour de la semaine et
+  week-end calculés une fois. `determine_basal` le reçoit à la place de `currentTime`.
+  Le fuseau du tick est dans la capture ;
+- (ii) les lectures sûres l'utilisent : heure locale du moteur, horodatages de journaux,
+  de CSV et de noms de fichiers ;
+- (iii) `BasalNeuralLearner` date l'échantillon du gouverneur et teste son âge avec
+  l'heure du tick. Un âge d'exactement 20 minutes compte. Un échantillon mûrit maintenant
+  toujours au quatrième tick après le sien ;
+- `AimiTickTimeReadsTest` tient la liste exacte des endroits qui lisent encore une
+  horloge dans le tick. Elle ne doit que raccourcir.
+
+Le but « aucune lecture d'horloge dans le tick hors liste à garder » n'est pas atteint :
+il reste 14 à 58 lectures par `aimiWallClockMs()` et 7 à 50 par `dateUtil.now()` par
+tick.
+
+### Verrou des groupes (i) à (iii), réécrit avec l'accord de l'auteur (29/11)
+
+- `numbers.txt` : 7 lignes sur 8146, aucune dans le résultat du tick. Ce sont des
+  écritures de réglages du prébolus : un horodatage qui change de 2 à 3 ms, et dans le
+  scénario du mode déjeuner l'effacement du prébolus en attente qui passe du tick 7 au
+  tick 8 ;
+- `texts.txt` : 576 lignes (horodatage du tick, âge des caches, lignes du gouverneur de
+  basal).
+
+### Décisions de l'auteur (29/11)
+
+- le champ `now` du moteur est fixé au début du tick ;
+- l'intervalle entre deux ticks est exactement la différence des heures de tick ;
+- sur un téléphone, les lectures converties utilisent l'heure du début du tour de boucle,
+  avec un seul fuseau par tick ;
+- condition : aucune dégradation de la gestion de l'hyper ni de l'hypo.
+
+### Groupe (iv), éléments 1 à 3 (29/11)
+
+Rejeu exact sur 158 ticks après chaque élément. Il reste 58 endroits à convertir, 11 à
+garder.
+
+| Élément | Ce qui change dans le code | `numbers.txt` | Résultat du tick |
+|---|---|---|---|
+| 1. champ `now` | `now` vient de l'heure du tick ; `setNow` et sa lecture d'horloge sont supprimés | 4 lignes | aucun champ ; l'effacement du prébolus en attente revient au tick 7 |
+| 2. prébolus | `applyLegacyMealModes` reçoit l'heure du tick et ne lit plus d'horloge (11 lectures) | 75 lignes | une décision change, voir ci-dessous ; le reste est de l'horodatage à 1 à 12 ms près |
+| 3. intervalle exact | `ContinuousStateEstimator`, `AutodriveEngine.tick`, `proposeBasalOnlyTbr` n'ont plus d'horloge par défaut ; lecture d'initialisation de `ThyroidPreferences` | 1 ligne | « petit enfant », tick 1 : `result.units` change de 2,4e-7 en relatif |
+
+**Les bords exactement sur la grille de 5 minutes.** Dans le banc, les ticks sont séparés
+d'exactement 5 minutes. Un événement placé à un multiple exact de 5 minutes tombe donc
+pile sur un seuil, et avant la conversion c'était le nombre de lectures d'horloge qui
+tranchait, à la milliseconde. Deux cas :
+
+- *mode déjeuner, tick 6* : le prébolus demandé au tick 0 expire exactement à l'heure du
+  tick 6. Le test est `maintenant < expiration`, donc le report s'arrête au tick 6 au lieu
+  du tick 7. Conversion gardée : le résultat suit maintenant le code, plus le compte de
+  lectures ;
+- *plateau haut, tick 6* : un bolus se trouve exactement 60 minutes avant le tick. La
+  lecture qui fixe la fenêtre « bolus de la dernière heure » a été laissée sur l'horloge,
+  car la convertir change une décision de basal dans ce scénario. À reprendre à l'élément 7
+  en deux temps : d'abord sortir ce bolus de la grille dans le scénario (verrou réécrit,
+  code inchangé), puis convertir la lecture (aucun nombre ne doit bouger).
+
+Règle pour tout nouveau scénario : placer chaque horodatage 2 à 3 minutes hors de la
+grille. Une conversion correcte ne bouge alors aucun nombre.
+
+### Scénarios à écrire avant de convertir le reste (étude du 29/11)
+
+Ordre retenu, du moins cher au plus cher. Tous les scénarios sont synthétiques.
+
+1. conseiller de repas : fenêtre automatique, déclenchement explicite puis période
+   réfractaire, estimation périmée ;
+2. contexte : fin d'une activité, repas lent qui passe son délai d'absorption ;
+3. T3C, ancien chemin : montée jusqu'au plancher d'hyper, Autodrive en ombre ;
+4. endométriose (fin d'une poussée) et heure du dernier bolus dans l'IOB ;
+5. cycle et grossesse sans date ; puis la date du tick devient une entrée de
+   `WCycleEstimator` et de `GestationalAutopilot` (ils lisent aujourd'hui la date du
+   système, que `AimiTickTimeReadsTest` ne voit pas) ; puis les scénarios de minuit ;
+6. auditeur : actif et silencieux, puis expiration d'un facteur ISF ;
+7. T3C natif ;
+8. le vrai `TpoOrchestrator` dans le banc (le double actuel ne fait rien, alors que TPO est
+   actif par défaut), puis fin d'un Boost manuel et début d'une session après hypo ;
+9. le vrai `AuditorOrchestrator` dans le banc, avec un service d'IA qui échoue s'il est
+   appelé.
+
+Un nouveau scénario fait apparaître de nouveaux endroits dans `AimiTickTimeReadsTest`.
+Ordre de travail : le scénario et son verrou d'abord, l'endroit étant ajouté à la liste
+pour un temps ; la conversion ensuite, avec un verrou qui ne doit pas bouger.
+
+### Ordre proposé pour le groupe (iv), un passage de verrou par élément
+
+1. le champ `now` du moteur ;
+2. le groupe du prébolus (horodatages et âges vont ensemble) ;
+3. `ContinuousStateEstimator`, `AutodriveEngine.tick` et la lecture d'initialisation de
+   `ThyroidPreferences` : l'intervalle entre deux ticks devient exactement 5,0 minutes,
+   donc `result.units` bougera dans ses derniers bits dans les scénarios Autodrive ;
+4. hystérésis d'hypo et post-hypo ;
+5. temps passé au-dessus du seuil haut ;
+6. mémoire des repas et RBT ;
+7. fenêtres d'activité, historique de basal, recherches de bolus ;
+8. PK/PD ;
+9. apprentissages et le reste ;
+10. `GlucoseStatusCalculatorAimi`, avec C2.d.
+
+Les chemins que le verrou n'exerce pas (T3C, conseiller de repas, contexte, TPO,
+auditeur, cycle, grossesse) demandent des scénarios avant qu'on y change une lecture.
+
+### État au soir du 29/11
+
+Neuf scénarios ajoutés (conseiller de repas ×3, contexte ×2, T3C ancien chemin ×2,
+endométriose, heure du dernier bolus) : le verrou couvre 28 scénarios et 238 ticks, le
+rejeu est exact sur les 238. Les éléments 4 à 9 sont convertis. Il reste **8 endroits** qui
+lisent une horloge dans le tick, plus les 11 gardés :
+
+| Endroit | Pourquoi il reste |
+|---|---|
+| `GlucoseStatusCalculatorAimi` (3) | part avec C2.d |
+| `updatePhysioLatentState$1.nowMs`, `applyTpoTickSmbCeiling` (2) | alimentent TPO, dont le double du banc ne fait rien |
+| `runRecursiveBeliefResolve` (1) | décision de l'auteur : le maintien de 20 minutes du profil dominant tombe pile sur la grille de la boucle ; avec l'heure du tick il dure toujours 5 ticks, aujourd'hui 4 ou 5 |
+| `InsulinActionProfiler.calculate` (1) | décision de l'auteur : avec l'heure du tick, l'indicateur de début d'action de l'observateur d'insuline change dans 29 ticks (texte seulement) |
+| `resolveAndWireRbtLiveTick$1.nowMs` (1) | non fait |
+
+Effet sur les nombres des éléments 4 à 9 : aucun bolus, débit ou durée ne change. Tous les
+horodatages écrits par le tick valent maintenant exactement l'heure du tick. Une dose
+bouge de 4e-5 en relatif (« IOB avec heure du dernier bolus », tick 1 : 0,141160 →
+0,141167 U), parce que l'âge du dernier bolus vaut exactement 5,0 minutes dans le facteur
+réfractaire.
+
+Lectures d'horloge hors de toute liste, faute de scénario qui les exerce : le bloc de
+l'auditeur, la date du système dans `WCycleEstimator` et `GestationalAutopilot`, le T3C
+natif, l'âge de l'analyse de trajectoire, le rechargement des poids de
+`MechanismAttentionGate`.
+
+## 12 nonies. C2.d : conception (29/11/2026, lecture de code, rien d'exécuté)
+
+### État caché de `GlucoseStatusCalculatorAimi`
+
+- un cache de 30 secondes (`last`, `lastTs`), qui garde aussi un résultat vide ;
+- `QuadraticFit.accelFiltered` : un filtre global au processus, jamais remis à zéro, sans
+  verrou. Il avance 3 à 4 fois **dans** chaque appel (une fois par fenêtre d'ajustement), et
+  non une fois par tick ;
+- trois lectures d'horloge : fraîcheur de 7 minutes, date du cache, âge du cache.
+
+La coque appelle le calculateur au moins 4 fois avant l'appel qui sert à la dose, et
+l'interface, les automatisations et la montre l'appellent aussi par
+`GlucoseStatusProvider`. Sur un téléphone, l'ancien état du filtre est donc presque effacé
+avant l'appel utile : l'accélération est à peu près une fonction de la table courante.
+
+**Le verrou ne voit pas l'ajustement.** Les 28 scénarios passent un statut écrit à la main
+avec `bgAcceleration = 0`. Aucune différence de filtre ne peut bouger `numbers.txt`
+aujourd'hui.
+
+### Forme cible
+
+Une fonction pure `AimiGlucoseFeatureRules.compute(lignes, poids, âge) -> paquet`, sans
+horloge, sans cache, sans réglages. Le tick la calcule à partir d'une entrée
+`AimiGlucoseInput(lignes, échec)` ; la coque copie la table une seule fois par tour de
+boucle. Les lectures directes de la table dans le tick lisent cette entrée.
+
+Choix du filtre, à trancher par l'auteur :
+
+| | A. Sans état (point fixe) | B. État porté, une fois par tick | D. Pas de filtre |
+|---|---|---|---|
+| Principe | la valeur vers laquelle la récurrence converge sur la table courante | l'état entre dans la capture, puis dans l'état de la montre | accélération brute de la meilleure fenêtre |
+| Écart avec un téléphone aujourd'hui | environ 1e-4 | environ un tick de retard | plus grand, plus bruité |
+| État à transmettre | aucun | oui | aucun |
+
+B ajouterait un retard sur l'accélération : montée détectée plus tard, et accélération
+positive gardée plus longtemps au retournement. Recommandation : **A**.
+
+### Étapes
+
+| # | Étape | Verrou attendu |
+|---|---|---|
+| 1 | Tests de caractérisation de la classe actuelle | pas de changement de production |
+| 2 | Scénarios dont le statut vient de la table (trace bruitée, début de montée, retournement, trou de capteur, compression, moins de 4 lignes, valeurs ≤ 39, données à 1 minute, redémarrage) | les 28 existants ne bougent pas |
+| 3 | Extraire la fonction pure, comportement identique | rien ne bouge |
+| 4 | Appliquer le choix du filtre | seuls les scénarios de l'étape 2 bougent |
+| 5 | `AimiGlucoseInput` avec sa forme d'échec (repli sûr) | rien ne bouge |
+| 6 | Le tick lit l'entrée ; 3 endroits sortent de `AimiTickTimeReadsTest` | rien ne bouge |
+| 7 | Supprimer le cache, le filtre global et les doubles d'enregistrement du calculateur | rien ne bouge |
+
+Différences sur un téléphone à faire valider : le filtre n'est plus déplacé par les appels
+de l'interface ; plus de réutilisation de 30 secondes ; une seule table par tick (une
+mesure arrivée pendant le tick sert au tick suivant) ; faut-il que le tick refuse lui-même
+des lignes de plus de 7 minutes ; que faire si la lecture des poids échoue (aujourd'hui
+1,0 en silence).
 
 ## 13. Modifications d'AIMI à reporter
 

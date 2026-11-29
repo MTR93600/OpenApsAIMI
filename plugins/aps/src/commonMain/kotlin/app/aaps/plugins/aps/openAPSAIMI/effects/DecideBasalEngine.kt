@@ -69,6 +69,11 @@ internal interface AimiBasalDecisionEngineCalls {
     fun engine(): BasalDecisionEngine
 }
 
+/**
+ * Builds the input of the basal engine and asks it for the temp basal of the tick.
+ *
+ * @param nowMs the time of the tick, given on to [BasalDecisionEngine.decide].
+ */
 internal fun decideBasalDecisionEngine(
     currentTemp: CurrentTemp,
     mealData: MealData,
@@ -111,6 +116,7 @@ internal fun decideBasalDecisionEngine(
     honeymoon: Boolean,
     preferences: Preferences,
     consoleLog: MutableList<String>,
+    nowMs: Long,
     calls: AimiBasalDecisionEngineCalls,
 ): BasalDecisionEngine.Decision {
     val forcedMealActive =
@@ -208,5 +214,5 @@ internal fun decideBasalDecisionEngine(
         },
         round = { value, digits -> AimiTickPolicyMath.round(value, digits) },
     )
-    return calls.engine().decide(basalInput, rT, helpers)
+    return calls.engine().decide(basalInput, rT, helpers, nowMs)
 }

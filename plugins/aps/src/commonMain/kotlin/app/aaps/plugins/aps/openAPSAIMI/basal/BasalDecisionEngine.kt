@@ -10,7 +10,6 @@ import app.aaps.plugins.aps.openAPSAIMI.AIMIAdaptiveBasal
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.model.*
 import app.aaps.plugins.aps.openAPSAIMI.safety.SafetyDecision
 import dev.zacsweers.metro.Inject
@@ -149,10 +148,17 @@ class BasalDecisionEngine @Inject constructor(
         private const val FORCED_TBR_NIGHT_MIN_DELTA = 8.0
     }
 
+    /**
+     * Decides the temp basal of one tick.
+     *
+     * @param nowMs the time of the tick. It is the time stamp of the context given to the basal
+     * planner. This function reads no clock.
+     */
     fun decide(
         input: Input,
         rT: RT,
-        helpers: Helpers
+        helpers: Helpers,
+        nowMs: Long,
     ): Decision {
         // ===== 0) BasalPlanner d'abord (avec tes modèles LoopContext / BgSnapshot / PumpCaps etc.) =====
         run {
@@ -166,7 +172,7 @@ class BasalDecisionEngine @Inject constructor(
                 r2 = gs?.corrSqu,
                 parabolaMinutes = gs?.parabolaMinutes,
                 combinedDelta = input.featuresCombinedDelta ?: input.combinedDelta,
-                epochMillis = aimiWallClockMs()
+                epochMillis = nowMs
             )
 
             // Capacités pompe passées via Input (dynamique)
@@ -204,7 +210,7 @@ class BasalDecisionEngine @Inject constructor(
                 ),
                 tdd24hU = input.tdd7Days,   // ou tdd 24h réel si dispo
                 eventualBg = input.eventualBg,
-                nowEpochMillis = aimiWallClockMs()
+                nowEpochMillis = nowMs
             )
 
             basalPlanner.plan(ctx)?.let { plan ->

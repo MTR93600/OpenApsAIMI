@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.parity
 
+import app.aaps.core.data.iob.InMemoryGlucoseValue
 import app.aaps.core.data.model.BS
 import app.aaps.core.data.model.GV
 import app.aaps.core.data.model.GlucoseUnit
@@ -17,9 +18,14 @@ import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.MealData
 import app.aaps.core.interfaces.aps.OapsProfileAimi
 import app.aaps.core.keys.BooleanKey
+import app.aaps.core.keys.DoubleKey
+import app.aaps.core.keys.IntKey
+import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.keys.AimiLongKey
 import app.aaps.plugins.aps.openAPSAIMI.physio.HealthContextSnapshot
 import kotlin.math.exp
+import kotlin.math.roundToLong
 import kotlin.math.sin
 
 /**
@@ -69,6 +75,13 @@ internal class AimiReplayScenarioHealth(
  * fixed answers of the rig (resting, no steps).
  * @property preferences sets the preferences of the session before the first tick. Every key it
  * does not set keeps its default value.
+ * @property statusFromTable true when the rig, as the shell, makes the glucose status of each tick
+ * from the bucketed table with the real glucose calculator, the way `OpenAPSAIMIPlugin.invoke` does.
+ * The `glucoseStatus` of the ticks is then not used. False for a status written by hand.
+ * @property bucketedRows every row of the bucketed glucose table of the session, or null for one row
+ * per reading of [glucose]. The table fake only shows the rows up to the time of the tick that is
+ * running. A scenario sets it to put rows in the table that are no readings (filled gaps), or to
+ * hold fewer rows than readings (a sensor with one reading per minute).
  */
 internal class AimiReplayScenario(
     val name: String,
@@ -82,6 +95,8 @@ internal class AimiReplayScenario(
     val heartRates: List<HR>,
     val healthAt: ((tickTimeMs: Long) -> AimiReplayScenarioHealth)?,
     val preferences: (Preferences) -> Unit,
+    val statusFromTable: Boolean,
+    val bucketedRows: List<InMemoryGlucoseValue>?,
 )
 
 /**
@@ -102,6 +117,9 @@ internal object AimiReplayScenarios {
     private const val HOUR_MS = 3_600_000L
     private const val HISTORY_HOURS = 3
 
+    /** How long before its slot a reading of a table scenario is stamped: 2 minutes and 20 seconds. */
+    private const val READING_LEAD_MS = 140_000L
+
     private val rapidInsulin = ICfg(insulinLabel = "rapid", insulinEndTime = 6 * HOUR_MS, insulinPeakTime = 75 * 60_000L, concentration = 1.0)
 
     private fun bolus(startMs: Long, minutes: Int, units: Double, type: BS.Type): BS =
@@ -119,6 +137,8 @@ internal object AimiReplayScenarios {
     private val steadyRiseGlucose: (Int) -> Double = { minutes -> if (minutes <= 0) 120.0 else 120.0 + 100.0 * minutes / 35.0 }
 
     private val fastRiseGlucose: (Int) -> Double = { minutes -> if (minutes <= 0) 105.0 else 105.0 + 1.6 * minutes + 0.02 * minutes * minutes }
+
+    private val declaredMealGlucose: (Int) -> Double = { minutes -> if (minutes <= 0) 110.0 else 110.0 + 80.0 * minutes / 45.0 }
 
     /** Flat glucose at the target of 100 mg/dL, 6 ticks, with every argument field filled in. */
     val flatAtTarget: AimiReplayScenario = scenario(
@@ -163,7 +183,7 @@ internal object AimiReplayScenarios {
         name = "declared meal with carbs on board",
         zoneId = "Europe/Paris",
         tickCount = 10,
-        glucoseAt = { minutes -> if (minutes <= 0) 110.0 else 110.0 + 80.0 * minutes / 45.0 },
+        glucoseAt = declaredMealGlucose,
         iobAtStart = 2.8,
         boluses = listOf(bolus(START_MS, -10, 3.0, BS.Type.NORMAL)),
         fullArguments = true,
@@ -190,6 +210,11 @@ internal object AimiReplayScenarios {
      * A high plateau around 250 mg/dL after a rise in the hour before, with 3.5 U on board from
      * two boluses. Meant to reach the long-high side: correction with insulin already on board,
      * the IOB limits, the high-glucose guards.
+     *
+     * The second bolus is 32 minutes before the first tick, not 30: it is 57 minutes old on tick 5
+     * and 62 minutes old on tick 6, so it leaves a one-hour window between these two ticks and not
+     * on the millisecond of tick 6. For the same reason the first bolus is 62 minutes before the
+     * first tick, not 60: it is out of the one-hour window on every tick.
      */
     val highPlateau: AimiReplayScenario = scenario(
         name = "high plateau with insulin on board",
@@ -203,7 +228,7 @@ internal object AimiReplayScenarios {
             }
         },
         iobAtStart = 3.5,
-        boluses = listOf(bolus(START_MS, -60, 2.0, BS.Type.SMB), bolus(START_MS, -30, 1.5, BS.Type.SMB)),
+        boluses = listOf(bolus(START_MS, -62, 2.0, BS.Type.SMB), bolus(START_MS, -32, 1.5, BS.Type.SMB)),
         fullArguments = true,
     )
 
@@ -498,6 +523,355 @@ internal object AimiReplayScenarios {
         dailyDoseU = 115.0,
     )
 
+    // Every scenario below was added for step C2.c. Each one runs a part of the dose path where an
+    // age is compared with a limit, and the age passes the limit between two ticks. Every stamp a
+    // scenario sets itself is 2 to 3 minutes away from the 5 minute grid of the ticks, so that no
+    // limit is decided by a millisecond.
+
+    /** The context list as `ContextManager` stores it in the preferences, with one intent. */
+    private fun contextStorage(type: String, startMinutes: Int, durationMinutes: Int, typeField: String): String =
+        "[{\"id\":\"CTX_rig_1\",\"type\":\"$type\",\"start\":${START_MS + startMinutes * MINUTE_MS},\"duration\":${durationMinutes * MINUTE_MS}," +
+            "\"intensity\":\"MEDIUM\",\"confidence\":1.0,$typeField}]"
+
+    /**
+     * A meal advisor estimate of 45 g, made 7 minutes before the first tick, with no explicit run.
+     * Glucose is flat at 118 mg/dL for 10 minutes and then rises by 10 mg/dL per 5 minutes. The age
+     * of the estimate is 7, 12, 17, ... 62 minutes: it passes 10, 20, 45 and 60 minutes. Meant to
+     * reach the automatic run of the meal advisor while the estimate is at most 20 minutes old, and
+     * the readers of a "recent estimate" after it.
+     *
+     * No bolus comes back in the rig, so the automatic run is not stopped by its own bolus.
+     */
+    val mealAdvisorAutoWindow: AimiReplayScenario = scenario(
+        name = "meal advisor automatic window",
+        zoneId = "Europe/Paris",
+        tickCount = 12,
+        glucoseAt = { minutes -> if (minutes <= 10) 118.0 else 118.0 + 2.0 * (minutes - 10) },
+        iobAtStart = 0.4,
+        boluses = emptyList(),
+        fullArguments = true,
+        preferences = {
+            it.put(DoubleKey.OApsAIMILastEstimatedCarbs, 45.0)
+            it.put(DoubleKey.OApsAIMILastEstimatedCarbTime, (START_MS - 7 * MINUTE_MS).toDouble())
+        },
+    )
+
+    /**
+     * A meal advisor estimate of 60 g, made 3 minutes before the first tick, with the explicit run
+     * asked for, and a 1 U bolus 32 minutes before the first tick. Glucose rises slowly from
+     * 112 mg/dL. Meant to reach the explicit run on the first tick (a bolus in the last 45 minutes
+     * does not stop it), then the automatic run that the same bolus stops while it is less than 45
+     * minutes old (37 and 42 minutes on ticks 1 and 2), then the automatic run on tick 3 (bolus 47
+     * minutes old, estimate 18 minutes old), and no run from tick 4 (estimate 23 minutes old).
+     *
+     * No bolus comes back in the rig: on a phone the bolus of the first tick would stop tick 3.
+     */
+    val mealAdvisorExplicitThenRefractory: AimiReplayScenario = scenario(
+        name = "meal advisor explicit run then refractory",
+        zoneId = "Europe/Paris",
+        tickCount = 8,
+        glucoseAt = { minutes -> if (minutes <= 0) 112.0 else 112.0 + 0.8 * minutes },
+        iobAtStart = 0.9,
+        boluses = listOf(bolus(START_MS, -32, 1.0, BS.Type.NORMAL)),
+        fullArguments = true,
+        preferences = {
+            it.put(DoubleKey.OApsAIMILastEstimatedCarbs, 60.0)
+            it.put(DoubleKey.OApsAIMILastEstimatedCarbTime, (START_MS - 3 * MINUTE_MS).toDouble())
+            it.put(BooleanKey.OApsAIMIMealAdvisorTrigger, true)
+        },
+    )
+
+    /**
+     * A meal advisor estimate of 45 g that is 12 minutes less than 24 hours old at the first tick,
+     * with glucose flat at 110 mg/dL. The estimate is more than 24 hours old from tick 3 on. Meant
+     * to reach the clearing of a stale estimate: the tick writes both preferences back to zero.
+     */
+    val mealAdvisorStaleEstimate: AimiReplayScenario = scenario(
+        name = "meal advisor stale estimate",
+        zoneId = "Europe/Paris",
+        tickCount = 6,
+        glucoseAt = { 110.0 },
+        iobAtStart = 0.3,
+        boluses = emptyList(),
+        fullArguments = true,
+        preferences = {
+            it.put(DoubleKey.OApsAIMILastEstimatedCarbs, 45.0)
+            it.put(DoubleKey.OApsAIMILastEstimatedCarbTime, (START_MS - 24 * HOUR_MS + 12 * MINUTE_MS).toDouble())
+        },
+    )
+
+    /**
+     * The rise of [steadyRise] with a context intent "cardio activity" that started 38 minutes
+     * before the first tick and lasts 60 minutes, so it ends 22 minutes after the first tick: active
+     * on ticks 0 to 4, over from tick 5. Meant to reach the context module, and the tick that sees
+     * the intent end and writes the context list back to the preferences.
+     *
+     * The LLM of the context module is a fake in the rig. This scenario does not call it.
+     */
+    val contextActivityEnds: AimiReplayScenario = scenario(
+        name = "context activity ends",
+        zoneId = "Europe/Paris",
+        tickCount = 10,
+        glucoseAt = steadyRiseGlucose,
+        iobAtStart = 1.4,
+        boluses = listOf(bolus(START_MS, -52, 0.8, BS.Type.SMB), bolus(START_MS, -22, 0.9, BS.Type.SMB)),
+        fullArguments = true,
+        preferences = {
+            it.put(BooleanKey.OApsAIMIContextEnabled, true)
+            it.put(StringKey.OApsAIMIContextStorage, contextStorage("Activity", startMinutes = -38, durationMinutes = 60, typeField = "\"activityType\":\"CARDIO\""))
+        },
+    )
+
+    /**
+     * The meal of [declaredMeal], entered 12 minutes before the first tick, with a context intent
+     * "slow carb meal" that started 13 minutes before the first tick and has an absorption delay of
+     * 30 minutes: the delay is not over on ticks 0 to 3 (13 to 28 minutes) and is over from tick 4
+     * (33 minutes). Meant to reach the slow carb side of the context module and its SMB limit.
+     *
+     * The LLM of the context module is a fake in the rig. This scenario does not call it.
+     */
+    val contextSlowCarbPassesDelay: AimiReplayScenario = scenario(
+        name = "context slow carb meal passes its delay",
+        zoneId = "Europe/Paris",
+        tickCount = 10,
+        glucoseAt = declaredMealGlucose,
+        iobAtStart = 2.8,
+        boluses = listOf(bolus(START_MS, -12, 3.0, BS.Type.NORMAL)),
+        fullArguments = true,
+        mealAt = { minutes ->
+            MealData(carbs = 50.0, mealCOB = 46.0 - 0.4 * minutes, lastBolusTime = START_MS - 12 * MINUTE_MS, lastCarbTime = START_MS - 12 * MINUTE_MS)
+        },
+        preferences = {
+            it.put(BooleanKey.OApsAIMIContextEnabled, true)
+            it.put(StringKey.OApsAIMIContextStorage, contextStorage("SlowCarbMeal", startMinutes = -13, durationMinutes = 180, typeField = "\"absorptionDelay\":30"))
+        },
+    )
+
+    private val t3cRiseGlucose: (Int) -> Double = { minutes -> if (minutes <= 0) 148.0 else 148.0 + 1.3 * minutes }
+
+    /**
+     * The T3C brittle mode on its legacy way (the recursive belief authority is off): a rise from
+     * 148 to 206 mg/dL with two small boluses 7 and 2 minutes before the first tick. Meant to reach
+     * the bypass that ends the tick with a basal only, its count of the boluses of the last 20
+     * minutes (two on ticks 1 and 2, one on tick 3, none from tick 4), and the hyper floor once
+     * glucose has been at 160 mg/dL or more for 20 minutes.
+     *
+     * The first tick counts no bolus: the bolus cache of a new engine is still empty then.
+     */
+    val t3cLegacyRiseToHyperFloor: AimiReplayScenario = scenario(
+        name = "T3C legacy way, rise to the hyper floor",
+        zoneId = "Europe/Paris",
+        tickCount = 10,
+        glucoseAt = t3cRiseGlucose,
+        iobAtStart = 0.6,
+        boluses = listOf(bolus(START_MS, -7, 0.3, BS.Type.SMB), bolus(START_MS, -2, 0.3, BS.Type.SMB)),
+        fullArguments = true,
+        preferences = {
+            it.put(BooleanKey.OApsAIMIT3cBrittleMode, true)
+            it.put(BooleanKey.OApsAIMIRecursiveBeliefAuthority, false)
+        },
+    )
+
+    /**
+     * The start of [t3cLegacyRiseToHyperFloor] with the basal authority of Autodrive off. Meant to
+     * reach the shadow tick of Autodrive that the legacy way of T3C then runs.
+     */
+    val t3cLegacyShadowAutodrive: AimiReplayScenario = scenario(
+        name = "T3C legacy way, Autodrive in shadow",
+        zoneId = "Europe/Paris",
+        tickCount = 6,
+        glucoseAt = t3cRiseGlucose,
+        iobAtStart = 0.6,
+        boluses = listOf(bolus(START_MS, -7, 0.3, BS.Type.SMB), bolus(START_MS, -2, 0.3, BS.Type.SMB)),
+        fullArguments = true,
+        preferences = {
+            it.put(BooleanKey.OApsAIMIT3cBrittleMode, true)
+            it.put(BooleanKey.OApsAIMIRecursiveBeliefAuthority, false)
+            it.put(BooleanKey.OApsAIMIT3cAutodriveBasalAuthority, false)
+        },
+    )
+
+    /**
+     * The rise of [steadyRise] with endometriosis on and a pain flare that started 22 minutes less
+     * than 4 hours before the first tick. The flare lasts 4 hours: active on ticks 0 to 4, over from
+     * tick 5. Meant to reach the flare factors and their end.
+     */
+    val endoPainFlareEnds: AimiReplayScenario = scenario(
+        name = "endometriosis pain flare ends",
+        zoneId = "Europe/Paris",
+        tickCount = 10,
+        glucoseAt = steadyRiseGlucose,
+        iobAtStart = 1.4,
+        boluses = listOf(bolus(START_MS, -52, 0.8, BS.Type.SMB), bolus(START_MS, -22, 0.9, BS.Type.SMB)),
+        fullArguments = true,
+        preferences = {
+            it.put(BooleanKey.AimiEndometriosisEnable, true)
+            it.put(BooleanKey.AimiEndometriosisPainFlare, true)
+            it.put(IntKey.AimiEndometriosisFlareDuration, 4)
+            it.put(AimiLongKey.EndometriosisFlareStartedAt, START_MS - 4 * HOUR_MS + 22 * MINUTE_MS)
+        },
+    )
+
+    /**
+     * The rise of [steadyRise] where the IOB array holds the time of the last bolus, 22 minutes
+     * before the first tick, as it does on a phone after any bolus. Every other scenario leaves this
+     * time at zero. Meant to reach the readers of "minutes since the last bolus".
+     */
+    val iobWithLastBolusTime: AimiReplayScenario = scenario(
+        name = "IOB with a last bolus time",
+        zoneId = "Europe/Paris",
+        tickCount = 8,
+        glucoseAt = steadyRiseGlucose,
+        iobAtStart = 1.4,
+        boluses = listOf(bolus(START_MS, -52, 0.8, BS.Type.SMB), bolus(START_MS, -22, 0.9, BS.Type.SMB)),
+        fullArguments = true,
+        iobLastBolusTimeMs = START_MS - 22 * MINUTE_MS,
+    )
+
+    // Every scenario below was added for step C2.d. The glucose status of each tick is not written
+    // by hand: the rig makes it from the bucketed table with the real glucose calculator, as the
+    // shell does (`statusFromTable`). So the quadratic fit, the stable band and the deltas of the
+    // calculator reach the tick. Every reading is stamped 2 minutes and 20 seconds before a point of
+    // the 5 minute grid of the ticks.
+
+    /** A fixed pattern of at most 5 mg/dL up or down, one value per 5 minutes. No random source. */
+    private val noisePattern = listOf(5.0, -5.0, 3.0, -4.0, 5.0, -2.0, -5.0, 4.0, -3.0, 5.0, -5.0, 2.0)
+
+    /**
+     * A slow rise of 0.2 mg/dL per minute around 135 mg/dL with [noisePattern] on top. Meant to
+     * reach the fit on a noisy trace: a low R², and an acceleration that changes its sign from tick
+     * to tick.
+     */
+    val tableNoisyTrace: AimiReplayScenario = tableScenario(
+        name = "table status, noisy trace",
+        tickMinutes = (0..35 step 5).toList(),
+        glucoseAt = { minutes -> 135.0 + 0.2 * minutes + noisePattern[Math.floorMod(minutes / 5, noisePattern.size)] },
+        iobAtStart = 0.8,
+    )
+
+    /**
+     * The start of a rise: glucose bends down a little from 98 to 100 mg/dL in the 50 minutes before
+     * the first tick, then rises faster at every reading (100 + 0.05 k³ mg/dL at the reading number
+     * k). Meant to reach the tick with an acceleration that starts below 0 and passes 0.2, 0.4 and
+     * 1.0 mg/dL per 5 minutes squared.
+     */
+    val tableRiseOnset: AimiReplayScenario = tableScenario(
+        name = "table status, rise onset",
+        tickMinutes = (0..45 step 5).toList(),
+        glucoseAt = { minutes ->
+            val k = minutes / 5.0
+            when {
+                k <= -10.0 -> 98.0
+                k <= 0.0   -> 100.0 - 0.02 * k * k
+                else       -> 100.0 + 0.05 * k * k * k
+            }
+        },
+        iobAtStart = 0.2,
+    )
+
+    /**
+     * A rise that slows down, a peak near 190 mg/dL about 34 minutes after the first tick, and the
+     * fall after it. Meant to reach the tick with an acceleration that changes from above 0 to
+     * below 0 before the peak, and a delta that changes its sign at the peak.
+     */
+    val tablePeakTurnAround: AimiReplayScenario = tableScenario(
+        name = "table status, peak turn-around",
+        tickMinutes = (0..55 step 5).toList(),
+        glucoseAt = { minutes -> if (minutes <= -14) 110.0 else 150.0 + 40.0 * sin((minutes - 10) / 15.0) },
+        iobAtStart = 1.5,
+    )
+
+    /**
+     * A sensor gap: no reading for 35 minutes, from the reading after the second tick. A phone does
+     * not run the loop without a fresh reading, so there is no tick in the gap. When the readings
+     * come back the table holds 6 filled rows for the gap. Meant to reach the ticks after a gap: no
+     * fit until 4 readings in a row are back (ticks 2 to 4), then a fit again (from tick 5).
+     */
+    val tableSensorGap: AimiReplayScenario = tableScenario(
+        name = "table status, sensor gap of 35 minutes",
+        tickMinutes = listOf(0, 5, 40, 45, 50, 55, 60, 65),
+        glucoseAt = { minutes -> if (minutes < 40) 120.0 + 0.4 * minutes else 136.0 + 0.4 * (minutes - 40) + 0.02 * (minutes - 40) * (minutes - 40) },
+        iobAtStart = 0.7,
+        isMissing = { minutes -> minutes in 10..35 },
+    )
+
+    /**
+     * A compression low: glucose near 112 mg/dL, four readings that drop to 74 mg/dL and come back,
+     * as when a person lies on the sensor. Meant to reach the tick with the strong negative and then
+     * the strong positive acceleration of such a false low.
+     */
+    val tableCompressionLow: AimiReplayScenario = tableScenario(
+        name = "table status, compression low",
+        tickMinutes = (0..45 step 5).toList(),
+        glucoseAt = { minutes ->
+            when (minutes) {
+                10   -> 96.0
+                15   -> 78.0
+                20   -> 74.0
+                25   -> 92.0
+                30   -> 108.0
+                else -> if (minutes < 0) 112.0 else 112.0 + 0.02 * minutes
+            }
+        },
+        iobAtStart = 0.6,
+    )
+
+    /**
+     * A new sensor: the first reading comes just before the first tick, so the table has 1 row on
+     * tick 0, 2 on tick 1 and so on. Meant to reach the tick with fewer than 4 rows (no fit, ticks 0
+     * to 2) and the first fits after that.
+     */
+    val tableNewSensor: AimiReplayScenario = tableScenario(
+        name = "table status, new sensor with few rows",
+        tickMinutes = (0..35 step 5).toList(),
+        glucoseAt = { minutes -> 125.0 + 0.6 * minutes + 0.01 * minutes * minutes },
+        iobAtStart = 0.5,
+        historyMinutes = 0,
+    )
+
+    /** The readings of [tableLowReadings] from the first tick on, one per 5 minutes. */
+    private val lowReadings = listOf(62.0, 52.0, 44.0, 39.0, 38.0, 39.0, 46.0, 56.0, 66.0, 74.0)
+
+    /**
+     * A fall to the floor of the sensor: three readings of 39 mg/dL or below on ticks 3 to 5, then a
+     * rise. Meant to reach the tick with a newest row at the floor, and with rows the fit leaves out.
+     */
+    val tableLowReadings: AimiReplayScenario = tableScenario(
+        name = "table status, values of 39 or below",
+        tickMinutes = (0..45 step 5).toList(),
+        glucoseAt = { minutes -> if (minutes < 0) minOf(110.0, 62.0 - 1.6 * minutes) else lowReadings[minutes / 5] },
+        iobAtStart = 1.0,
+    )
+
+    /**
+     * A sensor with one reading per minute and a loop run per minute, 12 ticks, on a rise that gets
+     * faster. The table is written by hand in the form the bucketing gives for such a sensor: one
+     * row per 5 minutes, each of them a reading. So the newest row is up to 4 minutes older than the
+     * newest reading, and 5 ticks in a row see the same table. Meant to reach the tick with the same
+     * table and an acceleration filter that moved since the tick before.
+     *
+     * The real bucketing code is in another module and does not run here.
+     */
+    val tableOneMinuteSource: AimiReplayScenario = tableScenario(
+        name = "table status, one reading per minute",
+        tickMinutes = (0..11).toList(),
+        glucoseAt = { minutes -> if (minutes <= 0) maxOf(100.0, 140.0 + 1.2 * minutes) else 140.0 + 1.2 * minutes + 0.03 * minutes * minutes },
+        iobAtStart = 0.4,
+        readingStepMinutes = 1,
+    )
+
+    /** The scenarios whose glucose status the rig makes from the table. */
+    val withStatusFromTable: List<AimiReplayScenario> = listOf(
+        tableNoisyTrace,
+        tableRiseOnset,
+        tablePeakTurnAround,
+        tableSensorGap,
+        tableCompressionLow,
+        tableNewSensor,
+        tableLowReadings,
+        tableOneMinuteSource,
+    )
+
     val all: List<AimiReplayScenario> = listOf(
         flatAtTarget,
         steadyRise,
@@ -518,7 +892,16 @@ internal object AimiReplayScenarios {
         walkWithRaisedHeartRate,
         smallChild,
         largeAdult,
-    )
+        mealAdvisorAutoWindow,
+        mealAdvisorExplicitThenRefractory,
+        mealAdvisorStaleEstimate,
+        contextActivityEnds,
+        contextSlowCarbPassesDelay,
+        t3cLegacyRiseToHyperFloor,
+        t3cLegacyShadowAutodrive,
+        endoPainFlareEnds,
+        iobWithLastBolusTime,
+    ) + withStatusFromTable
 
     /**
      * @param glucoseAt glucose in mg/dL at a number of minutes from the first tick. Negative
@@ -530,6 +913,10 @@ internal object AimiReplayScenarios {
      * @param mealAt the meal data at a number of minutes from the first tick, or null for no carbs.
      * @param currentTempAt the running temp basal at a tick, or null for none.
      * @param notes therapy notes, added to the cannula and sensor changes every scenario has.
+     * @param iobLastBolusTimeMs the time of the last bolus that every point of the IOB array holds,
+     * or zero for none.
+     * @param tickMinutes the time of each tick in minutes from the first tick, or null for one tick
+     * every 5 minutes. With it, [tickCount] is not used.
      */
     private fun scenario(
         name: String,
@@ -549,9 +936,12 @@ internal object AimiReplayScenarios {
         steps: List<SC> = emptyList(),
         heartRates: List<HR> = emptyList(),
         healthAt: ((tickTimeMs: Long) -> AimiReplayScenarioHealth)? = null,
+        iobLastBolusTimeMs: Long = 0L,
+        tickMinutes: List<Int>? = null,
         preferences: (Preferences) -> Unit = {},
     ): AimiReplayScenario {
-        val lastMinute = (tickCount - 1) * 5
+        val minutesOfTicks = tickMinutes ?: (0 until tickCount).map { it * 5 }
+        val lastMinute = minutesOfTicks.last()
         val glucose = (-HISTORY_HOURS * 60..lastMinute step 5).map { minutes ->
             GV(
                 timestamp = startMs + minutes * MINUTE_MS,
@@ -563,9 +953,8 @@ internal object AimiReplayScenarios {
                 sourceSensor = SourceSensor.UNKNOWN,
             )
         }
-        val ticks = (0 until tickCount).map { index ->
-            val minutes = index * 5
-            val now = startMs + index * FIVE_MINUTES_MS
+        val ticks = minutesOfTicks.mapIndexed { index, minutes ->
+            val now = startMs + minutes * MINUTE_MS
             val bg = glucoseAt(minutes)
             val delta = bg - glucoseAt(minutes - 5)
             val shortAvgDelta = (bg - glucoseAt(minutes - 15)) / 3.0
@@ -587,7 +976,7 @@ internal object AimiReplayScenarios {
                     sourceSensor = if (fullArguments) SourceSensor.UNKNOWN else null,
                 ),
                 currentTemp = currentTempAt?.invoke(index) ?: CurrentTemp(duration = 0, rate = 0.0, minutesrunning = if (fullArguments) 0 else null),
-                iobArray = iobCurve(now, iobNow),
+                iobArray = iobCurve(now, iobNow, iobLastBolusTimeMs),
                 pkpdIobArray = null,
                 profile = profile(),
                 autosens = AutosensResult(ratio = 1.0),
@@ -615,6 +1004,80 @@ internal object AimiReplayScenarios {
             heartRates = heartRates,
             healthAt = healthAt,
             preferences = preferences,
+            statusFromTable = false,
+            bucketedRows = null,
+        )
+    }
+
+    /**
+     * A scenario whose glucose status comes from the bucketed table (`statusFromTable`), with no
+     * bolus, no carbs and the adult profile.
+     *
+     * There is one reading slot every [readingStepMinutes] minutes, from [historyMinutes] before the
+     * first tick on. The reading of the slot at `minutes` is stamped [READING_LEAD_MS] before that
+     * time. The table holds one row for each slot on the 5 minute grid.
+     *
+     * @param glucoseAt glucose in mg/dL of the slot at a number of minutes from the first tick.
+     * @param isMissing true for a slot with no reading. The table then holds a filled row there, with
+     * the value of [glucoseAt] rounded to a whole number, as the bucketing writes it. The trace
+     * should be a straight line over the gap.
+     */
+    private fun tableScenario(
+        name: String,
+        tickMinutes: List<Int>,
+        glucoseAt: (minutes: Int) -> Double,
+        iobAtStart: Double,
+        historyMinutes: Int = HISTORY_HOURS * 60,
+        readingStepMinutes: Int = 5,
+        isMissing: (minutes: Int) -> Boolean = { false },
+    ): AimiReplayScenario {
+        val base = scenario(
+            name = name,
+            zoneId = "Europe/Paris",
+            tickCount = tickMinutes.size,
+            glucoseAt = glucoseAt,
+            iobAtStart = iobAtStart,
+            boluses = emptyList(),
+            fullArguments = true,
+            tickMinutes = tickMinutes,
+        )
+        val slots = (-historyMinutes..tickMinutes.last() + 2 step readingStepMinutes).toList()
+        fun timeOf(minutes: Int): Long = START_MS + minutes * MINUTE_MS - READING_LEAD_MS
+        val readings = slots.filterNot(isMissing).map { minutes ->
+            GV(
+                timestamp = timeOf(minutes),
+                utcOffset = 0L,
+                raw = glucoseAt(minutes),
+                value = glucoseAt(minutes),
+                trendArrow = TrendArrow.FLAT,
+                noise = null,
+                sourceSensor = SourceSensor.UNKNOWN,
+            )
+        }
+        val rows = slots.filter { it % 5 == 0 }.map { minutes ->
+            val filled = isMissing(minutes)
+            InMemoryGlucoseValue(
+                timestamp = timeOf(minutes),
+                value = if (filled) glucoseAt(minutes).roundToLong().toDouble() else glucoseAt(minutes),
+                trendArrow = TrendArrow.FLAT,
+                filledGap = filled,
+                sourceSensor = SourceSensor.UNKNOWN,
+            )
+        }
+        return AimiReplayScenario(
+            name = base.name,
+            zoneId = base.zoneId,
+            ticks = base.ticks,
+            glucose = readings,
+            boluses = base.boluses,
+            therapyEvents = base.therapyEvents,
+            dailyDoseU = base.dailyDoseU,
+            steps = base.steps,
+            heartRates = base.heartRates,
+            healthAt = base.healthAt,
+            preferences = base.preferences,
+            statusFromTable = true,
+            bucketedRows = rows,
         )
     }
 
@@ -622,7 +1085,7 @@ internal object AimiReplayScenarios {
      * The IOB array the plugin gives to the tick: 48 points, 5 minutes apart, from now on. Each
      * point also holds the IOB there would be with a zero temp from now.
      */
-    private fun iobCurve(nowMs: Long, iobNow: Double): Array<IobTotal> =
+    private fun iobCurve(nowMs: Long, iobNow: Double, lastBolusTimeMs: Long): Array<IobTotal> =
         Array(48) { step ->
             val decay = exp(-0.04 * step)
             val iob = iobNow * decay
@@ -631,6 +1094,7 @@ internal object AimiReplayScenarios {
                 iob = iob,
                 activity = iob * 0.008,
                 basaliob = iob * 0.2,
+                lastBolusTime = lastBolusTimeMs,
                 iobWithZeroTemp = IobTotal(
                     time = nowMs + step * FIVE_MINUTES_MS,
                     iob = iob - 0.075 * step * decay,

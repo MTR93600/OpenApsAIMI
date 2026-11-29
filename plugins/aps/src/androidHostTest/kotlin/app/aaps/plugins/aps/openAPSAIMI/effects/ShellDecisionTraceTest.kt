@@ -2559,7 +2559,7 @@ class ShellDecisionTraceTest {
     @Test
     fun trajectoryTightSpiralCutsThePendingBasal() {
         val guard = getField(tick, "trajectoryGuard") as TrajectoryGuard
-        whenever(guard.getLastAnalysis()).thenReturn(
+        whenever(guard.getLastAnalysis(any())).thenReturn(
             TrajectoryAnalysis(
                 classification = TrajectoryType.TIGHT_SPIRAL,
                 metrics = TrajectoryMetrics(
@@ -3340,7 +3340,7 @@ class ShellDecisionTraceTest {
         tick = newTick(recordingPreferences(doubles = emptyMap()))
         armShell()
         val guard = getField(tick, "trajectoryGuard") as TrajectoryGuard
-        whenever(guard.getLastAnalysis()).thenReturn(
+        whenever(guard.getLastAnalysis(any())).thenReturn(
             TrajectoryAnalysis(
                 classification = TrajectoryType.TIGHT_SPIRAL,
                 metrics = TrajectoryMetrics(
@@ -3738,6 +3738,8 @@ class ShellDecisionTraceTest {
 
     private fun armPrefix(glucose: Double, delta: Double, sport: Boolean, localHour: Int = 5) {
         setField(tick, "injectedTickEpochMs", aimiEpochAtLocalTime(localHour))
+        // The engine sets its time at the start of a tick; this test starts the tick one step later.
+        setField(tick, "now", aimiEpochAtLocalTime(localHour))
         val persistence = mock(PersistenceLayer::class.java)
         val clock = aimiWallClockMs()
         val events = if (sport) {

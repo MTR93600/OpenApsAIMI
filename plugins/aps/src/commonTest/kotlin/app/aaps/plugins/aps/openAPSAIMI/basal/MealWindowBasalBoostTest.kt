@@ -63,7 +63,7 @@ class MealWindowBasalBoostTest {
             preFloorCommandedSens = preFloor,
         )
         val rt = RT(algorithm = APSResult.Algorithm.AIMI, runningDynamicIsf = true)
-        return engine.decide(input, rt, noMealOnsetHelpers()) to rt
+        return engine.decide(input, rt, noMealOnsetHelpers(), nowMs = 0L) to rt
     }
 
     @Test

@@ -139,6 +139,7 @@ internal fun decideAdvancedPredictionsAndPredPipePrep(
         finalSensitivity = sens,
         cobG = effectiveCob,
         profile = profile,
+        nowMs = calls.nowMs(),
         delta = delta.toDouble(),
         endogenousReversionEnabled = preferences.get(BooleanKey.OApsAIMIPkpdEndogenousReversion),
         hyperReversionEnabled = preferences.get(BooleanKey.OApsAIMIPkpdHyperReversion),

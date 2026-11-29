@@ -1,7 +1,5 @@
 package app.aaps.plugins.aps.openAPSAIMI.model
 
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
-
 data class BgSnapshot(
     val mgdl: Double,
     val delta5: Double,
@@ -85,7 +83,6 @@ sealed class DecisionResult {
         override val reason: String,
         val originalBasalRate: Double? = null,
         val originalBasalDuration: Int? = null,
-        val timestampMs: Long = aimiWallClockMs()
     ) : DecisionResult() {
         fun undo(undoReason: String = "Undo Applied Action"): Applied = copy(
             tbrUph = originalBasalRate,
@@ -98,13 +95,11 @@ sealed class DecisionResult {
         val source: String,
         override val reason: String,
         val severity: AdvisorSeverity,
-        val timestampMs: Long = aimiWallClockMs()
     ) : DecisionResult()
 
     data class Skipped(
         val source: String,
         override val reason: String,
-        val timestampMs: Long = aimiWallClockMs()
     ) : DecisionResult()
 
     data class Fallthrough(override val reason: String) : DecisionResult()

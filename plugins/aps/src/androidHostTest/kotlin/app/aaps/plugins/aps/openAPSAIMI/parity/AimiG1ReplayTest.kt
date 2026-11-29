@@ -141,8 +141,18 @@ class AimiG1ReplayTest {
      * scenario replays with its steps and its heart rate. With that, all 19 scenarios are exact
      * in every tick, see `exactFindings`.
      *
-     * Not seen by these scenarios, and still open: a collaborator of the engine that reads
-     * `DateUtil.now()` through its own `DateUtil` (`ContextManager`), which the recorder does not see.
+     * Since step C2.c the time of the tick and its time zone are an argument of the tick too
+     * (`AimiTickTime`, in the capture as `AimiReplayArguments.currentTime` and `tickZoneId`). The
+     * replay makes the time of each tick from these two and no more from the zone of the process.
+     * The local hour, the day of the week, the time stamps of the log lines and of the records, and
+     * the basal governor of `BasalNeuralLearner` take the time of the tick and read no clock.
+     *
+     * Still open after step C2.c: the tick still reads the wall clock and `DateUtil.now()` where it
+     * works out an age or a duration (`AimiTickTimeReadsTest` holds the list). So a capture still
+     * holds a list of clock values per tick (`clockReads`, `dateUtilReads`) and not one time, and a
+     * replay still gives them back in order. In the recording, the glucose calculator reads
+     * `DateUtil.now()` through its own `DateUtil`, which the recorder does not see; the replay
+     * answers for the calculator from the capture, so it makes no such read.
      *
      * The numbers here must only go down. When a fix closes a gap this test fails, and the list
      * must then be brought up to date. Do not make the comparison weaker to keep it green.
@@ -239,6 +249,23 @@ class AimiG1ReplayTest {
             "walk with raised heart rate" to exactFindings(ticks = 8),
             "small child profile" to exactFindings(ticks = 8),
             "large adult profile" to exactFindings(ticks = 8),
+            "meal advisor automatic window" to exactFindings(ticks = 12),
+            "meal advisor explicit run then refractory" to exactFindings(ticks = 8),
+            "meal advisor stale estimate" to exactFindings(ticks = 6),
+            "context activity ends" to exactFindings(ticks = 10),
+            "context slow carb meal passes its delay" to exactFindings(ticks = 10),
+            "T3C legacy way, rise to the hyper floor" to exactFindings(ticks = 10),
+            "T3C legacy way, Autodrive in shadow" to exactFindings(ticks = 6),
+            "endometriosis pain flare ends" to exactFindings(ticks = 10),
+            "IOB with a last bolus time" to exactFindings(ticks = 8),
+            "table status, noisy trace" to exactFindings(ticks = 8),
+            "table status, rise onset" to exactFindings(ticks = 10),
+            "table status, peak turn-around" to exactFindings(ticks = 12),
+            "table status, sensor gap of 35 minutes" to exactFindings(ticks = 8),
+            "table status, compression low" to exactFindings(ticks = 10),
+            "table status, new sensor with few rows" to exactFindings(ticks = 8),
+            "table status, values of 39 or below" to exactFindings(ticks = 10),
+            "table status, one reading per minute" to exactFindings(ticks = 12),
         )
     }
 }

@@ -450,8 +450,15 @@ class BasalNeuralLearner @Inject constructor(
 
     /**
      * Updates the internal state and LOGS data for Neural Training.
+     *
+     * @param nowMs the time of the loop tick that calls this. It is the one time of the whole call: the
+     * stamp of the new governance sample, the "now" of the age test of the older samples (see
+     * [fillRealisedOutcomes]), the stamp of the governance snapshot and the stamp of the CSV row. The
+     * learner reads no clock here. So with ticks 5 minutes apart a sample is exactly 20 minutes old at
+     * the fourth tick after its own, and gets its outcome there: the age window includes both of its ends.
      */
     fun updateLearning(
+        nowMs: Long,
         bgBefore: Double,
         bgAfter: Double,
         basalDelivered: Double,
@@ -501,6 +508,7 @@ class BasalNeuralLearner @Inject constructor(
         // 3. Governance window (in-memory, dosing-relevant): must not be skipped by a logging I/O failure.
         try {
             updateGovernanceWindow(
+                nowMs = nowMs,
                 bgBefore = bgBefore,
                 bgAfter = bgAfter,
                 targetBg = targetBg,
@@ -509,7 +517,7 @@ class BasalNeuralLearner @Inject constructor(
                 sensorNoise = sensorNoise,
                 shortMinPredBg = shortMinPredBg,
             )
-            evaluateGovernance()
+            evaluateGovernance(nowMs)
         } catch (e: Exception) {
             log.error("LEARNER_GOV", "Governance update failed: ${e.message}")
         }
@@ -517,6 +525,7 @@ class BasalNeuralLearner @Inject constructor(
         // 4. Data logging (best-effort, feeds background training): a file error here never affects governance.
         try {
             logRecord(
+                nowMs = nowMs,
                 bg = bgBefore,
                 eventualBg = bgAfter,
                 basal = basalDelivered,
@@ -571,6 +580,7 @@ class BasalNeuralLearner @Inject constructor(
     }
 
     private fun logRecord(
+        nowMs: Long,
         bg: Double,
         eventualBg: Double,
         basal: Double,
@@ -587,13 +597,14 @@ class BasalNeuralLearner @Inject constructor(
         ensureCsvSchema(file)
 
         val physio = if (physioFeatures.size == neutralPhysioFeatures.size) physioFeatures else neutralPhysioFeatures
-        val row = "${aimiWallClockMs()},$bg,$eventualBg,$basal,$target,$accel,$duraMin,$duraAvg,$iob," +
+        val row = "$nowMs,$bg,$eventualBg,$basal,$target,$accel,$duraMin,$duraAvg,$iob," +
             "$internalAggressivenessFactor,$internalBasalScalingFactor,${physio.joinToString(",")}," +
             "$bolusInsulinU,$cobGrams\n"
         storage.appendText(file, row)
     }
 
     private fun updateGovernanceWindow(
+        nowMs: Long,
         bgBefore: Double,
         bgAfter: Double,
         targetBg: Double,
@@ -607,10 +618,10 @@ class BasalNeuralLearner @Inject constructor(
         val iob = if (iobUnits.isFinite()) iobUnits else 0.0
         val d = if (deltaMgDl.isFinite()) deltaMgDl else (bgAfter - bgBefore)
         val predMin = shortMinPredBg?.takeIf { it.isFinite() }
-        fillRealisedOutcomes(nowMs = aimiWallClockMs(), observedBg = bgBefore)
+        fillRealisedOutcomes(nowMs = nowMs, observedBg = bgBefore)
         governanceWindow.addFirst(
             LearningSample(
-                timestamp = aimiWallClockMs(),
+                timestamp = nowMs,
                 bgBefore = bgBefore,
                 bgAfter = bgAfter,
                 targetBg = targetBg,
@@ -787,8 +798,8 @@ class BasalNeuralLearner @Inject constructor(
         }
     }
 
-    internal fun evaluateGovernance() {
-        val now = aimiWallClockMs()
+    /** @param now the time of the caller, see `nowMs` of [updateLearning]. */
+    internal fun evaluateGovernance(now: Long) {
         if (governanceWindow.isEmpty()) return
 
         val p = effectiveGovernanceParams()
@@ -894,7 +905,7 @@ class BasalNeuralLearner @Inject constructor(
         if (action != GovernanceAction.WARMUP) {
             applyGovernanceGuardrails(action, severeTier, p, anticipationRelief)
         }
-        maybeLogGovernance(lastGovernanceSnapshot)
+        maybeLogGovernance(lastGovernanceSnapshot, now)
     }
 
     private fun applyGovernanceGuardrails(
@@ -933,8 +944,7 @@ class BasalNeuralLearner @Inject constructor(
         }
     }
 
-    private fun maybeLogGovernance(snapshot: GovernanceSnapshot) {
-        val now = aimiWallClockMs()
+    private fun maybeLogGovernance(snapshot: GovernanceSnapshot, now: Long) {
         val hasActionChanged = snapshot.action != lastLoggedAction
         if (!hasActionChanged && (now - lastGovernanceLogAt) < GOVERNANCE_LOG_MIN_MS) return
 

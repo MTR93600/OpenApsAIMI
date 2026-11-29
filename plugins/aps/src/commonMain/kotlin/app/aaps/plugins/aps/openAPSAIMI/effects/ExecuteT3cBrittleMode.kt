@@ -12,7 +12,6 @@ import app.aaps.plugins.aps.openAPSAIMI.AimiDecisionContext
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.AutodriveEngine
 import app.aaps.plugins.aps.openAPSAIMI.basal.DynamicBasalController
 import app.aaps.plugins.aps.openAPSAIMI.basal.T3cAnticipation
@@ -126,6 +125,8 @@ internal fun recordT3cTransitionGuard(
  * T3C brittle basal decision. Sets [RT.rate] and [RT.duration] only. Never writes [RT.units].
  * The heart-rate snapshot failure keeps the reference fallback (boost 0.0) and is a typed
  * [OptionalSignal.Failed] plus the existing console line.
+ *
+ * @param nowMs the time of the tick. It is the `deliverAt` stamp of the result.
  */
 internal fun decideT3cBrittleMode(
     bg: Double,
@@ -143,6 +144,7 @@ internal fun decideT3cBrittleMode(
     maxIob: Double,
     eventualBg: Double,
     rT: RT,
+    nowMs: Long,
     trajectoryContext: T3cTrajectoryContext? = null,
     autodriveBasalProposal: AutodriveEngine.BasalOnlyTbrProposal? = null,
     exerciseInsulinLockoutActive: Boolean,
@@ -160,7 +162,7 @@ internal fun decideT3cBrittleMode(
     recordTransitionGuard: (AimiDecisionContext.T3cGuard2Export) -> Unit,
 ): RT {
     rT.reason = StringBuilder("")
-    rT.deliverAt = aimiWallClockMs()
+    rT.deliverAt = nowMs
     // maxSMB = 0.0 is enforced: this function ONLY sets TBR, never rT.units
     // rT.units is preserved for pre-bolus from applyLegacyMealModes
 

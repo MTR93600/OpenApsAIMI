@@ -15,6 +15,7 @@ import app.aaps.core.interfaces.ui.UiInteraction
 import app.aaps.core.interfaces.utils.takeWholeChars
 import app.aaps.plugins.aps.openAPSSMB.DetermineBasalSMB
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
+import app.aaps.plugins.aps.openAPSAIMI.AimiTickTime
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
 import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIInsulinDecisionAdapterMTR
 import app.aaps.core.interfaces.utils.DateUtil
@@ -173,7 +174,8 @@ class DualEngineSimulator @Inject constructor(
                 autosens_data = tick.autosens,
                 mealData = tick.mealData,
                 microBolusAllowed = tick.microBolusAllowed,
-                currentTime = tick.timestamp,
+                // The zone of the phone of today, also for a tick of last week: a simulation tick holds no zone.
+                tickTime = AimiTickTime.of(tick.timestamp),
                 flatBGsDetected = false,
                 dynIsfMode = tick.dynIsfMode,
                 uiInteraction = uiInteraction,

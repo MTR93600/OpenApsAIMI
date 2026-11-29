@@ -65,30 +65,30 @@ class TrajectoryLastAnalysisTest {
         val guard = TrajectoryGuard(NoOpAapsLogger)
         assertNotNull(guard.analyzeTrajectory(history(), orbit))
         // The Auditor and the peak nudge call this; it must not become the loop's analysis.
-        assertNull(guard.getLastAnalysis())
+        assertNull(guard.getLastAnalysis(nowMs = 0L))
     }
 
     @Test
     fun analyzeDoesNotReplaceTheRecordedAnalysis() {
         val guard = TrajectoryGuard(NoOpAapsLogger)
-        guard.recordTickAnalysis(analysis)
+        guard.recordTickAnalysis(analysis, nowMs = 0L)
         guard.analyzeTrajectory(history(), orbit)
-        assertSame(analysis, guard.getLastAnalysis())
+        assertSame(analysis, guard.getLastAnalysis(nowMs = 0L))
     }
 
     @Test
     fun recordedAnalysisIsReadBack() {
         val guard = TrajectoryGuard(NoOpAapsLogger)
-        guard.recordTickAnalysis(analysis)
-        assertSame(analysis, guard.getLastAnalysis())
+        guard.recordTickAnalysis(analysis, nowMs = 0L)
+        assertSame(analysis, guard.getLastAnalysis(nowMs = 0L))
     }
 
     @Test
     fun recordingNullClearsTheOldAnalysis() {
         val guard = TrajectoryGuard(NoOpAapsLogger)
-        guard.recordTickAnalysis(analysis)
-        guard.recordTickAnalysis(null)
-        assertNull(guard.getLastAnalysis())
+        guard.recordTickAnalysis(analysis, nowMs = 0L)
+        guard.recordTickAnalysis(null, nowMs = 0L)
+        assertNull(guard.getLastAnalysis(nowMs = 0L))
     }
 
     // --- The loop run (decideTrajectoryAnalysis) ---

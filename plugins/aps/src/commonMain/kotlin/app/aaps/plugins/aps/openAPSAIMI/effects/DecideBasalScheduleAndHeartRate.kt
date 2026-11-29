@@ -11,7 +11,6 @@ import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.circadianSensitivityHourly
 import app.aaps.plugins.aps.openAPSAIMI.ISF.HeartRateTrendIsf
 import app.aaps.plugins.aps.openAPSAIMI.math.AimiTickPolicyMath
@@ -374,6 +373,8 @@ internal fun mlSteps(watchMode: Boolean, loaded: AimiRecentSteps, phone: () -> A
  * A real 10-minute heart rate of 110 bpm against a 60-minute average near 88 multiplies ISF by 0.90
  * (50 becomes 45). The heart-rate window used to swallow [Exception], substitute 80 bpm and mark the
  * baseline as not real. That fallback is unchanged, and the failure is now also a decision-log line.
+ *
+ * @param nowMs the time of the tick, given on to [loadActivityVitals].
  */
 internal fun decideHeartRateIsf(
     glucoseStatus: GlucoseStatusAIMI,
@@ -384,6 +385,7 @@ internal fun decideHeartRateIsf(
     consoleLog: MutableList<String>,
     consoleError: MutableList<String>,
     calls: AimiHeartRateIsfCalls,
+    nowMs: Long,
 ): AimiActivityVitals {
     if (abs(calls.iob() - iobData.iob.toFloat()) > 1.0) {
         consoleLog.add("⚠️ IOB Mismatch: Profiler=${calls.iob()} vs System=${iobData.iob}")
@@ -399,7 +401,7 @@ internal fun decideHeartRateIsf(
 
     consoleError.add("CR:${profile.carb_ratio}")
 
-    val hr10Measured = loadActivityVitals(preferences, calls)
+    val hr10Measured = loadActivityVitals(preferences, calls, nowMs)
     val steps10 = calls.recentSteps10()
     val hr10 = calls.averageBpm10()
     val hr60 = calls.averageBpm60()
@@ -438,11 +440,13 @@ internal fun decideHeartRateIsf(
  * schedule for everything else. The heart rate ISF gesture is not here; it stays in
  * [decideHeartRateIsf], once.
  *
+ * @param nowMs the time of the tick. Every window of steps and heart rate ends at this time. This
+ *   function reads no clock.
  * @return true when a heart rate row really falls in the last 10 minutes. Without one the
  *   "10-minute" average is a copy of the newest reading of the last 30 minutes.
  */
-internal fun loadActivityVitals(preferences: Preferences, calls: AimiActivityVitalsLoadCalls): Boolean {
-    val now = aimiWallClockMs()
+internal fun loadActivityVitals(preferences: Preferences, calls: AimiActivityVitalsLoadCalls, nowMs: Long): Boolean {
+    val now = nowMs
     val timeMillis5 = now - 5 * 60 * 1000
     val timeMillis10 = now - 10 * 60 * 1000
     val timeMillis15 = now - 15 * 60 * 1000

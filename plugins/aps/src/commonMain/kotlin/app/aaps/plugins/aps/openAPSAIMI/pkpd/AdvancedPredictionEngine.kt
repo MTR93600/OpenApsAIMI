@@ -2,7 +2,6 @@ package app.aaps.plugins.aps.openAPSAIMI.pkpd
 
 import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.OapsProfileAimi
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -63,6 +62,7 @@ object AdvancedPredictionEngine {
         finalSensitivity: Double,
         cobG: Double,
         profile: OapsProfileAimi,
+        nowMs: Long,
         delta: Double = 0.0,
         horizonMinutes: Int = 240,
         modulation: PredictionPhysioModulation = PredictionPhysioModulation(),
@@ -73,6 +73,7 @@ object AdvancedPredictionEngine {
             finalSensitivity = finalSensitivity,
             cobG = cobG,
             profile = profile,
+            nowMs = nowMs,
             delta = delta,
             horizonMinutes = horizonMinutes,
             modulation = modulation,
@@ -80,6 +81,9 @@ object AdvancedPredictionEngine {
 
     /**
      * Phase 4A — distinct IOB-only, COB+insulin, UAM+momentum, ZT (IOB mirror), and hybrid paths.
+     *
+     * @param nowMs the time of the tick. The curves start at this time: the IOB entry nearest to it
+     * is "now", and each step looks for the entry 5 minutes later. This function reads no clock.
      */
     fun predictCurves(
         currentBG: Double,
@@ -87,6 +91,7 @@ object AdvancedPredictionEngine {
         finalSensitivity: Double,
         cobG: Double,
         profile: OapsProfileAimi,
+        nowMs: Long,
         delta: Double = 0.0,
         horizonMinutes: Int = 240,
         modulation: PredictionPhysioModulation = PredictionPhysioModulation(),
@@ -111,7 +116,7 @@ object AdvancedPredictionEngine {
         }
 
         val steps = maxOf(1, effectiveHorizonMinutes / STEP_MINUTES)
-        val now = aimiWallClockMs()
+        val now = nowMs
         val carbRatio = profile.carb_ratio.takeIf { it > 0 } ?: 10.0
         val effectiveSensitivity = modulation.effectiveSensitivityMgdlPerU
             .takeIf { it.isFinite() && it > 0.0 }

@@ -142,14 +142,14 @@ internal fun decideT3cBrittleBypass(
     // 3. Absolute IOB Cap (Emergency fallback)
 
     val t3cCapWindowMs = 20 * 60 * 1000L
-    val t3cCapCutoff = aimiWallClockMs() - t3cCapWindowMs
+    val t3cCapCutoff = ctx.currentTime - t3cCapWindowMs
 
     // 1. Check Database (Harden: count ALL bolus types, not just SMB)
     val recentBolusCount = calls.bolusesSince(t3cCapCutoff, true)
         .count { it.type == BS.Type.SMB || it.type == BS.Type.NORMAL }
 
     // 2. Check Internal Memory (Ensures 1 tick = 1 dose max even if DB is slow)
-    val timeSinceInternalSmbMs = aimiWallClockMs() - calls.internalLastSmbMillis()
+    val timeSinceInternalSmbMs = ctx.currentTime - calls.internalLastSmbMillis()
     val internalBlock = timeSinceInternalSmbMs < t3cCapWindowMs
 
     // 3. Absolute IOB Guard (Safety Floor)

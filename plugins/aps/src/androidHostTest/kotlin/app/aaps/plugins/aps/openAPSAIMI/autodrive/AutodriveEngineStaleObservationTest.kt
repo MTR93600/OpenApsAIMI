@@ -28,8 +28,8 @@ import org.mockito.kotlin.whenever
  *
  * Matching test from `origin/dev_OAPSAIMI` @ `db21308e6c` (unchanged on freeze `c5db5a0333`).
  * Study source set: [AutodriveEngine] is androidMain, so this lives in `androidHostTest` + mockito
- * (not mockk). Production calls `updateAndPredict(state, tickId = observationId)` — two named args;
- * `nowMs` is the Kotlin default. Mockito stubs the JVM 3-arg form so that named-arg call still matches.
+ * (not mockk). Production calls `updateAndPredict(state, nowMs = currentEpochMs, tickId = observationId)`;
+ * Mockito stubs that 3-arg form.
  */
 class AutodriveEngineStaleObservationTest : TestBase() {
 
@@ -57,7 +57,7 @@ class AutodriveEngineStaleObservationTest : TestBase() {
     )
 
     private fun engine(): AutodriveEngine {
-        whenever(attention.applyAttention(any())).thenAnswer { it.getArgument(0) }
+        whenever(attention.applyAttention(any(), any())).thenAnswer { it.getArgument(0) }
         whenever(estimator.getLastRa()).thenReturn(state.estimatedRa)
         whenever(estimator.updateAndPredict(any(), any(), any())).thenAnswer { it.getArgument(0) }
         whenever(mpc.calculateOptimalDose(any(), any(), any())).thenReturn(request)

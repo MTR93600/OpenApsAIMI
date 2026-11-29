@@ -178,6 +178,9 @@ internal class RigClock {
     private var readsInTick = 0
     private var dateUtilReadsInTick = 0
     private val callersInTick = mutableListOf<String>()
+    private val wallClockCallersWithLine = mutableListOf<String>()
+    private val dateUtilCallersInTick = mutableListOf<String>()
+    private val collaboratorNowCallersInTick = mutableListOf<String>()
 
     fun startTick(timeMs: Long) {
         tickThread = Thread.currentThread()
@@ -185,6 +188,9 @@ internal class RigClock {
         readsInTick = 0
         dateUtilReadsInTick = 0
         callersInTick.clear()
+        wallClockCallersWithLine.clear()
+        dateUtilCallersInTick.clear()
+        collaboratorNowCallersInTick.clear()
     }
 
     /**
@@ -193,15 +199,33 @@ internal class RigClock {
      */
     fun readDateUtil(): Long {
         if (Thread.currentThread() !== tickThread) return tickTimeMs
+        rigClockCaller(withLine = true)?.let { dateUtilCallersInTick += it }
         return tickTimeMs + dateUtilReadsInTick++
+    }
+
+    /**
+     * What `DateUtil.now()` answers to a collaborator of the engine: the time of the tick, on every
+     * thread. A read on the tick thread is noted for [timeReads].
+     */
+    fun readCollaboratorDateUtil(): Long {
+        if (Thread.currentThread() === tickThread) rigClockCaller(withLine = true)?.let { collaboratorNowCallersInTick += it }
+        return tickTimeMs
     }
 
     /** The places that asked for the clock on the tick thread since [startTick], in order. See [rigClockCaller]. */
     fun callers(): List<String> = callersInTick.toList()
 
+    /** Every time read of the tick thread since [startTick], with the line of the caller. */
+    fun timeReads(): RigTimeReads = RigTimeReads(
+        wallClock = wallClockCallersWithLine.toList(),
+        engineDateUtil = dateUtilCallersInTick.toList(),
+        collaboratorDateUtil = collaboratorNowCallersInTick.toList(),
+    )
+
     fun read(): Long {
         if (Thread.currentThread() !== tickThread) return tickTimeMs
         rigClockCaller()?.let { callersInTick += it }
+        rigClockCaller(withLine = true)?.let { wallClockCallersWithLine += it }
         return tickTimeMs + readsInTick++
     }
 }
@@ -282,15 +306,33 @@ private const val AIMI_PACKAGE = "app.aaps.plugins.aps.openAPSAIMI"
  * Null for a read inside `AimiClockSource.untracked`: a clock recording does not keep such a read.
  * Only for telling which read differs when a replay reads the clock more or less often.
  */
-internal fun rigClockCaller(): String? {
+internal fun rigClockCaller(withLine: Boolean = false): String? {
     val frames = Throwable().stackTrace
     if (frames.any { it.className.endsWith(".AimiClockSource") && it.methodName == "untracked" }) return null
-    val caller = frames.firstOrNull { frame ->
+    val callers = frames.filter { frame ->
         frame.className.startsWith(AIMI_PACKAGE) && !frame.className.startsWith("$AIMI_PACKAGE.parity.") &&
             !frame.className.contains("AimiWallClock") && !frame.className.contains("AimiClockSource")
     }
-    return if (caller == null) "(outside AIMI)" else "${caller.className.substringAfterLast('.')}.${caller.methodName.substringBefore('$')}"
+    val caller = callers.firstOrNull() ?: return "(outside AIMI)"
+    fun name(frame: StackTraceElement): String = "${frame.className.substringAfterLast('.')}.${frame.methodName.substringBefore('$')}"
+    if (!withLine) return name(caller)
+    // With the line, and with the caller of the caller: a read is often made by a small helper.
+    return callers.take(2).joinToString(" < ") { "${name(it)}:${it.lineNumber}" }
 }
+
+/**
+ * The time reads the tick thread made in one tick, each as the place that asked, with its line and
+ * the place that called it (`Class.function:line < Class.function:line`), in order.
+ *
+ * @property wallClock reads of `aimiWallClockMs()`.
+ * @property engineDateUtil reads of `DateUtil.now()` through the `dateUtil` of the engine.
+ * @property collaboratorDateUtil reads of `DateUtil.now()` through the `DateUtil` of a collaborator.
+ */
+internal class RigTimeReads(
+    val wallClock: List<String>,
+    val engineDateUtil: List<String>,
+    val collaboratorDateUtil: List<String>,
+)
 
 /** A fake gives this back when it has no own answer for a call. The call then gets [rigDefault]. */
 internal val NO_RIG_ANSWER = Any()
@@ -400,10 +442,16 @@ internal class ScenarioDatabase(private val scenario: AimiReplayScenario, privat
 
     private fun visibleEvents(): List<TE> = scenario.therapyEvents.filter { it.timestamp <= clock.tickTimeMs }
 
-    /** The glucose table of the IOB calculator at the time of the tick: one row per reading, newest first. */
-    fun bucketedGlucose(): List<InMemoryGlucoseValue> =
-        scenario.glucose.filter { it.timestamp <= clock.tickTimeMs }.sortedByDescending { it.timestamp }
+    /**
+     * The glucose table of the IOB calculator at the time of the tick, newest first: the rows the
+     * scenario gives, or else one row per reading.
+     */
+    fun bucketedGlucose(): List<InMemoryGlucoseValue> {
+        val rows = scenario.bucketedRows
+        if (rows != null) return rows.filter { it.timestamp <= clock.tickTimeMs }.sortedByDescending { it.timestamp }
+        return scenario.glucose.filter { it.timestamp <= clock.tickTimeMs }.sortedByDescending { it.timestamp }
             .map { InMemoryGlucoseValue(timestamp = it.timestamp, value = it.value, trendArrow = it.trendArrow, sourceSensor = it.sourceSensor) }
+    }
 
     fun answer(invocation: InvocationOnMock): Any? {
         val arguments = invocation.callArguments()

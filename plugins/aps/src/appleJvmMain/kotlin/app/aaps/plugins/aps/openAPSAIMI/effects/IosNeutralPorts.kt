@@ -418,6 +418,7 @@ fun iosNeutralMealAdvisor(effortFactor: Double, log: MutableList<String>): Decis
         preferences = preferences,
         consoleLog = log,
         logger = PortLogLogger(log),
+        nowMs = aimiWallClockMs(),
     )
     val applied = result as? DecisionResult.Applied
         ?: error("IOS_NEUTRAL meal advisor did not apply: ${result.reason}")

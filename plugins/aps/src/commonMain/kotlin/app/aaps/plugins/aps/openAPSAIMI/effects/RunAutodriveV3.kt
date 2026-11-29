@@ -4,7 +4,6 @@ import app.aaps.core.data.model.SourceSensor
 import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.OapsProfileAimi
 import app.aaps.core.interfaces.aps.RT
-import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.interfaces.Preferences
@@ -12,7 +11,6 @@ import app.aaps.plugins.aps.openAPSAIMI.AutodriveBasalPolicy
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.AutodriveEngine
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.models.AutoDriveState
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.safety.UndeclaredEvidenceCap
@@ -78,6 +76,12 @@ internal class AutodriveV3TickState(
     val smbBindingDraft: SmbBindingTrace.Draft,
 )
 
+/**
+ * The Autodrive V3 branch of the tick.
+ *
+ * @param nowMs the time of the tick. The age of the meal advisor estimate and the refresh of the
+ * physiological phase and of the patient state use it. This function reads no clock.
+ */
 internal fun runAutodriveV3MultiVariableBranch(
     ctx: AimiTickContext,
     profile: OapsProfileAimi,
@@ -88,7 +92,7 @@ internal fun runAutodriveV3MultiVariableBranch(
     hypoThresholdMgdl: Double,
     pkpdRuntime: PkPdRuntime?,
     preferences: Preferences,
-    dateUtil: DateUtil,
+    nowMs: Long,
     consoleLog: MutableList<String>,
     gater: AimiAutodriveGater,
     riseConfirmationSource: AimiRiseConfirmation,
@@ -135,7 +139,7 @@ internal fun runAutodriveV3MultiVariableBranch(
     val recentEstimateCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
     val recentEstimateTime = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong()
     val estimateAgeMinutes = if (recentEstimateTime > 0L) {
-        (aimiWallClockMs() - recentEstimateTime) / 60000.0
+        (nowMs - recentEstimateTime) / 60000.0
     } else {
         Double.MAX_VALUE
     }
@@ -230,7 +234,7 @@ internal fun runAutodriveV3MultiVariableBranch(
             restingHeartRateBpm = snapshot.rhrResting,
             mealContext = autodriveMealContext,
             lastBolusTimeMs = ctx.iobDataArray.firstOrNull()?.lastBolusTime?.takeIf { it > 0L },
-            nowMs = dateUtil.now(),
+            nowMs = nowMs,
         )
         val physioLatentState = latent.updatePhysioLatentState(
             snapshot = snapshot,
@@ -330,6 +334,7 @@ internal fun runAutodriveV3MultiVariableBranch(
             steps = snapshot.stepsLast15m,
             hr = snapshot.hrNow,
             rhr = snapshot.rhrResting,
+            currentEpochMs = ctx.currentTime,
             mpcRaFloorMgdlPerMin = mpcHints.estimatedRaFloorMgdlPerMin,
             tickId = ctx.currentTime,
             observationId = raObservationId(ctx),
@@ -453,7 +458,7 @@ internal fun runAutodriveV3MultiVariableBranch(
         // POST_HYPO_RECOVERY had an authority that had seen another mode). The refresh re-evaluates
         // the authority itself when the mode changes.
         patient.refreshPatientStateRuntime(
-            nowMs = dateUtil.now(),
+            nowMs = nowMs,
             healthSnapshot = snapshot,
             sourceSensor = ctx.glucoseStatus.sourceSensor,
             refreshSource = PatientRefreshSource.PHYSIO_SIGNAL,

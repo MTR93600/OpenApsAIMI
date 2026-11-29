@@ -1,6 +1,5 @@
 package app.aaps.plugins.aps.openAPSAIMI.pkpd
 
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -32,8 +31,9 @@ object TrajectoryRuntimeRepository {
 
     val updates: SharedFlow<Unit> = updatesFlow.asSharedFlow()
 
-    fun publish(curves: AdvancedPredictionCurves) {
-        latestRef.store(PublishedTrajectory(curves, aimiWallClockMs()))
+    /** @param publishedAtMs the time of the loop tick that publishes. */
+    fun publish(curves: AdvancedPredictionCurves, publishedAtMs: Long) {
+        latestRef.store(PublishedTrajectory(curves, publishedAtMs))
         updatesFlow.tryEmit(Unit)
     }
 

@@ -9,7 +9,7 @@ import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPSAIMI.NGRConfig
-import app.aaps.plugins.aps.openAPSAIMI.aimiCivilClock
+import app.aaps.plugins.aps.openAPSAIMI.AimiCivilClock
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 import app.aaps.plugins.aps.openAPSAIMI.smb.MaxSmbLadder
@@ -64,14 +64,11 @@ internal data class AimiTickClockTirCarbGlucoseBootstrap(
 
 /** Champs lus et écrits à la ligne où la référence le fait. */
 internal interface AimiTickClockState {
+    /** The time of this tick. The engine sets it at the start of the tick, before this stage. */
     fun nowMs(): Long
-    fun setNow(ms: Long)
 
-    /**
-     * Instant for the civil clock and for [setNow].
-     * Production returns `aimiWallClockMs()` (`Clock.System`). A test may return a fixed epoch.
-     */
-    fun epochMs(): Long
+    /** The local civil time of the tick: hour, minute, second and day of the week. */
+    fun civilNow(): AimiCivilClock
     fun setHourOfDay(hour: Int)
     fun setBg(bg: Double)
     fun bg(): Double
@@ -175,7 +172,7 @@ internal fun decideTickClockMaxSmb(
     carbs: AimiCarbContextRead,
     notes: AimiNoteTags,
 ): AimiTickClockTirCarbGlucoseBootstrap {
-    val civilNow = aimiCivilClock(state.epochMs())
+    val civilNow = state.civilNow()
     state.setHourOfDay(civilNow.hour)
     val circadianMinute = civilNow.minute
     val circadianSecond = civilNow.second
@@ -280,7 +277,6 @@ internal fun decideTickClockMaxSmb(
     state.setLastHourTirLow100(tirSnapshot.lastHourTirLow100)
     state.setLastHourTirAbove170(tirSnapshot.lastHourTirAbove170)
     state.setLastHourTirAbove120(tirSnapshot.lastHourTirAbove120)
-    state.setNow(state.epochMs())
     badDay.automate(tir1DAYIR, tirSnapshot.tir1DayReadings)
     // Calendar.SUNDAY = 1, Calendar.SATURDAY = 7, the numbering aimiCivilClock already uses.
     state.setWeekend(if (dayOfWeek == 1 || dayOfWeek == 7) 1 else 0)
