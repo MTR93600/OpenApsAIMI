@@ -19,6 +19,7 @@ import app.aaps.core.keys.interfaces.BooleanPreferenceKey
 import app.aaps.core.keys.interfaces.NonPreferenceKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPSAIMI.AimiClockSource
+import app.aaps.plugins.aps.openAPSAIMI.AimiGlucoseInput
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.AimiTickTime
 import app.aaps.plugins.aps.openAPSAIMI.AsyncDataState
@@ -152,6 +153,8 @@ class AimiReplayRecorderTest {
         reactivity = AimiReactivityInput.neutral(),
         // This test has no physiology adapter: the recorder only stores the value.
         physio = AimiPhysioInput.noData(),
+        // This test has no glucose table: the recorder only stores the value.
+        glucose = AimiGlucoseInput.of(null),
     )
 
     private fun end(recorder: AimiReplayRecorder): AimiReplayCapture? =

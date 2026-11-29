@@ -12,8 +12,8 @@ import kotlin.math.min
  * band, the quadratic fit, the combined delta and the night growth test, and the status and the
  * features made from them.
  *
- * Nothing here reads a clock, a cache, a preference or a logger. The state of the acceleration
- * filter comes in as a parameter and goes out in the result.
+ * Nothing here reads a clock, a cache, a preference or a logger, and nothing is kept from one call
+ * to the next: the same rows give the same result, whatever was computed before.
  *
  * The three deltas are an input. `DeltaCalculator` works them out; it is shared with the other APS
  * plugins and holds a logger, so it stays outside for now.
@@ -35,6 +35,12 @@ object AimiGlucoseFeatureRules {
     /** The half width of the stable band, as a part of its average. */
     private const val BW_FRACTION = 0.05
 
+    /** The part of its old value the acceleration filter keeps at each window. */
+    private const val ACCEL_FILTER_KEEP = 0.6
+
+    /** The part of the acceleration of a window the acceleration filter takes in. */
+    private const val ACCEL_FILTER_GAIN = 0.4
+
     /** The weights of the three deltas in the combined delta. */
     data class DeltaWeights(val delta: Double, val shortAvgDelta: Double, val longAvgDelta: Double)
 
@@ -47,7 +53,11 @@ object AimiGlucoseFeatureRules {
      */
     data class StableBand(val minutes: Double, val average: Double)
 
-    /** What the quadratic fit of the best window gives. */
+    /**
+     * What the quadratic fit of the best window gives.
+     *
+     * @property accel the filtered acceleration at the best window, see [filteredAcceleration].
+     */
     data class Fit(
         val accel: Double,
         val deltaPl: Double,
@@ -60,17 +70,10 @@ object AimiGlucoseFeatureRules {
     )
 
     /**
-     * @property fit the fit of the best window, or null when no window had 4 valid rows.
-     * @property accelFilter the state of the acceleration filter after the call.
-     */
-    data class FitResult(val fit: Fit?, val accelFilter: Double)
-
-    /**
      * @property status the glucose status, rounded.
      * @property features the features.
-     * @property accelFilter the state of the acceleration filter after the call.
      */
-    data class Output(val status: GlucoseStatusAIMI, val features: AimiBgFeatures, val accelFilter: Double)
+    data class Output(val status: GlucoseStatusAIMI, val features: AimiBgFeatures)
 
     /**
      * The status and the features of [rows].
@@ -78,19 +81,16 @@ object AimiGlucoseFeatureRules {
      * @param rows the bucketed glucose table, newest first. It must not be empty.
      * @param deltas the three deltas of [rows], from `DeltaCalculator`.
      * @param nightSlopeAgeYears the age the night growth test works with, in years.
-     * @param accelFilter the state of the acceleration filter before the call.
      */
     fun compute(
         rows: List<InMemoryGlucoseValue>,
         deltas: DeltaCalculator.DeltaResult,
         weights: DeltaWeights,
         nightSlopeAgeYears: Int,
-        accelFilter: Double,
     ): Output {
         val head = rows[0]
         val band = stableBand(rows)
-        val fitResult = quadraticFit(rows, accelFilter)
-        val fit = fitResult.fit
+        val fit = quadraticFit(rows)
         val combinedDelta = combineDelta(
             d = deltas.delta,
             s = deltas.shortAvgDelta,
@@ -135,7 +135,7 @@ object AimiGlucoseFeatureRules {
             corrSqu = features.corrR2,
             sourceSensor = head.sourceSensor,
         ).asRounded()
-        return Output(status, features, fitResult.accelFilter)
+        return Output(status, features)
     }
 
     /**
@@ -168,15 +168,13 @@ object AimiGlucoseFeatureRules {
      * The quadratic fit of [rows] (newest first). It tries a window of 4 valid rows, then 5, and so
      * on up to 30 minutes back, and keeps the window with the best R².
      *
-     * The acceleration filter moves once for each window, inside the loop, and the acceleration of a
-     * window is the state of the filter right after its own move. So the result depends on
-     * [accelFilter], and the state after the call depends on every window, not only on the best one.
+     * The acceleration of the result is not the raw acceleration of the best window. It is filtered
+     * over the windows of this call, see [filteredAcceleration].
      *
-     * @param accelFilter the state of the acceleration filter before the call.
+     * @return the fit of the best window, or null when no window had 4 valid rows.
      */
-    fun quadraticFit(rows: List<InMemoryGlucoseValue>, accelFilter: Double): FitResult {
-        var accelFiltered = accelFilter
-        if (rows.size < 4) return FitResult(null, accelFiltered)
+    fun quadraticFit(rows: List<InMemoryGlucoseValue>): Fit? {
+        if (rows.size < 4) return null
         val scaleTime = 300.0
         val scaleBg = 50.0
         val cutoffMin = CUTOFF_MIN
@@ -193,6 +191,9 @@ object AimiGlucoseFeatureRules {
         var sumX2Y = 0.0
         var best: Fit? = null
         var bestR2 = -1.0
+        // The raw acceleration of each window that has a fit, in the order of the loop.
+        val windowAccels = ArrayList<Double>()
+        var bestWindow = -1
 
         for (i in rows.indices) {
             val r = rows[i]
@@ -247,10 +248,7 @@ object AimiGlucoseFeatureRules {
 
                 val dt = 5 * 60 / scaleTime
                 val accelCurrent = 2 * a * scaleBg // mg/dL per 5 minutes squared
-
-                // The light exponential filter that makes the acceleration steadier.
-                accelFiltered = 0.6 * accelFiltered + 0.4 * accelCurrent
-                val accel = accelFiltered
+                windowAccels.add(accelCurrent)
 
                 val deltaPl = -scaleBg * (a * (-dt) * (-dt) - b * dt)
                 val deltaPn = scaleBg * (a * (dt) * (dt) + b * dt)
@@ -262,11 +260,45 @@ object AimiGlucoseFeatureRules {
                 if (r2 >= bestR2) {
                     val duraMin = (-ti * (scaleTime / 60.0)) * 5.0
                     bestR2 = r2
-                    best = Fit(accel, deltaPl, deltaPn, r2, max(0.0, duraMin), a0, a1, a2)
+                    bestWindow = windowAccels.size - 1
+                    // The raw acceleration for now. The filtered one needs every window, so it is set
+                    // after the loop.
+                    best = Fit(accelCurrent, deltaPl, deltaPn, r2, max(0.0, duraMin), a0, a1, a2)
                 }
             }
         }
-        return FitResult(best, accelFiltered)
+        return best?.copy(accel = filteredAcceleration(windowAccels, bestWindow))
+    }
+
+    /**
+     * The acceleration at window [index], after the light exponential filter that makes it steadier.
+     *
+     * The filter moves once for each window, in the order of the loop of the fit:
+     * `state = 0.6 * state + 0.4 * acceleration of the window`. The answer is the state right after
+     * the move of window [index].
+     *
+     * The filter keeps nothing from one call to the next. It starts at the one value that a full pass
+     * over [windowAccels] gives back unchanged. A pass over `m` windows turns a start `s` into
+     * `0.6^m * s + p`, where `p` is what the pass gives from a start of 0, so that value is
+     * `p / (1 - 0.6^m)`. It is the value the old filter, which kept its state between calls, came to
+     * when it was asked again and again for the same rows.
+     *
+     * @param windowAccels the raw acceleration of each window that has a fit, in the order of the
+     * loop. It must not be empty.
+     * @param index the place of the wanted window in [windowAccels].
+     */
+    fun filteredAcceleration(windowAccels: List<Double>, index: Int): Double {
+        var onePassFromZero = 0.0
+        var keptPart = 1.0
+        for (accel in windowAccels) {
+            onePassFromZero = ACCEL_FILTER_KEEP * onePassFromZero + ACCEL_FILTER_GAIN * accel
+            keptPart *= ACCEL_FILTER_KEEP
+        }
+        var state = onePassFromZero / (1.0 - keptPart)
+        for (k in 0..index) {
+            state = ACCEL_FILTER_KEEP * state + ACCEL_FILTER_GAIN * windowAccels[k]
+        }
+        return state
     }
 
     /** The weighted mean of the three deltas. */

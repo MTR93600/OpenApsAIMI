@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI
 
+import app.aaps.core.data.iob.InMemoryGlucoseValue
 import app.aaps.core.interfaces.iob.IobCobCalculator
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
@@ -30,6 +31,17 @@ data class AimiBgFeatures(
     val isNightGrowthCandidate: Boolean
 )
 
+/**
+ * The glucose status and the glucose features of AIMI, for the callers outside the AIMI tick: the
+ * loop shell, the screens, the constraints and the iOS engine.
+ *
+ * It is a thin class over [aimiGlucosePackOf]. It keeps nothing from one call to the next: every
+ * call reads the table again (or takes the rows it is given) and works the result out again. It
+ * reads the clock only for the freshness test of a call that does not allow old data.
+ *
+ * The AIMI tick does not use this class. It works from its own copy of the table, see
+ * [AimiGlucoseInput].
+ */
 @SingleIn(AppScope::class)
 class GlucoseStatusCalculatorAimi @Inject constructor(
     private val log: AAPSLogger,
@@ -41,7 +53,6 @@ class GlucoseStatusCalculatorAimi @Inject constructor(
 ) {
     private object Defaults {
         const val FRESHNESS_MIN = 7L
-        const val CACHE_TTL_MS = 30_000L
     }
 
     data class Result(
@@ -49,77 +60,38 @@ class GlucoseStatusCalculatorAimi @Inject constructor(
         val features: AimiBgFeatures?
     )
 
-    private var last: Result? = null
-    private var lastTs: Long = 0L
-
     /** API “standard” pour le plugin: renvoie un GlucoseStatusAIMI. */
-    fun getGlucoseStatusData(allowOldData: Boolean): GlucoseStatusAIMI? =
-        (if (shouldRecompute(allowOldData)) compute(allowOldData) else last)?.gs
+    fun getGlucoseStatusData(allowOldData: Boolean): GlucoseStatusAIMI? = compute(allowOldData).gs
 
     /** API AIMI: renvoie les features (accélération, deltas paraboliques, etc.). */
-    fun getAimiFeatures(allowOldData: Boolean): AimiBgFeatures? =
-        (if (shouldRecompute(allowOldData)) compute(allowOldData) else last)?.features
-
-    /** Renvoie l'historique récent des glycémies (pour safetyAdjustment). */
-    fun getRecentGlucose(): List<Float> {
-        val data = iobCobCalculator.ads.getBucketedDataTableCopy()
-        return data?.map { it.recalculated.toFloat() } ?: emptyList()
-    }
-
-    /** Bucketed glucose within [lookbackMinutes] of the newest sample (newest-first table). */
-    fun getBucketedGlucoseSinceMinutes(lookbackMinutes: Int): List<TimestampedBgSample> {
-        val data = iobCobCalculator.ads.getBucketedDataTableCopy() ?: return emptyList()
-        if (data.isEmpty()) return emptyList()
-        val nowTimestamp = data.first().timestamp
-        val cutoff = nowTimestamp - lookbackMinutes * 60_000L
-        return buildList {
-            for (row in data) {
-                if (row.timestamp < cutoff) continue
-                if (row.value <= 39 || row.filledGap) continue
-                val bg = row.recalculated
-                if (!bg.isFinite() || bg <= 39.0) continue
-                add(TimestampedBgSample(timestampMs = row.timestamp, bgMgdl = bg))
-            }
-        }
-    }
+    fun getAimiFeatures(allowOldData: Boolean): AimiBgFeatures? = compute(allowOldData).features
 
     /** Recalcule et renvoie (GS AIMI + features). */
-    fun compute(allowOldData: Boolean): Result {
-        val data = iobCobCalculator.ads.getBucketedDataTableCopy()
+    fun compute(allowOldData: Boolean): Result = compute(iobCobCalculator.ads.getBucketedDataTableCopy(), allowOldData)
+
+    /**
+     * The status and the features of [rows], a bucketed glucose table that the caller already holds
+     * (newest first; null or empty gives an empty result). For a caller that must work on the same
+     * table as the AIMI tick, see [AimiGlucoseInput].
+     *
+     * @param allowOldData false refuses a table whose newest row is more than 7 minutes old (an
+     * empty result). True takes any table and reads no clock.
+     */
+    fun compute(rows: List<InMemoryGlucoseValue>?, allowOldData: Boolean): Result {
+        val data = rows?.toMutableList()
         if (data == null || data.isEmpty()) {
             log.debug(LTag.GLUCOSE, "AIMI GS: no data")
-            return storeAndReturn(null, null)
+            return Result(null, null)
         }
 
-        val now = dateUtil.now()
-        if (data[0].timestamp < now - Defaults.FRESHNESS_MIN * 60 * 1000L && !allowOldData) {
+        if (!allowOldData && data[0].timestamp < dateUtil.now() - Defaults.FRESHNESS_MIN * 60 * 1000L) {
             log.debug(LTag.GLUCOSE, "AIMI GS: old data")
-            return storeAndReturn(null, null)
+            return Result(null, null)
         }
 
-        // 1) Standard deltas. They need the logger of `DeltaCalculator`, so they stay here.
+        // Standard deltas. They need the logger of `DeltaCalculator`, so they are made here.
         val deltas = deltaCalculator.calculateDeltas(data)
-
-        // 2) What the rules need from the preferences: the weights of the combined delta and the
-        // age for the night growth test.
-        val weights = AimiGlucoseFeatureRules.DeltaWeights(
-            delta = 1.0,
-            shortAvgDelta = preferences.getOr(DoubleKey.OApsAIMIAutodriveAcceleration, 1.0),
-            longAvgDelta = preferences.getOr(DoubleKey.OApsAIMIcombinedDelta, 1.0),
-        )
-        // Step D1: an age never stored means an adult. Same threshold as the old key default 14.
-        val pediatricAge = NightGrowthActivation.nightSlopeAgeYears(runCatching { preferences.getIfExists(IntKey.OApsAIMINightGrowthAgeYears) }.getOrNull())
-
-        // 3) The arithmetic: stable band, quadratic fit, combined delta, night growth test. The
-        // filter state of the process goes in and its new state comes back.
-        val output = AimiGlucoseFeatureRules.compute(
-            rows = data,
-            deltas = deltas,
-            weights = weights,
-            nightSlopeAgeYears = pediatricAge,
-            accelFilter = accelFiltered,
-        )
-        accelFiltered = output.accelFilter
+        val output = aimiGlucosePackOf(data, deltas, preferences)
         val head = data[0]
         val features = output.features
         val gsAimi = output.status
@@ -139,40 +111,40 @@ class GlucoseStatusCalculatorAimi @Inject constructor(
                 "sensor=${head.sourceSensor}"
         )
 
-        return storeAndReturn(gsAimi, features)
+        return Result(gsAimi, features)
     }
+}
 
-    private fun storeAndReturn(gs: GlucoseStatusAIMI?, features: AimiBgFeatures?): Result {
-        val res = Result(gs, features)
-        last = res
-        lastTs = dateUtil.now()
-        return res
-    }
-
-    private fun shouldRecompute(allowOldData: Boolean): Boolean {
-        if (last == null) return true
-        val staleness = dateUtil.now() - lastTs
-        return (!allowOldData) || staleness > Defaults.CACHE_TTL_MS
-    }
-
-    private fun Preferences.getOr(key: DoubleKey, default: Double): Double =
-        runCatching { this.get(key) }.getOrNull() ?: default
-
-    companion object {
-
-        /**
-         * The state of the acceleration filter. It is shared by the whole process, nothing sets it
-         * back, and no lock guards it. `AimiGlucoseFeatureRules.quadraticFit` says how it moves.
-         */
-        private var accelFiltered = 0.0
-
-        /**
-         * Sets the acceleration filter back to 0, the value it has when the process starts. The
-         * filter is shared by the whole process and nothing else resets it, so a test or the replay
-         * rig calls this to start from a known state. Production code must not call it.
-         */
-        internal fun resetAccelerationFilterForTest() {
-            accelFiltered = 0.0
-        }
-    }
+/**
+ * The status and the features of [rows], with the weights of the combined delta and the age of the
+ * night growth test read from [preferences]. It reads no clock and keeps nothing.
+ *
+ * [GlucoseStatusCalculatorAimi] and the AIMI tick both call it, each with its own preferences, so
+ * the two cannot drift apart.
+ *
+ * A weight whose read fails becomes 1.0 and an age whose read fails becomes "never stored", with no
+ * message. This is what the calculator always did; it is not a decision that it is right.
+ *
+ * @param rows the bucketed glucose table, newest first. It must not be empty.
+ * @param deltas the three deltas of [rows], from `DeltaCalculator`.
+ */
+internal fun aimiGlucosePackOf(
+    rows: List<InMemoryGlucoseValue>,
+    deltas: DeltaCalculator.DeltaResult,
+    preferences: Preferences,
+): AimiGlucoseFeatureRules.Output {
+    val weights = AimiGlucoseFeatureRules.DeltaWeights(
+        delta = 1.0,
+        shortAvgDelta = runCatching { preferences.get(DoubleKey.OApsAIMIAutodriveAcceleration) }.getOrNull() ?: 1.0,
+        longAvgDelta = runCatching { preferences.get(DoubleKey.OApsAIMIcombinedDelta) }.getOrNull() ?: 1.0,
+    )
+    // Step D1: an age never stored means an adult. Same threshold as the old key default 14.
+    val pediatricAge = NightGrowthActivation.nightSlopeAgeYears(runCatching { preferences.getIfExists(IntKey.OApsAIMINightGrowthAgeYears) }.getOrNull())
+    // The arithmetic: stable band, quadratic fit, combined delta, night growth test.
+    return AimiGlucoseFeatureRules.compute(
+        rows = rows,
+        deltas = deltas,
+        weights = weights,
+        nightSlopeAgeYears = pediatricAge,
+    )
 }

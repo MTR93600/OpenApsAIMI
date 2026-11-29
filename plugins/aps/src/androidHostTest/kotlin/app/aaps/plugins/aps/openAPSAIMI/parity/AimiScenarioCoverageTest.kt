@@ -305,7 +305,7 @@ class AimiScenarioCoverageTest {
             check("the ticks are one minute apart", scenario.ticks.zipWithNext().all { (before, after) -> after.timeMs - before.timeMs == 60_000L })
             check("there are 5 readings for each row of the table", scenario.glucose.size >= 5 * (scenario.bucketedRows.orEmpty().size - 1))
             check("ticks 3 to 7 see the same table", (4..7).all { statuses[it].date == statuses[3].date && statuses[it].deltaPl == statuses[3].deltaPl })
-            check("the acceleration of the same table is not the same on ticks 3 and 4", statuses[3].bgAcceleration != statuses[4].bgAcceleration)
+            check("the acceleration of the same table is the same on ticks 3 to 7", (4..7).all { statuses[it].bgAcceleration == statuses[3].bgAcceleration })
             check("a fit with an acceleration above 0 from tick 3", (3..11).all { hasFit(it) && statuses[it].bgAcceleration > 0.0 })
         }
     }

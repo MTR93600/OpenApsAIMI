@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.effects
 
+import app.aaps.core.data.iob.InMemoryGlucoseValue
 import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.data.model.HR
 import app.aaps.core.data.model.SC
@@ -45,6 +46,7 @@ import app.aaps.plugins.aps.openAPSAIMI.context.ContextIntent
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextManager
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.AimiDecisionContext
+import app.aaps.plugins.aps.openAPSAIMI.AimiGlucoseInput
 import app.aaps.plugins.aps.openAPSAIMI.AimiMlTick
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.aimiEpochAtLocalTime
@@ -454,10 +456,9 @@ class ShellDecisionTraceTest {
                 dominantConfidence = 0.72,
             ),
         )
-        val glucose = mock(GlucoseStatusCalculatorAimi::class.java)
-        whenever(glucose.getRecentGlucose()).thenReturn(listOf(110f, 100f, 80f, 65f))
-        whenever(glucose.getAimiFeatures(true)).thenReturn(null)
-        setField(tick, "glucoseStatusCalculatorAimi", glucose)
+        setField(tick, "glucose", glucoseRows(listOf(110f, 100f, 80f, 65f)))
+        // As before in this slice: the tick has the rows, but no glucose features made from them.
+        setField(tick, "glucosePack", GlucoseStatusCalculatorAimi.Result(null, null))
         AimiUamHandler.updateRuntimeConfidence(0.70)
         val profile = profileStub()
         val autosens = mock(AutosensResult::class.java)
@@ -3647,8 +3648,10 @@ class ShellDecisionTraceTest {
         tick = newTick(prefs)
         armShell()
         armPrefix(glucose = glucose, delta = delta, sport = false, localHour = localHour)
-        val calc = getField(tick, "glucoseStatusCalculatorAimi") as GlucoseStatusCalculatorAimi
-        whenever(calc.compute(any())).thenReturn(
+        // The status the tick would work out from its glucose rows, given here as it is.
+        setField(
+            tick,
+            "glucosePack",
             GlucoseStatusCalculatorAimi.Result(
                 GlucoseStatusAIMI(
                     glucose = glucose,
@@ -3790,8 +3793,10 @@ class ShellDecisionTraceTest {
                 reason = "",
             ),
         )
-        val calc = getField(tick, "glucoseStatusCalculatorAimi") as GlucoseStatusCalculatorAimi
-        whenever(calc.compute(any())).thenReturn(
+        // The status the tick would work out from its glucose rows, given here as it is.
+        setField(
+            tick,
+            "glucosePack",
             GlucoseStatusCalculatorAimi.Result(
                 GlucoseStatusAIMI(
                     glucose = glucose,
@@ -4391,10 +4396,9 @@ class ShellDecisionTraceTest {
                 dominantConfidence = 0.72,
             ),
         )
-        val glucose = mock(GlucoseStatusCalculatorAimi::class.java)
-        whenever(glucose.getRecentGlucose()).thenReturn(recentGlucose)
-        whenever(glucose.getAimiFeatures(true)).thenReturn(null)
-        setField(tick, "glucoseStatusCalculatorAimi", glucose)
+        setField(tick, "glucose", glucoseRows(recentGlucose))
+        // As before in this slice: the tick has the rows, but no glucose features made from them.
+        setField(tick, "glucosePack", GlucoseStatusCalculatorAimi.Result(null, null))
         AimiUamHandler.updateRuntimeConfidence(0.70)
         val profile = profileStub()
         whenever(profile.current_basal).thenReturn(currentBasal)
@@ -4496,11 +4500,7 @@ class ShellDecisionTraceTest {
         setField(tick, "basalNeuralLearner", learnerStub())
         setField(tick, "basalLearner", basalLearnerStub())
         setField(tick, "trajectoryGuard", mock(TrajectoryGuard::class.java))
-        val glucose = mock(GlucoseStatusCalculatorAimi::class.java)
-        whenever(glucose.getBucketedGlucoseSinceMinutes(any())).thenReturn(emptyList())
-        whenever(glucose.getRecentGlucose()).thenReturn(emptyList())
-        whenever(glucose.getAimiFeatures(any())).thenReturn(null)
-        setField(tick, "glucoseStatusCalculatorAimi", glucose)
+        // The tick has no glucose rows here: its `glucose` input starts with none.
         setField(tick, "storage", mock(AimiStorage::class.java))
         setField(tick, "tddCalculator", mock(TddCalculator::class.java))
         val ads = mock(AutosensDataStore::class.java)
@@ -4514,6 +4514,13 @@ class ShellDecisionTraceTest {
         setField(tick, "continuousStateEstimator", estimator)
         setField(tick, "autodriveGater", AutoDriveGater(mock(AAPSLogger::class.java)))
     }
+
+    /**
+     * A glucose input whose rows hold [values], newest first and 5 minutes apart. Every reader of
+     * the tick sees these rows, as on a phone, where there is one table.
+     */
+    private fun glucoseRows(values: List<Float>): AimiGlucoseInput =
+        AimiGlucoseInput(values.mapIndexed { index, value -> InMemoryGlucoseValue(timestamp = now - index * 300_000L, value = value.toDouble()) })
 
     /**
      * The physiology input these slices run with: a person at rest ([snapshot]), a neutral
@@ -4558,6 +4565,27 @@ class ShellDecisionTraceTest {
         val input = tick.reactivityInputForTick()
 
         assertEquals("reactivity input: IllegalStateException: learner down", input.failure)
+    }
+
+    /**
+     * A glucose table that cannot be copied does not stop the loop run: the shell gets an input
+     * marked as failed, and the tick ends in its safe hold on it. No table is not a failure.
+     */
+    @Test
+    fun aTableThatCannotBeCopiedGivesAGlucoseInputMarkedAsFailed() {
+        armShell()
+        assertEquals(AimiGlucoseInput.of(null), tick.glucoseInputForTick())
+
+        val ads = mock(AutosensDataStore::class.java)
+        whenever(ads.getBucketedDataTableCopy()).thenThrow(IllegalStateException("table down"))
+        val iobCalc = mock(IobCobCalculator::class.java)
+        whenever(iobCalc.ads).thenReturn(ads)
+        setField(tick, "iobCobCalculator", iobCalc)
+
+        val input = tick.glucoseInputForTick()
+
+        assertEquals("glucose input: IllegalStateException: table down", input.failure)
+        assertEquals(emptyList<Any>(), input.rows)
     }
 
     /** With no trace before the tick there is nothing to write into, as when the adapter had none. */

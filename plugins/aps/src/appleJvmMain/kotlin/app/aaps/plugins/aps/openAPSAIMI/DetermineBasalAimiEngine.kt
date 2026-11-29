@@ -57,6 +57,10 @@ class DetermineBasalAimiEngine(
                 pairedCommand = null,
             )
         }
+        // The glucose table is not in the snapshot yet (see GAPS), so it is copied here one time,
+        // before the tick, from the IOB calculator of the engine. The stable band of the status
+        // below is made from the same copy.
+        val glucoseInput = plugin.glucoseInputForTick()
         val glucoseStatus = GlucoseStatusAIMI(
             glucose = glucoseMgdl,
             delta = input.glucose.delta.valueOrNull ?: 0.0,
@@ -64,7 +68,11 @@ class DetermineBasalAimiEngine(
             longAvgDelta = input.glucose.longAvgDelta.valueOrNull ?: 0.0,
             noise = input.glucose.noise.valueOrNull ?: 0.0,
             date = input.meta.wallClockEpochMs,
-        ).withStableBand(plugin.glucoseStatusCalculatorAimi.getAimiFeatures(allowOldData = true))
+        ).withStableBand(
+            // A copy that failed has no rows: the tick then ends in its safe hold, and the band of
+            // its status is not used.
+            plugin.glucoseStatusCalculatorAimi.compute(glucoseInput.rows, allowOldData = true).features
+        )
         val currentTemp = CurrentTemp(
             duration = ((input.pump.tempBasalRemainingMs ?: 0L) / 60_000L).toInt(),
             rate = input.pump.tempBasalUPerHour.valueOrNull ?: 0.0,
@@ -141,6 +149,7 @@ class DetermineBasalAimiEngine(
             therapyNotes = therapyNotes,
             reactivity = reactivity,
             physio = physio,
+            glucose = glucoseInput,
             pkpd_iob_data_array = pkpdIobData,
             effective_dia_hours = input.kinetics.effectiveDiaHours,
             effective_peak_minutes = input.kinetics.effectivePeakMinutes,
@@ -155,9 +164,12 @@ class DetermineBasalAimiEngine(
     companion object {
         /**
          * Snapshot fields with no determine_basal equivalent (documented gaps):
-         * - the stable band (duraISFminutes / duraISFaverage) is not in the snapshot: it is read
-         *   from the plugin's own glucose calculator, like `OpenAPSAIMIPlugin` does, so a replay of a
-         *   captured snapshot on another device sees that device's band
+         * - the bucketed glucose table is not in the snapshot: it is copied from the plugin's IOB
+         *   calculator one time just before the tick, so a replay of a captured snapshot on another
+         *   device sees that device's table
+         * - the stable band (duraISFminutes / duraISFaverage) is not in the snapshot: it is made
+         *   from that same copy of the table with the plugin's own glucose calculator, like
+         *   `OpenAPSAIMIPlugin` does, so a replay sees that device's band
          * - parabola features (left at 0, like `OpenAPSAIMIPlugin`)
          * - the therapy notes are not in the snapshot: they are read from the plugin's database
          *   just before the tick, so a replay of a captured snapshot sees the notes of that device

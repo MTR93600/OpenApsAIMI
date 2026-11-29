@@ -588,7 +588,7 @@ Ordre de C2 qui en découle :
 | C2.b | Le facteur de `UnifiedReactivityLearner` devient une entrée | écrit (28/11), voir 12 sexies |
 | C2.b2 | L'adaptateur physio devient une entrée (4 sous-étapes) | écrit (29/11), voir 12 septies |
 | C2.c | Une seule heure par tick | écrit (29/11) sauf 8 endroits : 3 partent avec C2.d, 2 attendent le vrai TPO dans le banc, 3 attendent une décision ; voir 12 octies |
-| C2.d | Le calculateur de glycémie perd son état caché | étapes 1 à 3 écrites (29/11) : 22 tests de caractérisation, 8 scénarios dont le statut vient de la table (verrou : 36 scénarios, 316 ticks, rejeu exact), fonction pure `AimiGlucoseFeatureRules` ; étapes 4 à 7 en attente du choix du filtre ; voir 12 nonies |
+| C2.d | Le calculateur de glycémie perd son état caché | étapes 1 à 3 écrites (29/11) : 22 tests de caractérisation, 8 scénarios dont le statut vient de la table (verrou : 36 scénarios, 316 ticks, rejeu exact), fonction pure `AimiGlucoseFeatureRules` ; étapes 4 à 7 écrites (30/11) : filtre sans état, la table de glycémie est une entrée du tick, plus de cache ; voir 12 nonies |
 
 ## 12 quinquies. C2.a : les notes deviennent une entrée (28/11/2026)
 
@@ -992,6 +992,36 @@ de l'interface ; plus de réutilisation de 30 secondes ; une seule table par tic
 mesure arrivée pendant le tick sert au tick suivant) ; faut-il que le tick refuse lui-même
 des lignes de plus de 7 minutes ; que faire si la lecture des poids échoue (aujourd'hui
 1,0 en silence).
+
+### Fait (29 et 30/11)
+
+Décision de l'auteur : option A, filtre sans état.
+
+- **Étapes 1 à 3** : 22 tests de caractérisation, 8 scénarios dont le statut vient de la
+  table, fonction pure `AimiGlucoseFeatureRules`. Verrou : 36 scénarios, 316 ticks.
+- **Étape 4, filtre sans état** : les deux fichiers de référence sont identiques à l'octet
+  près. L'accélération passée au tick change de moins de 2e-3 sur une table complète, mais
+  de 6 à 8 % au premier ajustement après un trou de capteur, sur un capteur neuf ou après
+  des valeurs à 39 (une seule fenêtre : l'ancien filtre s'arrêtait à 1 − 0,6⁵ = 92 % de la
+  valeur après les 5 appels de la boucle ; le nouveau donne la valeur entière). Aucune
+  dose ne bouge sur les 316 ticks.
+- **Étapes 5 à 7** : `AimiGlucoseInput` (lignes copiées une fois par tour de boucle, forme
+  d'échec avec repli sûr) est un argument obligatoire de `determine_basal` ; le tick ne lit
+  plus la table ; le cache de 30 secondes, le filtre global et les doubles d'enregistrement
+  du calculateur sont supprimés. Verrou identique à l'octet près à chaque étape.
+
+Différences sur un téléphone : une seule table par tick, copiée avant le calcul du TDD ;
+plus de réutilisation de 30 secondes, ni dans le tick ni pour les autres appelants
+(interface, `getRecentDeltas` de la coque) ; un échec de copie mène au repli sûr.
+
+Laissé tel quel, à décider : le tick ne refuse pas lui-même des lignes de plus de
+7 minutes ; un poids illisible devient 1,0 en silence ; les autres lectures de glycémie de
+la coque (« Brain Boost », physio, `calculateVariableIsf`) ne passent pas par la copie
+unique, car le verrou n'exécute pas `OpenAPSAIMIPlugin.invoke`.
+
+Deux lectures RBT converties le même jour (C2.c) : l'heure passée au RBT et le maintien de
+20 minutes du profil dominant. Il reste 3 lectures d'horloge dans le tick : 2 pour TPO, 1
+pour l'observateur d'insuline.
 
 ## 13. Modifications d'AIMI à reporter
 

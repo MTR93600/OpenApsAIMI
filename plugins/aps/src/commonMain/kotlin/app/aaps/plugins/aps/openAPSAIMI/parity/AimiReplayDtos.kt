@@ -21,6 +21,7 @@ import app.aaps.core.data.ue.Sources
 import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
 import app.aaps.core.interfaces.stats.TIR
 import app.aaps.plugins.aps.openAPSAIMI.AimiBgFeatures
+import app.aaps.plugins.aps.openAPSAIMI.AimiGlucoseInput
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNote
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
@@ -837,7 +838,30 @@ fun AimiBucketedGlucoseDto.toModel(): InMemoryGlucoseValue = InMemoryGlucoseValu
     sourceSensor = sourceSensor,
 )
 
-/** Copy of [AimiBgFeatures], the extra glucose features of the glucose calculator. All fields are kept. */
+/** Copy of [AimiGlucoseInput]: the `glucose` argument of `determine_basal`. */
+@Serializable
+data class AimiGlucoseInputDto(
+    val rows: List<AimiBucketedGlucoseDto>,
+    val failure: String?,
+)
+
+fun AimiGlucoseInput.toReplayDto(): AimiGlucoseInputDto = AimiGlucoseInputDto(
+    rows = rows.map { it.toReplayDto() },
+    failure = failure,
+)
+
+fun AimiGlucoseInputDto.toModel(): AimiGlucoseInput = AimiGlucoseInput(
+    rows = rows.map { it.toModel() },
+    failure = failure,
+)
+
+/**
+ * Copy of [AimiBgFeatures], the extra glucose features of the glucose calculator. All fields are kept.
+ *
+ * No capture of today holds it: the tick works the features out from its glucose rows
+ * ([AimiGlucoseInputDto]). It is kept as the shape of the `getAimiFeatures` reads of an old capture
+ * file (seam [AIMI_SEAM_GLUCOSE_CALCULATOR]).
+ */
 @Serializable
 data class AimiBgFeaturesDto(
     val accel: Double,
@@ -887,6 +911,9 @@ fun AimiBgFeaturesDto.toModel(): AimiBgFeatures = AimiBgFeatures(
 /**
  * Copy of [GlucoseStatusCalculatorAimi.Result], what `compute` of the glucose calculator gives:
  * the glucose status and the features, each null when the calculator had no data.
+ *
+ * No capture of today holds it. It is kept as the shape of the `compute` reads of an old capture
+ * file (seam [AIMI_SEAM_GLUCOSE_CALCULATOR]).
  */
 @Serializable
 data class AimiGlucosePackDto(
@@ -904,7 +931,12 @@ fun AimiGlucosePackDto.toModel(): GlucoseStatusCalculatorAimi.Result = GlucoseSt
     features = features?.toModel(),
 )
 
-/** Copy of [TimestampedBgSample], one glucose reading with its time. */
+/**
+ * Copy of [TimestampedBgSample], one glucose reading with its time.
+ *
+ * No capture of today holds it. It is kept as the shape of the `getBucketedGlucoseSinceMinutes`
+ * reads of an old capture file (seam [AIMI_SEAM_GLUCOSE_CALCULATOR]).
+ */
 @Serializable
 data class AimiTimedGlucoseDto(
     val timestampMs: Long,

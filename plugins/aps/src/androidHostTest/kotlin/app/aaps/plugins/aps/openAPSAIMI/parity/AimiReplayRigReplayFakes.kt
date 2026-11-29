@@ -9,9 +9,6 @@ import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.stats.TIR
 import app.aaps.core.interfaces.stats.TddCalculator
 import app.aaps.core.interfaces.stats.TirCalculator
-import app.aaps.plugins.aps.openAPSAIMI.AimiBgFeatures
-import app.aaps.plugins.aps.openAPSAIMI.GlucoseStatusCalculatorAimi
-import app.aaps.plugins.aps.openAPSAIMI.TimestampedBgSample
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.nullable
@@ -168,39 +165,6 @@ internal class ReplayPersistenceLayer(private val reads: ReplayReads, gate: RigG
         val texts = arguments.map { if (it is Enum<*>) it.name else it.toString() }
         val decode = PERSISTENCE_DECODERS[method] ?: reads.unrecorded(AIMI_SEAM_PERSISTENCE_LAYER, method, texts)
         return reads.answer(AIMI_SEAM_PERSISTENCE_LAYER, method, texts, decode)
-    }
-}
-
-/**
- * The glucose calculator of a replay. It calculates nothing: the four functions the tick calls are
- * answered from [reads], and any other call is an unrecorded read. See [ReplayPersistenceLayer].
- */
-internal class ReplayGlucoseCalculator(private val reads: ReplayReads, gate: RigGate) {
-
-    val calculator: GlucoseStatusCalculatorAimi = rigFake(GlucoseStatusCalculatorAimi::class.java, gate) { invocation -> answer(invocation) }
-
-    private fun answer(invocation: InvocationOnMock): Any? {
-        val method = invocation.method.name
-        val arguments = invocation.callArguments().map { it.toString() }
-        return when (method) {
-            "compute"                        -> reads.answer(AIMI_SEAM_GLUCOSE_CALCULATOR, method, arguments) { element ->
-                replayDecode(AimiGlucosePackDto.serializer(), element).toModel()
-            }
-
-            "getAimiFeatures"                -> reads.answer<AimiBgFeatures?>(AIMI_SEAM_GLUCOSE_CALCULATOR, method, arguments) { element ->
-                replayDecodeOrNull(AimiBgFeaturesDto.serializer(), element) { it.toModel() }
-            }
-
-            "getRecentGlucose"               -> reads.answer(AIMI_SEAM_GLUCOSE_CALCULATOR, method, arguments) { element ->
-                replayDecode(ListSerializer(Float.serializer()), element)
-            }
-
-            "getBucketedGlucoseSinceMinutes" -> reads.answer<List<TimestampedBgSample>>(AIMI_SEAM_GLUCOSE_CALCULATOR, method, arguments) { element ->
-                replayDecodeList(AimiTimedGlucoseDto.serializer(), element) { it.toModel() }
-            }
-
-            else                             -> reads.unrecorded(AIMI_SEAM_GLUCOSE_CALCULATOR, method, arguments)
-        }
     }
 }
 

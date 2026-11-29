@@ -1625,7 +1625,16 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 historicActivity += iob.activity
             }
 // R?cup?re GS standard + features AIMI
-            val pack = glucoseStatusCalculatorAimi.compute(allowOldData = true)
+            // The glucose table is an input of the tick: copied here one time. The status that goes
+            // to the tick is made from the same copy, so the status and the tick see the same rows.
+            // A copy that failed gives an input marked as failed, and the tick ends in its safe hold.
+            // The status is then made the old way, with the calculator's own read of the table.
+            val glucoseInput = determineBasalaimiSMB2.glucoseInputForTick()
+            val pack = if (glucoseInput.failure == null) {
+                glucoseStatusCalculatorAimi.compute(glucoseInput.rows, allowOldData = true)
+            } else {
+                glucoseStatusCalculatorAimi.compute(allowOldData = true)
+            }
             val gs = pack.gs ?: run {
                 rxBus.send(EventResetOpenAPSGui(rh.gs(ApsStrings.openapsma_no_glucose_data)))
                 aapsLogger.debug(LTag.APS, rh.gs(ApsStrings.openapsma_no_glucose_data))
@@ -1893,6 +1902,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                         therapyNotes = therapyNotes,
                         reactivity = reactivity,
                         physio = physio,
+                        glucose = glucoseInput,
                     )
                 },
             ) {
@@ -1911,6 +1921,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     therapyNotes = therapyNotes,
                     reactivity = reactivity,
                     physio = physio,
+                    glucose = glucoseInput,
                     pkpd_iob_data_array = pkpdIobDataArray,
                     effective_dia_hours = kineticsView.effective.diaHours,
                     effective_peak_minutes = kineticsView.effective.peakMinutes,

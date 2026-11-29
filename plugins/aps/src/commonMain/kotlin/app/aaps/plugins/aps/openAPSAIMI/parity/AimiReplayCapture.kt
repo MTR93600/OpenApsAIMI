@@ -10,6 +10,7 @@ import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.plugins.aimicontracts.AimiTickCapture
+import app.aaps.plugins.aps.openAPSAIMI.AimiGlucoseInput
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.AimiTickTime
 import app.aaps.plugins.aps.openAPSAIMI.aimiCurrentThread
@@ -111,6 +112,9 @@ const val AIMI_REPLAY_SCHEMA_VERSION: Int = 2
  * @property tickZoneId the id of the time zone of the tick (`AimiTickTime.zoneId`). Null in a file
  * written before this field was added: the tick then read the zone of the phone itself, and a
  * replay takes [AimiReplayCapture.zoneId].
+ * @property glucose the copy of the bucketed glucose table the shell took before the tick. Null in
+ * a file written before this field was added: the tick then read the table itself, and the reads
+ * of such a capture hold the table under the seam [AIMI_SEAM_GLUCOSE_TABLE].
  */
 @Serializable
 data class AimiReplayArguments(
@@ -131,6 +135,7 @@ data class AimiReplayArguments(
     val reactivity: AimiReactivityInput? = null,
     val physio: AimiPhysioInputDto? = null,
     val tickZoneId: String? = null,
+    val glucose: AimiGlucoseInputDto? = null,
 ) {
 
     companion object {
@@ -157,6 +162,7 @@ data class AimiReplayArguments(
             therapyNotes: AimiTherapyNotes,
             reactivity: AimiReactivityInput,
             physio: AimiPhysioInput,
+            glucose: AimiGlucoseInput,
         ): AimiReplayArguments = AimiReplayArguments(
             // All properties of the glucose status are `val`, so it needs no copy.
             glucoseStatus = glucoseStatusAimi,
@@ -179,6 +185,8 @@ data class AimiReplayArguments(
             // The physiology input cannot be changed, so it needs no copy.
             physio = physio.toReplayDto(),
             tickZoneId = tickTime.zoneId,
+            // The rows of the glucose input are copies already, and the tick does not change them.
+            glucose = glucose.toReplayDto(),
         )
 
         /** A copy of this IOB point and of the IOB points inside it. */
@@ -249,12 +257,17 @@ const val AIMI_SEAM_TIR_CALCULATOR: String = "tirCalculator"
 /**
  * [AimiRecordedRead.seam] of a read of the bucketed glucose table that the tick makes itself,
  * through the `iobCobCalculator` of the engine. The method is `getBucketedDataTableCopy`.
+ *
+ * A tick of today makes no such read: the rows are in [AimiReplayArguments.glucose]. An old capture
+ * file holds these reads.
  */
 const val AIMI_SEAM_GLUCOSE_TABLE: String = "iobCobCalculator.ads"
 
 /**
  * [AimiRecordedRead.seam] of a value the tick got from its glucose calculator. The method is the
  * name of the function of `GlucoseStatusCalculatorAimi`.
+ *
+ * Only an old capture file holds these reads: the tick does not ask the calculator any more.
  */
 const val AIMI_SEAM_GLUCOSE_CALCULATOR: String = "glucoseStatusCalculatorAimi"
 

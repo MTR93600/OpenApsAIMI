@@ -191,6 +191,20 @@ internal class AimiTickWorkingState {
     var physio: AimiPhysioInput = AimiPhysioInput.noData()
 
     /**
+     * What this tick knows about the glucose history, set at the start of the tick from the
+     * `glucose` argument of `determine_basal`. Until the first tick sets it, it has no rows: only a
+     * test that runs one stage alone sees that value.
+     */
+    var glucose: AimiGlucoseInput = AimiGlucoseInput.of(null)
+
+    /**
+     * The glucose status and the features the tick worked out from [glucose], or null until the
+     * tick asks for them the first time. They are a pure function of the rows and of three
+     * preferences, so they are worked out one time per tick and kept here.
+     */
+    var glucosePack: GlucoseStatusCalculatorAimi.Result? = null
+
+    /**
      * The physiology decision trace of this tick. It starts as the trace of the `physio` argument
      * (what the shell had before the tick). The multiplier stage of the tick replaces it when the
      * physiology assistant is on, and the tick writes its loop decision into it. The caller of

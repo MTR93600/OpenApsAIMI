@@ -7,6 +7,9 @@ import app.aaps.core.interfaces.aps.CurrentTemp
 import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
 import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.MealData
+import app.aaps.core.data.iob.InMemoryGlucoseValue
+import app.aaps.core.data.model.TrendArrow
+import app.aaps.plugins.aps.openAPSAIMI.AimiGlucoseInput
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNote
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.AimiTickTime
@@ -104,7 +107,19 @@ class AimiReplayArgumentsTest {
         therapyNotes = therapyNotes,
         reactivity = reactivity,
         physio = physio,
+        glucose = glucose,
     )
+
+    /** A glucose input with a smoothed row, a calibrated row, a filled gap and a plain row. */
+    private val glucose: AimiGlucoseInput
+        get() = AimiGlucoseInput.of(
+            listOf(
+                InMemoryGlucoseValue(timestamp = 1_700_000_000_000L, value = 142.0, trendArrow = TrendArrow.FORTY_FIVE_UP, smoothed = 140.0 + sum, sourceSensor = SourceSensor.DEXCOM_G6_NATIVE),
+                InMemoryGlucoseValue(timestamp = 1_699_999_700_000L, value = 138.0, calibrated = 136.5, sourceSensor = SourceSensor.DEXCOM_G6_NATIVE),
+                InMemoryGlucoseValue(timestamp = 1_699_999_400_000L, value = 135.0, filledGap = true),
+                InMemoryGlucoseValue(timestamp = 1_699_999_100_000L, value = 39.0),
+            )
+        )
 
     /** A physiology input with no round number in it, with a context that has features, and with a trace. */
     private val physio: AimiPhysioInput
@@ -307,6 +322,51 @@ class AimiReplayArgumentsTest {
 
         assertTrue("physio" in element)
         assertNull(aimiReplayJson.decodeFromString(AimiReplayArguments.serializer(), oldText).physio)
+    }
+
+    @Test
+    fun theGlucoseInputComesBackRowForRow() {
+        val back = assertNotNull(throughText(arguments()).glucose).toModel()
+
+        assertEquals(glucose, back)
+        assertNull(back.failure)
+        assertEquals(listOf(140.0 + sum, 136.5, 135.0, 39.0), back.rows.map { it.recalculated })
+    }
+
+    @Test
+    fun theRowsOfTheGlucoseInputAreCopies() {
+        val table = listOf(InMemoryGlucoseValue(timestamp = 1_000L, value = 120.0))
+        val input = AimiGlucoseInput.of(table)
+
+        table[0].smoothed = 99.0
+
+        assertEquals(120.0, input.rows.single().recalculated)
+    }
+
+    @Test
+    fun noTableAndAnEmptyTableAreAnInputWithNoRowsAndNoFailure() {
+        assertEquals(AimiGlucoseInput(rows = emptyList()), AimiGlucoseInput.of(null))
+        assertEquals(AimiGlucoseInput(rows = emptyList()), AimiGlucoseInput.of(emptyList()))
+        assertNull(AimiGlucoseInput.of(null).failure)
+    }
+
+    @Test
+    fun aFailedGlucoseInputComesBackAsAFailedInput() {
+        val failed = AimiGlucoseInput.failed("glucose input: IllegalStateException: store down")
+        val back = assertNotNull(throughText(arguments().copy(glucose = failed.toReplayDto())).glucose).toModel()
+
+        assertEquals(failed, back)
+        assertEquals("glucose input: IllegalStateException: store down", back.failure)
+    }
+
+    @Test
+    fun aFileFromBeforeTheGlucoseInputStillDecodes() {
+        val text = aimiReplayJson.encodeToString(AimiReplayArguments.serializer(), arguments())
+        val element = aimiReplayJson.parseToJsonElement(text).jsonObject
+        val oldText = JsonObject(element.filterKeys { it != "glucose" }).toString()
+
+        assertTrue("glucose" in element)
+        assertNull(aimiReplayJson.decodeFromString(AimiReplayArguments.serializer(), oldText).glucose)
     }
 
     /** A learner state with no round number in it, with an analysis, and with one day part missing. */

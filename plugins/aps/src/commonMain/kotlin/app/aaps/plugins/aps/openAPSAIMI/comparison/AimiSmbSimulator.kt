@@ -166,6 +166,9 @@ class DualEngineSimulator @Inject constructor(
             // As before this step, a simulated tick runs with the health data of now, also for a
             // tick of last week. A simulation tick holds no health data of its own.
             val physio = physioAdapter.inputForTick()
+            // As before this step, a simulated tick runs with the glucose table of now, also for a
+            // tick of last week. A simulation tick holds no glucose table of its own.
+            val glucose = aimiLogic.glucoseInputForTick()
             aimiLogic.determine_basal(
                 glucose_status = tick.glucoseStatus,
                 currenttemp = tick.currentTemp,
@@ -184,6 +187,7 @@ class DualEngineSimulator @Inject constructor(
                 therapyNotes = AimiTherapyNotes.none(readAtMs = tick.timestamp),
                 reactivity = reactivity,
                 physio = physio,
+                glucose = glucose,
             ).also {
                 aimiLogic.learnReactivityAfterTick(nightHeartRateAlert = physioAdapter::nightHeartRateAlert)
                 // The trace of a simulated tick is not stored back into the adapter: it is the

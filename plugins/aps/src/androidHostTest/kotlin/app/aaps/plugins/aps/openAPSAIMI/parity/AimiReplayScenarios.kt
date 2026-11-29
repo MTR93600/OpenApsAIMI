@@ -847,8 +847,9 @@ internal object AimiReplayScenarios {
      * A sensor with one reading per minute and a loop run per minute, 12 ticks, on a rise that gets
      * faster. The table is written by hand in the form the bucketing gives for such a sensor: one
      * row per 5 minutes, each of them a reading. So the newest row is up to 4 minutes older than the
-     * newest reading, and 5 ticks in a row see the same table. Meant to reach the tick with the same
-     * table and an acceleration filter that moved since the tick before.
+     * newest reading, and 5 ticks in a row see the same table. It was written to reach the tick with
+     * the same table and an acceleration filter that moved since the tick before. The filter keeps no
+     * state between calls any more, so those 5 ticks now get the same status.
      *
      * The real bucketing code is in another module and does not run here.
      */

@@ -104,30 +104,16 @@ class AimiTickTimeReadsTest {
          * Each part of the list says why its places are still here.
          */
         val READS_STILL_TO_REMOVE: List<String> = listOf(
-            // Item 10 of step C2.c: the glucose status calculator goes with the next step (C2.d).
-            "collaboratorDateUtil GlucoseStatusCalculatorAimi.compute < DetermineBasalaimiSMB2.computeGlucosePack",
-            "collaboratorDateUtil GlucoseStatusCalculatorAimi.shouldRecompute < GlucoseStatusCalculatorAimi.getAimiFeatures",
-            "collaboratorDateUtil GlucoseStatusCalculatorAimi.storeAndReturn < GlucoseStatusCalculatorAimi.compute",
-
             // The two reads that feed TPO. The `AimiTpo` of the rig does nothing, so no scenario runs
             // their effect. The second place is `applyTpoTickSmbCeiling(dateUtil.now())`.
             "engineDateUtil DetermineBasalaimiSMB2\$updatePhysioLatentState\$1.nowMs < DecidePhysioLatentKt.decideUpdatePhysioLatentState",
             "engineDateUtil DetermineBasalaimiSMB2.runRealtimePhysioIobProfilerAndInsulinObserver < DetermineBasalaimiSMB2.access",
-
-            // Put back on the clock on 2026-11-29. With the time of the tick, a dominant pattern that
-            // is exactly 20 minutes old is still held (`PhysiologicalPatternHysteresis`), and that
-            // changes predictions of the dose lock. The author has to agree to that change first.
-            "engineDateUtil DetermineBasalaimiSMB2.runRecursiveBeliefResolve < RunRecursiveBeliefResolveKt.decideRecursiveBeliefResolve",
 
             // Put back on the clock on 2026-11-29. The profiler counts the age of each IOB entry from
             // this read. The first entry has the time of the tick, so with the time of the tick its age
             // is exactly zero, the activity is exactly zero, and the insulin observer never confirms an
             // onset (`PKPD_OBS onset` changes in 29 ticks of the dose lock). The author has to decide.
             "wall InsulinActionProfiler.calculate < DetermineBasalaimiSMB2.runRealtimePhysioIobProfilerAndInsulinObserver",
-
-            // Not converted yet on 2026-11-29: the time of the live RBT tick (episode memory). It is the
-            // rest of item 9 of step C2.c.
-            "engineDateUtil DetermineBasalaimiSMB2\$resolveAndWireRbtLiveTick\$1.nowMs < DecideRbtLiveTickKt.decideRbtLiveTick",
         )
     }
 }

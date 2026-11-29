@@ -7,10 +7,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The acceleration filter of the glucose calculator is shared by the whole process. The rig sets it
- * back at the start of a session, so what a scenario with a status from the table gives must not
- * depend on the sessions that ran before it. This test runs each such scenario after two different
- * other scenarios and asks for the same statuses and the same results, bit for bit.
+ * The glucose calculator keeps no acceleration filter from one call to the next, so what a scenario
+ * with a status from the table gives must not depend on the sessions that ran before it. This test
+ * runs each such scenario after two different other scenarios and asks for the same statuses and the
+ * same results, bit for bit.
  *
  * Robolectric is needed because the full tick loads classes that touch Android storage.
  */
@@ -22,7 +22,7 @@ class AimiTableStatusOrderTest {
     fun `a scenario with a status from the table does not depend on the scenarios before it`() {
         val scenarios = AimiReplayScenarios.withStatusFromTable
         scenarios.forEachIndexed { index, scenario ->
-            // Two other table scenarios. Each leaves the filter at another value.
+            // Two other table scenarios, with other glucose tables.
             val oneBefore = scenarios[(index + 1) % scenarios.size]
             val otherBefore = scenarios[(index + 3) % scenarios.size]
 

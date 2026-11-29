@@ -352,6 +352,7 @@ import app.aaps.plugins.aps.openAPSAIMI.basal.BasalFirstPolicyMath
 import app.aaps.plugins.aps.openAPSAIMI.math.AimiTickPolicyMath
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.models.AutoDriveState
 import app.aaps.plugins.aps.openAPSAIMI.carbs.CarbsAdvisor
+import app.aaps.plugins.aps.openAPS.DeltaCalculator
 import app.aaps.plugins.aps.openAPSAIMI.ISF.HeartRateTrendIsf
 import app.aaps.plugins.aps.openAPSAIMI.ISF.ObservedSensitivityMeter
 import app.aaps.plugins.aps.openAPSAIMI.ISF.SensitivityRatioEstimator
@@ -419,7 +420,6 @@ import app.aaps.plugins.aps.openAPSAIMI.orchestration.PredictionAuthorityApplyRe
 import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReadLog
 import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReplaySeams
 import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingDateUtil
-import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingGlucoseCalculator
 import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingIobCobCalculator
 import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingPersistenceLayer
 import app.aaps.plugins.aps.openAPSAIMI.parity.RecordingTddCalculator
@@ -908,6 +908,25 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         }
 
     /**
+     * The `glucose` argument for the next `determine_basal` call: a copy of the bucketed glucose
+     * table of the IOB calculator of this engine. Call it one time, just before the tick, on the
+     * thread of the tick.
+     *
+     * No table and an empty table are not a failure: they give an input with no rows.
+     */
+    fun glucoseInputForTick(): AimiGlucoseInput =
+        try {
+            AimiGlucoseInput.of(iobCobCalculator.ads.getBucketedDataTableCopy())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            // Not thrown to the caller: the loop run would then give no result. The tick gets an
+            // input marked as failed and ends in its safe hold, as when it read the table itself.
+            aapsLogger.error(LTag.APS, "Glucose table: the input of the tick could not be copied", failed)
+            AimiGlucoseInput.failed("glucose input: ${failed::class.simpleName ?: "Exception"}: ${failed.message.orEmpty()}")
+        }
+
+    /**
      * Runs the analysis of the reactivity learner when the last tick asked for it. Call it after
      * every `determine_basal` call, on the same thread, when the result of the tick is already
      * taken (and after the replay recorder closed the tick).
@@ -1015,9 +1034,12 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * preference for the parity capture is on.
      *
      * The first call puts a recording decorator around [persistenceLayer], [tddCalculator],
-     * [tirCalculator], [iobCobCalculator] and [dateUtil], and they stay there. It also sets
-     * [replayGlucoseCalculator]. A decorator passes every call on unchanged. It adds one volatile
-     * read per call while no tick is recorded. Before the first call there is no decorator at all.
+     * [tirCalculator], [iobCobCalculator] and [dateUtil], and they stay there. A decorator passes
+     * every call on unchanged. It adds one volatile read per call while no tick is recorded. Before
+     * the first call there is no decorator at all.
+     *
+     * The tick reads no glucose table: the rows are its `glucose` argument. The decorator around
+     * [iobCobCalculator] stays, so that a table read someone adds to the tick later is recorded.
      */
     internal fun replaySeams(): AimiReplaySeams {
         if (persistenceLayer !is RecordingPersistenceLayer) persistenceLayer = RecordingPersistenceLayer(persistenceLayer, replayReadLog)
@@ -1025,7 +1047,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         if (tirCalculator !is RecordingTirCalculator) tirCalculator = RecordingTirCalculator(tirCalculator, replayReadLog)
         if (iobCobCalculator !is RecordingIobCobCalculator) iobCobCalculator = RecordingIobCobCalculator(iobCobCalculator, replayReadLog)
         if (dateUtil !is RecordingDateUtil) dateUtil = RecordingDateUtil(dateUtil, replayReadLog)
-        if (replayGlucoseCalculator == null) replayGlucoseCalculator = RecordingGlucoseCalculator({ glucoseStatusCalculatorAimi }, replayReadLog)
         return AimiReplaySeams(
             readLog = replayReadLog,
             caches = listOf<AimiSingleFlightCache<*>>(
@@ -1038,36 +1059,38 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         )
     }
 
+    /** Works out the three deltas of the glucose rows of the tick. It holds a logger and no state. */
+    private val glucoseDeltaCalculator by lazy { DeltaCalculator(aapsLogger) }
+
     /**
-     * Records what the tick gets from [glucoseStatusCalculatorAimi]. Null until [replaySeams] is
-     * called for the first time. The calculator is a final class, so it cannot get a decorator like
-     * the interfaces above: the tick calls it through the four functions below instead.
+     * The glucose status and the features of the rows of this tick (`work.glucose`), worked out one
+     * time per tick with [aimiGlucosePackOf] and the preferences of the tick. No rows give an empty
+     * result, and the tick then takes its "no GS" path.
+     *
+     * Old rows are not refused here: the tick always asked its calculator with old data allowed.
+     * The freshness test of 7 minutes is made by the caller, before the tick.
      */
-    private var replayGlucoseCalculator: RecordingGlucoseCalculator? = null
-
-    /** `glucoseStatusCalculatorAimi.compute(true)`, seen by the replay recorder when there is one. */
     private fun computeGlucosePack(): GlucoseStatusCalculatorAimi.Result {
-        val recording = replayGlucoseCalculator ?: return glucoseStatusCalculatorAimi.compute(true)
-        return recording.compute(true)
+        work.glucosePack?.let { return it }
+        val rows = work.glucose.rows
+        val pack = if (rows.isEmpty()) {
+            GlucoseStatusCalculatorAimi.Result(null, null)
+        } else {
+            val output = aimiGlucosePackOf(rows, glucoseDeltaCalculator.calculateDeltas(rows.toMutableList()), preferences)
+            GlucoseStatusCalculatorAimi.Result(output.status, output.features)
+        }
+        work.glucosePack = pack
+        return pack
     }
 
-    /** `glucoseStatusCalculatorAimi.getAimiFeatures(true)`, seen by the replay recorder when there is one. */
-    private fun aimiGlucoseFeatures(): AimiBgFeatures? {
-        val recording = replayGlucoseCalculator ?: return glucoseStatusCalculatorAimi.getAimiFeatures(true)
-        return recording.getAimiFeatures(true)
-    }
+    /** The features of the rows of this tick, or null when the tick has no rows. See [computeGlucosePack]. */
+    private fun aimiGlucoseFeatures(): AimiBgFeatures? = computeGlucosePack().features
 
-    /** `glucoseStatusCalculatorAimi.getRecentGlucose()`, seen by the replay recorder when there is one. */
-    private fun recentGlucoseOfCalculator(): List<Float> {
-        val recording = replayGlucoseCalculator ?: return glucoseStatusCalculatorAimi.getRecentGlucose()
-        return recording.getRecentGlucose()
-    }
+    /** The glucose of every row of this tick, newest first. */
+    private fun recentGlucoseOfTick(): List<Float> = work.glucose.recentGlucose()
 
-    /** `glucoseStatusCalculatorAimi.getBucketedGlucoseSinceMinutes(...)`, seen by the replay recorder when there is one. */
-    private fun bucketedGlucoseSinceMinutes(lookbackMinutes: Int): List<TimestampedBgSample> {
-        val recording = replayGlucoseCalculator ?: return glucoseStatusCalculatorAimi.getBucketedGlucoseSinceMinutes(lookbackMinutes)
-        return recording.getBucketedGlucoseSinceMinutes(lookbackMinutes)
-    }
+    /** The valid readings of this tick within [lookbackMinutes] of its newest row. */
+    private fun bucketedGlucoseSinceMinutes(lookbackMinutes: Int): List<TimestampedBgSample> = work.glucose.sinceMinutes(lookbackMinutes)
 
     /** Safe holds in a row, so a long run of them is told to the person (see [AimiSafeHoldStreak]). */
     private val safeHoldStreak = AimiSafeHoldStreak()
@@ -1867,7 +1890,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     }
 
     /**
-     * WCycle CSV hook, [glucoseStatusCalculatorAimi] pack, [ensurePredictionFallback] on success;
+     * WCycle CSV hook, the glucose pack of the rows of the tick ([computeGlucosePack]), [ensurePredictionFallback] on success;
      * on missing GS returns [AimiGlucosePackLoadOutcome.Abort] with the same [RT] side effects as before.
      */
     private fun ensureWCycleAndLoadGlucoseStatusOrAbort(
@@ -3274,7 +3297,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             nightGrowthResistanceMode = nightGrowthResistanceMode,
             trajectoryGuard = trajectoryGuard,
             endoAdjuster = endoAdjuster,
-            recentGlucose = AimiRecentGlucose { recentGlucoseOfCalculator() },
+            recentGlucose = AimiRecentGlucose { recentGlucoseOfTick() },
             postHypoClassification = AimiPostHypoClassification { recentBGs, cob, explicitMealMode, shortAvgDelta, delta, slopeFromMinDeviation, estimatedCarbs, estimatedCarbsAgeMs, localHour, reason ->
                 classifyPostHypoState(
                     recentBGs = recentBGs,
@@ -3403,7 +3426,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         },
         dwell = AimiRbtDwell { dwellAboveHighBgMinutes(tickMsOrWallClock()) },
         trajectory = AimiRbtTrajectory { trajectoryGuard.getLastAnalysis(tickMsOrWallClock()) },
-        recentGlucose = AimiRecentGlucose { recentGlucoseOfCalculator() },
+        recentGlucose = AimiRecentGlucose { recentGlucoseOfTick() },
         uamConfidence = AimiUamConfidence { AimiUamHandler.confidenceOrZero() },
         wCycle = AimiRbtWCycleEnsure { ensureWCycleInfo() },
         extendedBuild = AimiRbtExtendedBuild { rT, profile, htr, v3SmbU, autosens, glucoseStatus, mpcFeedForwardRa, cbfShieldDeltaU ->
@@ -3429,10 +3452,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             updatePhysioLatentState(snapshot, sourceSensor, patternSnapshot)
         },
         deltaPrev = AimiRbtDeltaPrev { mealAbsorptionDeltaPrevOfTick() },
-        // Still a clock, on purpose. With the time of the tick a dominant pattern that is exactly
-        // 20 minutes old is still held (`PhysiologicalPatternHysteresis`), and that changed
-        // predictions of the dose lock. To convert only when the author has agreed to that change.
-        clock = AimiRbtResolveClock { dateUtil.now() },
+        // The time of the tick. `PhysiologicalPatternHysteresis` stamps the dominant pattern with it
+        // and tests its age with it, so a pattern that is exactly 20 minutes old is still held: with
+        // one tick each 5 minutes the hold always lasts 5 ticks.
+        clock = AimiRbtResolveClock { tickMsOrDateUtil() },
     )
 
     private fun resolveAndWireRbtLiveTick(
@@ -3509,7 +3532,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             override fun targetBg() = this@DetermineBasalaimiSMB2.targetBg
             override fun bg() = this@DetermineBasalaimiSMB2.bg
             override fun delta() = this@DetermineBasalaimiSMB2.delta
-            override fun nowMs() = dateUtil.now()
+            override fun nowMs() = tickMsOrDateUtil()
             override fun latentState() = causalState.lastPhysioLatentState
             override fun recentNadir(minutes: Int) = this@DetermineBasalaimiSMB2.minBgInLastMinutes(minutes)
             override fun predictionAvailable() = work.lastPredictionAvailable
@@ -5813,7 +5836,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun tirInHypo(): Double = tirCalculator.averageTIR(
                     resolveTir65180ForAverage()
                 )?.belowPct() ?: 0.0
-                override fun recentGlucose() = recentGlucoseOfCalculator()
+                override fun recentGlucose() = recentGlucoseOfTick()
                 override fun tddPerHour() = this@DetermineBasalaimiSMB2.tddPerHour
                 override fun fieldDelta() = this@DetermineBasalaimiSMB2.delta
                 override fun honeymoon() = preferences.get(BooleanKey.OApsAIMIhoneymoon)
@@ -10211,7 +10234,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
 
     // -- Méthode pour obtenir l'historique récent de BG, similaire à getRecentBGs() --
     private fun getRecentBGs(): List<Float> {
-        val data = iobCobCalculator.ads.getBucketedDataTableCopy() ?: return emptyList()
+        val data = work.glucose.rows
         if (data.isEmpty()) return emptyList()
         val intervalMinutes = if (bg < 130) 50f else 25f
         val nowTimestamp = data.first().timestamp
@@ -10443,22 +10466,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * gap-filled rows. For the engine's own rebound guard that fails open on purpose. For the auditor
      * gate it must not: "no history" would read as "no low in 75 minutes" right after a sensor gap,
      * which is when a low is most likely. The auditor reads this one and refuses on null.
+     *
+     * The rows are those of this tick, see [AimiGlucoseInput.minInLastMinutesOrNull].
      */
-    private fun minBgInLastMinutesOrNull(lookbackMinutes: Int): Double? {
-        val data = iobCobCalculator.ads.getBucketedDataTableCopy() ?: return null
-        if (data.isEmpty()) return null
-        val nowTimestamp = data.first().timestamp
-        val cutoff = nowTimestamp - lookbackMinutes * 60_000L
-        var minVal = Double.MAX_VALUE
-        for (i in data.indices) {
-            val row = data[i]
-            if (row.timestamp < cutoff) continue
-            if (row.value <= 39 || row.filledGap) continue
-            val v = row.recalculated
-            if (v < minVal) minVal = v
-        }
-        return if (minVal == Double.MAX_VALUE) null else minVal
-    }
+    private fun minBgInLastMinutesOrNull(lookbackMinutes: Int): Double? = work.glucose.minInLastMinutesOrNull(lookbackMinutes)
 
     fun appendCompactLog(
         reason: StringBuilder,
@@ -12663,22 +12674,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * Glucose values newest first, one per 5 min. It stops at the first gap or filled value, so a
      * short result means the history is not clean enough to confirm a rise.
      */
-    private fun recentCleanBgNewestFirst(count: Int): List<Double> {
-        val data = iobCobCalculator.ads.getBucketedDataTableCopy() ?: return emptyList()
-        val clean = ArrayList<Double>(count)
-        var previousTs = 0L
-        for (entry in data) {
-            if (entry.value <= 39 || entry.filledGap) break
-            if (clean.isNotEmpty() && abs(previousTs - entry.timestamp - 5 * 60_000L) > 90_000L) break
-            clean.add(entry.recalculated)
-            previousTs = entry.timestamp
-            if (clean.size >= count) break
-        }
-        return clean
-    }
+    private fun recentCleanBgNewestFirst(count: Int): List<Double> = work.glucose.cleanNewestFirst(count)
 
     private fun getRecentDeltas(): List<Double> {
-        val data = iobCobCalculator.ads.getBucketedDataTableCopy() ?: return emptyList()
+        val data = work.glucose.rows
         if (data.isEmpty()) return emptyList()
 
         // Fenêtre standard selon BG
@@ -13952,7 +13951,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                             is AimiTherapyExerciseGate.ReturnEarly -> AimiPrefixStep.Stop(gate.result)
                             is AimiTherapyExerciseGate.Continue -> AimiPrefixStep.Go(gate.nightbis)
                         }
-                    override fun recentGlucose() = recentGlucoseOfCalculator()
+                    override fun recentGlucose() = recentGlucoseOfTick()
                     override fun refreshPostHypo(
                         combinedDelta: Float,
                         recentBGs: List<Float>,
@@ -15033,6 +15032,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      *   The tick does not ask the adapter itself. It has no default on purpose: a default would mean "no
      *   health data", and a caller that forgot the input would run with no activity and no heart rate, and
      *   nothing would show it. After the tick the caller must store the trace of [physioTraceAfterTick].
+     * @param glucose The bucketed glucose table, copied by the caller one time just before the tick with
+     *   [glucoseInputForTick]. The tick does not read the table itself. It has no default on purpose: a
+     *   default would mean "no rows", and a caller that forgot the input would run with no glucose history
+     *   (no recent low, no rise) and nothing would show it.
      * @param extraDebug Optional debug string injected from external gateways (e.g., Cosine Gate).
      * @param mlTick Connects this tick to the AIMI ML plugin (spec 7, section 2.1). Only [OpenAPSAIMIPlugin]
      *   passes one. Without it (simulations, replays, tests) the tick runs exactly as before. See [AimiMlTick].
@@ -15046,6 +15049,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         therapyNotes: AimiTherapyNotes,
         reactivity: AimiReactivityInput,
         physio: AimiPhysioInput,
+        glucose: AimiGlucoseInput,
         pkpd_iob_data_array: Array<IobTotal>? = null,
         effective_dia_hours: Double? = null,
         effective_peak_minutes: Double? = null,
@@ -15169,9 +15173,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 work.physio = physio
                 // The tick works on its own copy of the physiology decision trace, see `physioTraceAfterTick`.
                 work.physioTrace = physio.trace
+                work.glucose = glucose
                 // An input the caller could not prepare is a tick error: it takes the error path of
                 // the tick (safe hold), as when the tick made the failed read itself.
-                (reactivity.failure ?: physio.failure)?.let { cause ->
+                (reactivity.failure ?: physio.failure ?: glucose.failure)?.let { cause ->
                     throw AimiTickInputFailedException("an input of the tick could not be prepared ($cause)")
                 }
                 work.smbSwitchOnThisTick = ctx.microBolusAllowed

@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.parity
 
+import app.aaps.plugins.aps.openAPSAIMI.AimiGlucoseInput
 import app.aaps.plugins.aps.openAPSAIMI.learning.AimiReactivityInput
 import app.aaps.plugins.aps.openAPSAIMI.physio.AimiPhysioInput
 import kotlinx.serialization.json.JsonArray
@@ -78,5 +79,31 @@ class AimiFailedInputSafeHoldTest {
         val failed = capture.copy(fullArguments = arguments.copy(reactivity = AimiReactivityInput.failed(cause)))
 
         assertSafeHold(replayThroughText(failed), cause)
+    }
+
+    @Test
+    fun `a failed glucose input ends in the safe hold of the tick`() {
+        val capture = firstCapture()
+        val arguments = checkNotNull(capture.fullArguments)
+        val cause = "glucose input: IllegalStateException: table down"
+        val failed = capture.copy(fullArguments = arguments.copy(glucose = AimiGlucoseInput.failed(cause).toReplayDto()))
+
+        val result = replayThroughText(failed)
+
+        assertSafeHold(result, cause)
+        // The same failed capture gives the same safe hold again.
+        assertEquals(result, replayThroughText(failed))
+    }
+
+    @Test
+    fun `a glucose input with no rows is not a failure and takes the no GS path`() {
+        val capture = firstCapture()
+        val arguments = checkNotNull(capture.fullArguments)
+        val empty = capture.copy(fullArguments = arguments.copy(glucose = AimiGlucoseInput.of(emptyList()).toReplayDto()))
+
+        val reason = text(replayThroughText(empty), "reason")
+
+        assertFalse(reason, reason.startsWith("AIMI safe"))
+        assertTrue(reason, reason.contains("no GS"))
     }
 }

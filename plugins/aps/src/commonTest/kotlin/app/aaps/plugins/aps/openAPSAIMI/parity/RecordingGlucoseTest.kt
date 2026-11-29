@@ -4,11 +4,8 @@ import app.aaps.core.data.iob.InMemoryGlucoseValue
 import app.aaps.core.data.model.SourceSensor
 import app.aaps.core.data.model.TrendArrow
 import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
-import app.aaps.plugins.aps.openAPS.DeltaCalculator
 import app.aaps.plugins.aps.openAPSAIMI.AimiBgFeatures
 import app.aaps.plugins.aps.openAPSAIMI.GlucoseStatusCalculatorAimi
-import app.aaps.plugins.aps.openAPSAIMI.MapPreferences
-import app.aaps.plugins.aps.openAPSAIMI.NoOpAapsLogger
 import app.aaps.plugins.aps.openAPSAIMI.TimestampedBgSample
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -25,8 +22,9 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * The glucose reads of the tick: the table the engine reads itself, what it gets from its glucose
- * calculator, and the rule that writes a repeated read only once.
+ * The glucose reads a capture can hold: the table read through the IOB calculator of the engine,
+ * the shape of the glucose calculator reads of an old capture, and the rule that writes a repeated
+ * read only once. A tick of today makes none of these reads: the rows are its `glucose` argument.
  */
 class RecordingGlucoseTest {
 
@@ -49,15 +47,6 @@ class RecordingGlucoseTest {
 
     private fun decodeTable(read: AimiRecordedRead): List<InMemoryGlucoseValue> =
         aimiReplayJson.decodeFromJsonElement(ListSerializer(AimiBucketedGlucoseDto.serializer()), read.result).map { it.toModel() }
-
-    private fun calculator(store: TableOnlyStore, clock: SteppingDateUtil = SteppingDateUtil(1_000_000L)) = GlucoseStatusCalculatorAimi(
-        log = NoOpAapsLogger,
-        iobCobCalculator = StoreOnlyIobCobCalculator(store),
-        dateUtil = clock,
-        fmt = PlainDecimalFormatter,
-        deltaCalculator = DeltaCalculator(NoOpAapsLogger),
-        preferences = MapPreferences(),
-    )
 
     @Test
     fun withNoOpenTickTheStoreIsHandedOutWithNoWrapper() {
@@ -135,76 +124,29 @@ class RecordingGlucoseTest {
         assertEquals(row.copy(smoothed = null), back.copy(smoothed = null))
     }
 
+    /**
+     * The three transfer types below are written by no code any more. They are the shape of the
+     * reads an old capture file holds under the seam `glucoseStatusCalculatorAimi`, from the time
+     * when the tick asked its glucose calculator. The tests keep that shape readable.
+     */
     @Test
-    fun withNoRecorderCallTheCalculatorResultsAreNotRecorded() {
-        val log = AimiReadLog()
-        val store = TableOnlyStore(table())
-        val real = calculator(store)
-        val recording = RecordingGlucoseCalculator({ real }, log)
+    fun theListsOfAnOldCaptureStillDecode() {
+        val recent = listOf(sum.toFloat(), 105f, 100f)
+        val windowed = listOf(TimestampedBgSample(900_000L, sum), TimestampedBgSample(600_000L, 105.0))
 
-        assertEquals(listOf(sum.toFloat(), 105f, 100f), recording.getRecentGlucose())
-        assertTrue(log.end().isEmpty())
+        val recentText = aimiReplayJson.encodeToString(ListSerializer(Float.serializer()), recent)
+        val windowedText = aimiReplayJson.encodeToString(ListSerializer(AimiTimedGlucoseDto.serializer()), windowed.map { it.toReplayDto() })
+
+        assertEquals(recent, aimiReplayJson.decodeFromString(ListSerializer(Float.serializer()), recentText))
+        assertEquals(windowed, aimiReplayJson.decodeFromString(ListSerializer(AimiTimedGlucoseDto.serializer()), windowedText).map { it.toModel() })
     }
 
     @Test
-    fun theListsOfTheCalculatorArePassedOnAndRecorded() {
-        val log = AimiReadLog()
-        val real = calculator(TableOnlyStore(table()))
-        val recording = RecordingGlucoseCalculator({ real }, log)
+    fun anEmptyResultOfAnOldCaptureStillDecodes() {
+        val text = aimiReplayJson.encodeToString(AimiGlucosePackDto.serializer(), GlucoseStatusCalculatorAimi.Result(null, null).toReplayDto())
 
-        log.begin()
-        val recent = recording.getRecentGlucose()
-        val windowed = recording.getBucketedGlucoseSinceMinutes(5)
-        val reads = log.end()
-
-        assertEquals(listOf(sum.toFloat(), 105f, 100f), recent)
-        assertEquals(listOf(TimestampedBgSample(900_000L, sum), TimestampedBgSample(600_000L, 105.0)), windowed)
-        assertEquals(listOf("getRecentGlucose", "getBucketedGlucoseSinceMinutes"), reads.map { it.method })
-        assertEquals(listOf(AIMI_SEAM_GLUCOSE_CALCULATOR, AIMI_SEAM_GLUCOSE_CALCULATOR), reads.map { it.seam })
-        assertEquals(listOf(emptyList(), listOf("5")), reads.map { it.arguments })
-        assertEquals(recent, aimiReplayJson.decodeFromJsonElement(ListSerializer(Float.serializer()), reads[0].result))
-        assertEquals(
-            windowed,
-            aimiReplayJson.decodeFromJsonElement(ListSerializer(AimiTimedGlucoseDto.serializer()), reads[1].result).map { it.toModel() },
-        )
-    }
-
-    @Test
-    fun theResultOfComputeIsPassedOnAndRecorded() {
-        val log = AimiReadLog()
-        val rows = (0 until 8).map { index -> row(timestamp = 3_000_000L - index * 300_000L, value = 150.0 - index * index) }.toMutableList()
-        val real = calculator(TableOnlyStore(rows), SteppingDateUtil(3_000_000L))
-        val recording = RecordingGlucoseCalculator({ real }, log)
-
-        log.begin()
-        val pack = recording.compute(true)
-        val features = recording.getAimiFeatures(true)
-        val reads = log.end()
-
-        val status = assertNotNull(pack.gs)
-        assertEquals(150.0, status.glucose)
-        assertEquals(SourceSensor.DEXCOM_G6_NATIVE, status.sourceSensor)
-        assertEquals(listOf("compute", "getAimiFeatures"), reads.map { it.method })
-        assertEquals(listOf(listOf("true"), listOf("true")), reads.map { it.arguments })
-        assertEquals(pack, aimiReplayJson.decodeFromJsonElement(AimiGlucosePackDto.serializer(), reads[0].result).toModel())
-        assertEquals(features, aimiReplayJson.decodeFromJsonElement(AimiBgFeaturesDto.serializer(), reads[1].result).toModel())
-    }
-
-    @Test
-    fun aCalculatorWithNoDataIsRecordedAsAnEmptyResult() {
-        val log = AimiReadLog()
-        val real = calculator(TableOnlyStore(null))
-        val recording = RecordingGlucoseCalculator({ real }, log)
-
-        log.begin()
-        val pack = recording.compute(true)
-        val features = recording.getAimiFeatures(true)
-        val reads = log.end()
-
-        assertEquals(GlucoseStatusCalculatorAimi.Result(null, null), pack)
-        assertNull(features)
-        assertEquals(AimiGlucosePackDto(gs = null, features = null), aimiReplayJson.decodeFromJsonElement(AimiGlucosePackDto.serializer(), reads[0].result))
-        assertEquals(JsonNull, reads[1].result)
+        assertEquals(AimiGlucosePackDto(gs = null, features = null), aimiReplayJson.decodeFromString(AimiGlucosePackDto.serializer(), text))
+        assertEquals(GlucoseStatusCalculatorAimi.Result(null, null), aimiReplayJson.decodeFromString(AimiGlucosePackDto.serializer(), text).toModel())
     }
 
     @Test
