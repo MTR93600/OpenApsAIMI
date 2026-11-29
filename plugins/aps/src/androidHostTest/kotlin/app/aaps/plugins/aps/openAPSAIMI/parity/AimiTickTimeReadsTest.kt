@@ -108,12 +108,6 @@ class AimiTickTimeReadsTest {
             // their effect. The second place is `applyTpoTickSmbCeiling(dateUtil.now())`.
             "engineDateUtil DetermineBasalaimiSMB2\$updatePhysioLatentState\$1.nowMs < DecidePhysioLatentKt.decideUpdatePhysioLatentState",
             "engineDateUtil DetermineBasalaimiSMB2.runRealtimePhysioIobProfilerAndInsulinObserver < DetermineBasalaimiSMB2.access",
-
-            // Put back on the clock on 2026-11-29. The profiler counts the age of each IOB entry from
-            // this read. The first entry has the time of the tick, so with the time of the tick its age
-            // is exactly zero, the activity is exactly zero, and the insulin observer never confirms an
-            // onset (`PKPD_OBS onset` changes in 29 ticks of the dose lock). The author has to decide.
-            "wall InsulinActionProfiler.calculate < DetermineBasalaimiSMB2.runRealtimePhysioIobProfilerAndInsulinObserver",
         )
     }
 }

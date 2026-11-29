@@ -1020,8 +1020,16 @@ la coque (« Brain Boost », physio, `calculateVariableIsf`) ne passent pas par 
 unique, car le verrou n'exécute pas `OpenAPSAIMIPlugin.invoke`.
 
 Deux lectures RBT converties le même jour (C2.c) : l'heure passée au RBT et le maintien de
-20 minutes du profil dominant. Il reste 3 lectures d'horloge dans le tick : 2 pour TPO, 1
-pour l'observateur d'insuline.
+20 minutes du profil dominant.
+
+`InsulinActionProfiler.calculate` reçoit l'heure du tick (30/11, décision de l'auteur après
+mesure). Aucun nombre du verrou ne change ; 1516 lignes de texte (âges de cache à 1 ms
+près, et `PKPD_OBS` : le début d'action n'est plus confirmé sur 32 ticks). Le profileur
+reçoit toujours le tableau de prévision d'IOB : lui donner les vrais bolus change 170
+nombres vers moins d'insuline en montée, donc ce n'est pas fait ; c'est un chantier à
+part, à décider avec une mesure sur des données réelles.
+
+Il reste 2 lectures d'horloge dans le tick, celles qui alimentent TPO.
 
 ## 13. Modifications d'AIMI à reporter
 

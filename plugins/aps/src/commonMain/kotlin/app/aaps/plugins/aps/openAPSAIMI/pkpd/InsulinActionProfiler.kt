@@ -2,7 +2,6 @@ package app.aaps.plugins.aps.openAPSAIMI.pkpd
 
 import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.OapsProfileAimi
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 
 // 1. Définir la structure de données pour notre nouvelle métrique
 data class IobActionProfile(
@@ -14,7 +13,11 @@ data class IobActionProfile(
 
 object InsulinActionProfiler {
 
-    fun calculate(iobArray: Array<IobTotal>, profile: OapsProfileAimi, snsDominance: Double = 0.3): IobActionProfile {
+    /**
+     * @param nowMs the time of the tick. The age of each entry of [iobArray] is counted from it, so
+     * the result does not depend on when this function runs.
+     */
+    fun calculate(iobArray: Array<IobTotal>, profile: OapsProfileAimi, nowMs: Long, snsDominance: Double = 0.3): IobActionProfile {
         // 🧬 PHYSIO-MODULATION: Stress (SNS=0.8) -> +20% Peak; Optimal (SNS=0.2) -> -4% Peak
         val peakModulation = 1.0 + (snsDominance - 0.3) * 0.4
         val insulinPeakTime = (profile.peakTime.toDouble() * peakModulation).coerceAtLeast(30.0) // ex: 75.0 pour Novorapid
@@ -27,7 +30,7 @@ object InsulinActionProfiler {
         var weightedActivityNow = 0.0
         var weightedActivityIn30Min = 0.0
 
-        val now = aimiWallClockMs()
+        val now = nowMs
 
         // Normalisation pour que le pic d'activité soit égal à 1
         val maxActivity = InsulinWeibullCurve.activityRaw(insulinPeakTime, insulinPeakTime)

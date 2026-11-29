@@ -1855,7 +1855,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val iobArrayForProfiler = ctx.pkpdIobDataArray ?: ctx.iobDataArray
         // Effective-IOB "now" (learned kinetics) for the maxIOB release gate — index 0 is the current tick.
         work.tickIobEffectiveU = ctx.pkpdIobDataArray?.firstOrNull()?.iob
-        val iobActionProfile = InsulinActionProfiler.calculate(iobArrayForProfiler, ctx.profile, snsDominance)
+        val iobActionProfile = InsulinActionProfiler.calculate(iobArrayForProfiler, ctx.profile, tickMsOrWallClock(), snsDominance)
         val iobTotal = iobActionProfile.iobTotal
         val iobPeakMinutes = iobActionProfile.peakMinutes
         work.iobActivityNow = iobActionProfile.activityNow
