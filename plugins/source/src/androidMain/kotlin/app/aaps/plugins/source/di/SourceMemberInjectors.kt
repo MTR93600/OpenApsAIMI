@@ -1,5 +1,6 @@
 package app.aaps.plugins.source.di
 
+import app.aaps.plugins.source.anytime.AnytimeStatusActivity
 import app.aaps.core.interfaces.di.FeatureMemberInjectors
 import app.aaps.plugins.source.activities.CgmDriverLogActivity
 import app.aaps.plugins.source.activities.DexcomOnePlusStartActivity
@@ -89,5 +90,13 @@ object SourceMemberInjectors {
     @ClassKey(CgmDriverLogActivity::class)
     fun bindCgmDriverLogActivity(
         injector: MembersInjector<CgmDriverLogActivity>
+    ): MembersInjector<*> = injector
+
+    @Provides
+    @FeatureMemberInjectors
+    @IntoMap
+    @ClassKey(AnytimeStatusActivity::class)
+    fun bindAnytimeStatusActivity(
+        injector: MembersInjector<AnytimeStatusActivity>
     ): MembersInjector<*> = injector
 }

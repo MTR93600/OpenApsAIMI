@@ -1,6 +1,7 @@
 package app.aaps.ui.compose.dashboard.aimibrasil
 
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import app.aaps.core.data.model.RM
 import app.aaps.core.data.model.TrendArrow
@@ -8,14 +9,19 @@ import app.aaps.core.interfaces.navigation.ElementType
 import app.aaps.core.interfaces.overview.graph.BgInfoData
 import app.aaps.core.interfaces.overview.graph.BgRange
 import app.aaps.core.interfaces.overview.graph.TreatmentGraphData
+import app.aaps.core.interfaces.protection.ProtectionCheck
 import app.aaps.core.interfaces.source.CgmWarmupStatus
 import app.aaps.core.keys.interfaces.ClientRole
 import app.aaps.core.ui.compose.StatusLevel
+import app.aaps.core.ui.compose.navigation.AimiDashboardDestination
 import app.aaps.core.ui.compose.navigation.GlassDestination
 import app.aaps.core.ui.compose.navigation.NavigationRequest
 import app.aaps.ui.compose.overview.statusLights.StatusUiState
 
 private const val NO_VALUE = "--"
+private const val AIMI_PLUGIN_CLASS_NAME = "OpenAPSAIMIPlugin"
+private const val AIMI_MEAL_ADVISOR_SCREEN_KEY = "aimi_meal_advisor_compose"
+private const val AIMI_CONTEXT_SCREEN_KEY = "aimi_context_compose"
 
 internal enum class AimiBrGlucoseZone(val titleEn: String) {
     VERY_LOW("VERY LOW"),
@@ -78,6 +84,7 @@ data class AimiBrUiState(
     val isTempTargetActive: Boolean = false,
     val targetText: String = "--",
     val basalPercentText: String = "--",
+    val basalRateText: String = "--",
     val stepsText: String = "--",
     val hrText: String = "--",
     val lastBolusText: String = "--",
@@ -114,6 +121,7 @@ data class AimiBrPumpStatusLine(
     val sensorAgeText: String? = null,
     val sensorAgeWarning: Boolean = false,
 )
+
 internal interface AimiBrHeroCommands {
     fun openLoop()
     fun openLoopDashboard()
@@ -132,6 +140,7 @@ internal interface AimiBrHeroCommands {
     fun openTreatmentsScreen()
     fun openMealAdvisor()
     fun openAimiContext()
+    fun openAimiV4()
 }
 
 internal object NoopAimiBrHeroCommands : AimiBrHeroCommands {
@@ -152,10 +161,11 @@ internal object NoopAimiBrHeroCommands : AimiBrHeroCommands {
     override fun openTreatmentsScreen() {}
     override fun openMealAdvisor() {}
     override fun openAimiContext() {}
+    override fun openAimiV4() {}
 }
 
 internal val LocalAimiBrHeroCommands = compositionLocalOf<AimiBrHeroCommands> { NoopAimiBrHeroCommands }
-val AimiBrImmersiveState = androidx.compose.runtime.mutableStateOf(false)
+val AimiBrImmersiveState = mutableStateOf(false)
 
 internal class AimiBrNavigationCommands(
     private val onNavigate: (NavigationRequest) -> Unit,
@@ -184,8 +194,24 @@ internal class AimiBrNavigationCommands(
     override fun openSensorQuality() = glass(GlassDestination.SENSOR_QUALITY)
     override fun openStatsScreen() = element(ElementType.STATISTICS)
     override fun openTreatmentsScreen() = element(ElementType.TREATMENTS)
-    override fun openMealAdvisor() = onNavigate(NavigationRequest.Plugin("app.aaps.plugins.aps.aimi.AimiMealAdvisorPlugin"))
-    override fun openAimiContext() = onNavigate(NavigationRequest.Plugin("app.aaps.plugins.aps.aimi.AimiContextPlugin"))
+
+    override fun openMealAdvisor() = onNavigate(
+        NavigationRequest.PluginPreferences(
+            pluginKey = AIMI_PLUGIN_CLASS_NAME,
+            composeScreenKey = AIMI_MEAL_ADVISOR_SCREEN_KEY,
+            requiredProtection = ProtectionCheck.Protection.BOLUS,
+        )
+    )
+
+    override fun openAimiContext() = onNavigate(
+        NavigationRequest.PluginPreferences(
+            pluginKey = AIMI_PLUGIN_CLASS_NAME,
+            composeScreenKey = AIMI_CONTEXT_SCREEN_KEY,
+            requiredProtection = ProtectionCheck.Protection.BOLUS,
+        )
+    )
+
+    override fun openAimiV4() = onNavigate(NavigationRequest.AimiDashboard(AimiDashboardDestination.ADJUSTMENT_DETAILS))
 }
 
 internal fun buildAimiBrUiState(
@@ -231,7 +257,8 @@ internal fun buildAimiBrUiState(
         basalIobText = basalIobText ?: homeStatus?.basalIobText ?: NO_VALUE,
         isTempTargetActive = homeStatus?.isTempTargetActive ?: false,
         targetText = homeStatus?.targetText ?: NO_VALUE,
-        basalPercentText = homeStatus?.effectiveBasalText ?: NO_VALUE,
+        basalPercentText = homeStatus?.basalPercentText ?: NO_VALUE,
+        basalRateText = homeStatus?.basalRateText ?: NO_VALUE,
         stepsText = homeStatus?.stepsText ?: NO_VALUE,
         hrText = homeStatus?.hrText ?: NO_VALUE,
         lastBolusText = treatmentData?.boluses

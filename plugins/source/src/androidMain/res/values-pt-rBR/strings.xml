@@ -52,4 +52,40 @@
     <string name="aidex_sensor_replace">É necessário substituir o sensor; substitua-o por um sensor novo assim que possível</string>
     <string name="aidex_signal_lost">Sinal do sensor perdido; verifique a conexão</string>
     <string name="a11y_bg_duplicate" comment="Screen-reader state of a glucose reading in the BG source list that has the same time as another one; on screen it is only a coloured background.">leitura duplicada</string>
+
+    <!-- Fonte nativa CGM Medtrum -->
+    <string name="medtrum">Medtrum</string>
+    <string name="description_source_medtrum">Sensor CGM Medtrum nativo via Bluetooth Low Energy no AAPS.</string>
+    <string name="medtrum_bt_permission_title">Permissão de Bluetooth</string>
+    <string name="medtrum_bt_permission_description">Necessária para buscar e conectar ao seu sensor Medtrum via Bluetooth.</string>
+    <string name="medtrum_status_label">Status: %1$s</string>
+    <string name="medtrum_last_glucose">Última glicose: %1$d mg/dL</string>
+    <string name="medtrum_battery">Bateria: %1$d mV</string>
+    <string name="medtrum_wear_time">Uso: %1$dd %2$dh | Restante: %3$dd %4$dh</string>
+    <string name="medtrum_serial_label">Número de série</string>
+    <string name="medtrum_save_connect">Salvar e conectar</string>
+    <string name="medtrum_reconnect">Reconectar</string>
+    <string name="medtrum_start_sensor">Iniciar sensor</string>
+    <string name="medtrum_calibrate_label">Calibração (mg/dL)</string>
+    <string name="medtrum_send_calibration">Enviar calibração</string>
+
+    <!-- Anytime CGM native source -->
+    <string name="anytime">Anytime</string>
+    <string name="description_source_anytime">Sensor CGM Anytime nativo via Bluetooth Low Energy no AAPS.</string>
+    <string name="anytime_bt_permission_title">Permissão de Bluetooth</string>
+    <string name="anytime_bt_permission_description">Necessária para escanear e conectar ao seu sensor Anytime via Bluetooth.</string>
+    <string name="anytime_status_label">Status: %1$s</string>
+    <string name="anytime_last_glucose">Última glicose: %1$d mg/dL</string>
+    <string name="anytime_battery">Bateria: %1$d%%</string>
+    <string name="anytime_wear_time">Uso: %1$dd %2$dh | Restante: %3$dd %4$dh</string>
+    <string name="anytime_sensor_label">Sensor / MAC / Nome</string>
+    <string name="anytime_connect">Conectar</string>
+    <string name="anytime_reconnect">Reconectar</string>
+    <string name="anytime_qr_label">QR / Código de calibração</string>
+    <string name="anytime_scan_qr">Escanear QR</string>
+    <string name="anytime_save_qr">Salvar QR / K-R</string>
+    <string name="anytime_calibrate_label">Glicemia de referência (mg/dL)</string>
+    <string name="anytime_send_calibration">Calibrar</string>
+    <string name="anytime_history_backfill">Histórico</string>
+    <string name="anytime_reset_session">Reiniciar</string>
 </resources>

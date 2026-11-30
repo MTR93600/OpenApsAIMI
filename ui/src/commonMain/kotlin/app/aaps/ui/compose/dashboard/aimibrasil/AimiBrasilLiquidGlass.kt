@@ -1,6 +1,11 @@
 package app.aaps.ui.compose.dashboard.aimibrasil
 
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -46,8 +51,6 @@ internal enum class AimiBrVisualStyle {
     }
 }
 
-
-
 internal fun Modifier.aimiBrSurface(
     isDark: Boolean,
     style: AimiBrVisualStyle,
@@ -55,19 +58,27 @@ internal fun Modifier.aimiBrSurface(
     radius: Dp = 18.dp,
 ): Modifier {
     val shape = RoundedCornerShape(radius)
-    val neutralTint = if (isDark) Color(0xFF475569) else Color(0xFF94A3B8)
+    val neutralTint = if (isDark) Color(0xFF334155) else Color(0xFF94A3B8)
 
     if (style != AimiBrVisualStyle.LIQUID_GLASS) {
         val tint = if (style == AimiBrVisualStyle.DYNAMIC_BG) zoneAccent else neutralTint
-        val bg = if (isDark) {
-            listOf(tint.copy(alpha = 0.16f), Color(0xFF14171D).copy(alpha = 0.88f))
+        val bg = if (style == AimiBrVisualStyle.NEUTRAL) {
+            if (isDark) {
+                listOf(Color(0xFF16191F).copy(alpha = 0.82f), Color(0xFF0E1116).copy(alpha = 0.88f))
+            } else {
+                listOf(Color.White.copy(alpha = 0.82f), Color(0xFFF1F5F9).copy(alpha = 0.88f))
+            }
         } else {
-            listOf(tint.copy(alpha = 0.14f), Color.White.copy(alpha = 0.90f))
+            if (isDark) {
+                listOf(tint.copy(alpha = 0.16f), Color(0xFF14171D).copy(alpha = 0.86f))
+            } else {
+                listOf(tint.copy(alpha = 0.14f), Color.White.copy(alpha = 0.88f))
+            }
         }
         val border = if (isDark) {
-            listOf(tint.copy(alpha = 0.42f), Color.White.copy(alpha = 0.10f))
+            listOf(tint.copy(alpha = 0.32f), Color.White.copy(alpha = 0.08f))
         } else {
-            listOf(tint.copy(alpha = 0.48f), Color.White.copy(alpha = 0.80f))
+            listOf(tint.copy(alpha = 0.36f), Color.White.copy(alpha = 0.75f))
         }
         return this
             .clip(shape)
@@ -78,9 +89,9 @@ internal fun Modifier.aimiBrSurface(
     val glassFill = if (isDark) {
         Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.13f),
-                zoneAccent.copy(alpha = 0.08f),
-                Color(0xFF0F172A).copy(alpha = 0.42f),
+                Color.White.copy(alpha = 0.12f),
+                Color(0xFF0F172A).copy(alpha = 0.36f),
+                Color(0xFF090D16).copy(alpha = 0.44f),
             ),
             start = Offset(0f, 0f),
             end = Offset(400f, 500f)
@@ -88,9 +99,9 @@ internal fun Modifier.aimiBrSurface(
     } else {
         Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.72f),
-                zoneAccent.copy(alpha = 0.10f),
-                Color.White.copy(alpha = 0.45f),
+                Color.White.copy(alpha = 0.68f),
+                Color.White.copy(alpha = 0.42f),
+                Color(0xFFE2E8F0).copy(alpha = 0.45f),
             ),
             start = Offset(0f, 0f),
             end = Offset(400f, 500f)
@@ -99,9 +110,9 @@ internal fun Modifier.aimiBrSurface(
 
     val specularBorder = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = if (isDark) 0.52f else 0.95f),
+            Color.White.copy(alpha = if (isDark) 0.45f else 0.92f),
             Color.White.copy(alpha = 0.08f),
-            zoneAccent.copy(alpha = 0.35f),
+            Color.White.copy(alpha = if (isDark) 0.22f else 0.50f),
         ),
         start = Offset(0f, 0f),
         end = Offset(500f, 500f)
@@ -116,24 +127,24 @@ internal fun Modifier.aimiBrSurface(
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (isDark) 0.14f else 0.40f),
+                        Color.White.copy(alpha = if (isDark) 0.12f else 0.36f),
                         Color.Transparent
                     ),
                     startY = 0f,
-                    endY = size.height * 0.38f
+                    endY = size.height * 0.36f
                 ),
-                size = Size(size.width, size.height * 0.38f),
+                size = Size(size.width, size.height * 0.36f),
                 cornerRadius = CornerRadius(rPx, rPx)
             )
             drawRoundRect(
-                color = Color.White.copy(alpha = if (isDark) 0.09f else 0.35f),
+                color = Color.White.copy(alpha = if (isDark) 0.08f else 0.30f),
                 topLeft = Offset(1.5.dp.toPx(), 1.5.dp.toPx()),
                 size = Size(size.width - 3.dp.toPx(), size.height - 3.dp.toPx()),
                 cornerRadius = CornerRadius((rPx - 1.5.dp.toPx()).coerceAtLeast(0f)),
                 style = Stroke(width = 1.dp.toPx())
             )
         }
-        .border(BorderStroke(1.2.dp, specularBorder), shape)
+        .border(BorderStroke(1.1.dp, specularBorder), shape)
 }
 
 @Composable
@@ -157,7 +168,7 @@ internal fun AimiBrLiquidBackdrop(
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFF0EA5E9).copy(alpha = if (isDark) 0.28f else 0.22f),
+                    Color(0xFF0EA5E9).copy(alpha = if (isDark) 0.24f else 0.18f),
                     Color.Transparent
                 ),
                 center = Offset(size.width * 0.18f + drift, size.height * 0.16f),
@@ -170,7 +181,7 @@ internal fun AimiBrLiquidBackdrop(
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    zoneGlow.copy(alpha = if (isDark) 0.24f else 0.18f),
+                    zoneGlow.copy(alpha = if (isDark) 0.20f else 0.15f),
                     Color.Transparent
                 ),
                 center = Offset(size.width * 0.85f - drift, size.height * 0.36f),
@@ -183,7 +194,7 @@ internal fun AimiBrLiquidBackdrop(
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFF6366F1).copy(alpha = if (isDark) 0.22f else 0.16f),
+                    Color(0xFF6366F1).copy(alpha = if (isDark) 0.18f else 0.14f),
                     Color.Transparent
                 ),
                 center = Offset(size.width * 0.35f, size.height * 0.72f + drift),

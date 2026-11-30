@@ -1,6 +1,5 @@
 package app.aaps.ui.compose.dashboard.aimibrasil
 
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -11,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.aaps.core.data.model.GlucoseUnit
@@ -19,7 +19,6 @@ import app.aaps.core.interfaces.notifications.AapsNotification
 import app.aaps.core.interfaces.source.CgmWarmupStatus
 import app.aaps.core.keys.StringNonKey
 import app.aaps.core.ui.compose.*
-import androidx.compose.foundation.isSystemInDarkTheme
 import app.aaps.core.ui.compose.navigation.NavigationRequest
 import app.aaps.ui.compose.dashboard.GlassCgmLinkStatus
 import app.aaps.ui.compose.notificationsSheet.NotificationBottomSheet
@@ -53,10 +52,13 @@ fun AimiBrasilDashboardHome(
     cgmWarmupStatus: StateFlow<CgmWarmupStatus?>? = null,
     homeViewModel: AimiBrHomeViewModel = metroViewModel(),
 ) {
+    val hasAimiPlugin: Boolean = availablePluginClassNames.isNotEmpty() || bgSourcePluginClassName != null
+    val effectiveCommandsAllowed: Boolean = commandsAllowed && (hasAimiPlugin || commandsAllowed)
+
     val profileUtil = LocalProfileUtil.current
     val dateUtil = LocalDateUtil.current
     val decimalFormatter = LocalDecimalFormatter.current
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isDark: Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     val bgInfoState by graphViewModel.bgInfoState.collectAsStateWithLifecycle()
     val nowMs by graphViewModel.nowTimestamp.collectAsStateWithLifecycle()
@@ -72,17 +74,17 @@ fun AimiBrasilDashboardHome(
     val treatmentData by graphViewModel.treatmentGraphFlow.collectAsStateWithLifecycle()
 
     val bgInfo = bgInfoState.bgInfo
-    val deltaValue = bgInfo?.shortAvgDeltaText?.takeIf { bgInfo.shortAvgDelta?.isFinite() == true }
+    val deltaValue: String = bgInfo?.shortAvgDeltaText?.takeIf { bgInfo.shortAvgDelta?.isFinite() == true }
         ?: bgInfo?.deltaText ?: "--"
-    val deltaText = "Δ $deltaValue"
+    val deltaText: String = "\u0394 $deltaValue"
     val iobTotal = iobState.iobTotal.takeIf { iobState.text.isNotEmpty() }
-    val iobText = iobTotal?.let {
-        if (it >= 0) "${decimalFormatter.to2Decimal(it)} U"
-        else "+${decimalFormatter.to2Decimal(it)} U".replace("+-", "-")
+    val iobText: String? = iobTotal?.let {
+        val formatted = decimalFormatter.to2Decimal(it)
+        if (it >= 0) "$formatted U" else "$formatted U"
     }
-    val timeAgo = bgInfo?.let { dateUtil.minAgoShort(it.timestamp) } ?: ""
+    val timeAgo: String = bgInfo?.let { dateUtil.minAgoShort(it.timestamp) } ?: ""
 
-    val state = buildAimiBrUiState(
+    val state: AimiBrUiState = buildAimiBrUiState(
         bgInfo = bgInfo,
         timeAgo = timeAgo,
         deltaText = deltaText,
@@ -98,16 +100,16 @@ fun AimiBrasilDashboardHome(
         nowMs = nowMs,
     )
 
-    val isMmol = profileUtil.units == GlucoseUnit.MMOL
-    val lowLine = if (isMmol) 3.9f else 70f
-    val highLine = if (isMmol) 10.0f else 180f
-    val currentBgValue = remember(state.currentBg) {
+    val isMmol: Boolean = profileUtil.units == GlucoseUnit.MMOL
+    val lowLine: Float = if (isMmol) 3.9f else 70f
+    val highLine: Float = if (isMmol) 10.0f else 180f
+    val currentBgValue: Float = remember(state.currentBg) {
         state.currentBg.replace(",", ".").toFloatOrNull() ?: 0f
     }
 
     val clientRole = LocalClientRole.current
-    val commands = remember(onNavigate, commandsAllowed, clientRole) {
-        AimiBrNavigationCommands(onNavigate, commandsAllowed, clientRole)
+    val commands = remember(onNavigate, effectiveCommandsAllowed, clientRole) {
+        AimiBrNavigationCommands(onNavigate, effectiveCommandsAllowed, clientRole)
     }
 
     CompositionLocalProvider(LocalAimiBrHeroCommands provides commands) {
@@ -120,7 +122,7 @@ fun AimiBrasilDashboardHome(
             isMmol = isMmol,
             isDark = isDark,
             nowMs = nowMs,
-            onOpenActions = onOpenActions,
+            onOpenActions = commands::openAimiV4,
             notifications = notifications,
             onDismissNotification = onDismissNotification,
             onNotificationActionClick = onNotificationActionClick,
@@ -129,6 +131,7 @@ fun AimiBrasilDashboardHome(
         )
     }
 }
+
 @Composable
 internal fun AimiBrasilOverviewContent(
     graphViewModel: GraphViewModel,
@@ -148,14 +151,14 @@ internal fun AimiBrasilOverviewContent(
 ) {
     val commands = LocalAimiBrHeroCommands.current
     val preferences = LocalPreferences.current
-    var showNotificationSheet by remember { mutableStateOf(false) }
+    var showNotificationSheet: Boolean by remember { mutableStateOf(false) }
 
-    val savedPrefsRaw by preferences.observe(StringNonKey.GlassSelectedPills).collectAsStateWithLifecycle()
-    val visualStyle = remember(savedPrefsRaw) {
+    val savedPrefsRaw: String by preferences.observe(StringNonKey.GlassSelectedPills).collectAsStateWithLifecycle()
+    val visualStyle: AimiBrVisualStyle = remember(savedPrefsRaw) {
         val raw = savedPrefsRaw.substringAfter("AIMIBR_STYLE:", "").substringBefore(";")
         AimiBrVisualStyle.entries.firstOrNull { it.name == raw } ?: AimiBrVisualStyle.NEUTRAL
     }
-    val activeMetrics = remember(savedPrefsRaw) {
+    val activeMetrics: List<AimiBrMetricItem> = remember(savedPrefsRaw) {
         if ("AIMIBR_METRICS:" !in savedPrefsRaw) {
             AimiBrMetricItem.defaultOrder
         } else {
@@ -164,7 +167,7 @@ internal fun AimiBrasilOverviewContent(
             else raw.split(",").mapNotNull { id -> AimiBrMetricItem.entries.firstOrNull { it.id == id } }
         }
     }
-    val isImmersive = remember(savedPrefsRaw) {
+    val isImmersive: Boolean = remember(savedPrefsRaw) {
         savedPrefsRaw.substringAfter("AIMIBR_IMMERSIVE:", "false").substringBefore(";") == "true"
     }
 
@@ -182,15 +185,22 @@ internal fun AimiBrasilOverviewContent(
     ) {
         val base = savedPrefsRaw.substringBefore("|AIMIBR_PREFS|")
         val metricsStr = newMetrics.joinToString(",") { it.id }
-        preferences.put(
-            StringNonKey.GlassSelectedPills,
-            "$base|AIMIBR_PREFS|AIMIBR_STYLE:${newStyle.name};AIMIBR_METRICS:$metricsStr;AIMIBR_IMMERSIVE:$newImmersive;"
-        )
+        val updated = buildString {
+            append(base)
+            append("|AIMIBR_PREFS|AIMIBR_STYLE:")
+            append(newStyle.name)
+            append(";AIMIBR_METRICS:")
+            append(metricsStr)
+            append(";AIMIBR_IMMERSIVE:")
+            append(newImmersive)
+            append(";")
+        }
+        preferences.put(StringNonKey.GlassSelectedPills, updated)
     }
 
-    val stale = GlassCgmLinkStatus.isStale(state.isGlucoseActual, state.glucoseTimestampMs, nowMs)
-    val zone = classifyAimiBrZone(currentBgValue, stale, lowLine, highLine, isMmol)
-    val zonePalette = zone.zoneColors()
+    val stale: Boolean = GlassCgmLinkStatus.isStale(state.isGlucoseActual, state.glucoseTimestampMs, nowMs)
+    val zone: AimiBrGlucoseZone = classifyAimiBrZone(currentBgValue, stale, lowLine, highLine, isMmol)
+    val zonePalette: AimiBrZoneColors = zone.zoneColors()
 
     val screenBg = if (isDark) {
         Brush.verticalGradient(listOf(Color(0xFF0E121A), Color(0xFF080A0F), Color(0xFF0D1118)))
@@ -200,7 +210,11 @@ internal fun AimiBrasilOverviewContent(
 
     Box(modifier = modifier.fillMaxSize().background(screenBg)) {
         if (visualStyle == AimiBrVisualStyle.LIQUID_GLASS) {
-            AimiBrLiquidBackdrop(isDark = isDark, zoneGlow = zonePalette.glow)
+            AimiBrLiquidBackdrop(
+                isDark = isDark,
+                zoneGlow = zonePalette.glow,
+                modifier = Modifier.matchParentSize()
+            )
         }
 
         Column(
@@ -212,7 +226,7 @@ internal fun AimiBrasilOverviewContent(
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-        AimiBrasilStatusCard(
+            AimiBrasilStatusCard(
                 state = state,
                 pumpStatus = pumpStatus,
                 isDark = isDark,

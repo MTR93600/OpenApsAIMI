@@ -558,4 +558,41 @@
     <string name="eversense_placement_last_update" comment="%1$s = time of the last signal reading. Example: 14:05:12">Last update: %1$s</string>
     <string name="eversense_placement_reading">Reading…</string>
     <string name="eversense_transmitter_not_placed">Eversense transmitter not detecting — check placement</string>
+
+    <!-- Medtrum CGM native source -->
+    <string name="medtrum">Medtrum</string>
+    <string name="description_source_medtrum">Native Medtrum CGM sensor over Bluetooth Low Energy in AAPS.</string>
+    <string name="medtrum_bt_permission_title">Bluetooth permission</string>
+    <string name="medtrum_bt_permission_description">Required to scan for and connect to your Medtrum sensor via Bluetooth.</string>
+    <string name="medtrum_status_label">Status: %1$s</string>
+    <string name="medtrum_last_glucose">Last glucose: %1$d mg/dL</string>
+    <string name="medtrum_battery">Battery: %1$d mV</string>
+    <string name="medtrum_wear_time">Wear: %1$dd %2$dh | Remaining: %3$dd %4$dh</string>
+    <string name="medtrum_serial_label">Serial number</string>
+    <string name="medtrum_save_connect">Save and connect</string>
+    <string name="medtrum_reconnect">Reconnect</string>
+    <string name="medtrum_start_sensor">Start sensor</string>
+    <string name="medtrum_calibrate_label">Calibration (mg/dL)</string>
+    <string name="medtrum_send_calibration">Send calibration</string>
+
+    <!-- Anytime CGM native source -->
+    <string name="anytime">Anytime</string>
+    <string name="description_source_anytime">Native Anytime CGM sensor over Bluetooth Low Energy in AAPS.</string>
+    <string name="anytime_bt_permission_title">Bluetooth permission</string>
+    <string name="anytime_bt_permission_description">Required to scan for and connect to your Anytime sensor via Bluetooth.</string>
+    <string name="anytime_status_label">Status: %1$s</string>
+    <string name="anytime_last_glucose">Last glucose: %1$d mg/dL</string>
+    <string name="anytime_battery">Battery: %1$d%%</string>
+    <string name="anytime_wear_time">Wear: %1$dd %2$dh | Remaining: %3$dd %4$dh</string>
+    <string name="anytime_sensor_label">Sensor / MAC / Name</string>
+    <string name="anytime_connect">Connect</string>
+    <string name="anytime_reconnect">Reconnect</string>
+    <string name="anytime_qr_label">QR / Calibration code</string>
+    <string name="anytime_scan_qr">Scan QR</string>
+    <string name="anytime_save_qr">Save QR / K-R</string>
+    <string name="anytime_calibrate_label">Reference BG (mg/dL)</string>
+    <string name="anytime_send_calibration">Calibrate</string>
+    <string name="anytime_history_backfill">History</string>
+    <string name="anytime_reset_session">Reset</string>
+
 </resources>

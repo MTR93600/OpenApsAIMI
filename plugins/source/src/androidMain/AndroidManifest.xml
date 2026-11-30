@@ -48,6 +48,9 @@
             android:name=".activities.DexcomOnePlusWarmupActivity"
             android:exported="false" />
         <activity
+            android:name=".anytime.AnytimeStatusActivity"
+            android:exported="false" />
+        <activity
             android:name=".activities.Libre3StatusActivity"
             android:exported="false" />
         <activity
@@ -74,6 +77,7 @@
             android:name=".Libre3SessionService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
 
     </application>
 

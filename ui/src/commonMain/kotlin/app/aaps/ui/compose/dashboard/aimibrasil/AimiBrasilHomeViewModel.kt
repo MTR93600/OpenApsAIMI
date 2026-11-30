@@ -105,6 +105,7 @@ class AimiBrHomeViewModel(
             }
         }
     }
+
     private suspend fun buildStatus(): AimiBrHomeStatus {
         val now = dateUtil.now()
         val profile = profileFunction.getProfile()
@@ -151,15 +152,19 @@ class AimiBrHomeViewModel(
         val profileIsfStr = profileIsfMgdl?.takeIf { it > 0 && it.isFinite() }?.let { profileUtil.fromMgdlToStringInUnits(it) } ?: NO_VALUE
         val variableIsfStr = variableIsfMgdl?.takeIf { it > 0 && it.isFinite() }?.let { profileUtil.fromMgdlToStringInUnits(it) } ?: profileIsfStr
         val avgIsfStr = avgIsfMgdl?.takeIf { it > 0 && it.isFinite() }?.let { profileUtil.fromMgdlToStringInUnits(it) } ?: profileIsfStr
+        val autosensRatioText = "${(autosensRatio * 100).roundToInt()}%"
 
         val trendArrowSymbol = when {
             variableIsfMgdl != null && profileIsfMgdl != null && variableIsfMgdl > profileIsfMgdl + 0.05 -> "↗"
             variableIsfMgdl != null && profileIsfMgdl != null && variableIsfMgdl < profileIsfMgdl - 0.05 -> "↘"
             else -> "→"
         }
-        val isfInlineText = if (profileIsfStr != NO_VALUE) "$profileIsfStr $trendArrowSymbol $variableIsfStr" else NO_VALUE
+        val isfInlineText = if (profileIsfStr != NO_VALUE) {
+            "$profileIsfStr $trendArrowSymbol $variableIsfStr ($autosensRatioText)"
+        } else {
+            NO_VALUE
+        }
         val isfText = if (profileIsfStr != NO_VALUE) "$profileIsfStr $unitSuffix" else NO_VALUE
-        val autosensRatioText = "${(autosensRatio * 100).roundToInt()}%"
 
         // Temp Target + Remaining Time
         val tempTargetText = if (activeTemporaryTarget != null) {
@@ -172,7 +177,7 @@ class AimiBrHomeViewModel(
             if (remMin >= 60) "${remMin / 60}h${(remMin % 60).toString().padStart(2, '0')}m" else "${remMin}m"
         } else ""
 
-        // Effective Basal
+        // Effective Basal + Temp Basal %
         val activeTempBasal = processedTbrEbData.getTempBasalIncludingConvertedExtended(now)?.takeIf { it.isInProgress(dateUtil) }
         val scheduledBasal = profile?.getBasal(now)
         val effectiveBasalRateUh = when {
@@ -180,7 +185,18 @@ class AimiBrHomeViewModel(
             activeTempBasal != null && scheduledBasal != null -> scheduledBasal * (activeTempBasal.rate / 100.0)
             else -> scheduledBasal
         }
-        val effectiveBasalText = effectiveBasalRateUh?.let { "${decimalFormatter.to2Decimal(it)} U/h" }
+        val tempBasalPct = when {
+            activeTempBasal == null -> 100
+            !activeTempBasal.isAbsolute -> activeTempBasal.rate.roundToInt()
+            scheduledBasal != null && scheduledBasal > 0.0 -> ((activeTempBasal.rate / scheduledBasal) * 100.0).roundToInt()
+            else -> 100
+        }
+        val basalPercentOnlyText = if (effectiveBasalRateUh != null) "$tempBasalPct%" else NO_VALUE
+        val basalRateOnlyText = if (effectiveBasalRateUh != null) "${decimalFormatter.to2Decimal(effectiveBasalRateUh)} U/h" else NO_VALUE
+        val effectiveBasalText = if (effectiveBasalRateUh != null) {
+            val baseStr = "${decimalFormatter.to2Decimal(effectiveBasalRateUh)} U/h"
+            if (activeTempBasal != null) "$baseStr ($tempBasalPct%)" else baseStr
+        } else null
 
         val loopMode = persistenceLayer.getRunningModeActiveAt(now).mode
 
@@ -211,6 +227,8 @@ class AimiBrHomeViewModel(
             targetText = targetText,
             isTempTargetActive = activeTemporaryTarget != null,
             effectiveBasalText = effectiveBasalText,
+            basalPercentText = basalPercentOnlyText,
+            basalRateText = basalRateOnlyText,
             loopMode = loopMode,
             loopStatusText = aimiBrLoopModeLabel(loopMode),
             loopIsRunning = !loopMode.pausesLoopExecution(),
@@ -232,6 +250,7 @@ class AimiBrHomeViewModel(
             tempTargetRemainingText = tempTargetRemainingText,
         )
     }
+
     private suspend fun buildPumpStatus(now: Long): AimiBrPumpStatusLine {
         val pump = activePlugin.activePump
         val reservoirUnits = pump.reservoirLevel.value?.cU ?: 0.0
@@ -285,6 +304,8 @@ data class AimiBrHomeStatus(
     val targetText: String? = null,
     val isTempTargetActive: Boolean = false,
     val effectiveBasalText: String? = null,
+    val basalPercentText: String = "--",
+    val basalRateText: String = "--",
     val loopMode: RM.Mode = RM.Mode.CLOSED_LOOP,
     val loopStatusText: String? = null,
     val loopIsRunning: Boolean = true,
