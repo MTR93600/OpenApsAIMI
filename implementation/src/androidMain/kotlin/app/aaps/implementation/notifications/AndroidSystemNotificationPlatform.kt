@@ -121,9 +121,13 @@ class AndroidSystemNotificationPlatform(
         when (channel) {
             InternalAlarmChannel.SILENT         -> {
                 channelClipStartedAt.remove(key)
+                // Since Android 14 ongoing notifications can be swiped away from the shade.
+                // Dismissing on swipe stops AlarmSoundPlayer for actionless alarms; alarms carrying
+                // unanswered actions stay alive on swipe, matching IosSystemNotificationPlatform.
                 manager.postSilentAlarmNotification(
                     notificationKey = key, title = title, body = notification.text, urgent = true,
-                    alarmAction = notification.id.alarmAction
+                    alarmAction = notification.id.alarmAction,
+                    deleteIntent = if (notification.actions.isEmpty()) deleteIntent(key) else null
                 )
             }
 

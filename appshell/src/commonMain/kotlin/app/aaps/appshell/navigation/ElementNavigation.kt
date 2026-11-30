@@ -100,6 +100,12 @@ class ElementNavigator(
                     ),
                 )
             }
+
+            // Switching a plugin is a settings change, so the password is asked here, where the
+            // switching happens. The Configuration list opens without it.
+            is NavigationRequest.PluginCategory    -> guarded(ElementType.SETTINGS.protection) {
+                navController.navigate(AppRoute.PluginCategory.createRoute(request.type.ordinal))
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 package app.aaps.core.ui.compose.navigation
 
 import androidx.compose.runtime.compositionLocalOf
+import app.aaps.core.data.plugin.PluginType
 import app.aaps.core.interfaces.navigation.ElementType
 import app.aaps.core.interfaces.protection.ProtectionCheck
 import app.aaps.core.keys.interfaces.ClientRole
@@ -33,6 +34,13 @@ sealed class NavigationRequest {
      * as on `dev_OAPSAIMI`.
      */
     data class AimiDashboard(val destination: AimiDashboardDestination) : NavigationRequest()
+
+    /**
+     * The screen where the plugins of one category are switched on and off. It asks for the settings
+     * password, because switching a plugin is a settings change. The Configuration list before it
+     * does not ask: it only shows what is active and opens plugin screens.
+     */
+    data class PluginCategory(val type: PluginType) : NavigationRequest()
 }
 
 /** The screens a [NavigationRequest.AimiDashboard] can open. */
