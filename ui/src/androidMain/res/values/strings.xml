@@ -915,5 +915,6 @@
     <string name="essential_hint_boost_later">A boost is offered when glucose heads high.</string>
     <string name="essential_activity_title">Activity</string>
     <string name="essential_maintenance_label" comment="Shown when the user taps the small maintenance dot by the glucose shape. %1$s=what is due (Sensor, Patch or cannula, Insulin, Reservoir, Battery), %2$s=its age, or what is left (insulin in the reservoir, battery charge), as the status lights show it. Examples: Sensor: 9d 18h, Reservoir: 12 U">%1$s: %2$s</string>
+    <string name="configuration_more_plugins" comment="Small button in Configuration, after the names of the first three enabled plugins of a category. It says how many more plugins are enabled and opens the list of all of them. %1$d = how many more. Example: +2">+%1$d</string>
 
 </resources>

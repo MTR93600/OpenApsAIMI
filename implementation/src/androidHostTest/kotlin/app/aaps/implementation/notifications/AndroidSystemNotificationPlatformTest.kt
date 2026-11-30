@@ -1,6 +1,7 @@
 package app.aaps.implementation.notifications
 
 import android.app.NotificationManager as AndroidNotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
@@ -26,7 +27,9 @@ import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argThat
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -91,14 +94,37 @@ class AndroidSystemNotificationPlatformTest {
         // make noise of its own. It also must not consult the visual-notification preference: this
         // path is not the optional visual one.
         whenever(preferences.get(BooleanKey.AlertOverrideDoNotDisturb)).thenReturn(false)
-
+        var dismissed: Int? = null
+        sut.onDismissed { dismissed = it }
         sut.show(notification(NotificationLevel.URGENT, sound = AlarmSound.URGENT_ALARM), "Urgent")
 
+        val deleteIntentCaptor = argumentCaptor<PendingIntent>()
         verify(alarmNotificationManager).postSilentAlarmNotification(
-            notificationKey = eq(42), title = eq("Urgent"), body = eq("text"), urgent = eq(true), alarmAction = eq(null)
+            notificationKey = eq(42),
+            title = eq("Urgent"),
+            body = eq("text"),
+            urgent = eq(true),
+            alarmAction = isNull(),
+            deleteIntent = deleteIntentCaptor.capture()
         )
         verify(preferences, never()).get(BooleanKey.AlertUrgentAsAndroidNotification)
         verify(alarmNotificationManager, never()).postSoundAlarmNotification(any(), any(), any(), any(), anyOrNull(), any())
+
+        // Swiping away an actionless urgent alarm reports its dismissal so the registry stops the sound.
+        context.sendBroadcast(shadowOf(deleteIntentCaptor.firstValue).savedIntent)
+        ShadowLooper.idleMainLooper()
+        assertThat(dismissed).isEqualTo(42)
+    }
+
+    @Test
+    fun `an urgent alarm carrying actions is posted without a delete intent`() {
+        whenever(preferences.get(BooleanKey.AlertOverrideDoNotDisturb)).thenReturn(false)
+
+        sut.show(notification(NotificationLevel.URGENT, sound = AlarmSound.URGENT_ALARM, actions = listOf(mock())), "Urgent")
+
+        verify(alarmNotificationManager).postSilentAlarmNotification(
+            notificationKey = eq(42), title = eq("Urgent"), body = eq("text"), urgent = eq(true), alarmAction = isNull(), deleteIntent = isNull()
+        )
     }
 
     @Test
@@ -108,7 +134,8 @@ class AndroidSystemNotificationPlatformTest {
         sut.show(notification(NotificationLevel.URGENT, sound = AlarmSound.ALARM, id = NotificationId.BG_HYPO), "Urgent")
 
         verify(alarmNotificationManager).postSilentAlarmNotification(
-            notificationKey = eq(42), title = eq("Urgent"), body = eq("text"), urgent = eq(true), alarmAction = eq(AlarmAction.HYPO_TREATED)
+            notificationKey = eq(42), title = eq("Urgent"), body = eq("text"), urgent = eq(true), alarmAction = eq(AlarmAction.HYPO_TREATED),
+            deleteIntent = anyOrNull()
         )
     }
 
@@ -126,7 +153,7 @@ class AndroidSystemNotificationPlatformTest {
             notificationKey = eq(42), title = eq("Urgent"), body = eq("text"), sound = eq(AlarmSound.ALARM),
             alarmAction = eq(AlarmAction.HYPO_TREATED), rampMode = eq(false)
         )
-        verify(alarmNotificationManager, never()).postSilentAlarmNotification(any(), any(), any(), any(), anyOrNull())
+        verify(alarmNotificationManager, never()).postSilentAlarmNotification(any(), any(), any(), any(), anyOrNull(), anyOrNull())
         // A clip start time, not 0: the player must not play over the channel clip.
         verify(alarmSoundPlayer).play(eq(AlarmSound.ALARM), eq(AlarmSoundPlayer.OWNER_INTERNAL), argThat<Long> { this > 0L }, eq(AlarmSoundCategory.LOW_GLUCOSE))
     }
@@ -190,7 +217,7 @@ class AndroidSystemNotificationPlatformTest {
 
         sut.show(notification(NotificationLevel.NORMAL), "Info")
 
-        verify(alarmNotificationManager, never()).postSilentAlarmNotification(any(), any(), any(), any(), anyOrNull())
+        verify(alarmNotificationManager, never()).postSilentAlarmNotification(any(), any(), any(), any(), anyOrNull(), anyOrNull())
     }
 
     @Test
@@ -200,7 +227,7 @@ class AndroidSystemNotificationPlatformTest {
 
         sut.show(notification(NotificationLevel.NORMAL, actions = listOf(mock())), "Info")
 
-        verify(alarmNotificationManager, never()).postSilentAlarmNotification(any(), any(), any(), any(), anyOrNull())
+        verify(alarmNotificationManager, never()).postSilentAlarmNotification(any(), any(), any(), any(), anyOrNull(), anyOrNull())
     }
 
     @Test
@@ -211,7 +238,7 @@ class AndroidSystemNotificationPlatformTest {
 
         sut.show(notification(NotificationLevel.URGENT), "Urgent")
 
-        verify(alarmNotificationManager, never()).postSilentAlarmNotification(any(), any(), any(), any(), anyOrNull())
+        verify(alarmNotificationManager, never()).postSilentAlarmNotification(any(), any(), any(), any(), anyOrNull(), anyOrNull())
     }
 
     @Test
