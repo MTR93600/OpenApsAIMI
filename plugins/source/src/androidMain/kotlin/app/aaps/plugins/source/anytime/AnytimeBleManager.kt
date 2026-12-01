@@ -9,15 +9,20 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import java.io.File
 import java.security.SecureRandom
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import kotlin.math.max
 
 class AnytimeBleManager(
@@ -49,7 +54,17 @@ class AnytimeBleManager(
     private var writeChar: BluetoothGattCharacteristic? = null
     private var notifyChar: BluetoothGattCharacteristic? = null
     private var isScanning = false
+    private var isDiscoveryScanning = false
     private var sessionCounter = 0
+    private var discoveryStartedForSession = false
+    private var skipWarmupOnConnect = false
+
+    private val writeQueue = ArrayDeque<ByteArray>()
+    private var writeInFlight = false
+
+    private val discoveredMap = LinkedHashMap<String, AnytimeDiscoveredDevice>()
+    private val connectionLogLines = ArrayDeque<String>(160)
+    private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     private var phase: Phase = Phase.IDLE
     private var activeSensorId: String = ""
@@ -74,6 +89,7 @@ class AnytimeBleManager(
     private var ct5CipherKey: Int = -1
     private var ct5TempId: String = ""
     private var ct5WideVoltage: Boolean = false
+    private var ct5ReconnectDatePending: Boolean = false
     private var pendingCt5Gap: AnytimeHistoryBackfillState.GapRange? = null
 
     private var calibrator: AnytimeCalibrator? = null
@@ -81,8 +97,73 @@ class AnytimeBleManager(
     private val trendPoints = ArrayDeque<AnytimeTrendEstimator.Point>(24)
 
     private val reconnectRunnable = Runnable {
-        if (phase != Phase.IDLE && retryPolicy.canRetry()) {
+        if (phase != Phase.IDLE) {
             connectOrScanInternal()
+        }
+    }
+
+    private val discoveryTimeoutRunnable = Runnable {
+        if (isDiscoveryScanning) {
+            logEvent("Busca Bluetooth finalizada (${discoveredMap.size} sensor(es))")
+            stopDiscoveryScan()
+        }
+    }
+
+    private val writeWatchdogRunnable = Runnable {
+        if (writeInFlight) {
+            writeInFlight = false
+            drainWriteQueue()
+        }
+    }
+
+    private fun logEvent(msg: String) {
+        val line = "${timeFmt.format(Date())} $msg"
+        synchronized(connectionLogLines) {
+            if (connectionLogLines.size >= 160) {
+                connectionLogLines.removeFirst()
+            }
+            connectionLogLines.addLast(line)
+        }
+        emitSnapshot()
+    }
+
+    override fun getConnectionLogText(): String = synchronized(connectionLogLines) {
+        if (connectionLogLines.isEmpty()) "Nenhum evento registrado ainda."
+        else connectionLogLines.joinToString("\n")
+    }
+
+    override fun clearConnectionLog() {
+        synchronized(connectionLogLines) {
+            connectionLogLines.clear()
+        }
+        emitSnapshot()
+    }
+
+    private val discoveryScanCallback = object : ScanCallback() {
+        @SuppressLint("MissingPermission")
+        override fun onScanResult(callbackType: Int, result: ScanResult) {
+            val device = result.device ?: return
+            val name = (result.scanRecord?.deviceName ?: device.name)?.trim().orEmpty()
+            val addr = device.address ?: return
+            if (!AnytimeConstants.isAnytimeDevice(name) && !AnytimeConstants.isLikelyPersistedSensorName(name)) {
+                return
+            }
+            val entry = AnytimeConstants.resolveFamily(name)
+            val canonical = resolveSensorId(name, addr)
+            val item = AnytimeDiscoveredDevice(
+                name = name.ifBlank { addr },
+                address = addr,
+                rssi = result.rssi,
+                family = entry.family,
+                canonicalId = canonical,
+            )
+            val isNew = !discoveredMap.containsKey(addr)
+            discoveredMap[addr] = item
+            if (isNew) {
+                logEvent("Encontrado: ${item.name} ($addr • ${item.family.displayName} • ${item.rssi} dBm)")
+            } else {
+                emitSnapshot()
+            }
         }
     }
 
@@ -93,12 +174,13 @@ class AnytimeBleManager(
             val name = result.scanRecord?.deviceName ?: device.name
             val addr = device.address
             if (!isTargetDevice(name, addr)) return
+            logEvent("Sensor alvo localizado: ${name ?: addr} ($addr • RSSI ${result.rssi})")
             stopScanInternal()
             activeDeviceName = name?.trim().orEmpty().ifBlank { activeDeviceName }
             activeAddress = addr
             val resolvedId = resolveSensorId(activeDeviceName, addr)
             bindSensorContext(resolvedId, activeDeviceName)
-            openGatt(device)
+            openGatt(device, autoConnect = false)
         }
     }
 
@@ -111,12 +193,26 @@ class AnytimeBleManager(
                     retryPolicy.reset()
                     sessionCounter++
                     sessionConnectedAtMs = System.currentTimeMillis()
+                    discoveryStartedForSession = false
                     ct5HistoryHealth.onSessionStart(sessionCounter)
+                    logEvent("GATT conectado (sessão #$sessionCounter, status=$status) — pedindo MTU ${AnytimeConstants.DEFAULT_MTU}")
                     updatePhase(Phase.DISCOVERING, "DISCOVERING")
-                    gatt.discoverServices()
+                    val mtuRequested = runCatching { gatt.requestMtu(AnytimeConstants.DEFAULT_MTU) }.getOrDefault(false)
+                    if (mtuRequested) {
+                        mainHandler.postDelayed({
+                                                    if (gatt == bluetoothGatt && !discoveryStartedForSession && phase == Phase.DISCOVERING) {
+                                                        discoveryStartedForSession = true
+                                                        gatt.discoverServices()
+                                                    }
+                                                }, 3_000L)
+                    } else {
+                        discoveryStartedForSession = true
+                        gatt.discoverServices()
+                    }
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     ct5HistoryHealth.onSessionEnd(sessionCounter, System.currentTimeMillis())
+                    logEvent("GATT desconectado (status=$status)")
                     closeGattInternal()
                     if (phase != Phase.IDLE) {
                         scheduleReconnect("DISCONNECTED (status=$status)")
@@ -126,21 +222,33 @@ class AnytimeBleManager(
         }
 
         @SuppressLint("MissingPermission")
+        override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            if (gatt != bluetoothGatt) return
+            logEvent("MTU ajustado para $mtu bytes (status=$status)")
+            if (!discoveryStartedForSession && phase == Phase.DISCOVERING) {
+                discoveryStartedForSession = true
+                gatt.discoverServices()
+            }
+        }
+
+        @SuppressLint("MissingPermission")
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             if (gatt != bluetoothGatt) return
             if (status != BluetoothGatt.GATT_SUCCESS) {
+                logEvent("Falha ao descobrir serviços (status=$status)")
                 scheduleReconnect("SERVICE_DISCOVERY_FAILED ($status)")
                 return
             }
-            val bound = bindCharacteristics(gatt)
-            if (!bound) {
+            val boundChars = bindCharacteristics(gatt)
+            if (!boundChars) {
+                logEvent("Características Anytime não encontradas")
                 scheduleReconnect("CHARACTERISTICS_NOT_FOUND")
                 return
             }
+            logEvent("Serviços vinculados (${activeFamily.displayName}) — ativando notificações")
             updatePhase(Phase.HANDSHAKING, "HANDSHAKING")
             enableNotifications(gatt)
         }
-
         override fun onDescriptorWrite(
             gatt: BluetoothGatt,
             descriptor: BluetoothGattDescriptor,
@@ -148,12 +256,33 @@ class AnytimeBleManager(
         ) {
             if (gatt != bluetoothGatt) return
             if (status == BluetoothGatt.GATT_SUCCESS) {
+                logEvent("Notificações ativadas — iniciando handshake")
                 startHandshake()
             } else {
+                logEvent("Falha ao ativar notificações (status=$status)")
                 scheduleReconnect("CCCD_WRITE_FAILED ($status)")
             }
         }
-
+        override fun onCharacteristicWrite(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int,
+        ) {
+            if (gatt != bluetoothGatt) return
+            mainHandler.removeCallbacks(writeWatchdogRunnable)
+            writeInFlight = false
+            drainWriteQueue()
+        }
+        @Deprecated("Deprecated in Java")
+        override fun onCharacteristicChanged(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+        ) {
+            if (gatt != bluetoothGatt) return
+            @Suppress("DEPRECATION")
+            val bytes = characteristic.value ?: return
+            handleNotificationBytes(bytes)
+        }
         override fun onCharacteristicChanged(
             gatt: BluetoothGatt,
             characteristic: BluetoothGattCharacteristic,
@@ -163,13 +292,52 @@ class AnytimeBleManager(
             handleNotificationBytes(value)
         }
     }
-
+    @Synchronized
+    @SuppressLint("MissingPermission")
+    override fun startDiscoveryScan() {
+        val btManager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val adapter = btManager?.adapter
+        if (adapter == null || !adapter.isEnabled) {
+            logEvent("Não foi possível buscar: Bluetooth desligado")
+            return
+        }
+        val scanner = adapter.bluetoothLeScanner ?: return
+        stopScanInternal()
+        if (isDiscoveryScanning) {
+            runCatching { scanner.stopScan(discoveryScanCallback) }
+        }
+        discoveredMap.clear()
+        isDiscoveryScanning = true
+        logEvent("Iniciando busca ativa de transmissores Anytime (15s)...")
+        val settings = ScanSettings.Builder()
+            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .build()
+        runCatching { scanner.startScan(null, settings, discoveryScanCallback) }
+        mainHandler.removeCallbacks(discoveryTimeoutRunnable)
+        mainHandler.postDelayed(discoveryTimeoutRunnable, 15_000L)
+    }
+    @Synchronized
+    @SuppressLint("MissingPermission")
+    override fun stopDiscoveryScan() {
+        if (!isDiscoveryScanning) return
+        isDiscoveryScanning = false
+        mainHandler.removeCallbacks(discoveryTimeoutRunnable)
+        val btManager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        runCatching { btManager?.adapter?.bluetoothLeScanner?.stopScan(discoveryScanCallback) }
+        emitSnapshot()
+    }
+    @Synchronized
+    override fun connectWithoutWarmup(sensorInput: String?) {
+        skipWarmupOnConnect = true
+        logEvent("Conectando sensor já ativo (sem aquecimento)...")
+        start(sensorInput)
+    }
     @Synchronized
     override fun start(sensorInput: String?) {
+        stopDiscoveryScan()
         mainHandler.removeCallbacks(reconnectRunnable)
         retryPolicy.reset()
         AnytimeHistoryBackfillState.resetSessionState()
-
         val cleaned = sensorInput?.trim().orEmpty()
         if (cleaned.isNotEmpty()) {
             val mac = AnytimeConstants.macAddressFromSensorId(cleaned)
@@ -181,7 +349,6 @@ class AnytimeBleManager(
                 activeSensorId = AnytimeConstants.canonicalSensorId(cleaned)
             }
         }
-
         if (activeSensorId.isEmpty()) {
             val saved = registry.sensors().firstOrNull()
             if (!saved.isNullOrBlank()) {
@@ -190,30 +357,30 @@ class AnytimeBleManager(
                 activeDeviceName = registry.getDeviceName(saved)
             }
         }
-
         if (activeSensorId.isNotEmpty()) {
             bindSensorContext(activeSensorId, activeDeviceName)
         }
-
+        logEvent("Iniciando conexão (${activeSensorId.ifBlank { "busca automática" }})")
         connectOrScanInternal()
     }
-
     @Synchronized
     override fun stop() {
+        stopDiscoveryScan()
         mainHandler.removeCallbacks(reconnectRunnable)
         stopScanInternal()
         closeGattInternal()
         updatePhase(Phase.IDLE, "STOPPED")
+        logEvent("Driver parado")
     }
-
     @Synchronized
     override fun reconnect() {
+        stopDiscoveryScan()
         mainHandler.removeCallbacks(reconnectRunnable)
         retryPolicy.reset()
         closeGattInternal()
+        logEvent("Reconexão manual solicitada")
         connectOrScanInternal()
     }
-
     @Synchronized
     override fun registerQr(sensorId: String, qrOrCode: String): AnytimeQrCalibration? {
         val id = identityAdapter.resolveCanonical(sensorId.ifBlank { activeSensorId })
@@ -228,10 +395,14 @@ class AnytimeBleManager(
         val currentNative = nativeState ?: AnytimeNativeAlgorithm.createState()
         nativeState = AnytimeNativeAlgorithm.setCal(currentNative, parsed.k.toDouble(), parsed.r.toDouble())
         registry.setCt3NativeStateHex(id, nativeState!!.toHex())
+        logEvent("QR registrado ($id): K=${parsed.k}, R=${parsed.r}, ${parsed.lifeTime}d")
+        if (activeFamily == AnytimeConstants.Family.CT5 && ct5CipherKey in 0..255 && writeChar != null) {
+            val tid = ct5TempId.ifBlank { "0000" }
+            enqueueWrite(AnytimeFrames.Builders.ct5SetParameters(parsed.k, parsed.r, ct5CipherKey, tid))
+        }
         emitSnapshot()
         return parsed
     }
-
     @Synchronized
     override fun calibrateReferenceBg(bgMgdl: Float, timestampMs: Long) {
         if (bgMgdl !in 20f..600f) return
@@ -251,6 +422,7 @@ class AnytimeBleManager(
         )
         nativeState = updatedNative
         registry.setCt3NativeStateHex(id, updatedNative.toHex())
+        logEvent("Calibração enviada: ${bgMgdl.toInt()} mg/dL (id=$refId)")
         if (activeFamily == AnytimeConstants.Family.CT5 && writeChar != null) {
             enqueueWrite(AnytimeFrames.Builders.ct5InputBgMg(bgMgdl.toInt()))
         } else if (!useLegacyCt2 && writeChar != null) {
@@ -260,12 +432,15 @@ class AnytimeBleManager(
         }
         emitSnapshot()
     }
-
     @Synchronized
     override fun triggerHistoryBackfill() {
         val id = activeSensorId
-        if (id.isEmpty() || writeChar == null) return
+        if (id.isEmpty() || writeChar == null) {
+            logEvent("Histórico indisponível: sensor desconectado")
+            return
+        }
         AnytimeHistoryBackfillState.clearHistoryPullThrottle()
+        logEvent("Solicitando histórico armazenado...")
         if (activeFamily == AnytimeConstants.Family.CT5) {
             val nextId = max(0, max(lastGlucoseId, registry.getCt5HighestImportedId(id)) + 1)
             enqueueWrite(AnytimeFrames.Builders.ct5PullGlucoseSeries(nextId, 15))
@@ -277,7 +452,6 @@ class AnytimeBleManager(
             enqueueWrite(AnytimeFrames.Builders.ct2PullGlucose(nextId))
         }
     }
-
     @Synchronized
     override fun unbindSensor() {
         val id = activeSensorId
@@ -294,14 +468,15 @@ class AnytimeBleManager(
             registry.setBound(id, false)
         }
         isBound = false
+        logEvent("Sensor desvinculado")
         emitSnapshot()
     }
-
     @Synchronized
     override fun resetSession() {
         AnytimeHistoryBackfillState.resetSessionState()
         ct5HistoryHealth.reset()
         ct5GapFailureTracker.clear()
+        skipWarmupOnConnect = false
         val id = activeSensorId
         if (id.isNotEmpty()) {
             registry.clearCt5PendingGap(id)
@@ -316,9 +491,9 @@ class AnytimeBleManager(
                 enqueueWrite(AnytimeFrames.Builders.resetSummed())
             }
         }
+        logEvent("Sessão resetada")
         emitSnapshot()
     }
-
     @Synchronized
     override fun runSelfTest() {
         if (writeChar == null) return
@@ -328,7 +503,6 @@ class AnytimeBleManager(
             enqueueWrite(AnytimeFrames.Builders.checkSummed())
         }
     }
-
     @Synchronized
     override fun exportCt5Credentials(sensorId: String?): String? {
         val id = identityAdapter.resolveCanonical(sensorId?.ifBlank { activeSensorId })
@@ -339,7 +513,6 @@ class AnytimeBleManager(
         tmpFile.delete()
         return content
     }
-
     @Synchronized
     override fun importCt5Credentials(jsonContent: String, targetSensorId: String?): AnytimeCt5CredentialBackup? {
         val parsed = AnytimeCt5CredentialFile.fromJson(jsonContent) ?: return null
@@ -358,7 +531,6 @@ class AnytimeBleManager(
         }
         return imported
     }
-
     @Synchronized
     override fun snapshot(): AnytimeDriverSnapshot {
         val id = activeSensorId
@@ -369,7 +541,9 @@ class AnytimeBleManager(
         val maxH = lifetimeDays * 24L
         val remH = if (ageH >= 0L) (maxH - ageH).coerceAtLeast(0L) else -1L
         val profile = AnytimeProfileResolver.resolve(activeDeviceName.ifBlank { id })
-        val isWarmup = if (startMs > 0L) {
+        val isWarmup = if (skipWarmupOnConnect) {
+            false
+        } else if (startMs > 0L) {
             AnytimeConstants.isWithinWarmup(startMs, now, profile.warmupMs())
         } else {
             false
@@ -391,31 +565,30 @@ class AnytimeBleManager(
             remainingHours = remH,
             lastError = lastError,
             diagnostics = AnytimeHistoryBackfillState.diagnosticsSummary(),
+            isDiscoveryScanning = isDiscoveryScanning,
+            discoveredDevices = discoveredMap.values.toList(),
         )
     }
-
     @SuppressLint("MissingPermission")
     private fun connectOrScanInternal() {
         val btManager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter = btManager?.adapter
         if (adapter == null || !adapter.isEnabled) {
             updatePhase(Phase.ERROR, "BLUETOOTH_DISABLED")
+            logEvent("Bluetooth desativado")
             return
         }
-
         val mac = activeAddress ?: AnytimeConstants.macAddressFromSensorId(activeSensorId)
         if (!mac.isNullOrBlank() && BluetoothAdapter.checkBluetoothAddress(mac)) {
             val device = runCatching { adapter.getRemoteDevice(mac) }.getOrNull()
             if (device != null) {
                 activeAddress = mac
-                openGatt(device)
+                openGatt(device, autoConnect = isBound)
                 return
             }
         }
-
         startScanInternal(adapter)
     }
-
     @SuppressLint("MissingPermission")
     private fun startScanInternal(adapter: BluetoothAdapter) {
         if (isScanning) return
@@ -425,9 +598,9 @@ class AnytimeBleManager(
         }
         isScanning = true
         updatePhase(Phase.SCANNING, "SCANNING")
+        logEvent("Escaneando BLE pelo transmissor...")
         runCatching { scanner.startScan(scanCallback) }
     }
-
     @SuppressLint("MissingPermission")
     private fun stopScanInternal() {
         if (!isScanning) return
@@ -435,17 +608,19 @@ class AnytimeBleManager(
         val btManager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         runCatching { btManager?.adapter?.bluetoothLeScanner?.stopScan(scanCallback) }
     }
-
     @SuppressLint("MissingPermission")
-    private fun openGatt(device: BluetoothDevice) {
+    private fun openGatt(device: BluetoothDevice, autoConnect: Boolean) {
         closeGattInternal()
         updatePhase(Phase.CONNECTING, "CONNECTING")
+        logEvent("Abrindo conexão GATT com ${device.address} (autoConnect=$autoConnect)")
         @Suppress("DEPRECATION")
-        bluetoothGatt = device.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        bluetoothGatt = device.connectGatt(appContext, autoConnect, gattCallback, BluetoothDevice.TRANSPORT_LE)
     }
-
     @SuppressLint("MissingPermission")
     private fun closeGattInternal() {
+        mainHandler.removeCallbacks(writeWatchdogRunnable)
+        writeQueue.clear()
+        writeInFlight = false
         writeChar = null
         notifyChar = null
         bluetoothGatt?.let { gatt ->
@@ -454,18 +629,25 @@ class AnytimeBleManager(
         }
         bluetoothGatt = null
     }
-
     private fun scheduleReconnect(reason: String) {
         lastError = reason
+        if (isBound) {
+            updatePhase(Phase.CONNECTING, "WAITING_NEXT_WAKE ($reason)")
+            logEvent("Aguardando próximo ciclo do transmissor ($reason)")
+            mainHandler.removeCallbacks(reconnectRunnable)
+            mainHandler.postDelayed(reconnectRunnable, 750L)
+            return
+        }
         if (!retryPolicy.canRetry()) {
             updatePhase(Phase.ERROR, "RETRY_EXHAUSTED: $reason")
+            logEvent("Tentativas esgotadas: $reason")
             return
         }
         val delay = retryPolicy.nextDelayMs()
         updatePhase(Phase.CONNECTING, "RETRY_IN_${delay}ms")
+        logEvent("Nova tentativa em ${delay}ms ($reason)")
         mainHandler.postDelayed(reconnectRunnable, delay)
     }
-
     private fun bindCharacteristics(gatt: BluetoothGatt): Boolean {
         val profile = AnytimeProfileResolver.resolve(activeDeviceName.ifBlank { activeSensorId })
         val entry = AnytimeConstants.resolveFamily(activeDeviceName.ifBlank { activeSensorId })
@@ -473,7 +655,6 @@ class AnytimeBleManager(
         useLegacyCt2 = entry.family == AnytimeConstants.Family.CT2 ||
             (gatt.getService(AnytimeConstants.SERVICE_LEGACY_CT2) != null &&
                 gatt.getService(AnytimeConstants.SERVICE_PRIMARY) == null)
-
         if (useLegacyCt2) {
             val svc = gatt.getService(AnytimeConstants.SERVICE_LEGACY_CT2) ?: return false
             notifyChar = svc.getCharacteristic(AnytimeConstants.CHAR_NOTIFY_LEGACY)
@@ -489,7 +670,6 @@ class AnytimeBleManager(
         }
         return writeChar != null && notifyChar != null
     }
-
     @SuppressLint("MissingPermission")
     private fun enableNotifications(gatt: BluetoothGatt) {
         val ch = notifyChar ?: return
@@ -508,24 +688,28 @@ class AnytimeBleManager(
             startHandshake()
         }
     }
-
     private fun startHandshake() {
         if (activeFamily == AnytimeConstants.Family.CT5) {
+            ct5ReconnectDatePending = false
             val savedCipher = registry.getCt5CipherKey(activeSensorId)
             val savedRandomB = registry.getCt5RandomB(activeSensorId)
             if (savedCipher in 0..255 && savedRandomB != null && savedRandomB.size == 4) {
                 ct5CipherKey = savedCipher
+                logEvent("CT5: validando sessão salva (checkID)")
                 enqueueWrite(AnytimeFrames.Builders.ct5CheckId(savedRandomB))
+            } else if (savedCipher in 0..255) {
+                ct5CipherKey = savedCipher
+                isBound = true
+                registry.setBound(activeSensorId, true)
+                logEvent("CT5: retomando com chave salva (lowPower)")
+                enqueueWrite(AnytimeFrames.Builders.lowPowerSummed())
+                updatePhase(Phase.STREAMING, "STREAMING")
             } else {
-                val randA = IntArray(4) { random.nextInt(256) }
-                val randB = IntArray(4) { random.nextInt(256) }
-                pendingRandomA = randA
-                registry.setCt5RandomB(activeSensorId, randB)
-                enqueueWrite(AnytimeFrames.Builders.ct5SetId(randA, randB))
+                logEvent("CT5: iniciando pareamento (getDate)")
+                enqueueWrite(AnytimeFrames.Builders.ct5GetDate())
             }
             return
         }
-
         if (useLegacyCt2) {
             val name = activeDeviceName.ifBlank { activeSensorId }
             enqueueWrite(AnytimeFrames.Builders.ct2Handshake(name))
@@ -534,49 +718,77 @@ class AnytimeBleManager(
             enqueueWrite(AnytimeFrames.Builders.ct2Check())
             return
         }
-
         enqueueWrite(AnytimeFrames.Builders.version())
         enqueueWrite(AnytimeFrames.Builders.setDateSummed(Calendar.getInstance()))
         enqueueWrite(AnytimeFrames.Builders.initSummed())
-        enqueueWrite(AnytimeFrames.Builders.checkSummed())
+        enqueueWrite(AnytimeFrames.Builders.lowPowerSummed())
         updatePhase(Phase.STREAMING, "STREAMING")
     }
-
-    @SuppressLint("MissingPermission")
     private fun enqueueWrite(bytes: ByteArray) {
+        if (bytes.isEmpty()) return
+        writeQueue.addLast(bytes)
+        drainWriteQueue()
+    }
+    @SuppressLint("MissingPermission")
+    private fun drainWriteQueue() {
+        if (writeInFlight) return
         val gatt = bluetoothGatt ?: return
         val ch = writeChar ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gatt.writeCharacteristic(ch, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
+        val next = writeQueue.removeFirstOrNull() ?: return
+        writeInFlight = true
+        mainHandler.removeCallbacks(writeWatchdogRunnable)
+        mainHandler.postDelayed(writeWatchdogRunnable, 4_000L)
+        val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            gatt.writeCharacteristic(ch, next, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == BluetoothStatusCodes.SUCCESS
         } else {
             @Suppress("DEPRECATION")
-            ch.value = bytes
+            ch.value = next
             @Suppress("DEPRECATION")
             gatt.writeCharacteristic(ch)
         }
+        if (!ok) {
+            mainHandler.removeCallbacks(writeWatchdogRunnable)
+            writeInFlight = false
+            writeQueue.addFirst(next)
+            mainHandler.postDelayed({ drainWriteQueue() }, 80L)
+        }
     }
-
     private fun handleNotificationBytes(data: ByteArray) {
         if (data.isEmpty()) return
         val now = System.currentTimeMillis()
         lastDataRxAtMs = now
         val opcode = data[0]
-
         if (activeFamily == AnytimeConstants.Family.CT5) {
             handleCt5Frame(data, opcode, now)
             return
         }
-
         if (useLegacyCt2 || AnytimeConstants.isCt14Opcode(opcode)) {
             handleCt2Frame(data, opcode, now)
             return
         }
-
         handleCt3FamilyFrame(data, opcode, now)
     }
-
     private fun handleCt5Frame(data: ByteArray, opcode: Byte, nowMs: Long) {
         when (opcode) {
+            AnytimeConstants.RX_SET_DATE_ACK_A,
+            AnytimeConstants.RX_SET_DATE_ACK_B -> {
+                if (ct5ReconnectDatePending && isBound && ct5CipherKey in 0..255) {
+                    ct5ReconnectDatePending = false
+                    logEvent("CT5: relógio sincronizado — entrando em STREAMING")
+                    enqueueWrite(AnytimeFrames.Builders.lowPowerSummed())
+                    updatePhase(Phase.STREAMING, "STREAMING")
+                } else {
+                    ct5ReconnectDatePending = false
+                    enqueueWrite(AnytimeFrames.Builders.checkSummed())
+                }
+            }
+            AnytimeConstants.RX_CHECK -> {
+                val randA = IntArray(4) { random.nextInt(256) }
+                val randB = IntArray(4) { random.nextInt(256) }
+                pendingRandomA = randA
+                registry.setCt5RandomB(activeSensorId, randB)
+                enqueueWrite(AnytimeFrames.Builders.ct5SetId(randA, randB))
+            }
             AnytimeConstants.TX_CT5_SET_ID -> {
                 val randA = pendingRandomA
                 val randB = registry.getCt5RandomB(activeSensorId)
@@ -588,43 +800,64 @@ class AnytimeBleManager(
                         if (randB != null) {
                             registry.saveCt5RecoveryCredentials(activeSensorId, key, randB, ct5TempId)
                         }
+                        logEvent("CT5: chave de sessão negociada (key=$key)")
                         enqueueWrite(AnytimeFrames.Builders.ct5QuerySsn())
-                        updatePhase(Phase.STREAMING, "STREAMING")
                     }
                 }
             }
             AnytimeConstants.RX_CT5_CHECK_ID -> {
-                if (ct5CipherKey in 0..255) {
-                    enqueueWrite(AnytimeFrames.Builders.ct5BindStateQuery())
+                val ok = data.size >= 6 &&
+                    AnytimeFrames.verifySum(data) &&
+                    (data[1].toInt() and 0xFF) == 1
+                if (ok && ct5CipherKey in 0..255) {
+                    ct5ReconnectDatePending = true
+                    enqueueWrite(AnytimeFrames.Builders.ct5GetDate())
+                } else if (ct5CipherKey in 0..255) {
+                    isBound = true
+                    registry.setBound(activeSensorId, true)
+                    enqueueWrite(AnytimeFrames.Builders.lowPowerSummed())
                     updatePhase(Phase.STREAMING, "STREAMING")
+                } else {
+                    isBound = false
+                    registry.setBound(activeSensorId, false)
+                    enqueueWrite(AnytimeFrames.Builders.ct5GetDate())
                 }
             }
             AnytimeConstants.RX_CT5_QUERY_SSN -> {
                 val ssn = AnytimeFrames.parseCt5QuerySsnResponse(data, ct5CipherKey)
-                if (!ssn.isNullOrBlank()) {
-                    val parsedQr = AnytimeQr.parse(ssn)
-                    val storedQr = AnytimeQr.parse(registry.getQrContent(activeSensorId))
-                    val setupCal = AnytimeQr.ct5SetupCalibration(
-                        stored = parsedQr ?: storedQr,
-                        voltageFlag = AnytimeQr.inferVoltageFlag(ssn),
-                    )
-                    if (parsedQr != null) {
-                        registry.setQrContent(activeSensorId, parsedQr.rawQr)
-                        registry.setKr(activeSensorId, parsedQr.k, parsedQr.r)
-                    }
-                    val tempId = ssn.takeLast(4).padStart(4, '0')
-                    ct5TempId = tempId
-                    registry.setCt5TempId(activeSensorId, tempId)
-                    registry.saveCt5RecoveryCredentials(
-                        activeSensorId,
-                        ct5CipherKey,
-                        registry.getCt5RandomB(activeSensorId),
-                        tempId,
-                    )
-                    if (ct5CipherKey in 0..255) {
-                        enqueueWrite(AnytimeFrames.Builders.ct5SetParameters(setupCal.k, setupCal.r, ct5CipherKey, tempId))
-                    }
+                val parsedQr = if (!ssn.isNullOrBlank()) AnytimeQr.parse(ssn) else null
+                val storedQr = AnytimeQr.parse(registry.getQrContent(activeSensorId))
+                val setupCal = AnytimeQr.ct5SetupCalibration(
+                    stored = parsedQr ?: storedQr,
+                    voltageFlag = AnytimeQr.inferVoltageFlag(ssn),
+                )
+                if (parsedQr != null) {
+                    registry.setQrContent(activeSensorId, parsedQr.rawQr)
+                    registry.setKr(activeSensorId, parsedQr.k, parsedQr.r)
+                    registry.setLifetimeDays(activeSensorId, parsedQr.lifeTime)
                 }
+                val tempId = (ssn?.takeLast(4)?.padStart(4, '0') ?: ct5TempId.ifBlank { (1000 + random.nextInt(9000)).toString() })
+                ct5TempId = tempId
+                registry.setCt5TempId(activeSensorId, tempId)
+                registry.saveCt5RecoveryCredentials(
+                    activeSensorId,
+                    ct5CipherKey,
+                    registry.getCt5RandomB(activeSensorId),
+                    tempId,
+                )
+                if (ct5CipherKey in 0..255) {
+                    enqueueWrite(AnytimeFrames.Builders.ct5SetParameters(setupCal.k, setupCal.r, ct5CipherKey, tempId))
+                }
+            }
+            AnytimeConstants.RX_CT5_SET_PARAMETERS -> {
+                enqueueWrite(AnytimeFrames.Builders.initSummed())
+            }
+            AnytimeConstants.RX_INIT -> {
+                isBound = true
+                registry.setBound(activeSensorId, true)
+                logEvent("CT5: pareamento concluído — em modo STREAMING")
+                enqueueWrite(AnytimeFrames.Builders.lowPowerSummed())
+                updatePhase(Phase.STREAMING, "STREAMING")
             }
             AnytimeConstants.RX_CT5_PUSH_GLUCOSE -> {
                 enqueueWrite(AnytimeFrames.Builders.ct5PushAck())
@@ -638,11 +871,17 @@ class AnytimeBleManager(
                     }
                 }
                 if (rec != null) {
+                    isBound = true
+                    registry.setBound(activeSensorId, true)
+                    if (phase == Phase.HANDSHAKING) {
+                        updatePhase(Phase.STREAMING, "STREAMING")
+                    }
                     processCt5ComputedRecord(rec, nowMs, isHistorical = false)
                 }
             }
             AnytimeConstants.RX_CT5_SERIES -> {
                 val records = AnytimeFrames.parseCt5SeriesRecords(data, ct5CipherKey, ct5WideVoltage)
+                logEvent("CT5: histórico recebido (${records.size} registros)")
                 var importedInBatch = 0
                 for (rec in records) {
                     if (processCt5ComputedRecord(rec, nowMs, isHistorical = true)) {
@@ -662,12 +901,16 @@ class AnytimeBleManager(
                 if (nextGap != null) {
                     registry.setCt5PendingGap(activeSensorId, nextGap.fromId, nextGap.stopBeforeId)
                     if (AnytimeHistoryBackfillState.isCt5HistoryLinkSettled(sessionConnectedAtMs, nowMs)) {
-                        enqueueWrite(
-                            AnytimeFrames.Builders.ct5PullGlucoseSeries(
-                                nextGap.fromId,
-                                (nextGap.stopBeforeId - nextGap.fromId).coerceIn(1, 15),
-                            )
-                        )
+                        mainHandler.postDelayed({
+                                                    if (bluetoothGatt != null && phase == Phase.STREAMING) {
+                                                        enqueueWrite(
+                                                            AnytimeFrames.Builders.ct5PullGlucoseSeries(
+                                                                nextGap.fromId,
+                                                                (nextGap.stopBeforeId - nextGap.fromId).coerceIn(1, 15),
+                                                            )
+                                                        )
+                                                    }
+                                                }, 400L)
                     }
                 } else {
                     registry.clearCt5PendingGap(activeSensorId)
@@ -680,25 +923,11 @@ class AnytimeBleManager(
                 if (state != null) {
                     isBound = state.isBound
                     registry.setBound(activeSensorId, state.isBound)
-                    if (!state.isBound) {
-                        val existingTimeline = registry.getTimelineStartAtMs(activeSensorId)
-                        val existingStart = registry.getSensorStartAtMs(activeSensorId)
-                        val restored = AnytimeHistoryBackfillState.restoredTimelineStartMs(
-                            existingTimelineStartMs = existingTimeline,
-                            existingSensorStartMs = existingStart,
-                            lastGlucoseId = lastGlucoseId,
-                            nowMs = nowMs,
-                        )
-                        if (restored > 0L) {
-                            registry.setTimelineStartAtMs(activeSensorId, restored)
-                        }
-                    }
                     emitSnapshot()
                 }
             }
         }
     }
-
     private fun processCt5ComputedRecord(
         rec: AnytimeComputedRecord,
         nowMs: Long,
@@ -713,7 +942,6 @@ class AnytimeBleManager(
         )
         lastGlucoseId = max(sanitizedId, rec.glucoseId)
         registry.setLastGlucoseId(activeSensorId, lastGlucoseId)
-
         val existingTimeline = registry.getTimelineStartAtMs(activeSensorId)
         val existingStart = registry.getSensorStartAtMs(activeSensorId)
         if (AnytimeHistoryBackfillState.shouldReanchorTimeline(existingTimeline, existingStart, rec.glucoseId, nowMs)) {
@@ -723,17 +951,14 @@ class AnytimeBleManager(
                 registry.setSensorStartAtMs(activeSensorId, anchor)
             }
         }
-
         if (rec.batteryRaw != Int.MIN_VALUE && rec.batteryRaw > 0) {
             val volts = rec.batteryRaw / 1000f
             batteryVolts = volts
             batteryPercent = AnytimeFrames.batteryPercent(volts, AnytimeConstants.BATTERY_LOW_VOLTS_CT3)
             registry.setVoltage(activeSensorId, volts)
         }
-
         registry.appendRawHistory(activeSensorId, rec.glucoseId, rec.iwNa, rec.ibNa)
         registry.appendTemperatureHistory(activeSensorId, rec.glucoseId, rec.temperatureC)
-
         val mgdlValue: Float? = if (rec.hasGlucose && rec.gluMgdl in 20..600) {
             val curScale = registry.getCt5RawScale(activeSensorId).takeIf { it > 0f } ?: 0f
             val curSamples = registry.getCt5RawScaleSamples(activeSensorId)
@@ -745,12 +970,13 @@ class AnytimeBleManager(
             val curSamples = registry.getCt5RawScaleSamples(activeSensorId)
             AnytimeCt5RawScale.estimateGlucoseMgdl(curScale, curSamples, rec.iwNa)
         }
-
         if (mgdlValue == null) {
+            if (!isHistorical) {
+                logEvent("Pacote CT5 #${rec.glucoseId}: corrente bruta=${rec.iwNa} nA (aguardando escala)")
+            }
             emitSnapshot()
             return false
         }
-
         if (!isHistorical && prevHighestId >= 0 && rec.glucoseId > prevHighestId + 1) {
             val gap = AnytimeHistoryBackfillState.ct5ReconnectGap(prevHighestId, rec.glucoseId)
             val merged = AnytimeHistoryBackfillState.ct5MergeGap(pendingCt5Gap, gap)
@@ -759,20 +985,19 @@ class AnytimeBleManager(
                 registry.setCt5PendingGap(activeSensorId, merged.fromId, merged.stopBeforeId)
             }
         }
-
         registry.setCt5HighestImportedId(activeSensorId, rec.glucoseId)
         registry.addCt5ResolvedHistoryIds(activeSensorId, listOf(rec.glucoseId))
         AnytimeHistoryBackfillState.recordImported()
-
         val profile = AnytimeProfileResolver.resolve(activeDeviceName.ifBlank { activeSensorId })
         val startMs = registry.getSensorStartAtMs(activeSensorId)
         val sampleMs = nowMs - (max(0, lastGlucoseId - rec.glucoseId).toLong() * profile.readingIntervalMinutes * 60_000L)
-        val inWarmup = AnytimeConstants.isWithinWarmup(startMs, sampleMs, profile.warmupMs())
-
+        val inWarmup = if (skipWarmupOnConnect) false else AnytimeConstants.isWithinWarmup(startMs, sampleMs, profile.warmupMs())
         lastGlucoseMgdl = mgdlValue
         lastTimestampMs = sampleMs
         recordTrendPoint(sampleMs, mgdlValue / 18.0f)
-
+        if (!isHistorical) {
+            logEvent("Leitura CT5 #${rec.glucoseId}: ${mgdlValue.toInt()} mg/dL${if (inWarmup) " (aquecimento)" else ""}")
+        }
         if (!inWarmup) {
             onReading(
                 AnytimeGlucoseReading(
@@ -789,10 +1014,24 @@ class AnytimeBleManager(
                 )
             )
         }
+        if (!isHistorical && pendingCt5Gap != null && AnytimeHistoryBackfillState.isCt5HistoryLinkSettled(sessionConnectedAtMs, nowMs)) {
+            val gap = pendingCt5Gap
+            if (gap != null) {
+                mainHandler.postDelayed({
+                                            if (bluetoothGatt != null && phase == Phase.STREAMING) {
+                                                enqueueWrite(
+                                                    AnytimeFrames.Builders.ct5PullGlucoseSeries(
+                                                        gap.fromId,
+                                                        (gap.stopBeforeId - gap.fromId).coerceIn(1, 15),
+                                                    )
+                                                )
+                                            }
+                                        }, 400L)
+            }
+        }
         emitSnapshot()
         return true
     }
-
     private fun handleCt2Frame(data: ByteArray, opcode: Byte, nowMs: Long) {
         when (opcode) {
             AnytimeConstants.RX_CT2_CHECK -> {
@@ -813,7 +1052,6 @@ class AnytimeBleManager(
             }
         }
     }
-
     private fun handleCt3FamilyFrame(data: ByteArray, opcode: Byte, nowMs: Long) {
         when (opcode) {
             AnytimeConstants.RX_CHECK -> {
@@ -883,16 +1121,13 @@ class AnytimeBleManager(
             }
         }
     }
-
     private fun processRawRecord(record: AnytimeRawRecord, nowMs: Long, isHistorical: Boolean) {
         lastGlucoseId = max(lastGlucoseId, record.glucoseId)
         registry.setLastGlucoseId(activeSensorId, lastGlucoseId)
         registry.appendRawHistory(activeSensorId, record.glucoseId, record.iwNa, record.ibNa)
         registry.appendTemperatureHistory(activeSensorId, record.glucoseId, record.temperatureC)
-
         val profile = AnytimeProfileResolver.resolve(activeDeviceName.ifBlank { activeSensorId })
         val ageMin = max(0, record.glucoseId * profile.readingIntervalMinutes)
-
         val currentNative = nativeState ?: AnytimeNativeAlgorithm.createState()
         val updatedNative = AnytimeNativeAlgorithm.calcGlucose(
             state = currentNative,
@@ -903,7 +1138,6 @@ class AnytimeBleManager(
         )
         nativeState = updatedNative
         registry.setCt3NativeStateHex(activeSensorId, updatedNative.toHex())
-
         val cal = calibrator ?: run {
             val k = registry.getK(activeSensorId).takeIf { it > 0f } ?: AnytimeConstants.CT5_DEFAULT_K
             val r = registry.getR(activeSensorId).takeIf { it > 0f } ?: AnytimeConstants.CT5_DEFAULT_R
@@ -914,13 +1148,11 @@ class AnytimeBleManager(
         }
         val calibrated = cal.calibrate(record)
         registry.saveCalibratorState(activeSensorId, cal)
-
         val mgdl = if (updatedNative.error == 0 && updatedNative.glucose > 0.0) {
             (updatedNative.glucose * 18.0).toFloat()
         } else {
             calibrated.glucoseMgdl
         }
-
         publishCalibratedMgdl(
             glucoseId = record.glucoseId,
             mgdl = mgdl,
@@ -931,7 +1163,6 @@ class AnytimeBleManager(
             ibNa = record.ibNa,
         )
     }
-
     private fun publishCalibratedMgdl(
         glucoseId: Int,
         mgdl: Float,
@@ -944,12 +1175,13 @@ class AnytimeBleManager(
         val profile = AnytimeProfileResolver.resolve(activeDeviceName.ifBlank { activeSensorId })
         val startMs = registry.getSensorStartAtMs(activeSensorId)
         val sampleMs = nowMs - (max(0, lastGlucoseId - glucoseId).toLong() * profile.readingIntervalMinutes * 60_000L)
-        val inWarmup = AnytimeConstants.isWithinWarmup(startMs, sampleMs, profile.warmupMs())
-
+        val inWarmup = if (skipWarmupOnConnect) false else AnytimeConstants.isWithinWarmup(startMs, sampleMs, profile.warmupMs())
         lastGlucoseMgdl = mgdl
         lastTimestampMs = sampleMs
         recordTrendPoint(sampleMs, mgdl / 18.0f)
-
+        if (!isHistorical) {
+            logEvent("Leitura #$glucoseId: ${mgdl.toInt()} mg/dL${if (inWarmup) " (aquecimento)" else ""}")
+        }
         if (!inWarmup) {
             onReading(
                 AnytimeGlucoseReading(
@@ -968,19 +1200,16 @@ class AnytimeBleManager(
         }
         emitSnapshot()
     }
-
     private fun recordTrendPoint(timestampMs: Long, mmol: Float) {
         if (trendPoints.size >= 24) trendPoints.removeFirst()
         trendPoints.addLast(AnytimeTrendEstimator.Point(timestampMs, mmol))
     }
-
     private fun resolveSensorId(name: String, address: String?): String {
         val initial = AnytimeConstants.deriveInitialSensorId(name, address)
         return identityAdapter.resolveCanonical(initial).ifBlank {
             AnytimeConstants.canonicalSensorId(name.ifBlank { address.orEmpty() })
         }
     }
-
     private fun bindSensorContext(sensorId: String, deviceName: String) {
         val canonical = registry.registerSensor(sensorId)
         if (canonical.isEmpty()) return
@@ -992,21 +1221,25 @@ class AnytimeBleManager(
         val entry = AnytimeConstants.resolveFamily(persistedName.ifBlank { canonical })
         activeFamily = entry.family
         useLegacyCt2 = entry.family == AnytimeConstants.Family.CT2
-
-        if (registry.getSensorStartAtMs(canonical) <= 0L) {
-            registry.setSensorStartAtMs(canonical, System.currentTimeMillis())
+        val profile = AnytimeProfileResolver.resolve(persistedName.ifBlank { canonical })
+        val now = System.currentTimeMillis()
+        if (skipWarmupOnConnect) {
+            val pastWarmupStart = now - profile.warmupMs() - 60_000L
+            val existingStart = registry.getSensorStartAtMs(canonical)
+            if (existingStart <= 0L || AnytimeConstants.isWithinWarmup(existingStart, now, profile.warmupMs())) {
+                registry.setSensorStartAtMs(canonical, pastWarmupStart)
+            }
+        } else if (registry.getSensorStartAtMs(canonical) <= 0L) {
+            registry.setSensorStartAtMs(canonical, now)
         }
         if (streamingSinceMs <= 0L) {
-            streamingSinceMs = System.currentTimeMillis()
+            streamingSinceMs = now
         }
-
         val k = registry.getK(canonical).takeIf { it > 0f } ?: AnytimeConstants.CT5_DEFAULT_K
         val r = registry.getR(canonical).takeIf { it > 0f } ?: AnytimeConstants.CT5_DEFAULT_R
         calibrator = AnytimeCalibrator(k, r).also { registry.restoreCalibratorState(canonical, it) }
-
         val hex = registry.getCt3NativeStateHex(canonical)
         nativeState = AnytimeNativeState.fromHex(hex) ?: AnytimeNativeAlgorithm.createState()
-
         ct5CipherKey = registry.getCt5CipherKey(canonical)
         ct5TempId = registry.getCt5TempId(canonical)
         lastGlucoseId = registry.getLastGlucoseId(canonical)
@@ -1017,17 +1250,15 @@ class AnytimeBleManager(
             batteryVolts = savedV
             batteryPercent = AnytimeFrames.batteryPercent(
                 savedV,
-                AnytimeProfileResolver.resolve(persistedName.ifBlank { canonical }).lowBatteryVolts,
+                profile.lowBatteryVolts,
             )
         }
-
         val gapFrom = registry.getCt5PendingGapFrom(canonical)
         val gapStop = registry.getCt5PendingGapStopBefore(canonical)
         if (gapFrom >= 0 && gapStop > gapFrom) {
             pendingCt5Gap = AnytimeHistoryBackfillState.GapRange(gapFrom, gapStop)
         }
     }
-
     private fun isTargetDevice(name: String?, address: String?): Boolean {
         val targetMac = activeAddress ?: AnytimeConstants.macAddressFromSensorId(activeSensorId)
         if (!targetMac.isNullOrBlank() && !address.isNullOrBlank() &&
@@ -1043,7 +1274,6 @@ class AnytimeBleManager(
         }
         return AnytimeConstants.isAnytimeDevice(name)
     }
-
     private fun updatePhase(newPhase: Phase, detail: String) {
         phase = newPhase
         if (newPhase == Phase.STREAMING && streamingSinceMs <= 0L) {
@@ -1056,7 +1286,6 @@ class AnytimeBleManager(
         }
         emitSnapshot()
     }
-
     private fun emitSnapshot() {
         onStateChanged(snapshot())
     }

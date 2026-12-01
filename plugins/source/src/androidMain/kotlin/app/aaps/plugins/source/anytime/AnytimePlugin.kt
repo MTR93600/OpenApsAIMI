@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.aaps.core.data.plugin.PluginType
@@ -17,7 +18,6 @@ import app.aaps.core.interfaces.plugin.PluginDescription
 import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.source.BgSource
-import app.aaps.core.keys.interfaces.NonPreferenceKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.keys.interfaces.withClick
@@ -122,6 +122,9 @@ class AnytimePlugin(
     var snapshotState by mutableStateOf(AnytimeDriverSnapshot())
         private set
 
+    var uiTick by mutableIntStateOf(0)
+        private set
+
     var selectedModel by mutableStateOf(AnytimeSensorModelOption.AUTO)
         private set
 
@@ -142,6 +145,7 @@ class AnytimePlugin(
             )
         }
     }
+
     private val bleManager = AnytimeBleManager(
         context = context,
         onReading = { reading ->
@@ -161,6 +165,7 @@ class AnytimePlugin(
         },
         onStateChanged = { snap ->
             snapshotState = snap
+            uiTick++
         },
     )
 
@@ -196,6 +201,49 @@ class AnytimePlugin(
     fun savedQrCode(): String =
         preferences.get(AnytimeStringKey.QrCode).trim()
 
+    fun getConnectionLogText(): String = bleManager.getConnectionLogText()
+
+    fun clearConnectionLog() {
+        bleManager.clearConnectionLog()
+        uiTick++
+    }
+
+    fun startDiscoveryScan() {
+        bleManager.startDiscoveryScan()
+    }
+
+    fun stopDiscoveryScan() {
+        bleManager.stopDiscoveryScan()
+    }
+
+    fun connectDiscoveredDevice(device: AnytimeDiscoveredDevice, skipWarmup: Boolean) {
+        val target = device.address.ifBlank { device.canonicalId }
+        if (target.isNotBlank()) {
+            preferences.put(AnytimeStringKey.SensorId, device.canonicalId.ifBlank { target })
+        }
+        if (skipWarmup) {
+            bleManager.connectWithoutWarmup(target)
+        } else {
+            bleManager.start(target)
+        }
+        snapshotState = bleManager.snapshot()
+        isQrScannerOpen = false
+        isStartScreenOpen = false
+    }
+
+    fun connectWithoutWarmup(sensorInput: String = "") {
+        val cleaned = sensorInput.trim().uppercase().ifBlank {
+            savedSensorId().ifBlank { snapshotState.activeSensorId }
+        }
+        if (cleaned.isNotBlank()) {
+            preferences.put(AnytimeStringKey.SensorId, cleaned)
+        }
+        bleManager.connectWithoutWarmup(cleaned.ifBlank { null })
+        snapshotState = bleManager.snapshot()
+        isQrScannerOpen = false
+        isStartScreenOpen = false
+    }
+
     fun selectModel(model: AnytimeSensorModelOption) {
         selectedModel = model
     }
@@ -207,6 +255,7 @@ class AnytimePlugin(
     }
 
     fun closeStartScreen() {
+        bleManager.stopDiscoveryScan()
         isQrScannerOpen = false
         isStartScreenOpen = false
     }
@@ -242,7 +291,6 @@ class AnytimePlugin(
                 bleManager.registerQr(normalizedSensor, cleanedCode)
             }
         }
-
         if (normalizedSensor.isNotBlank()) {
             bleManager.start(normalizedSensor)
         } else {
@@ -252,37 +300,30 @@ class AnytimePlugin(
         isQrScannerOpen = false
         isStartScreenOpen = false
     }
-
     fun onQrScanned(rawCode: String): Boolean {
         val cleaned = rawCode.trim()
         if (cleaned.isEmpty()) return false
-
         val parsed = AnytimeQr.parse(cleaned)
         preferences.put(AnytimeStringKey.QrCode, cleaned)
-
         val currentSensorId = savedSensorId().ifBlank { snapshotState.activeSensorId }
         val resolvedSensorId = resolveSensorInput(currentSensorId, cleaned, selectedModel)
         if (resolvedSensorId.isNotBlank()) {
             preferences.put(AnytimeStringKey.SensorId, resolvedSensorId)
             bleManager.registerQr(resolvedSensorId, cleaned)
         }
-
         lastQrStatusMessage = if (parsed != null) {
             "QR lido (${parsed.format.name} • K=${parsed.k} R=${parsed.r} • ${parsed.lifeTime}d)"
         } else {
             "QR capturado: $cleaned"
         }
-
         snapshotState = bleManager.snapshot()
         isQrScannerOpen = false
         return true
     }
-
     fun triggerReconnect() {
         bleManager.reconnect()
         snapshotState = bleManager.snapshot()
     }
-
     fun triggerCalibrate(bgMgdl: Int) {
         if (bgMgdl in 20..600) {
             bleManager.calibrateReferenceBg(bgMgdl.toFloat())
@@ -290,17 +331,14 @@ class AnytimePlugin(
             snapshotState = bleManager.snapshot()
         }
     }
-
     fun triggerHistoryBackfill() {
         bleManager.triggerHistoryBackfill()
         snapshotState = bleManager.snapshot()
     }
-
     fun triggerResetSession() {
         bleManager.resetSession()
         snapshotState = bleManager.snapshot()
     }
-
     override suspend fun onStart() {
         super.onStart()
         val savedId = savedSensorId()
@@ -314,7 +352,6 @@ class AnytimePlugin(
         }
         snapshotState = bleManager.snapshot()
     }
-
     override suspend fun onStop() {
         super.onStop()
         isQrScannerOpen = false
@@ -322,11 +359,9 @@ class AnytimePlugin(
         bleManager.stop()
         snapshotState = bleManager.snapshot()
     }
-
     override fun hasSensorError(): Boolean =
         snapshotState.connectionState == AnytimeBleManager.Phase.ERROR.name ||
             snapshotState.lastError?.contains("REJECTED", ignoreCase = true) == true
-
     private fun resolveSensorInput(
         sensorInput: String,
         qrCode: String,
@@ -344,7 +379,6 @@ class AnytimePlugin(
             }
             return AnytimeConstants.canonicalSensorId(cleanedInput)
         }
-
         val parsedQr = AnytimeQr.parse(qrCode)
         if (parsedQr != null) {
             if (parsedQr.serialNo.isNotBlank()) {
@@ -360,7 +394,6 @@ class AnytimePlugin(
                 return AnytimeConstants.canonicalSensorId(parsedQr.sensorNo)
             }
         }
-
         return model.defaultPrefix
     }
 }

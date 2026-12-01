@@ -13,6 +13,14 @@ data class AnytimeGlucoseReading(
     val backgroundCurrentNa: Float? = null,
 )
 
+data class AnytimeDiscoveredDevice(
+    val name: String,
+    val address: String,
+    val rssi: Int,
+    val family: AnytimeConstants.Family,
+    val canonicalId: String,
+)
+
 data class AnytimeDriverSnapshot(
     val activeSensorId: String = "",
     val deviceName: String = "",
@@ -30,10 +38,15 @@ data class AnytimeDriverSnapshot(
     val remainingHours: Long = -1L,
     val lastError: String? = null,
     val diagnostics: String = "",
+    val isDiscoveryScanning: Boolean = false,
+    val discoveredDevices: List<AnytimeDiscoveredDevice> = emptyList(),
 )
 
 interface AnytimeDriver {
     fun start(sensorInput: String? = null)
+    fun connectWithoutWarmup(sensorInput: String? = null)
+    fun startDiscoveryScan()
+    fun stopDiscoveryScan()
     fun stop()
     fun reconnect()
     fun registerQr(sensorId: String, qrOrCode: String): AnytimeQrCalibration?
@@ -44,5 +57,7 @@ interface AnytimeDriver {
     fun runSelfTest()
     fun exportCt5Credentials(sensorId: String? = null): String?
     fun importCt5Credentials(jsonContent: String, targetSensorId: String? = null): AnytimeCt5CredentialBackup?
+    fun getConnectionLogText(): String
+    fun clearConnectionLog()
     fun snapshot(): AnytimeDriverSnapshot
 }

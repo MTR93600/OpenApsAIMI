@@ -1,8 +1,14 @@
 package app.aaps.plugins.source.anytime
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,15 +17,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.BluetoothSearching
+import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
@@ -28,12 +40,14 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,11 +57,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource as composeStringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
@@ -72,7 +90,7 @@ internal class AnytimePluginComposeContent(
         onNavigateBack: () -> Unit,
         onSettings: (() -> Unit)?,
     ) {
-        val context = androidx.compose.ui.platform.LocalContext.current
+        val context = LocalContext.current
         val readings = remember(title) { BgSourceComposeContent(title = title) }
         readings.Render(
             setToolbarConfig = setToolbarConfig,
@@ -114,14 +132,18 @@ internal fun AnytimeSettingsComposeContent(
 
     AnytimeStatusTab(plugin = plugin, modifier = modifier)
 }
+
 @Composable
 private fun AnytimeStatusTab(
     plugin: AnytimePlugin,
     modifier: Modifier = Modifier,
 ) {
     val snap = plugin.snapshotState
+    val currentTick = plugin.uiTick
+    val context = LocalContext.current
     var calibrationText by rememberSaveable { mutableStateOf("") }
     var showConfirmReset by remember { mutableStateOf(false) }
+    val logText = remember(currentTick) { plugin.getConnectionLogText() }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -130,9 +152,7 @@ private fun AnytimeStatusTab(
     ) {
         item {
             ElevatedCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { plugin.openStartScreen() },
+                modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
             ) {
                 Column(
@@ -181,14 +201,12 @@ private fun AnytimeStatusTab(
                         horizontalArrangement = Arrangement.spacedBy(AapsSpacing.small),
                     ) {
                         Button(
-                            onClick = { plugin.openStartScreen() },
+                            onClick = { plugin.connectWithoutWarmup() },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                            Icon(Icons.Filled.Bluetooth, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                if (snap.activeSensorId.isBlank()) "Iniciar Sensor" else "Novo Sensor / QR"
-                            )
+                            Text("Conectar (sem aquecer)")
                         }
 
                         OutlinedButton(
@@ -199,10 +217,126 @@ private fun AnytimeStatusTab(
                             Text("Reconectar")
                         }
                     }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(AapsSpacing.small),
+                    ) {
+                        OutlinedButton(
+                            onClick = { plugin.openStartScreen() },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Novo Sensor / QR")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (snap.isDiscoveryScanning) {
+                                    plugin.stopDiscoveryScan()
+                                } else {
+                                    plugin.startDiscoveryScan()
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.BluetoothSearching, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(if (snap.isDiscoveryScanning) "Parar Busca" else "Buscar Bluetooth")
+                        }
+                    }
                 }
             }
         }
-
+        if (snap.isDiscoveryScanning || snap.discoveredDevices.isNotEmpty()) {
+            item {
+                OutlinedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(AapsSpacing.large),
+                        verticalArrangement = Arrangement.spacedBy(AapsSpacing.small),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (snap.isDiscoveryScanning) {
+                                    "Sensores encontrados (buscando...)"
+                                } else {
+                                    "Sensores encontrados (${snap.discoveredDevices.size})"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (snap.isDiscoveryScanning) {
+                                TextButton(onClick = { plugin.stopDiscoveryScan() }) {
+                                    Text("Parar")
+                                }
+                            }
+                        }
+                        if (snap.discoveredDevices.isEmpty()) {
+                            Text(
+                                text = "Procurando transmissores Anytime por perto...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            snap.discoveredDevices.forEach { dev ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = dev.name,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                Text(
+                                                    text = "${dev.address} • ${dev.family.displayName} • ${dev.rssi} dBm",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Button(
+                                                onClick = { plugin.connectDiscoveredDevice(dev, skipWarmup = true) },
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Text("Conectar (sem aquecer)", fontSize = 12.sp)
+                                            }
+                                            OutlinedButton(
+                                                onClick = { plugin.connectDiscoveredDevice(dev, skipWarmup = false) },
+                                            ) {
+                                                Text("Iniciar Novo", fontSize = 12.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         item {
             OutlinedCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -218,7 +352,6 @@ private fun AnytimeStatusTab(
                         fontWeight = FontWeight.SemiBold,
                     )
                     HorizontalDivider()
-
                     StatusRow(
                         label = "ID do Sensor",
                         value = snap.activeSensorId.ifBlank { "--" },
@@ -265,7 +398,6 @@ private fun AnytimeStatusTab(
                 }
             }
         }
-
         item {
             OutlinedCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -280,7 +412,6 @@ private fun AnytimeStatusTab(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(AapsSpacing.small),
@@ -307,7 +438,6 @@ private fun AnytimeStatusTab(
                             Text("Calibrar")
                         }
                     }
-
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(AapsSpacing.small),
                         verticalArrangement = Arrangement.spacedBy(AapsSpacing.small),
@@ -315,7 +445,6 @@ private fun AnytimeStatusTab(
                         OutlinedButton(onClick = { plugin.triggerHistoryBackfill() }) {
                             Text("Puxar Histórico")
                         }
-
                         if (!showConfirmReset) {
                             OutlinedButton(onClick = { showConfirmReset = true }) {
                                 Text("Resetar Sessão")
@@ -337,6 +466,60 @@ private fun AnytimeStatusTab(
                 }
             }
         }
+        item {
+            OutlinedCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Column(
+                    modifier = Modifier.padding(AapsSpacing.medium),
+                    verticalArrangement = Arrangement.spacedBy(AapsSpacing.small),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Registro de ligação (BLE)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("Anytime BLE Log", logText))
+                                    Toast.makeText(context, "Registro copiado", Toast.LENGTH_SHORT).show()
+                                }
+                            ) {
+                                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.padding(end = 4.dp))
+                                Text("Copiar")
+                            }
+                            IconButton(onClick = { plugin.clearConnectionLog() }) {
+                                Icon(Icons.Filled.DeleteOutline, contentDescription = "Limpar registro")
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 110.dp, max = 240.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                            .verticalScroll(rememberScrollState())
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            text = logText,
+                            fontSize = 11.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            lineHeight = 15.sp,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 @Composable
@@ -345,12 +528,12 @@ private fun AnytimeStartSensorScreen(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val snap = plugin.snapshotState
     var selectedModel by remember { mutableStateOf(plugin.selectedModel) }
     var sensorIdInput by rememberSaveable {
         mutableStateOf(plugin.savedSensorId().ifBlank { plugin.snapshotState.activeSensorId })
     }
     var qrOrCodeInput by rememberSaveable { mutableStateOf(plugin.savedQrCode()) }
-
     val latestSavedQr = plugin.savedQrCode()
     LaunchedEffect(latestSavedQr) {
         if (latestSavedQr.isNotBlank() && latestSavedQr != qrOrCodeInput) {
@@ -363,9 +546,7 @@ private fun AnytimeStartSensorScreen(
             sensorIdInput = latestSavedSensor
         }
     }
-
     val parsedPreview = remember(qrOrCodeInput) { AnytimeQr.parse(qrOrCodeInput) }
-
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(AapsSpacing.large),
@@ -373,7 +554,66 @@ private fun AnytimeStartSensorScreen(
     ) {
         item {
             Text(
-                text = "1. Escolha o modelo do sensor",
+                text = "1. Buscar transmissor por Bluetooth (sem digitar)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Button(
+                onClick = {
+                    if (snap.isDiscoveryScanning) plugin.stopDiscoveryScan() else plugin.startDiscoveryScan()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.BluetoothSearching, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(if (snap.isDiscoveryScanning) "Parar Busca Bluetooth" else "Buscar Transmissores Próximos")
+            }
+        }
+        if (snap.discoveredDevices.isNotEmpty()) {
+            items(snap.discoveredDevices) { dev ->
+                OutlinedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "${dev.name} (${dev.family.displayName})",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "MAC: ${dev.address} • Sinal: ${dev.rssi} dBm",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = { plugin.connectDiscoveredDevice(dev, skipWarmup = true) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Conectar (sem aquecer)", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { plugin.connectDiscoveredDevice(dev, skipWarmup = false) },
+                            ) {
+                                Text("Novo Sensor", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "2. Escolha o modelo do sensor",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
@@ -383,7 +623,6 @@ private fun AnytimeStartSensorScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-
         items(AnytimeSensorModelOption.entries) { model ->
             val isSelected = selectedModel == model
             OutlinedCard(
@@ -439,16 +678,14 @@ private fun AnytimeStartSensorScreen(
                 }
             }
         }
-
         item {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "2. QR Code ou Código de Calibração",
+                text = "3. QR Code ou Código de Calibração (opcional)",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
         }
-
         item {
             ElevatedCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -466,7 +703,6 @@ private fun AnytimeStartSensorScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Ler QR Code (Câmera ou Foto)")
                     }
-
                     OutlinedTextField(
                         value = qrOrCodeInput,
                         onValueChange = { qrOrCodeInput = it.uppercase(Locale.US) },
@@ -475,7 +711,6 @@ private fun AnytimeStartSensorScreen(
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                         modifier = Modifier.fillMaxWidth(),
                     )
-
                     val statusMessage = plugin.lastQrStatusMessage
                     if (parsedPreview != null) {
                         Surface(
@@ -497,16 +732,14 @@ private fun AnytimeStartSensorScreen(
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
-
                     OutlinedTextField(
                         value = sensorIdInput,
                         onValueChange = { sensorIdInput = it.uppercase(Locale.US) },
-                        label = { Text("Nome BLE ou MAC do Transmissor (ex: SN16... ou AA:BB:...)") },
+                        label = { Text("Nome BLE ou MAC do Transmissor (opcional se usou busca)") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                         modifier = Modifier.fillMaxWidth(),
                     )
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(AapsSpacing.small),
@@ -517,7 +750,6 @@ private fun AnytimeStartSensorScreen(
                         ) {
                             Text(composeStringResource(android.R.string.cancel))
                         }
-
                         Button(
                             onClick = {
                                 plugin.startNewSensor(
@@ -538,7 +770,6 @@ private fun AnytimeStartSensorScreen(
         }
     }
 }
-
 @Composable
 private fun StatusRow(
     label: String,
@@ -563,7 +794,6 @@ private fun StatusRow(
         )
     }
 }
-
 @Composable
 private fun AnytimeBackHandler(onBack: () -> Unit) {
     NavigationBackHandler(
@@ -572,7 +802,6 @@ private fun AnytimeBackHandler(onBack: () -> Unit) {
         onBackCompleted = onBack,
     )
 }
-
 private fun formatTimestamp(timestampMs: Long): String {
     if (timestampMs <= 0L) return "--"
     return SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date(timestampMs))
