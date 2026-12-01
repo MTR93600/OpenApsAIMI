@@ -77,6 +77,16 @@ class MlTrainingSectionTest {
         assertEquals(MlTrainingResult.NOT_ENOUGH_DATA, last.result)
         assertEquals(120, last.samples)
         assertEquals(TrainRunConstants.MIN_LABELLED_ROWS, last.samplesNeeded)
+        assertNull(last.leftOut) // an older run stored no reasons
+    }
+
+    @Test
+    fun not_enough_data_shows_why_rows_were_left_out() {
+        val detail = "0 rows with a label, at least 2000 needed. Left out: TDD_NOT_RELIABLE=2372 PENDING=9"
+        val outcome = TrainingOutcome(atMs = t0, kind = TrainingOutcomeKind.NOT_ENOUGH_DATA, corpusRows = 0, detail = detail)
+        val last = assertIs<MlLastTraining.Done>(lastTraining(MlTrainingRecord(t0, text(outcome))))
+        assertEquals("TDD_NOT_RELIABLE=2372 PENDING=9", last.leftOut)
+        assertNull(leftOutOf("0 rows with a label, at least 2000 needed. Left out: -"))
     }
 
     @Test

@@ -164,6 +164,10 @@ internal interface AimiMlSampleDao {
         exclusionFlags: Int,
         inResidualCorpus: Int,
     ): Int
+
+    /** Clears [bit] of `exclusionFlags` on the resolved rows [ids]. Returns how many rows were updated. */
+    @Query("UPDATE $TABLE_AIMI_ML_SAMPLES SET exclusionFlags = exclusionFlags & ~:bit WHERE id IN (:ids) AND resolvedAtMs IS NOT NULL")
+    suspend fun clearExclusionBit(ids: List<Long>, bit: Int): Int
 }
 
 /** One row of [AimiMlSampleDao.regimeRowsBetween]. [provenance] is the stored name of `AimiMlSample.Provenance`. */

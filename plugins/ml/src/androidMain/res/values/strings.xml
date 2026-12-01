@@ -182,6 +182,7 @@
     <string name="ml_training_model_id" comment="Shown in small text. %1$s = short model id, do not translate it. Example: Model: aimi-v3-1a2b…">Model: %1$s</string>
     <string name="ml_training_samples" comment="Shown in small text. %1$d = number of samples. Example: Samples used: 4210">Samples used: %1$d</string>
     <string name="ml_training_samples_needed" comment="Shown in small text. %1$d = samples that were available, %2$d = samples needed. Example: Samples available: 1200 (at least 2000 are needed)">Samples available: %1$d (at least %2$d are needed)</string>
+    <string name="ml_training_left_out" comment="Shown in small text under the number of samples. %1$s = technical reason codes with counts, not translated. Example: Left out: TDD_NOT_RELIABLE=2372 PENDING=9">Left out: %1$s</string>
     <string name="ml_training_result_model_added">A new model was made and added for silent evaluation. Its value is only recorded and changes no dose.</string>
     <string name="ml_training_result_not_enough_data">Not enough data yet to train a model. The plugin keeps collecting and tries again later.</string>
     <string name="ml_training_result_kernel_failed">The model engine could not finish the training. No model was added.</string>

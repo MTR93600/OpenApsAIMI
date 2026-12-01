@@ -28,8 +28,36 @@ internal const val CORPUS_PAGE_ROWS = 2_000
  * @property residualReference RESIDUAL corpus only: the median and the mean of the labels the
  *   reference counts ([ResidualTrainingReference.countsRow]); null for a VALUE corpus, or when no
  *   row counts
+ * @property leftOut the rows of the host that are not in the corpus, by reason ([LeftOut])
  */
-internal class EncodedCorpus(val labelledRows: Int, val bytes: ByteArray, val residualReference: ResidualTrainingReference? = null)
+internal class EncodedCorpus(
+    val labelledRows: Int,
+    val bytes: ByteArray,
+    val residualReference: ResidualTrainingReference? = null,
+    val leftOut: LeftOut = LeftOut(),
+)
+
+/**
+ * Why rows of the host are not in the corpus, so that "0 rows with a label" is never a mystery.
+ * The reason names are the corpus rules (`PENDING`, `NO_REGIME`, then the exclusion enum of the
+ * builder, for example `TDD_NOT_RELIABLE`).
+ */
+internal class LeftOut {
+
+    private val counts = LinkedHashMap<String, Int>()
+
+    fun add(reason: String, count: Int = 1) {
+        if (count > 0) counts[reason] = (counts[reason] ?: 0) + count
+    }
+
+    fun <E : Enum<E>> addAll(excluded: Map<E, Int>) = excluded.forEach { (reason, count) -> add(reason.name, count) }
+
+    val total: Int get() = counts.values.sum()
+
+    /** The reasons, largest first, as `TDD_NOT_RELIABLE=2372 PENDING=9`. Empty when nothing was left out. */
+    override fun toString(): String =
+        counts.entries.sortedByDescending { it.value }.joinToString(" ") { "${it.key}=${it.value}" }
+}
 
 /**
  * Reads the samples of [hostId] in [fromMs]..[toMs] and builds the encoded VALUE corpus (AIMI host)
@@ -43,17 +71,18 @@ internal suspend fun readValueCorpus(
     toMs: Long,
     pageRows: Int = CORPUS_PAGE_ROWS,
 ): EncodedCorpus {
+    val leftOut = LeftOut()
     // The AIMI host has no imported rows (live loop only), so the first native row is not needed here.
     val pages = readCorpusPages(samples, regimeEvents, hostId, fromMs, toMs, pageRows) { page, regimes, _ ->
-        val corpusSamples = page.mapNotNull { row ->
-            if (row.isPending()) null else regimes.regimeOf(row.rowId)?.let { row.toValueCorpusSample(it) }
-        }
+        val corpusSamples = page.mapNotNull { row -> row.corpusSampleOrNull(regimes, leftOut) { regime -> row.toValueCorpusSample(regime) } }
         val built = ValueCorpusBuilder.build(corpusSamples)
+        leftOut.addAll(built.excluded)
         PagePart(labelledRows = built.rows.size, bytes = CorpusEncoder.encodeRows(CorpusSchema.AIMI_UAM_V1, built.rows))
     }
     return EncodedCorpus(
         labelledRows = pages.labelledRows,
         bytes = CorpusEncoder.assemble(CorpusSchema.AIMI_UAM_V1, CorpusHeadMode.VALUE, hostId, pages.rowsInTable, pages.parts),
+        leftOut = leftOut,
     )
 }
 
@@ -79,11 +108,16 @@ internal suspend fun readResidualCorpus(
     pageRows: Int = CORPUS_PAGE_ROWS,
 ): EncodedCorpus {
     val labels = LabelList()
+    val leftOut = LeftOut()
     val pages = readCorpusPages(samples, regimeEvents, hostId, fromMs, toMs, pageRows) { page, regimes, firstNativeMs ->
         val corpusSamples = page.mapNotNull { row ->
-            if (row.isPending() || row.isImportedTwin(firstNativeMs)) null else regimes.regimeOf(row.rowId)?.let { row.toResidualCorpusSample(it) }
+            if (row.isImportedTwin(firstNativeMs)) {
+                leftOut.add(LEFT_OUT_IMPORTED_TWIN)
+                null
+            } else row.corpusSampleOrNull(regimes, leftOut) { regime -> row.toResidualCorpusSample(regime) }
         }
         val built = ResidualCorpusBuilder.build(corpusSamples)
+        leftOut.addAll(built.excluded)
         built.rows.forEach { if (ResidualTrainingReference.countsRow(it)) labels.add(it.label) }
         PagePart(labelledRows = built.rows.size, bytes = CorpusEncoder.encodeRows(CorpusSchema.SMB_CORE_V1, built.rows))
     }
@@ -91,7 +125,33 @@ internal suspend fun readResidualCorpus(
         labelledRows = pages.labelledRows,
         bytes = CorpusEncoder.assemble(CorpusSchema.SMB_CORE_V1, CorpusHeadMode.RESIDUAL, hostId, pages.rowsInTable, pages.parts),
         residualReference = ResidualTrainingReference.fromLabels(labels.values, labels.size),
+        leftOut = leftOut,
     )
+}
+
+/** Starts the left-out reasons in the stored detail of a run; the status screen reads what follows it. */
+internal const val LEFT_OUT_MARKER = "Left out: "
+
+internal const val LEFT_OUT_PENDING = "PENDING"
+internal const val LEFT_OUT_NO_REGIME = "NO_REGIME"
+internal const val LEFT_OUT_IMPORTED_TWIN = "IMPORTED_TWIN"
+
+/**
+ * The corpus sample of a row, or null when the row cannot enter any corpus: still pending
+ * ([isPending]) or without a regime id (written while the corpus was read). Both are counted in
+ * [leftOut].
+ */
+private inline fun <T> MlSampleRow.corpusSampleOrNull(regimes: HostRegimeIds, leftOut: LeftOut, toSample: (regime: Int) -> T): T? {
+    if (isPending()) {
+        leftOut.add(LEFT_OUT_PENDING)
+        return null
+    }
+    val regime = regimes.regimeOf(rowId)
+    if (regime == null) {
+        leftOut.add(LEFT_OUT_NO_REGIME)
+        return null
+    }
+    return toSample(regime)
 }
 
 /**

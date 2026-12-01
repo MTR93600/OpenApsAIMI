@@ -130,6 +130,28 @@ internal class FakeSampleTable : NotUsedSampleStore() {
             .sortedWith(order).take(limit)
     }
 
+    var clearBitCalls = 0
+        private set
+
+    override suspend fun clearExclusionBit(rowIds: List<Long>, bit: Int): Int {
+        clearBitCalls++
+        write()
+        var updated = 0
+        for (i in rows.indices) {
+            val row = rows[i]
+            if (row.rowId !in rowIds || row.sample.resolvedAtMs == null) continue
+            rows[i] = MlSampleRow(row.rowId, row.sample.copy(exclusionFlags = row.sample.exclusionFlags and bit.inv()))
+            updated++
+        }
+        return updated
+    }
+
+    override suspend fun loadHostSamples(hostId: String, fromMs: Long, toMs: Long, after: MlSampleRow?, limit: Int): List<MlSampleRow> =
+        rows.filter { it.sample.hostId == hostId && it.sample.timestamp in fromMs..toMs && it.isAfter(after) }.sortedWith(order).take(limit)
+
+    /** The row with id [rowId] as it is now. */
+    fun row(rowId: Long): MlSample = rows.single { it.rowId == rowId }.sample
+
     override suspend fun oldestPendingMs(hostId: String): Long? =
         rows.filter { it.sample.hostId == hostId && it.sample.provenance == MlSample.Provenance.NATIVE && it.sample.resolvedAtMs == null }
             .minOfOrNull { it.sample.timestamp }

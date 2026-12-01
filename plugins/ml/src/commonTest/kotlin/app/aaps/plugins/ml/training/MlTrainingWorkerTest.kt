@@ -10,6 +10,7 @@ import app.aaps.plugins.aimilearning.corpus.CorpusEncoder
 import app.aaps.plugins.aimilearning.corpus.CorpusHeadMode
 import app.aaps.plugins.aimilearning.corpus.CorpusSchema
 import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusBuilder
+import app.aaps.plugins.aimilearning.enrich.ExclusionFlags
 import app.aaps.plugins.aimilearning.inference.ValueModelInputPlan
 import app.aaps.plugins.aimilearning.registry.HeadMode
 import app.aaps.plugins.aimilearning.registry.HostModelKind
@@ -420,6 +421,23 @@ class MlTrainingWorkerTest {
         assertEquals(1_999, outcome.corpusRows)
         assertEquals(0, s.kernel.starts)
         assertEquals(t0, s.state.lastStart)
+    }
+
+    @Test
+    fun too_few_rows_say_why_rows_were_left_out() = runTest {
+        val good = rows(1_500)
+        // 600 more rows that a filter left out (F5, TDD not reliable), and 2 still pending.
+        val tddFlagged = List(600) { i ->
+            MlSampleRow(rowId = 10_000L + i, sample = sample(t0 - 60 * minute - (2_200 - i) * 5 * minute).copy(exclusionFlags = ExclusionFlags.F5_TDD))
+        }
+        val pending = List(2) { i -> MlSampleRow(rowId = 20_000L + i, sample = sample(t0 - 30 * minute + i * 5 * minute).copy(resolvedAtMs = null)) }
+        val s = setup(rows = (tddFlagged + good + pending).sortedWith(compareBy({ it.sample.timestamp }, { it.rowId })))
+
+        val outcome = ran(s.worker.runIfDue())
+
+        assertEquals(TrainingOutcomeKind.NOT_ENOUGH_DATA, outcome.kind)
+        assertEquals(1_500, outcome.corpusRows)
+        assertTrue(outcome.detail.endsWith("Left out: TDD_NOT_RELIABLE=600 PENDING=2"), outcome.detail)
     }
 
     @Test

@@ -1093,6 +1093,19 @@ class AppRepository internal constructor(
             }
         }
 
+    /**
+     * Clears [bit] of `exclusionFlags` on the resolved rows [ids] (`AimiMlSampleDao.clearExclusionBit`),
+     * in one transaction, [CLEAR_BIT_CHUNK] ids per statement (SQLite limits the bound values).
+     * Returns how many rows were updated.
+     */
+    suspend fun clearAimiMlExclusionBit(ids: List<Long>, bit: Int): Int =
+        if (ids.isEmpty()) 0
+        else database.useWriterConnection { connection ->
+            connection.withTransaction(SQLiteTransactionType.IMMEDIATE) {
+                ids.chunked(CLEAR_BIT_CHUNK).sumOf { database.aimiMlSampleDao.clearExclusionBit(it, bit) }
+            }
+        }
+
     suspend fun getGlucoseValueByPumpIdAndSource(source: String, pumpId: Long): GlucoseValue? =
         database.glucoseValueDao.getGlucoseValueByPumpIdAndSource(source, pumpId)
 
@@ -1128,5 +1141,8 @@ class AppRepository internal constructor(
 
         /** How many days of APS results [vacuumDatabase] keeps when it has to make room. */
         const val VACUUM_TRIM_KEEP_DAYS = 2L
+
+        /** Row ids per statement in [clearAimiMlExclusionBit]: well under the SQLite limit of bound values. */
+        const val CLEAR_BIT_CHUNK = 500
     }
 }

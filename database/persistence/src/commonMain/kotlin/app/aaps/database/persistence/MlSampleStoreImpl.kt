@@ -40,6 +40,10 @@ class MlSampleStoreImpl(
         repository.completeAimiMlSamples(completions.map { it.toDb() })
     }
 
+    override suspend fun clearExclusionBit(rowIds: List<Long>, bit: Int): Int = withContext(aapsIoDispatcher) {
+        repository.clearAimiMlExclusionBit(rowIds, bit)
+    }
+
     override suspend fun loadPendingSamples(after: MlSampleRow?, limit: Int): List<MlSampleRow> = withContext(aapsIoDispatcher) {
         // The first page starts at the beginning: every row id is above Long.MIN_VALUE.
         val afterTimestamp = after?.sample?.timestamp ?: Long.MIN_VALUE

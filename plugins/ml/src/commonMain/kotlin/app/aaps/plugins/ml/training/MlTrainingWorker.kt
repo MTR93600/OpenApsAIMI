@@ -216,10 +216,13 @@ class MlTrainingWorker(
             return outcome(startMs, TrainingOutcomeKind.DATA_NOT_READ, detail = e.message.orEmpty())
         }
         val labelled = corpus.labelledRows
+        // Why rows are not in the corpus, by reason: kept in the stored detail (shown on the status
+        // screen) and in the log, so a run with too few rows says what took them.
+        val leftOut = corpus.leftOut.toString().ifEmpty { "-" }
         if (!TrainingRules.enoughRows(labelled)) {
             return outcome(
                 startMs, TrainingOutcomeKind.NOT_ENOUGH_DATA, corpusRows = labelled,
-                detail = "$labelled rows with a label, at least ${TrainRunConstants.MIN_LABELLED_ROWS} needed",
+                detail = "$labelled rows with a label, at least ${TrainRunConstants.MIN_LABELLED_ROWS} needed. $LEFT_OUT_MARKER$leftOut",
             )
         }
         val reference = corpus.residualReference
@@ -244,7 +247,7 @@ class MlTrainingWorker(
             is KernelResult.Ok -> r.value
             is KernelResult.Failed -> return kernelFailed(startMs, r, labelled)
         }
-        log("${host.logName} run ${runId.hex()} started on $labelled rows, model version $version")
+        log("${host.logName} run ${runId.hex()} started on $labelled rows, model version $version. $LEFT_OUT_MARKER$leftOut")
         val output = when (val r = waitAndCollect(runId, now())) {
             null -> return pluginTurnedOff(startMs, labelled)
             is KernelResult.Ok -> r.value

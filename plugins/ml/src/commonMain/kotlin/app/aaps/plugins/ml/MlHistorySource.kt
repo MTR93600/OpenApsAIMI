@@ -122,6 +122,7 @@ internal fun EPS.toEntry() = ProfileEntry(
     durationMs = originalDuration,
     basalBlocks = basalBlocks.map { BasalBlock(durationMs = it.duration, rateUPerH = it.amount) },
     insulinEndHours = iCfg.takeIf { it.isUsable }?.let { it.insulinEndTime / 3_600_000.0 },
+    concentration = iCfg.concentration,
 )
 
 internal fun CA.toEntry() = CarbsEntry(timestamp = timestamp, amountG = amount)

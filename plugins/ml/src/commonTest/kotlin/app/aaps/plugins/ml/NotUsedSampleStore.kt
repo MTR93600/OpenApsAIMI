@@ -17,6 +17,7 @@ internal open class NotUsedSampleStore : MlSampleStore {
     override suspend fun insertSamples(samples: List<MlSample>): Int = notUsed()
     override suspend fun insertPendingSamples(samples: List<MlSample>): List<Long?> = notUsed()
     override suspend fun completeSamples(completions: List<MlSampleCompletion>): Int = notUsed()
+    override suspend fun clearExclusionBit(rowIds: List<Long>, bit: Int): Int = notUsed()
     override suspend fun loadPendingSamples(after: MlSampleRow?, limit: Int): List<MlSampleRow> = notUsed()
     override suspend fun oldestPendingMs(hostId: String): Long? = notUsed()
     override suspend fun hostStats(hostId: String, recentSinceMs: Long): MlHostSampleStats = notUsed()

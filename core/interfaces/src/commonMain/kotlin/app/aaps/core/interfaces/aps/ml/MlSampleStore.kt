@@ -25,6 +25,14 @@ interface MlSampleStore {
     suspend fun completeSamples(completions: List<MlSampleCompletion>): Int
 
     /**
+     * Clears [bit] of `exclusionFlags` on the resolved rows [rowIds]. Nothing else of the row is
+     * changed, and a pending row is left as it is. For a filter that was wrong when the rows were
+     * completed: the rows are kept and only the wrong bit goes. All in one transaction. Returns how
+     * many rows were updated.
+     */
+    suspend fun clearExclusionBit(rowIds: List<Long>, bit: Int): Int
+
+    /**
      * One page of the pending native rows (`resolvedAtMs` null, provenance NATIVE) of every host,
      * sorted by timestamp, then by row id: at most [limit] rows, all after [after] in that order
      * (from the start when [after] is null). For the capture, which completes the rows it lost from

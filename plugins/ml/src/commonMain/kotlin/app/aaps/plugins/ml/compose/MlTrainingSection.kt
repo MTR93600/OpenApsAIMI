@@ -9,6 +9,7 @@ import app.aaps.plugins.aimilearning.training.TrainingRules
 import app.aaps.plugins.ml.residual.MlSmbTrainingStatus
 import app.aaps.plugins.ml.serving.MlServingStatus
 import app.aaps.plugins.ml.serving.RegistryStatus
+import app.aaps.plugins.ml.training.LEFT_OUT_MARKER
 import app.aaps.plugins.ml.training.MlTrainingRecord
 
 /**
@@ -47,6 +48,8 @@ sealed interface MlLastTraining {
         val modelShortId: String?,
         val samples: Int?,
         val samplesNeeded: Int?,
+        /** Why rows were not used, as stored by the run (`TDD_NOT_RELIABLE=2372 PENDING=9`), or null. */
+        val leftOut: String? = null,
     ) : MlLastTraining
 }
 
@@ -143,8 +146,13 @@ internal fun lastTraining(record: MlTrainingRecord): MlLastTraining {
         modelShortId = outcome.modelId?.let { shortModelId(it) },
         samples = outcome.corpusRows,
         samplesNeeded = if (result == MlTrainingResult.NOT_ENOUGH_DATA) TrainRunConstants.MIN_LABELLED_ROWS else null,
+        leftOut = if (result == MlTrainingResult.NOT_ENOUGH_DATA) leftOutOf(outcome.detail) else null,
     )
 }
+
+/** The left-out reasons that the run wrote after [LEFT_OUT_MARKER] in its detail, or null when there are none. */
+internal fun leftOutOf(detail: String): String? =
+    detail.substringAfter(LEFT_OUT_MARKER, missingDelimiterValue = "").trim().takeIf { it.isNotEmpty() && it != "-" }
 
 /**
  * When the next run can start (see [MlTrainingNext] for the order). Uses the same rules as

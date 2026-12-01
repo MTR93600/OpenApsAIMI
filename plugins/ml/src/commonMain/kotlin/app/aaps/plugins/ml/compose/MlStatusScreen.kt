@@ -570,6 +570,7 @@ private fun TrainingPart(training: MlTrainingSection, texts: TrainingTexts, form
                     else stringResource(MlStrings.ml_training_samples, samples)
                 )
             }
+            last.leftOut?.let { SmallText(stringResource(MlStrings.ml_training_left_out, it)) }
         }
     }
     BodyText(

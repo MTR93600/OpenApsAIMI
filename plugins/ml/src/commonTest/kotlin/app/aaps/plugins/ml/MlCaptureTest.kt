@@ -8,8 +8,11 @@ import app.aaps.core.interfaces.aps.ml.MlSample
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.core.interfaces.aps.ml.MlSmbRequest
 import app.aaps.plugins.aimilearning.enrich.ExclusionFlags
+import app.aaps.plugins.aimilearning.history.BasalBlock
 import app.aaps.plugins.aimilearning.history.GlucoseEntry
 import app.aaps.plugins.aimilearning.history.HistoryWindow
+import app.aaps.plugins.aimilearning.history.ProfileEntry
+import app.aaps.plugins.aimilearning.history.PumpDailyTotal
 import app.aaps.plugins.aimilearning.history.TreatmentHistory
 import app.aaps.plugins.aimilearning.label.ValueLabel
 import kotlinx.coroutines.test.TestScope
@@ -820,5 +823,63 @@ class MlCaptureTest {
 
         val plain = store.written.first { it.timestamp == t0 + 50 * minute }
         assertEquals(0.05, plain.adjustmentCapU!!, 1e-12)
+    }
+
+    /**
+     * U200 insulin, 1 U/h of real insulin: 24 U a day. The pump counts in its own units, so it
+     * reports [pumpTotalU] for each of the 10 days before [t0] (12 when it matches).
+     */
+    private class U200History(private val pumpTotalU: Double) : MlHistorySource {
+        override suspend fun load(window: HistoryWindow) = TreatmentHistory(
+            profiles = listOf(ProfileEntry(timestamp = 0L, durationMs = 0L, basalBlocks = listOf(BasalBlock(24 * 60 * 60_000L, 1.0)), concentration = 2.0)),
+            pumpDailyTotals = (1..10).map { PumpDailyTotal(1_795_219_200_000L - it * 24 * 60 * 60_000L, totalU = pumpTotalU, basalU = 0.0, bolusU = 0.0) },
+        )
+    }
+
+    /** A resolved AIMI row that the old TDD check left out (F5), with F1 too for [withGap]. */
+    private fun flaggedValueRow(timestamp: Long, tddKnown: Boolean = true, headMode: MlHeadMode = MlHeadMode.VALUE, withGap: Boolean = false) =
+        pendingRow(timestamp).copy(
+            hostId = "AIMI", headMode = headMode, resolvedAtMs = timestamp + 40 * minute,
+            tdd7dPerHour = if (tddKnown) 1.0 else null,
+            exclusionFlags = ExclusionFlags.F5_TDD or (if (withGap) ExclusionFlags.F1_CGM_GAP else 0),
+        )
+
+    @Test
+    fun at_start_a_wrong_tdd_flag_is_taken_back_and_the_rows_are_kept() = runTest {
+        val store = FakeSampleTable()
+        val fixed = store.put(flaggedValueRow(t0 - 6 * 60 * minute, withGap = true))
+        val noTdd = store.put(flaggedValueRow(t0 - 5 * 60 * minute, tddKnown = false))
+        val residual = store.put(flaggedValueRow(t0 - 4 * 60 * minute, headMode = MlHeadMode.RESIDUAL))
+        val errors = mutableListOf<String>()
+        capture(store, errors = errors, history = U200History(pumpTotalU = 12.0))
+        runCurrent()
+
+        assertEquals(3, store.all.size) // nothing deleted
+        assertEquals(ExclusionFlags.F1_CGM_GAP, store.row(fixed).exclusionFlags) // only F5 goes
+        assertEquals(ExclusionFlags.F5_TDD, store.row(noTdd).exclusionFlags) // TDD not computable: F5 is right
+        assertEquals(ExclusionFlags.F5_TDD, store.row(residual).exclusionFlags) // RESIDUAL rows are not checked again
+        assertTrue(errors.isEmpty(), errors.toString())
+    }
+
+    @Test
+    fun at_start_a_row_with_a_real_tdd_difference_keeps_its_flag() = runTest {
+        val store = FakeSampleTable()
+        // 24 pump units of U200 are 48 U, against 24 U from the treatments.
+        val row = store.put(flaggedValueRow(t0 - 6 * 60 * minute))
+        capture(store, history = U200History(pumpTotalU = 24.0))
+        runCurrent()
+
+        assertEquals(ExclusionFlags.F5_TDD, store.row(row).exclusionFlags)
+        assertEquals(0, store.clearBitCalls)
+    }
+
+    @Test
+    fun the_tdd_recheck_does_nothing_while_the_plugin_is_off() = runTest {
+        val store = FakeSampleTable()
+        val row = store.put(flaggedValueRow(t0 - 6 * 60 * minute))
+        capture(store, enabled = { false }, history = U200History(pumpTotalU = 12.0))
+        runCurrent()
+
+        assertEquals(ExclusionFlags.F5_TDD, store.row(row).exclusionFlags)
     }
 }

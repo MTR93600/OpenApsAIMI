@@ -166,16 +166,47 @@ object TreatmentTdd {
      * F5 (a): true when the pump reported a total for [day] and the treatments give a total that
      * differs by more than 20 % (`|recalc - stored| / max(stored, 1.0) > 0.20`).
      * False when the pump has no total for that day or the recomputed total is unknown.
+     *
+     * The treatments are in real insulin units, the pump total is in pump units. The pump total is
+     * turned into real insulin with the concentration of the day ([concentrationOfDay]) before the
+     * check. A day with two concentrations (the day of an insulin change) is not checked: its pump
+     * total mixes two units and cannot be turned into real insulin. Without this, every day after a
+     * change to U200 looked 100 % divergent and every row of the next 7 days was left out.
      */
     fun isDayDivergent(history: TreatmentHistory, day: DayWindow, timeZone: TimeZone): Boolean {
         val stored = history.pumpDailyTotals.between(day.startMs, day.endMs - 1) { it.timestamp }.lastOrNull() ?: return false
+        val concentration = concentrationOfDay(history, day) ?: return false
         val recomputed = totalU(history, day.startMs, day.endMs, timeZone) ?: return false
-        return isDivergent(recomputed, stored)
+        return isDivergent(recomputed, stored, concentration)
     }
 
-    fun isDivergent(recomputedU: Double, stored: PumpDailyTotal): Boolean {
-        val storedU = stored.effectiveTotalU
+    /**
+     * @param concentration of the insulin in the pump that day: the pump total times it is the real
+     *   insulin (1.0 for U100, 2.0 for U200)
+     */
+    fun isDivergent(recomputedU: Double, stored: PumpDailyTotal, concentration: Double = 1.0): Boolean {
+        val storedU = stored.effectiveTotalU * concentration
         return abs(recomputedU - storedU) / max(storedU, 1.0) > DIVERGENCE_FRACTION
+    }
+
+    /**
+     * The one insulin concentration of the profiles active in [day], read at every 5 minute step.
+     * Null when two concentrations are used that day, when one is not a positive number, or when no
+     * profile is active.
+     */
+    fun concentrationOfDay(history: TreatmentHistory, day: DayWindow): Double? {
+        var found: Double? = null
+        var stepStart = day.startMs.floorDiv(STEP_MS) * STEP_MS
+        while (stepStart < day.endMs) {
+            val concentration = history.profileAt(stepStart)?.concentration
+            if (concentration != null) {
+                if (!concentration.isFinite() || concentration <= 0.0) return null
+                if (found != null && found != concentration) return null
+                found = concentration
+            }
+            stepStart += STEP_MS
+        }
+        return found
     }
 
     private fun msOfLocalDay(t: Long, timeZone: TimeZone): Long =
