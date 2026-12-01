@@ -170,6 +170,10 @@ internal fun AimiBrasilOverviewContent(
     val isImmersive: Boolean = remember(savedPrefsRaw) {
         savedPrefsRaw.substringAfter("AIMIBR_IMMERSIVE:", "false").substringBefore(";") == "true"
     }
+    val primaryActionBtn: AimiBrPrimaryActionBtn = remember(savedPrefsRaw) {
+        val raw = savedPrefsRaw.substringAfter("AIMIBR_ACTION_BTN:", "").substringBefore(";")
+        AimiBrPrimaryActionBtn.entries.firstOrNull { it.name == raw } ?: AimiBrPrimaryActionBtn.BOLUS
+    }
 
     LaunchedEffect(isImmersive) {
         AimiBrImmersiveState.value = isImmersive
@@ -182,6 +186,7 @@ internal fun AimiBrasilOverviewContent(
         newStyle: AimiBrVisualStyle = visualStyle,
         newMetrics: List<AimiBrMetricItem> = activeMetrics,
         newImmersive: Boolean = isImmersive,
+        newActionBtn: AimiBrPrimaryActionBtn = primaryActionBtn,
     ) {
         val base = savedPrefsRaw.substringBefore("|AIMIBR_PREFS|")
         val metricsStr = newMetrics.joinToString(",") { it.id }
@@ -193,6 +198,8 @@ internal fun AimiBrasilOverviewContent(
             append(metricsStr)
             append(";AIMIBR_IMMERSIVE:")
             append(newImmersive)
+            append(";AIMIBR_ACTION_BTN:")
+            append(newActionBtn.name)
             append(";")
         }
         preferences.put(StringNonKey.GlassSelectedPills, updated)
@@ -245,8 +252,9 @@ internal fun AimiBrasilOverviewContent(
                 onChangeActiveMetrics = { saveAimiBrPrefs(newMetrics = it) },
                 isImmersive = isImmersive,
                 onToggleImmersive = { saveAimiBrPrefs(newImmersive = !isImmersive) },
+                primaryActionBtn = primaryActionBtn,
+                onChangePrimaryActionBtn = { saveAimiBrPrefs(newActionBtn = it) },
             )
-
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -266,7 +274,6 @@ internal fun AimiBrasilOverviewContent(
                     surfaceContainerHigh = Color.Transparent,
                     surfaceContainerHighest = Color.Transparent,
                 )
-
                 MaterialTheme(colorScheme = glassScheme) {
                     GraphsSection(
                         graphViewModel = graphViewModel,
@@ -278,10 +285,8 @@ internal fun AimiBrasilOverviewContent(
                     )
                 }
             }
-
             if (notifications.isNotEmpty()) Spacer(modifier = Modifier.height(NOTIFICATION_FAB_CLEARANCE))
         }
-
         NotificationFab(
             notificationCount = notifications.size,
             highestLevel = notifications.minByOrNull { it.level.ordinal }?.level,
@@ -292,7 +297,6 @@ internal fun AimiBrasilOverviewContent(
                 .padding(end = 16.dp, bottom = NOTIFICATION_FAB_BOTTOM),
         )
     }
-
     if (showNotificationSheet && notifications.isNotEmpty()) {
         NotificationBottomSheet(notifications, { showNotificationSheet = false }, onDismissNotification, onNotificationActionClick)
     }

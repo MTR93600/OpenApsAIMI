@@ -105,6 +105,11 @@ internal enum class AimiBrMetricItem(val id: String, val label: String) {
     }
 }
 
+internal enum class AimiBrPrimaryActionBtn(val label: String) {
+    BOLUS("Calculadora (Bolus)"),
+    INSULIN("Insulina")
+}
+
 private fun TrendArrow?.toAngleDegrees(): Float? = when (this) {
     TrendArrow.TRIPLE_UP -> -90f
     TrendArrow.DOUBLE_UP -> -75f
@@ -138,6 +143,8 @@ internal fun AimiBrasilStatusCard(
     onChangeActiveMetrics: (List<AimiBrMetricItem>) -> Unit = {},
     isImmersive: Boolean = false,
     onToggleImmersive: () -> Unit = {},
+    primaryActionBtn: AimiBrPrimaryActionBtn = AimiBrPrimaryActionBtn.BOLUS,
+    onChangePrimaryActionBtn: (AimiBrPrimaryActionBtn) -> Unit = {},
 ) {
     var topExpanded: Boolean by rememberSaveable { mutableStateOf(true) }
     var showIobDialog: Boolean by remember { mutableStateOf(false) }
@@ -648,15 +655,30 @@ internal fun AimiBrasilStatusCard(
                         zoneAccent = coreAnim,
                         onClick = onOpenTools
                     )
-                    GlassWideActionBtn(
-                        icon = Icons.Default.Calculate,
-                        label = "Bolus",
-                        accent = Color(0xFF22C55E),
-                        isDark = isDark,
-                        visualStyle = visualStyle,
-                        zoneAccent = coreAnim,
-                        onClick = commands::openCalculator
-                    )
+                    when (primaryActionBtn) {
+                        AimiBrPrimaryActionBtn.BOLUS -> {
+                            GlassWideActionBtn(
+                                icon = Icons.Default.Calculate,
+                                label = "Bolus",
+                                accent = Color(0xFF22C55E),
+                                isDark = isDark,
+                                visualStyle = visualStyle,
+                                zoneAccent = coreAnim,
+                                onClick = commands::openCalculator
+                            )
+                        }
+                        AimiBrPrimaryActionBtn.INSULIN -> {
+                            GlassWideActionBtn(
+                                icon = Icons.Default.Vaccines,
+                                label = "Insulina",
+                                accent = Color(0xFF38BDF8),
+                                isDark = isDark,
+                                visualStyle = visualStyle,
+                                zoneAccent = coreAnim,
+                                onClick = commands::openInsulin
+                            )
+                        }
+                    }
                 }
             }
             val cols: Int = when {
@@ -817,7 +839,7 @@ internal fun AimiBrasilStatusCard(
         AlertDialog(
             onDismissRequest = { showEditMetricsDialog = false },
             title = {
-                Text("Personalizar métricas", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Personalizar botões", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             },
             text = {
                 Column(
@@ -825,11 +847,36 @@ internal fun AimiBrasilStatusCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        "Escolha e ordene os cartões exibidos",
+                        "Botão lateral (Bolus / Insulina)",
                         fontSize = 12.sp,
-                        color = txtMuted
+                        fontWeight = FontWeight.Bold,
+                        color = txtPrimary
                     )
-                    Spacer(Modifier.height(4.dp))
+                    AimiBrPrimaryActionBtn.entries.forEach { option ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onChangePrimaryActionBtn(option) }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            RadioButton(
+                                selected = primaryActionBtn == option,
+                                onClick = { onChangePrimaryActionBtn(option) }
+                            )
+                            Text(option.label, fontSize = 13.sp)
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                    Text(
+                        "Cartões inferiores (escolha e ordene)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = txtPrimary
+                    )
+                    Spacer(Modifier.height(2.dp))
                     val allOrdered = activeMetrics + AimiBrMetricItem.entries.filter { it !in activeMetrics }
                     allOrdered.forEach { item ->
                         val isChecked: Boolean = item in activeMetrics
