@@ -8,7 +8,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -118,6 +117,7 @@ private fun TrendArrow?.toAngleDegrees(): Float? = when (this) {
     TrendArrow.TRIPLE_DOWN -> 90f
     else -> null
 }
+
 @Composable
 internal fun AimiBrasilStatusCard(
     state: AimiBrUiState,
@@ -178,12 +178,21 @@ internal fun AimiBrasilStatusCard(
     val insulinUnitsValue: String = pumpStatus?.reservoirText?.takeIf { it.isNotBlank() } ?: state.insulinAge.ifBlank { "--" }
     val sensorAgeValue: String = pumpStatus?.sensorAgeText?.takeIf { it.isNotBlank() } ?: state.sensorAge.ifBlank { "--" }
 
-    val numericTimeAgo: String = remember(state.timeAgo) {
-        val digits = state.timeAgo.filter { it.isDigit() }
-        when {
-            state.timeAgo.contains("-") || state.timeAgo.isBlank() -> "0m"
-            digits.isNotEmpty() -> "${digits}m"
-            else -> state.timeAgo
+    val numericTimeAgo: String = remember(state.glucoseTimestampMs, nowMs, state.timeAgo) {
+        val ts = state.glucoseTimestampMs
+        if (ts != null && ts > 0L) {
+            val elapsedMin = ((nowMs - ts) / 60_000L).coerceAtLeast(0L)
+            when {
+                elapsedMin >= 60L -> "${elapsedMin / 60L}h${(elapsedMin % 60L).toString().padStart(2, '0')}m"
+                else -> "${elapsedMin}m"
+            }
+        } else {
+            val digits = state.timeAgo.filter { it.isDigit() }
+            when {
+                state.timeAgo.contains("-") || state.timeAgo.isBlank() -> "--"
+                digits.isNotEmpty() -> "${digits}m"
+                else -> "0m"
+            }
         }
     }
 
@@ -204,6 +213,7 @@ internal fun AimiBrasilStatusCard(
         pumpStatus?.sensorAgeWarning == true -> Color(0xFFF97316)
         else -> Color(0xFF22C55E)
     }
+
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier
@@ -278,7 +288,6 @@ internal fun AimiBrasilStatusCard(
                     .clickable { topExpanded = !topExpanded }
             )
         }
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -315,7 +324,6 @@ internal fun AimiBrasilStatusCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
@@ -362,7 +370,6 @@ internal fun AimiBrasilStatusCard(
                 val tirHighPct: Float = (state.tir?.abovePct ?: 0f).coerceIn(0f, 100f)
                 val tirTotal: Float = (tirInPct + tirLowPct + tirHighPct).takeIf { it > 0f } ?: 100f
                 val tirPct: Int = tirInPct.roundToInt()
-
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(start = 2.dp)
@@ -472,7 +479,6 @@ internal fun AimiBrasilStatusCard(
                 val arrowAngle: Float? = state.trendArrow.toAngleDegrees()
                 val ringColor: Color = coreAnim
                 val accentColor: Color = glowAnim
-
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -483,22 +489,20 @@ internal fun AimiBrasilStatusCard(
                         val center = Offset(size.width / 2f, size.height / 2f)
                         val outerRadius = size.minDimension * 0.405f
                         val ringStroke = 15.dp.toPx()
-
                         drawCircle(
-                            color = Color.Black.copy(alpha = if (isDark) 0.40f else 0.14f),
+                            color = Color.Black.copy(alpha = if (isDark) 0.32f else 0.08f),
                             radius = outerRadius,
                             center = center,
                             style = Stroke(width = ringStroke + 2.dp.toPx())
                         )
-
                         drawCircle(
                             brush = Brush.sweepGradient(
                                 colors = listOf(
-                                    ringColor.copy(alpha = 0.56f),
-                                    accentColor.copy(alpha = 0.64f),
-                                    ringColor.copy(alpha = 0.52f),
-                                    accentColor.copy(alpha = 0.64f),
-                                    ringColor.copy(alpha = 0.56f)
+                                    ringColor.copy(alpha = if (isDark) 0.18f else 0.14f),
+                                    accentColor.copy(alpha = if (isDark) 0.24f else 0.18f),
+                                    ringColor.copy(alpha = if (isDark) 0.16f else 0.12f),
+                                    accentColor.copy(alpha = if (isDark) 0.24f else 0.18f),
+                                    ringColor.copy(alpha = if (isDark) 0.18f else 0.14f)
                                 ),
                                 center = center
                             ),
@@ -506,36 +510,32 @@ internal fun AimiBrasilStatusCard(
                             center = center,
                             style = Stroke(width = ringStroke)
                         )
-
                         drawCircle(
-                            color = accentColor.copy(alpha = 0.25f),
+                            color = accentColor.copy(alpha = 0.16f),
                             radius = outerRadius + ringStroke / 2f,
                             center = center,
                             style = Stroke(width = 0.75.dp.toPx())
                         )
                         drawCircle(
-                            color = Color.Black.copy(alpha = 0.35f),
+                            color = Color.Black.copy(alpha = 0.20f),
                             radius = outerRadius - ringStroke / 2f,
                             center = center,
                             style = Stroke(width = 0.75.dp.toPx())
                         )
-
                         if (!stale && arrowAngle != null) {
                             val clampedAngle = arrowAngle.coerceIn(-90f, 90f)
-                            val arcStroke = 16.5.dp.toPx()
-                            val sweep = 62f
+                            val arcStroke = 17.dp.toPx()
+                            val sweep = 64f
                             val startAngle = clampedAngle - (sweep / 2f)
-
                             drawArc(
-                                color = accentColor.copy(alpha = 0.32f),
+                                color = accentColor.copy(alpha = 0.45f),
                                 startAngle = startAngle,
                                 sweepAngle = sweep,
                                 useCenter = false,
                                 topLeft = Offset(center.x - outerRadius, center.y - outerRadius),
                                 size = Size(outerRadius * 2f, outerRadius * 2f),
-                                style = Stroke(width = arcStroke + 4.dp.toPx(), cap = StrokeCap.Round)
+                                style = Stroke(width = arcStroke + 6.dp.toPx(), cap = StrokeCap.Round)
                             )
-
                             drawArc(
                                 color = accentColor,
                                 startAngle = startAngle,
@@ -545,13 +545,20 @@ internal fun AimiBrasilStatusCard(
                                 size = Size(outerRadius * 2f, outerRadius * 2f),
                                 style = Stroke(width = arcStroke, cap = StrokeCap.Round)
                             )
-
+                            drawArc(
+                                color = Color.White.copy(alpha = 0.40f),
+                                startAngle = startAngle + 6f,
+                                sweepAngle = sweep - 12f,
+                                useCenter = false,
+                                topLeft = Offset(center.x - outerRadius, center.y - outerRadius),
+                                size = Size(outerRadius * 2f, outerRadius * 2f),
+                                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                            )
                             val rad = clampedAngle * (PI.toFloat() / 180f)
                             val ringOuterEdge = outerRadius + (arcStroke / 2f)
-                            val baseDist = ringOuterEdge + 1.5.dp.toPx()
-                            val tipDist = ringOuterEdge + 13.5.dp.toPx()
-                            val headSpread = 8.2f * (PI.toFloat() / 180f)
-
+                            val baseDist = ringOuterEdge + 1.dp.toPx()
+                            val tipDist = ringOuterEdge + 14.5.dp.toPx()
+                            val headSpread = 8.8f * (PI.toFloat() / 180f)
                             val tip = Offset(
                                 x = center.x + tipDist * cos(rad),
                                 y = center.y + tipDist * sin(rad)
@@ -564,7 +571,6 @@ internal fun AimiBrasilStatusCard(
                                 x = center.x + baseDist * cos(rad + headSpread),
                                 y = center.y + baseDist * sin(rad + headSpread)
                             )
-
                             val arrowPath = Path().apply {
                                 moveTo(tip.x, tip.y)
                                 lineTo(baseRight.x, baseRight.y)
@@ -574,7 +580,6 @@ internal fun AimiBrasilStatusCard(
                             drawPath(path = arrowPath, color = accentColor)
                         }
                     }
-
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = numericTimeAgo,
@@ -612,7 +617,6 @@ internal fun AimiBrasilStatusCard(
                         )
                     }
                 }
-
                 Column(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.padding(end = 2.dp)
@@ -660,8 +664,7 @@ internal fun AimiBrasilStatusCard(
                 activeMetrics.size == 4 -> 2
                 else -> 3
             }
-            val rows: List<List<AimiBrMetricItem>> = activeMetrics.chunked(cols)
-
+            val rows = activeMetrics.chunked(cols)
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -731,7 +734,6 @@ internal fun AimiBrasilStatusCard(
             }
         }
     }
-
     if (showStyleDialog) {
         AlertDialog(
             onDismissRequest = { showStyleDialog = false },
@@ -775,7 +777,6 @@ internal fun AimiBrasilStatusCard(
                             }
                         }
                     }
-
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                     Row(
                         modifier = Modifier
@@ -829,7 +830,7 @@ internal fun AimiBrasilStatusCard(
                         color = txtMuted
                     )
                     Spacer(Modifier.height(4.dp))
-                    val allOrdered: List<AimiBrMetricItem> = activeMetrics + AimiBrMetricItem.entries.filter { it !in activeMetrics }
+                    val allOrdered = activeMetrics + AimiBrMetricItem.entries.filter { it !in activeMetrics }
                     allOrdered.forEach { item ->
                         val isChecked: Boolean = item in activeMetrics
                         val idx: Int = activeMetrics.indexOf(item)
@@ -896,7 +897,6 @@ internal fun AimiBrasilStatusCard(
             }
         )
     }
-
     if (showIobDialog) {
         AlertDialog(
             onDismissRequest = { showIobDialog = false },
@@ -916,7 +916,6 @@ internal fun AimiBrasilStatusCard(
             }
         )
     }
-
     if (showSensDialog) {
         AlertDialog(
             onDismissRequest = { showSensDialog = false },
@@ -941,7 +940,6 @@ internal fun AimiBrasilStatusCard(
         )
     }
 }
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AimiBrMetricCardItem(
     item: AimiBrMetricItem,
@@ -1139,7 +1137,6 @@ private fun AimiBrMetricCardItem(
         }
     }
 }
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GlassGridMetricCard(
     modifier: Modifier = Modifier,
@@ -1182,8 +1179,6 @@ private fun GlassGridMetricCard(
         }
     }
 }
-
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DeviceBadgeCustom(
     iconContent: @Composable () -> Unit,
@@ -1209,7 +1204,6 @@ private fun DeviceBadgeCustom(
         }
     }
 }
-
 @Composable
 private fun MedtrumPatchGraphic() {
     Canvas(modifier = Modifier.size(26.dp)) {
@@ -1241,7 +1235,6 @@ private fun MedtrumPatchGraphic() {
         )
     }
 }
-
 @Composable
 private fun RoundWhiteSensorGraphic() {
     Canvas(modifier = Modifier.size(24.dp)) {
@@ -1252,7 +1245,6 @@ private fun RoundWhiteSensorGraphic() {
         drawCircle(color = Color(0xFF94A3B8), radius = size.minDimension * 0.10f, center = c)
     }
 }
-
 @Composable
 private fun GlassWideActionBtn(
     icon: ImageVector,

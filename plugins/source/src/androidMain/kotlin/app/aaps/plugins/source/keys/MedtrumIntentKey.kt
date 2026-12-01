@@ -21,6 +21,11 @@ enum class MedtrumIntentKey(
     override val exportable: Boolean = false,
 ) : IntentPreferenceKey {
 
+    Status(
+        key = "medtrum_status_action",
+        titleResId = R.string.medtrum,
+        summaryResId = R.string.description_source_medtrum,
+    ),
     SaveAndConnect(
         key = "medtrum_save_connect_action",
         titleResId = R.string.medtrum_save_connect,

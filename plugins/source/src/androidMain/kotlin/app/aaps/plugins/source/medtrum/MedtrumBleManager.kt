@@ -1,6 +1,8 @@
 package app.aaps.plugins.source.medtrum
 
 import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.PendingIntent
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
@@ -15,9 +17,13 @@ import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import androidx.core.app.NotificationCompat
 import app.aaps.core.data.model.GV
 import app.aaps.core.data.model.SourceSensor
 import app.aaps.core.data.model.TrendArrow
@@ -50,7 +56,7 @@ class MedtrumBleManager(
         private val SERVICE_UUID = UUID.fromString("669A9002-0008-968F-E311-6050405558B3")
         private val CHAR_CGM_DATA_UUID = UUID.fromString("669a9140-0008-968f-e311-6050405558b3")
         private val CHAR_CTRL_POINT_UUID = UUID.fromString("669a9101-0008-968f-e311-6050405558b3")
-        private val CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        private val CLIENT_CONFIG_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
         private const val WATCHDOG_MS = 10L * 60L * 1000L
         private const val RECONNECT_DELAY_MS = 3_000L
@@ -58,8 +64,12 @@ class MedtrumBleManager(
         private const val ATTEMPT_TIMEOUT_MS = 60_000L
         private const val SETUP_TIMEOUT_MS = 60_000L
         private const val KEEPALIVE_MS = 30_000L
+        private const val WARMUP_CALIBRATION_MS = 60L * 60L * 1000L
         private const val MAX_AUTH_FAILURES = 3
         private const val MAX_LOG_LINES = 150
+
+        private const val CALIBRATION_CHANNEL_ID = "medtrum_calibration_alarm"
+        private const val CALIBRATION_NOTIFICATION_ID = 48501
 
         private const val GLUCOSE_MIN_MGDL = 1.0
         private const val GLUCOSE_MAX_MGDL = 600.0
@@ -110,12 +120,16 @@ class MedtrumBleManager(
     private var activeDevice: BluetoothDevice? = null
     private var charCgmData: BluetoothGattCharacteristic? = null
     private var charCtrlPoint: BluetoothGattCharacteristic? = null
-    private var pendingCccd: UUID? = null
+    private var pendingDescriptorUuid: UUID? = null
     private var isScanning = false
 
     private var runningTime = 0L
     private var insertTime = 0L
     private var pendingCalibrationMgdl: Int? = null
+    private var notifiedCalibrationForStartMs: Long = 0L
+    private var calibratedForStartMs: Long = 0L
+
+    private val recentReadings = ArrayDeque<Pair<Long, Double>>()
 
     private val stateLock = Any()
     private val txQueue = ArrayDeque<ByteArray>()
@@ -133,6 +147,15 @@ class MedtrumBleManager(
     private val bluetoothAdapter: BluetoothAdapter?
         get() = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
 
+    fun isConnectionActive(): Boolean =
+        !stopRequested && serialLong > 0L && phase != Phase.IDLE && phase != Phase.ERROR
+
+    fun hasActiveSensor(): Boolean =
+        sensorPhase == MedtrumProtocol.Phase.TRANSITION ||
+            sensorPhase == MedtrumProtocol.Phase.HYDRATION ||
+            sensorPhase == MedtrumProtocol.Phase.MEASURING ||
+            sensorStartMs > 0L
+
     private fun logEvent(msg: String) {
         val line = "${timeFmt.format(Date())} $msg"
         synchronized(connectionLogLines) {
@@ -145,7 +168,7 @@ class MedtrumBleManager(
     }
 
     fun getConnectionLogText(): String = synchronized(connectionLogLines) {
-        if (connectionLogLines.isEmpty()) "Nenhum evento registrado ainda."
+        if (connectionLogLines.isEmpty()) "No events recorded yet."
         else connectionLogLines.joinToString("\n")
     }
 
@@ -157,25 +180,98 @@ class MedtrumBleManager(
     }
 
     fun getStatusText(): String = when {
-        serialLong <= 0L -> "Serial não configurado"
-        authGaveUp -> "Erro de autenticação (verifique o Serial)"
-        deviceRejected -> "Dispositivo incompatível"
-        phase == Phase.IDLE -> "Aguardando conexão"
-        phase == Phase.CONNECTING -> if (isScanning) "Procurando sensor..." else "Conectando..."
-        phase == Phase.DISCOVERING -> "Descobrindo serviços..."
-        phase == Phase.SUBSCRIBING -> "Inscrevendo notificações..."
-        phase == Phase.AUTH -> "Autenticando..."
-        phase == Phase.SYNCING -> "Sincronizando..."
+        serialLong <= 0L -> "Serial number not configured"
+        authGaveUp -> "Authentication error (check Serial Number)"
+        deviceRejected -> "Incompatible device"
+        phase == Phase.IDLE -> if (stopRequested) "Disconnected" else "Waiting for connection"
+        phase == Phase.CONNECTING -> if (isScanning) "Scanning for transmitter..." else "Connecting..."
+        phase == Phase.DISCOVERING -> "Discovering services..."
+        phase == Phase.SUBSCRIBING -> "Subscribing to notifications..."
+        phase == Phase.AUTH -> "Authenticating..."
+        phase == Phase.SYNCING -> "Syncing..."
         phase == Phase.STREAMING -> when (sensorPhase) {
-            MedtrumProtocol.Phase.SETUP -> "Pronto para iniciar sensor"
+            MedtrumProtocol.Phase.SETUP -> "Ready to start sensor"
             MedtrumProtocol.Phase.TRANSITION,
-            MedtrumProtocol.Phase.HYDRATION -> "Aquecendo sensor..."
-            else -> if (lastReadingAtMs > 0L) "Conectado" else "Conectado (aguardando leitura)"
+            MedtrumProtocol.Phase.HYDRATION -> "Sensor warming up..."
+            else -> if (lastReadingAtMs > 0L) "Connected" else "Connected (waiting for reading)"
         }
-        phase == Phase.ERROR -> "Erro de conexão"
-        else -> "Desconectado"
+        phase == Phase.ERROR -> "Connection error"
+        else -> "Disconnected"
     }
 
+    private fun checkInitialCalibrationAlarm() {
+        val start = sensorStartMs
+        if (start <= 0L) return
+        if (calibratedForStartMs == start || lastGlucoseMgdl != null) return
+        if (notifiedCalibrationForStartMs == start) return
+
+        val elapsed = System.currentTimeMillis() - start
+        if (elapsed >= WARMUP_CALIBRATION_MS) {
+            notifiedCalibrationForStartMs = start
+            logEvent("1 hour elapsed — calibration required to start readings")
+            aapsLogger.info(LTag.BGSOURCE, "Medtrum: 1 hour warmup complete, triggering calibration alarm")
+            showCalibrationSystemAlarm()
+        }
+    }
+
+    private fun showCalibrationSystemAlarm() {
+        val sysNotificationManager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager ?: return
+
+        val alarmSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val audioAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val channel = NotificationChannel(
+                CALIBRATION_CHANNEL_ID,
+                "Medtrum Calibration Alarm",
+                android.app.NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "Alerts when 1-hour Medtrum sensor warmup finishes"
+                enableVibration(true)
+                setSound(alarmSoundUri, audioAttrs)
+            }
+            sysNotificationManager.createNotificationChannel(channel)
+        }
+
+        val openIntent = Intent(context, MedtrumStatusActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            CALIBRATION_NOTIFICATION_ID,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, CALIBRATION_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("Medtrum Calibration Required")
+            .setContentText("1-hour sensor warmup finished. Tap to enter blood glucose calibration.")
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setSound(alarmSoundUri)
+            .setVibrate(longArrayOf(0L, 500L, 300L, 500L))
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+        runCatching {
+            sysNotificationManager.notify(CALIBRATION_NOTIFICATION_ID, notification)
+        }
+    }
+    private fun dismissCalibrationAlarm() {
+        if (sensorStartMs > 0L) {
+            calibratedForStartMs = sensorStartMs
+        }
+        val sysNotificationManager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+        runCatching {
+            sysNotificationManager?.cancel(CALIBRATION_NOTIFICATION_ID)
+        }
+    }
     fun start(serialHex: String) {
         val parsed = MedtrumPersistence.parseSerialNumber(serialHex) ?: return
         val previous = MedtrumPersistence.getSerialNumber(context)
@@ -185,37 +281,35 @@ class MedtrumBleManager(
             MedtrumPersistence.setSensorStartMs(context, 0L)
             MedtrumPersistence.setSessionKey(context, "")
             activeDevice = null
+            synchronized(recentReadings) { recentReadings.clear() }
         }
         MedtrumPersistence.setSerialNumber(context, parsed)
         MedtrumPersistence.setSensorId(context, MedtrumPersistence.canonicalSensorId(parsed))
-
         serialLong = parsed
         sensorStartMs = MedtrumPersistence.getSensorStartMs(context)
         stopRequested = false
         authFailureCount = 0
         authGaveUp = false
         deviceRejected = false
-
-        logEvent("Iniciando conexão SN ${MedtrumPersistence.formatSerialHex(parsed)}")
+        logEvent("Starting connection SN ${MedtrumPersistence.formatSerialHex(parsed)}")
         handler.post { connectInternal() }
     }
-
     fun stop() {
         stopRequested = true
+        linkUp = false
         handler.removeCallbacksAndMessages(null)
         stopScan()
         closeGatt()
         resetSession()
         phase = Phase.IDLE
-        logEvent("Conexão encerrada")
+        logEvent("Disconnected by user")
     }
-
     fun reconnect() {
         authFailureCount = 0
         authGaveUp = false
         deviceRejected = false
         stopRequested = false
-        logEvent("Reconexão solicitada pelo usuário")
+        logEvent("Reconnect requested by user")
         handler.post {
             stopScan()
             closeGatt()
@@ -225,43 +319,50 @@ class MedtrumBleManager(
             connectInternal()
         }
     }
-
     fun startNewSensor(): Boolean {
         if (phase != Phase.STREAMING) {
-            logEvent("Falha ao iniciar sensor: não está em STREAMING ($phase)")
+            logEvent("Failed to start sensor: not in STREAMING ($phase)")
             return false
         }
-        val seconds = (System.currentTimeMillis() - MEDTRUM_EPOCH_MS) / 1000L
-        aapsLogger.info(LTag.BGSOURCE, "Medtrum: enviando comando para iniciar novo sensor (seconds=$seconds)")
-        logEvent("Enviando comando Iniciar Sensor...")
+        if (hasActiveSensor()) {
+            logEvent("Sensor is already active ($sensorPhase)")
+            return false
+        }
+        val now = System.currentTimeMillis()
+        val seconds = (now - MEDTRUM_EPOCH_MS) / 1000L
+        sensorStartMs = now
+        notifiedCalibrationForStartMs = 0L
+        calibratedForStartMs = 0L
+        MedtrumPersistence.setSensorStartMs(context, now)
+        aapsLogger.info(LTag.BGSOURCE, "Medtrum: sending start new sensor command (seconds=$seconds)")
+        logEvent("Sending Start Sensor command (calibration alarm scheduled in 1h)...")
+        synchronized(recentReadings) { recentReadings.clear() }
         enqueue(MedtrumProtocol.startSensor(seconds))
         enqueue(MedtrumProtocol.readState())
         return true
     }
-
     fun calibrate(glucoseMgDl: Int): Boolean {
         if (glucoseMgDl <= 0 || phase != Phase.STREAMING) return false
         if (runningTime == 0L || insertTime == 0L) {
             pendingCalibrationMgdl = glucoseMgDl
-            logEvent("Aguardando estado para calibrar $glucoseMgDl mg/dL")
+            logEvent("Waiting for state before calibrating $glucoseMgDl mg/dL")
             enqueue(MedtrumProtocol.readState())
             return true
         }
         val elapsed = (runningTime - insertTime).coerceAtLeast(0L).toInt()
-        aapsLogger.info(LTag.BGSOURCE, "Medtrum: enviando calibração $glucoseMgDl mg/dL (elapsed=${elapsed}s)")
-        logEvent("Enviando calibração: $glucoseMgDl mg/dL")
+        aapsLogger.info(LTag.BGSOURCE, "Medtrum: sending calibration $glucoseMgDl mg/dL (elapsed=${elapsed}s)")
+        logEvent("Sending calibration: $glucoseMgDl mg/dL")
+        dismissCalibrationAlarm()
         enqueue(MedtrumProtocol.calibrate(glucoseMgDl, elapsed, 0))
         return true
     }
-
     private fun connectInternal() {
         if (stopRequested || serialLong <= 0L || authGaveUp || deviceRejected) return
         val adapter = bluetoothAdapter ?: return
         if (!adapter.isEnabled) {
             phase = Phase.IDLE
-            logEvent("Bluetooth desligado")
-
-                     return
+            logEvent("Bluetooth disabled")
+            return
         }
         if (activeDevice == null && reconnectPolicy.route == MedtrumReconnectPolicy.Route.DIRECT) {
             val savedMac = MedtrumPersistence.getLastBtAddress(context)
@@ -275,7 +376,7 @@ class MedtrumBleManager(
         val target = activeDevice
         if (target != null) {
             stopScan()
-            logEvent("Conectando direto em ${target.address}")
+            logEvent("Connecting directly to ${target.address}")
             bluetoothGatt = target.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
         } else {
             startScan()
@@ -285,7 +386,7 @@ class MedtrumBleManager(
         val scanner = bluetoothAdapter?.bluetoothLeScanner ?: return
         if (isScanning) return
         isScanning = true
-        logEvent("Buscando transmissor via Bluetooth...")
+        logEvent("Scanning for transmitter via Bluetooth...")
         val filter = ScanFilter.Builder()
             .setManufacturerData(MedtrumProtocol.MANUFACTURER_ID, byteArrayOf())
             .build()
@@ -305,7 +406,7 @@ class MedtrumBleManager(
             val mfgData = result.scanRecord?.getManufacturerSpecificData(MedtrumProtocol.MANUFACTURER_ID) ?: return
             val advertisedSn = MedtrumProtocol.parseAdvertisedSerial(mfgData) ?: return
             if (advertisedSn == serialLong) {
-                logEvent("Transmissor encontrado: ${result.device.address} (RSSI ${result.rssi})")
+                logEvent("Transmitter found: ${result.device.address} (RSSI ${result.rssi})")
                 stopScan()
                 activeDevice = result.device
                 MedtrumPersistence.setLastBtAddress(context, result.device.address)
@@ -332,11 +433,11 @@ class MedtrumBleManager(
                 activeDevice = gatt.device
                 gatt.device?.address?.let { MedtrumPersistence.setLastBtAddress(context, it) }
                 phase = Phase.DISCOVERING
-                logEvent("GATT conectado (status=$status) — descobrindo serviços")
+                logEvent("GATT connected (status=$status) — discovering services")
                 handler.postDelayed({
                                         if (phase == Phase.DISCOVERING && bluetoothGatt === gatt) {
                                             if (!gatt.discoverServices()) {
-                                                dropLink("discoverServices falhou")
+                                                dropLink("discoverServices failed")
                                             }
                                         }
                                     }, DISCOVERY_DELAY_MS)
@@ -350,7 +451,7 @@ class MedtrumBleManager(
                 bluetoothGatt = null
                 val route = if (wasUp) reconnectPolicy.onLinkLost() else reconnectPolicy.onAttemptFailed()
                 applyRoute(route)
-                logEvent("GATT desconectado (status=$status, rota=$route)")
+                logEvent("GATT disconnected (status=$status, route=$route)")
                 if (!stopRequested && !authGaveUp && !deviceRejected) {
                     handler.postDelayed({ connectInternal() }, RECONNECT_DELAY_MS)
                 }
@@ -359,7 +460,7 @@ class MedtrumBleManager(
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             if (stopRequested || bluetoothGatt !== gatt) return
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                logEvent("Falha ao descobrir serviços (status=$status)")
+                logEvent("Service discovery failed (status=$status)")
                 runCatching { gatt.disconnect() }
                 return
             }
@@ -373,45 +474,45 @@ class MedtrumBleManager(
                 activeDevice = null
                 closeGatt()
                 resetSession()
-                logEvent("Erro: serviço CGM Medtrum não encontrado neste dispositivo")
+                logEvent("Error: Medtrum CGM service not found on this device")
                 return
             }
             charCgmData = cgm
             charCtrlPoint = ctrl
             phase = Phase.SUBSCRIBING
-            pendingCccd = CHAR_CGM_DATA_UUID
-            logEvent("Serviços encontrados — ativando notificações")
-            if (!setCccd(gatt, cgm, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)) {
+            pendingDescriptorUuid = CHAR_CGM_DATA_UUID
+            logEvent("Services found — enabling notifications")
+            if (!enableDescriptor(gatt, cgm, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)) {
                 runCatching { gatt.disconnect() }
             }
         }
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
             if (stopRequested || bluetoothGatt !== gatt) return
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                logEvent("Falha ao escrever CCCD (status=$status)")
+                logEvent("Descriptor write failed (status=$status)")
                 runCatching { gatt.disconnect() }
                 return
             }
             val charUuid = descriptor.characteristic?.uuid ?: return
             if (charUuid == CHAR_CGM_DATA_UUID) {
-                pendingCccd = CHAR_CTRL_POINT_UUID
+                pendingDescriptorUuid = CHAR_CTRL_POINT_UUID
                 val ctrl = charCtrlPoint ?: return
-                if (!setCccd(gatt, ctrl, BluetoothGattDescriptor.ENABLE_INDICATION_VALUE)) {
+                if (!enableDescriptor(gatt, ctrl, BluetoothGattDescriptor.ENABLE_INDICATION_VALUE)) {
                     runCatching { gatt.disconnect() }
                 }
-            } else if (charUuid == CHAR_CTRL_POINT_UUID && pendingCccd == CHAR_CTRL_POINT_UUID) {
-                pendingCccd = null
+            } else if (charUuid == CHAR_CTRL_POINT_UUID && pendingDescriptorUuid == CHAR_CTRL_POINT_UUID) {
+                pendingDescriptorUuid = null
                 phase = Phase.AUTH
                 val session = MedtrumAuthSession(MedtrumPersistence.isLegacyAuth(context))
                 authSession = session
-                logEvent("Autenticando (legacy=${session.legacy})...")
+                logEvent("Authenticating (legacy=${session.legacy})...")
                 sendAuthRequest(session.legacy)
             }
         }
         override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
             if (stopRequested || bluetoothGatt !== gatt) return
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                logEvent("Erro de escrita GATT (status=$status)")
+                logEvent("GATT write error (status=$status)")
                 runCatching { gatt.disconnect() }
                 return
             }
@@ -444,9 +545,9 @@ class MedtrumBleManager(
             }
         }
     }
-    private fun setCccd(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray): Boolean {
+    private fun enableDescriptor(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray): Boolean {
         if (!gatt.setCharacteristicNotification(characteristic, true)) return false
-        val descriptor = characteristic.getDescriptor(CCCD_UUID) ?: return false
+        val descriptor = characteristic.getDescriptor(CLIENT_CONFIG_UUID) ?: return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             gatt.writeDescriptor(descriptor, value) == BluetoothStatusCodes.SUCCESS
         } else {
@@ -486,11 +587,11 @@ class MedtrumBleManager(
             MedtrumProtocol.OP_AUTH -> onAuthResponse(response)
             MedtrumProtocol.OP_READ_STATE -> onStateResponse(response, value)
             MedtrumProtocol.OP_START_SENSOR -> {
-                logEvent("Resposta Iniciar Sensor: ok=${response.ok} err=${response.errorCode}")
+                logEvent("Start Sensor response: ok=${response.ok} err=${response.errorCode}")
                 enqueue(MedtrumProtocol.readState())
             }
             MedtrumProtocol.OP_CALIBRATE -> {
-                logEvent("Resposta Calibração: ok=${response.ok} err=${response.errorCode}")
+                logEvent("Calibration response: ok=${response.ok} err=${response.errorCode}")
             }
         }
     }
@@ -502,9 +603,9 @@ class MedtrumBleManager(
     private fun onAuthResponse(response: MedtrumProtocol.Response) {
         val session = authSession ?: return
         if (response.responseCode != MedtrumProtocol.RESPONSE_AUTH || !response.ok) {
-            logEvent("Auth recusada (err=${response.errorCode})")
+            logEvent("Auth rejected (err=${response.errorCode})")
             if (session.onRejected()) {
-                logEvent("Tentando modo alternativo (legacy=${session.legacy})...")
+                logEvent("Trying alternative auth mode (legacy=${session.legacy})...")
                 sendAuthRequest(session.legacy)
                 return
             }
@@ -516,7 +617,7 @@ class MedtrumBleManager(
                 closeGatt()
                 resetSession()
                 phase = Phase.ERROR
-                logEvent("Autenticação falhou 3x — verifique o número serial")
+                logEvent("Authentication failed 3x — check serial number")
                 return
             }
             runCatching { bluetoothGatt?.disconnect() }
@@ -530,7 +631,7 @@ class MedtrumBleManager(
         }
         phase = Phase.SYNCING
         val ver = MedtrumProtocol.parseAuthVersion(response)
-        logEvent("Autenticado com sucesso (FW ${ver ?: "?"}) — sincronizando relógio")
+        logEvent("Authenticated successfully (FW ${ver ?: "?"}) — syncing time")
         val seconds = (System.currentTimeMillis() - MEDTRUM_EPOCH_MS) / 1000L
         enqueue(MedtrumProtocol.calibrateTime(seconds))
         enqueue(MedtrumProtocol.readState())
@@ -539,7 +640,7 @@ class MedtrumBleManager(
                                     phase = Phase.STREAMING
                                     armWatchdog()
                                     scheduleKeepAlive()
-                                    logEvent("Em modo STREAMING")
+                                    logEvent("Entered STREAMING mode")
                                 }
                             }, 1_000L)
     }
@@ -555,8 +656,11 @@ class MedtrumBleManager(
         val storedKey = MedtrumPersistence.getSessionKey(context)
         if (MedtrumSensorSession.isNewSession(storedKey, key, sensorStartMs, candidateStart)) {
             sensorStartMs = 0L
+            notifiedCalibrationForStartMs = 0L
+            calibratedForStartMs = 0L
             MedtrumPersistence.setSensorStartMs(context, 0L)
-            logEvent("Nova inserção detectada — reiniciando contador")
+            synchronized(recentReadings) { recentReadings.clear() }
+            logEvent("New sensor insertion detected — resetting counter")
         }
         if (storedKey != key) {
             MedtrumPersistence.setSessionKey(context, key)
@@ -565,10 +669,42 @@ class MedtrumBleManager(
             sensorStartMs = candidateStart
             MedtrumPersistence.setSensorStartMs(context, candidateStart)
         }
-        logEvent("Estado: fase=${state.phase} bat=${state.batteryMillivolts}mV elapsed=${state.elapsedSeconds}s")
+        checkInitialCalibrationAlarm()
+        logEvent("State: phase=${state.phase} bat=${state.batteryMillivolts}mV elapsed=${state.elapsedSeconds}s")
         val pending = pendingCalibrationMgdl ?: return
         pendingCalibrationMgdl = null
         calibrate(pending)
+    }
+    private fun calculateTrendArrow(currentBg: Double, currentMs: Long): TrendArrow {
+        synchronized(recentReadings) {
+            while (recentReadings.isNotEmpty() && currentMs - recentReadings.first().first > 15L * 60_000L) {
+                recentReadings.removeFirst()
+            }
+            val reference = recentReadings.firstOrNull { (ts, _) ->
+                val diffMin = (currentMs - ts) / 60_000.0
+                diffMin in 3.5..15.0
+            } ?: recentReadings.lastOrNull { (ts, _) ->
+                val diffMin = (currentMs - ts) / 60_000.0
+                diffMin in 0.5..15.0
+            }
+            recentReadings.addLast(currentMs to currentBg)
+            if (recentReadings.size > 8) {
+                recentReadings.removeFirst()
+            }
+            val (refMs, refBg) = reference ?: return TrendArrow.NONE
+            val diffMinutes = (currentMs - refMs) / 60_000.0
+            if (diffMinutes < 0.5) return TrendArrow.NONE
+            val ratePerMin = (currentBg - refBg) / diffMinutes
+            return when {
+                ratePerMin >= 3.0 -> TrendArrow.DOUBLE_UP
+                ratePerMin >= 2.0 -> TrendArrow.SINGLE_UP
+                ratePerMin >= 1.0 -> TrendArrow.FORTY_FIVE_UP
+                ratePerMin > -1.0 -> TrendArrow.FLAT
+                ratePerMin > -2.0 -> TrendArrow.FORTY_FIVE_DOWN
+                ratePerMin > -3.0 -> TrendArrow.SINGLE_DOWN
+                else -> TrendArrow.DOUBLE_DOWN
+            }
+        }
     }
     private fun onCgmData(data: ByteArray) {
         if (!authAccepted) return
@@ -581,20 +717,23 @@ class MedtrumBleManager(
         armWatchdog()
         val glucose = record.glucoseMgdl
         if (glucose == null) {
-            logEvent("Pacote CGM: fase=${record.phase} seq=${record.sequence} (sem glicose ainda)")
+            checkInitialCalibrationAlarm()
+            logEvent("CGM packet: phase=${record.phase} seq=${record.sequence} (no glucose yet)")
             return
         }
-        if (glucose < GLUCOSE_MIN_MGDL || glucose > GLUCOSE_MAX_MGDL) return
+        if (glucose !in GLUCOSE_MIN_MGDL..GLUCOSE_MAX_MGDL) return
         val nowMs = System.currentTimeMillis()
+        val calculatedArrow = calculateTrendArrow(glucose, nowMs)
         lastGlucoseMgdl = glucose
         lastReadingAtMs = nowMs
-        logEvent("Leitura recebida: ${"%.0f".format(glucose)} mg/dL (seq=${record.sequence})")
+        dismissCalibrationAlarm()
+        logEvent("Reading received: ${"%.0f".format(glucose)} mg/dL (seq=${record.sequence}, trend=$calculatedArrow)")
         val gv = GV(
             timestamp = nowMs,
             value = glucose,
             raw = record.signal.toDouble(),
             noise = null,
-            trendArrow = TrendArrow.NONE,
+            trendArrow = calculatedArrow,
             sourceSensor = SourceSensor.MEDTRUM_UNKNOWN,
         )
         scope.launch {
@@ -602,7 +741,7 @@ class MedtrumBleManager(
                 persistenceLayer.insertCgmSourceData(Sources.Medtrum, listOf(gv), emptyList(), sensorStartMs.takeIf { it > 0L })
                 rxBus.send(EventRefreshOverview("MedtrumPlugin"))
             }.onFailure {
-                aapsLogger.error(LTag.BGSOURCE, "Medtrum: erro ao salvar glicose", it)
+                aapsLogger.error(LTag.BGSOURCE, "Medtrum: failed to save glucose", it)
             }
         }
     }
@@ -644,11 +783,12 @@ class MedtrumBleManager(
         resetSession()
         phase = Phase.IDLE
         applyRoute(route)
-        logEvent("Timeout de conexão — alternando rota para $route")
+        logEvent("Connection timeout — switching route to $route")
         connectInternal()
     }
     private val keepAliveRunnable: Runnable = Runnable {
         if (stopRequested || phase != Phase.STREAMING) return@Runnable
+        checkInitialCalibrationAlarm()
         enqueue(MedtrumProtocol.readState())
         handler.postDelayed(keepAliveRunnable, KEEPALIVE_MS)
     }
@@ -658,7 +798,7 @@ class MedtrumBleManager(
             armWatchdog()
             return@Runnable
         }
-        dropLink("watchdog sem leituras")
+        dropLink("watchdog no readings")
     }
     private fun armDeadline(timeoutMs: Long) {
         handler.removeCallbacks(deadlineRunnable)
@@ -673,8 +813,8 @@ class MedtrumBleManager(
         handler.postDelayed(watchdogRunnable, WATCHDOG_MS)
     }
     private fun dropLink(reason: String) {
-        aapsLogger.warn(LTag.BGSOURCE, "Medtrum: desconectando ($reason)")
-        logEvent("Desconectando ($reason)")
+        aapsLogger.warn(LTag.BGSOURCE, "Medtrum: disconnecting ($reason)")
+        logEvent("Disconnecting ($reason)")
         handler.removeCallbacksAndMessages(null)
         linkUp = false
         phase = Phase.IDLE
@@ -696,7 +836,7 @@ class MedtrumBleManager(
     private fun resetSession() {
         charCgmData = null
         charCtrlPoint = null
-        pendingCccd = null
+        pendingDescriptorUuid = null
         authSession = null
         pendingCalibrationMgdl = null
         authAccepted = false

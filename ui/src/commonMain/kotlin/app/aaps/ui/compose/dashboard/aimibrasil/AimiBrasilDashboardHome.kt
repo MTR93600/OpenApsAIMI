@@ -31,8 +31,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-private val NOTIFICATION_FAB_BOTTOM = 24.dp
-private val NOTIFICATION_FAB_CLEARANCE = 88.dp
+private val NOTIFICATION_FAB_BOTTOM = 64.dp
+private val NOTIFICATION_FAB_CLEARANCE = 124.dp
 
 @Composable
 fun AimiBrasilDashboardHome(
@@ -286,7 +286,10 @@ internal fun AimiBrasilOverviewContent(
             notificationCount = notifications.size,
             highestLevel = notifications.minByOrNull { it.level.ordinal }?.level,
             onClick = { showNotificationSheet = true },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = NOTIFICATION_FAB_BOTTOM),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 16.dp, bottom = NOTIFICATION_FAB_BOTTOM),
         )
     }
 
