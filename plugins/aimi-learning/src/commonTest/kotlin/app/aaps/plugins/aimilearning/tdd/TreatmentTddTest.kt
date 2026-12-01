@@ -258,4 +258,34 @@ class TreatmentTddTest {
         val otherDay = history(pumpDailyTotals = listOf(PumpDailyTotal(MIDNIGHT, totalU = 40.0, basalU = 0.0, bolusU = 0.0)))
         assertFalse(TreatmentTdd.isDayDivergent(otherDay, day, utc))
     }
+
+    @Test
+    fun a_u200_pump_total_is_turned_into_real_insulin_before_the_check() {
+        val day = DayWindow(MIDNIGHT - DAY, MIDNIGHT) // flat profile: 24 U of real insulin
+        val u200 = listOf(flatProfile().copy(concentration = 2.0))
+        // The pump counts in its own units: 24 U of U200 insulin is 12 pump units.
+        val pumpHalf = history(profiles = u200, pumpDailyTotals = listOf(PumpDailyTotal(MIDNIGHT - DAY, totalU = 12.0, basalU = 0.0, bolusU = 0.0)))
+        assertFalse(TreatmentTdd.isDayDivergent(pumpHalf, day, utc))
+        // 24 pump units of U200 are 48 U: a real difference is still found.
+        val pumpSame = history(profiles = u200, pumpDailyTotals = listOf(PumpDailyTotal(MIDNIGHT - DAY, totalU = 24.0, basalU = 0.0, bolusU = 0.0)))
+        assertTrue(TreatmentTdd.isDayDivergent(pumpSame, day, utc))
+    }
+
+    @Test
+    fun a_day_with_two_concentrations_is_not_checked() {
+        val day = DayWindow(MIDNIGHT - DAY, MIDNIGHT)
+        // U100 until noon, U200 from noon: the pump total mixes two units.
+        val profiles = listOf(flatProfile(), flatProfile(from = MIDNIGHT - 12 * HOUR).copy(concentration = 2.0))
+        val h = history(profiles = profiles, pumpDailyTotals = listOf(PumpDailyTotal(MIDNIGHT - DAY, totalU = 100.0, basalU = 0.0, bolusU = 0.0)))
+        assertNull(TreatmentTdd.concentrationOfDay(h, day))
+        assertFalse(TreatmentTdd.isDayDivergent(h, day, utc))
+        // The day after has one concentration again.
+        assertEquals(2.0, TreatmentTdd.concentrationOfDay(h, DayWindow(MIDNIGHT, MIDNIGHT + DAY)))
+    }
+
+    @Test
+    fun the_concentration_of_a_day_without_profile_is_unknown() {
+        assertNull(TreatmentTdd.concentrationOfDay(history(profiles = emptyList()), DayWindow(MIDNIGHT - DAY, MIDNIGHT)))
+        assertEquals(1.0, TreatmentTdd.concentrationOfDay(history(), DayWindow(MIDNIGHT - DAY, MIDNIGHT)))
+    }
 }

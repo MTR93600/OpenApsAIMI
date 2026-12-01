@@ -14,7 +14,10 @@ import app.aaps.plugins.aimilearning.cap.AdjustmentCap
 import app.aaps.plugins.aimilearning.enrich.ExclusionFlags
 import app.aaps.plugins.aimilearning.enrich.NativeSampleEnricher
 import app.aaps.plugins.aimilearning.history.HistoryWindow
+import app.aaps.plugins.aimilearning.registry.HostModelKind
 import app.aaps.plugins.aimilearning.sample.PendingSampleBuffer
+import app.aaps.plugins.aimilearning.tdd.TreatmentTdd
+import app.aaps.plugins.aimilearning.training.TrainingRules
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -273,6 +276,8 @@ class MlCapture(
     private suspend fun writeLoop() {
         // First what the last process left pending.
         runStep { scanTable() }
+        // Then, once per process, the rows that a wrong TDD check left out.
+        runStep { recheckTddFilter() }
         while (true) {
             // Sleeps until a tick wakes the writer or the next scan is due, so the scan also runs
             // when no tick comes. The shortest sleep is INSERT_GROUP_MS: never a busy loop.
@@ -391,6 +396,51 @@ class MlCapture(
         val openAt = youngestOpenMs?.let { it + PendingSampleBuffer.OUTCOME_MAX_MS + SCAN_MARGIN_MS }
         lock.withLock { nextScanMs = listOfNotNull(nowMs + SCAN_EVERY_MS, retryAt, openAt).min() }
     }
+
+    /**
+     * Takes the F5 bit (TDD not reliable) back from the resolved native AIMI rows of the training
+     * window where the F5 check of today finds no divergent day. The rows are kept; nothing else
+     * of them changes.
+     *
+     * Why: the check used to compare the pump daily total, in pump units, with the real insulin of
+     * the treatments. After a change to a concentrated insulin (U200) every day looked divergent,
+     * so F5 was set on every row of the next 7 days and the training had no data at all.
+     *
+     * Only the half of F5 that can be wrong is checked again: a row whose TDD could not be computed
+     * (`tdd7dPerHour` null) keeps the bit. Only VALUE rows: their corpus reads `exclusionFlags`
+     * directly, while a RESIDUAL row also has `inResidualCorpus`, which this does not compute again.
+     * A row that is still divergent keeps the bit and is checked again at the next start; one
+     * history read per [SCAN_CHUNK_SPAN_MS] of flagged rows, as for the completion.
+     */
+    private suspend fun recheckTddFilter() {
+        if (!isEnabled()) return
+        val nowMs = now()
+        val fromMs = nowMs - TrainingRules.WINDOW_MS
+        val zone = timeZone()
+        var after: MlSampleRow? = null
+        while (true) {
+            val page = countFailure("TDD recheck read", 0, fromMs, isWrite = false) {
+                store.loadHostSamples(HostModelKind.HOST_AIMI, fromMs, nowMs, after, SCAN_PAGE_ROWS)
+            } ?: return
+            for (chunk in page.filter { it.hasTddFlagToRecheck() }.chunkedBySpan()) {
+                val first = chunk.first().sample.timestamp
+                val history = historySource.load(HistoryWindow.forTicks(first, chunk.last().sample.timestamp))
+                val ids = chunk.filter { !TreatmentTdd.isTddWindowDivergent(history, it.sample.timestamp, zone) }.map { it.rowId }
+                if (ids.isNotEmpty()) {
+                    countFailure("TDD recheck", ids.size, first, isWrite = true) { store.clearExclusionBit(ids, ExclusionFlags.F5_TDD) } ?: return
+                }
+            }
+            if (page.size < SCAN_PAGE_ROWS) break
+            after = page.last()
+        }
+    }
+
+    private fun MlSampleRow.hasTddFlagToRecheck(): Boolean =
+        sample.provenance == MlSample.Provenance.NATIVE &&
+            sample.resolvedAtMs != null &&
+            sample.headMode == MlHeadMode.VALUE &&
+            sample.tdd7dPerHour != null &&
+            sample.exclusionFlags and ExclusionFlags.F5_TDD != 0
 
     /** Under [lock]. The row ids of every tick that memory still completes itself. */
     private fun ownedRowIdsLocked(): Set<Long> {

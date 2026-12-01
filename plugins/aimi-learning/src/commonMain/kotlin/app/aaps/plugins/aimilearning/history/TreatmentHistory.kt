@@ -45,12 +45,16 @@ data class BasalBlock(val durationMs: Long, val rateUPerH: Double)
 /**
  * An effective profile switch. [durationMs] 0 means permanent.
  * [insulinEndHours] is the end of insulin action of this profile, in hours, or null when unknown.
+ * [concentration] is the insulin concentration of this profile: 1.0 for U100, 2.0 for U200. The
+ * treatments are stored in real insulin units, but the pump counts its daily total in its own units
+ * (U100 volume), so a U200 pump reports half of the real insulin.
  */
 data class ProfileEntry(
     val timestamp: Long,
     val durationMs: Long,
     val basalBlocks: List<BasalBlock>,
     val insulinEndHours: Double? = null,
+    val concentration: Double = 1.0,
 ) {
 
     fun isActiveAt(t: Long): Boolean = t >= timestamp && (durationMs <= 0L || t < timestamp + durationMs)
@@ -103,7 +107,10 @@ data class RunningModeEntry(val timestamp: Long, val durationMs: Long, val stops
     val isTemporary: Boolean get() = durationMs > 0L
 }
 
-/** A daily total read from the pump (never an AAPS cached value). */
+/**
+ * A daily total read from the pump (never an AAPS cached value). In pump units: with a concentrated
+ * insulin it is not the real insulin (see [ProfileEntry.concentration]).
+ */
 data class PumpDailyTotal(val timestamp: Long, val totalU: Double, val basalU: Double, val bolusU: Double) {
 
     /** Same rule as AAPS: a total of 0 means "basal + bolus". */
