@@ -874,12 +874,27 @@ class MlCaptureTest {
     }
 
     @Test
-    fun the_tdd_recheck_does_nothing_while_the_plugin_is_off() = runTest {
+    fun the_tdd_recheck_waits_for_the_plugin_and_runs_at_the_next_scan() = runTest {
         val store = FakeSampleTable()
         val row = store.put(flaggedValueRow(t0 - 6 * 60 * minute))
-        capture(store, enabled = { false }, history = U200History(pumpTotalU = 12.0))
+        // At the start of the app the plugin can still read as off.
+        var enabled = false
+        capture(store, enabled = { enabled }, history = U200History(pumpTotalU = 12.0))
         runCurrent()
-
         assertEquals(ExclusionFlags.F5_TDD, store.row(row).exclusionFlags)
+
+        enabled = true
+        clock += MlCapture.SCAN_EVERY_MS
+        advanceTimeBy(MlCapture.SCAN_EVERY_MS)
+        runCurrent()
+        assertEquals(0, store.row(row).exclusionFlags)
+
+        // Once per process: a row flagged later is not checked again by the next scans.
+        val later = store.put(flaggedValueRow(t0 - 3 * 60 * minute))
+        clock += MlCapture.SCAN_EVERY_MS
+        advanceTimeBy(MlCapture.SCAN_EVERY_MS)
+        runCurrent()
+        assertEquals(ExclusionFlags.F5_TDD, store.row(later).exclusionFlags)
+        assertEquals(1, store.clearBitCalls)
     }
 }

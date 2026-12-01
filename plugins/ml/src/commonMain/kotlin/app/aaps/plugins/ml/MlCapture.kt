@@ -119,6 +119,9 @@ class MlCapture(
     private var suspendedUntilMs = 0L
     private var lastWriteOkMs: Long? = null
 
+    /** True once [recheckTddFilter] went through in this process. Read and written by the writer only. */
+    private var tddRecheckDone = false
+
     /** Failed reads and writes since start. Under [lock]. Shown on the status screen ([health]). */
     private var writeFailures = 0L
 
@@ -276,8 +279,6 @@ class MlCapture(
     private suspend fun writeLoop() {
         // First what the last process left pending.
         runStep { scanTable() }
-        // Then, once per process, the rows that a wrong TDD check left out.
-        runStep { recheckTddFilter() }
         while (true) {
             // Sleeps until a tick wakes the writer or the next scan is due, so the scan also runs
             // when no tick comes. The shortest sleep is INSERT_GROUP_MS: never a busy loop.
@@ -391,6 +392,9 @@ class MlCapture(
             if (page.size < SCAN_PAGE_ROWS) break
             after = page.last()
         }
+        // Once per process, the rows that a wrong TDD check left out. Here and not at the writer start:
+        // at the start of the app the plugin can still read as off, and the scan is what runs again.
+        if (ok && !tddRecheckDone) tddRecheckDone = recheckTddFilter()
         val retryAt = if (ok) null else nowMs + RETRY_SCAN_MS
         // A row still in its outcome window is taken by the scan just after its window closes.
         val openAt = youngestOpenMs?.let { it + PendingSampleBuffer.OUTCOME_MAX_MS + SCAN_MARGIN_MS }
@@ -411,9 +415,11 @@ class MlCapture(
      * directly, while a RESIDUAL row also has `inResidualCorpus`, which this does not compute again.
      * A row that is still divergent keeps the bit and is checked again at the next start; one
      * history read per [SCAN_CHUNK_SPAN_MS] of flagged rows, as for the completion.
+     *
+     * Called by [scanTable] while the plugin is on. Returns false when a read or a write failed, so
+     * the next scan tries again.
      */
-    private suspend fun recheckTddFilter() {
-        if (!isEnabled()) return
+    private suspend fun recheckTddFilter(): Boolean {
         val nowMs = now()
         val fromMs = nowMs - TrainingRules.WINDOW_MS
         val zone = timeZone()
@@ -421,18 +427,21 @@ class MlCapture(
         while (true) {
             val page = countFailure("TDD recheck read", 0, fromMs, isWrite = false) {
                 store.loadHostSamples(HostModelKind.HOST_AIMI, fromMs, nowMs, after, SCAN_PAGE_ROWS)
-            } ?: return
+            } ?: return false
             for (chunk in page.filter { it.hasTddFlagToRecheck() }.chunkedBySpan()) {
                 val first = chunk.first().sample.timestamp
-                val history = historySource.load(HistoryWindow.forTicks(first, chunk.last().sample.timestamp))
+                val history = countFailure("TDD recheck history read", chunk.size, first, isWrite = false) {
+                    historySource.load(HistoryWindow.forTicks(first, chunk.last().sample.timestamp))
+                } ?: return false
                 val ids = chunk.filter { !TreatmentTdd.isTddWindowDivergent(history, it.sample.timestamp, zone) }.map { it.rowId }
                 if (ids.isNotEmpty()) {
-                    countFailure("TDD recheck", ids.size, first, isWrite = true) { store.clearExclusionBit(ids, ExclusionFlags.F5_TDD) } ?: return
+                    countFailure("TDD recheck", ids.size, first, isWrite = true) { store.clearExclusionBit(ids, ExclusionFlags.F5_TDD) } ?: return false
                 }
             }
             if (page.size < SCAN_PAGE_ROWS) break
             after = page.last()
         }
+        return true
     }
 
     private fun MlSampleRow.hasTddFlagToRecheck(): Boolean =
