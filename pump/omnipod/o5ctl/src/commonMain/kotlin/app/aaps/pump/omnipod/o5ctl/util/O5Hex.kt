@@ -2,7 +2,9 @@ package app.aaps.pump.omnipod.o5ctl.util
 
 /**
  * Hex text for logs and exception messages. Upstream (milos/o5) uses `toHex()` from `:core:utils`
- * and `String.format`, which common code does not have. These give the same text.
+ * and `String.format`. `toHex()` is in the commonMain of `:core:utils`, but this module does not
+ * depend on `:core:utils`, and the port plan adds no new module dependency for it. `String.format`
+ * is JVM only. These helpers give the same text.
  */
 
 /** Lower case hex, two characters per byte, no separator: upstream `toHex()` and `"%02x"`. */

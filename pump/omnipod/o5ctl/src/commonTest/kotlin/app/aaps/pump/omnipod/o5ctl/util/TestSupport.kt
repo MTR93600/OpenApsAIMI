@@ -53,3 +53,13 @@ class FixedKeyP256(
     override fun publicFromPrivate(privateKey: ByteArray): ByteArray =
         publicKeyOverride ?: delegate.publicFromPrivate(privateKey)
 }
+
+/** A logger that keeps the warnings and drops everything else. */
+class WarningRecorder : AAPSLogger by NoLogger {
+
+    val warnings = mutableListOf<String>()
+
+    override fun warn(tag: LTag, message: String) {
+        warnings += message
+    }
+}

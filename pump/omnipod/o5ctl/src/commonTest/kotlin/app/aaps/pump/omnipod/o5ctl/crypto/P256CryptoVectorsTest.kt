@@ -11,8 +11,8 @@ import kotlin.test.assertTrue
 
 /**
  * [platformP256Crypto] against public vectors. Runs on the JVM (java.security) and on the iOS
- * simulator (CryptoKit), so both platforms must give the same bytes. The expected values were also
- * checked with an independent pure Python P-256 implementation.
+ * simulator (the default cryptography-kotlin provider), so both platforms must give the same bytes.
+ * The expected values were also checked with an independent pure Python P-256 implementation.
  */
 class P256CryptoVectorsTest {
 

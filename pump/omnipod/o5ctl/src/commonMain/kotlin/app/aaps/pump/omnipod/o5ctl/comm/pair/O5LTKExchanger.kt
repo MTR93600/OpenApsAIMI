@@ -8,10 +8,10 @@ import app.aaps.pump.omnipod.dashctl.comm.exceptions.PairingException
 import app.aaps.pump.omnipod.dashctl.comm.message.MessageChannel
 import app.aaps.pump.omnipod.dashctl.comm.message.MessagePacket
 import app.aaps.pump.omnipod.dashctl.comm.message.MessageSendSuccess
-import app.aaps.pump.omnipod.dashctl.comm.message.StringLengthPrefixEncoding.Companion.parseKeys
 import app.aaps.pump.omnipod.dashctl.comm.pair.PairMessage
 import app.aaps.pump.omnipod.dashctl.comm.pair.PairResult
 import app.aaps.pump.omnipod.dashctl.crypto.AesCcmCipher
+import app.aaps.pump.omnipod.o5ctl.comm.pair.O5StringLengthPrefixEncoding.parseKeys
 import app.aaps.pump.omnipod.o5ctl.crypto.platformAesCcmCipher
 import app.aaps.pump.omnipod.o5ctl.crypto.platformP256Crypto
 import app.aaps.pump.omnipod.o5ctl.crypto.platformSecureRandomBytes
@@ -39,6 +39,9 @@ import app.aaps.pump.omnipod.o5ctl.util.toO5Hex
  *   `DashCryptoException` here, where upstream SpongyCastle throws `InvalidCipherTextException`.
  *   Both end the pairing with an exception;
  * - `String.format` in logs and messages is replaced by helpers that give the same text.
+ *
+ * The pod answers are read with [O5StringLengthPrefixEncoding], the upstream O5 parser (2-byte big
+ * endian length), not with the `dashctl` one, which still reads the length as Android Dash does.
  */
 class O5LTKExchanger(
     private val aapsLogger: AAPSLogger,

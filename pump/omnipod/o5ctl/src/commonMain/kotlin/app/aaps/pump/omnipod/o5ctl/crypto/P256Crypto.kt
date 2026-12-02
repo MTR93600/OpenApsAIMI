@@ -12,7 +12,7 @@ package app.aaps.pump.omnipod.o5ctl.crypto
  * Ported from milos/o5 `pump/omnipod/omnipod5/.../pod/util/P256KeyGenerator.kt` (key generation and
  * ECDH) and the signing part of `O5CertificateStore.kt`. Upstream is one Android class on
  * java.security. Here it is a seam: `JvmP256Crypto` (android and jvm) keeps the upstream
- * java.security code, `IosP256Crypto` uses CryptoKit through cryptography-kotlin. The common tests
+ * java.security code, `IosP256Crypto` uses the default cryptography-kotlin provider. The common tests
  * run the same vectors on both, so both give the same bytes.
  */
 interface P256Crypto {

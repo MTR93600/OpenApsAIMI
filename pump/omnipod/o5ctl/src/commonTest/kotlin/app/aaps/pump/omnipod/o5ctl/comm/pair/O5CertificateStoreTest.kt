@@ -5,6 +5,8 @@ import app.aaps.pump.omnipod.o5ctl.crypto.P256Codec
 import app.aaps.pump.omnipod.o5ctl.crypto.platformP256Crypto
 import app.aaps.pump.omnipod.o5ctl.util.JavaBase64
 import app.aaps.pump.omnipod.o5ctl.util.NoLogger
+import app.aaps.pump.omnipod.o5ctl.util.WarningRecorder
+import app.aaps.pump.omnipod.o5ctl.util.hexBytes
 import app.aaps.pump.omnipod.o5ctl.util.toO5Hex
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -145,17 +147,23 @@ class O5CertificateStoreTest {
 
     @Test
     fun derSignatureToRawAndRawSignatureToDerRoundTripARealEcdsaSignature() {
-        val privateKey = p256.generatePrivateKey()
-        val publicKey = p256.publicFromPrivate(privateKey)
-        val message = "round trip me".encodeToByteArray()
-        val der = O5CertificateStore.rawSignatureToDer(p256.signRaw(privateKey, message))
+        // Upstream starts from a JCA signature. Here the DER is written by hand from the published
+        // RFC 6979 A.2.5 SHA-256 signature of "sample", so it does not come from our own encoder.
+        // r and s both have the top bit set, so each INTEGER gets a leading zero byte (length 0x21).
+        val r = "efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716"
+        val s = "f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8"
+        val der = ("3046" + "022100" + r + "022100" + s).hexBytes()
+        val publicKey = ("60fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb6" +
+            "7903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299").hexBytes()
+        val message = "sample".encodeToByteArray()
 
         val raw = O5CertificateStore.derSignatureToRaw(der)
-        assertEquals(64, raw.size)
+        assertContentEquals((r + s).hexBytes(), raw)
 
         val reDer = O5CertificateStore.rawSignatureToDer(raw)
         assertContentEquals(der, reDer)
-        assertTrue(O5CertificateStore.verifySignature(reDer, message, publicKey))
+        assertTrue(O5CertificateStore.verifySignature(der, message, publicKey))
+        assertTrue(O5CertificateStore.verifySignature(raw, message, publicKey))
     }
 
     @Test
@@ -272,6 +280,12 @@ class O5CertificateStoreTest {
     fun aTlsCertificateWithoutAP256KeyOnlyLogsAWarning() {
         val controllerId = 0x55667788L
         installValidRegistration(controllerId, tlsCertificateBase64 = JavaBase64.encode(byteArrayOf(0x30, 0x03, 0x02, 0x01, 0x01)))
-        assertEquals(controllerId, O5CertificateStore(NoLogger, p256, controllerId).controllerId)
+        val logger = WarningRecorder()
+
+        assertEquals(controllerId, O5CertificateStore(logger, p256, controllerId).controllerId)
+        assertEquals(
+            listOf("O5CertificateStore: could not extract P-256 public key from TLS certificate for controller 0x55667788"),
+            logger.warnings
+        )
     }
 }

@@ -3,6 +3,7 @@ package app.aaps.pump.omnipod.o5ctl.comm.pair
 import app.aaps.pump.omnipod.dashctl.comm.Id
 import app.aaps.pump.omnipod.dashctl.comm.exceptions.MessageIOException
 import app.aaps.pump.omnipod.dashctl.comm.exceptions.PairingException
+import app.aaps.pump.omnipod.dashctl.crypto.DashCryptoException
 import app.aaps.pump.omnipod.o5ctl.crypto.platformAesCcmCipher
 import app.aaps.pump.omnipod.o5ctl.crypto.platformP256Crypto
 import app.aaps.pump.omnipod.o5ctl.crypto.platformSecureRandomBytes
@@ -13,9 +14,9 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -81,13 +82,18 @@ class O5LTKExchangerTest {
 
     private class Setup(val certStore: O5CertificateStore, val intermediateCa: ByteArray, val tlsCertificate: ByteArray)
 
-    private fun newCertStore(controllerId: Long): Setup {
+    /**
+     * Installs a registration with synthetic certificate bytes, as upstream. With [certificatePadding]
+     * above 0 both certificates are that many bytes longer, the size of real certificates.
+     */
+    private fun newCertStore(controllerId: Long, certificatePadding: Int = 0): Setup {
         usedControllerIds.add(controllerId)
         val privateKey = p256.generatePrivateKey()
         val publicKey = p256.publicFromPrivate(privateKey)
-        // Synthetic certificate bytes, as upstream. Kept below 256 bytes: see FakeO5PairingPod.podCertificate.
-        val intermediateCa = byteArrayOf(1, 2, 3, 4)
-        val tlsCertificate = TestDer.seq(TestDer.spki(publicKey))
+        val intermediateCa = byteArrayOf(1, 2, 3, 4) + ByteArray(certificatePadding) { it.toByte() }
+        val tlsCertificate =
+            if (certificatePadding > 0) TestDer.seq(TestDer.spki(publicKey), TestDer.tlv(0x04, ByteArray(certificatePadding)))
+            else TestDer.seq(TestDer.spki(publicKey))
         O5RegistrationData.install(
             O5RegistrationData(
                 controllerId = controllerId,
@@ -101,13 +107,14 @@ class O5LTKExchangerTest {
         return Setup(O5CertificateStore(NoLogger, p256, controllerId), intermediateCa, tlsCertificate)
     }
 
-    private fun newPod(setup: Setup, podId: Id) = FakeO5PairingPod(
+    private fun newPod(setup: Setup, podId: Id, podCertificatePadding: Int = 0) = FakeO5PairingPod(
         p256 = p256,
         aesCcm = platformAesCcmCipher(),
         podId = podId,
         controllerPublicKey = setup.certStore.signingPublicKeyRaw,
         expectedIntermediateCa = setup.intermediateCa,
-        expectedTlsCertificate = setup.tlsCertificate
+        expectedTlsCertificate = setup.tlsCertificate,
+        podCertificatePadding = podCertificatePadding
     )
 
     @Test
@@ -183,6 +190,27 @@ class O5LTKExchangerTest {
         assertTrue(O5CertificateStore.verifySignature(pod.podSignature!!, keyExchange.buildPodChannelBindingTranscript(), podCertKey))
     }
 
+    /**
+     * Real certificates are 400 to 700 bytes, so the pod's SPS2.1 and SPS2 answers are longer than
+     * 255 bytes. Their 2-byte length must be read as `(b0 shl 8) or b1`, as upstream O5 does. The
+     * `dashctl` parser (kept as Android Dash, `shl 1`) would read a 300-byte length `01 2C` as 46.
+     */
+    @Test
+    fun o5NegotiateLtkReadsPodAnswersOf256BytesOrMore() {
+        val setup = newCertStore(0x1000000AL, certificatePadding = 400)
+        val myId = Id.fromLong(setup.certStore.controllerId)
+        val podId = myId.increment()
+        val pod = newPod(setup, podId, podCertificatePadding = 400)
+        assertTrue(pod.podCertificate.size + 8 > 255)
+        assertTrue(setup.intermediateCa.size > 255)
+
+        val result = O5LTKExchanger(NoLogger, pod, setup.certStore, myId, podId).o5NegotiateLTK()
+
+        assertEquals(emptyList(), pod.problems)
+        assertContentEquals(pod.podLtk, result.ltk)
+        assertEquals(6.toByte(), result.msgSeq)
+    }
+
     @Test
     fun aMissingP0OrAFailedSp0Gp0SendStillEndsThePairing() {
         val setup = newCertStore(0x10000007L)
@@ -216,8 +244,11 @@ class O5LTKExchangerTest {
         val myId = Id.fromLong(setup.certStore.controllerId)
         val pod = newPod(setup, myId.increment()).apply { corruptSps2Tag = true }
 
-        assertFails {
+        // The AES-CCM tag check of the pod's SPS2 answer fails, not an earlier step.
+        assertFailsWith<DashCryptoException> {
             O5LTKExchanger(NoLogger, pod, setup.certStore, myId, myId.increment()).o5NegotiateLTK()
         }
+        assertEquals(emptyList(), pod.problems)
+        assertNotNull(pod.podSignature)
     }
 }

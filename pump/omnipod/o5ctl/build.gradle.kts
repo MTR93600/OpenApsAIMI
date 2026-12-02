@@ -8,8 +8,8 @@ plugins {
 
 // Omnipod 5 on top of :pump:omnipod:dashctl, ported from the upstream branch milos/o5 (the AAPS O5
 // driver by MilosKozak, olorinmaia and nl-ruud, itself ported from OmnipodKit by loopandlearn).
-// The port plan is docs/o5-kmp/PLAN.md. Step 1: the pairing crypto (P-256, certificates, key
-// exchange, LTK exchange), with no BLE.
+// Step 1 of the O5 port: the pairing crypto (P-256, certificates, key exchange, LTK exchange),
+// with no BLE.
 //
 // The Android app does not use this module (Android Dash runs on :pump:omnipod:common). The Android
 // target is here so the common code is compiled and tested for Android too.

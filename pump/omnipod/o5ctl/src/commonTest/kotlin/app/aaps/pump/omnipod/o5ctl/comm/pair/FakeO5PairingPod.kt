@@ -39,17 +39,19 @@ class FakeO5PairingPod(
     private val expectedIntermediateCa: ByteArray,
     private val expectedTlsCertificate: ByteArray,
     val podPrivate: ByteArray = p256.generatePrivateKey(),
-    val podNonce0: ByteArray = ByteArray(16) { (it + 1).toByte() }
+    val podNonce0: ByteArray = ByteArray(16) { (it + 1).toByte() },
+    podCertificatePadding: Int = 0
 ) : MessageChannel {
 
     val podPublic: ByteArray = p256.publicFromPrivate(podPrivate)
     /**
-     * The pod "certificate": only a SEQUENCE around the SubjectPublicKeyInfo of [podPublic], so the
-     * pod answers stay below 256 bytes. `dashctl` `StringLengthPrefixEncoding.parseKeys` still reads
-     * a value length as `(b0 shl 1) or b1`; upstream O5 changed it to `shl 8`. Until that is fixed
-     * in step 2, a value of 256 bytes or more is misread on both sides.
+     * The pod "certificate": a SEQUENCE around the SubjectPublicKeyInfo of [podPublic]. With
+     * `podCertificatePadding` above 0 it also holds an OCTET STRING of that many zero bytes, so the
+     * pod answers can be made as long as a real certificate (often 400 to 700 bytes).
      */
-    val podCertificate: ByteArray = TestDer.seq(TestDer.spki(podPublic))
+    val podCertificate: ByteArray =
+        if (podCertificatePadding > 0) TestDer.seq(TestDer.spki(podPublic), TestDer.tlv(0x04, ByteArray(podCertificatePadding)))
+        else TestDer.seq(TestDer.spki(podPublic))
 
     val problems = mutableListOf<String>()
 
@@ -103,7 +105,7 @@ class FakeO5PairingPod(
     }
 
     private fun onSp1Sp2(payload: ByteArray) {
-        val (sp1, sp2) = StringLengthPrefixEncoding.parseKeys(arrayOf("SP1=", ",SP2="), payload)
+        val (sp1, sp2) = readKeys(arrayOf("SP1=", ",SP2="), payload)
         if (!sp1.contentEquals(podId.address)) problems += "SP1 ${sp1.toO5Hex()} is not the pod id"
         val withoutCrc = podId.address + byteArrayOf(0x00, 0x03, 0x0e, 0x01, 0x00)
         val crc = O5LTKExchanger.classicCrc16(withoutCrc)
@@ -112,13 +114,13 @@ class FakeO5PairingPod(
     }
 
     private fun onSps0(payload: ByteArray) {
-        val sps0 = StringLengthPrefixEncoding.parseKeys(arrayOf("SPS0="), payload)[0]
+        val sps0 = readKeys(arrayOf("SPS0="), payload)[0]
         if (!sps0.contentEquals(byteArrayOf(0x00, 0x01, 0x09, 0xa2.toByte(), 0x18))) problems += "SPS0 ${sps0.toO5Hex()}"
         reply("SPS0=", sps0Reply ?: byteArrayOf(0x00, 0x00, 0x09, 0x91.toByte(), 0x29), 2)
     }
 
     private fun onSps1(payload: ByteArray) {
-        val sps1 = StringLengthPrefixEncoding.parseKeys(arrayOf("SPS1="), payload)[0]
+        val sps1 = readKeys(arrayOf("SPS1="), payload)[0]
         if (sps1.size != 80) {
             problems += "SPS1 has ${sps1.size} bytes"
             return
@@ -134,7 +136,7 @@ class FakeO5PairingPod(
     }
 
     private fun onSps21(payload: ByteArray) {
-        val sps21 = StringLengthPrefixEncoding.parseKeys(arrayOf("SPS2.1="), payload)[0]
+        val sps21 = readKeys(arrayOf("SPS2.1="), payload)[0]
         val conf = podConf
         if (conf == null) {
             problems += "SPS2.1 before SPS1"
@@ -148,7 +150,7 @@ class FakeO5PairingPod(
     }
 
     private fun onSps2(payload: ByteArray) {
-        val sps2 = StringLengthPrefixEncoding.parseKeys(arrayOf("SPS2="), payload)[0]
+        val sps2 = readKeys(arrayOf("SPS2="), payload)[0]
         val conf = podConf
         val pdmPub = pdmPublic
         if (conf == null || pdmPub == null) {
@@ -188,6 +190,25 @@ class FakeO5PairingPod(
                 sequenceNumber = sequence.toByte()
             )
         )
+    }
+
+    /**
+     * Reads the controller's key/value payload with its own code, not with the parser under test,
+     * so a shared bug cannot cancel out: each key, then a 2-byte big endian length, then the value.
+     * The payload must end right after the last value.
+     */
+    private fun readKeys(keys: Array<String>, payload: ByteArray): Array<ByteArray> {
+        var at = 0
+        val values = keys.map { key ->
+            val keyBytes = key.encodeToByteArray()
+            check(payload.copyOfRange(at, at + keyBytes.size).contentEquals(keyBytes)) { "key $key not found" }
+            at += keyBytes.size
+            val length = ((payload[at].toInt() and 0xff) * 256) + (payload[at + 1].toInt() and 0xff)
+            at += 2
+            payload.copyOfRange(at, at + length).also { at += length }
+        }
+        check(at == payload.size) { "${payload.size - at} bytes left after the last key" }
+        return values.toTypedArray()
     }
 
     private fun nonce(direction: Byte, first: ByteArray, second: ByteArray): ByteArray =

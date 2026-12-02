@@ -11,9 +11,11 @@ import dev.whyoleg.cryptography.algorithms.ECDSA
 import dev.whyoleg.cryptography.algorithms.SHA256
 
 /**
- * [P256Crypto] on iOS: CryptoKit through cryptography-kotlin 0.6.0, the same library `:core:objects`
- * uses for P-256 on iOS. This is what OmnipodKit (loopandlearn) does in Swift with
- * `P256.KeyAgreement` and `P256.Signing`.
+ * [P256Crypto] on iOS: the default provider of cryptography-kotlin 0.6.0
+ * (`CryptographyProvider.Default` with provider-optimal), the same library `:core:objects` uses for
+ * P-256 on iOS. On Apple that provider can be CryptoKit, Security (SecKey) or OpenSSL 3; no test
+ * checks which one serves ECDH and ECDSA here. The common vector tests check the bytes. OmnipodKit
+ * (loopandlearn) does the same in Swift with CryptoKit `P256.KeyAgreement` and `P256.Signing`.
  *
  * cryptography-kotlin's RAW public key is the 65-byte 0x04 || X || Y form. The O5 protocol uses
  * 64 bytes (X || Y), so this class converts with [P256Codec]. Its signatures are r || s (64 bytes),
