@@ -12,8 +12,20 @@ import app.aaps.pump.omnipod.dashctl.pod.util.PodByteBuffer
  * [PodByteBuffer]. Android allocates exactly `16 + payload.size` bytes and fills all of them, so
  * `array()` here gives the same bytes as Android's "copy up to position".
  *
+ * Changes from milos/o5 `pump/omnipod/common/.../comm/message/MessagePacket.kt`, for every pod type
+ * (owner decision Q4, 2026-12-02, for the type byte):
+ * - [parse] reads the message type from the SECOND flag byte, where [asByteArray] writes it.
+ *   Android Dash read it from the first flag byte (the eqos and tfs bits). The type is used here
+ *   only to know if the 8-byte tag follows. Every message the Android Dash driver could read had
+ *   the same answer in both bytes (an encrypted pod answer has eqos 1 and type 1; otherwise its tag
+ *   would have been cut off and the decryption would fail), and the recorded Dash vectors read the
+ *   same. A message that differs: the phone ACK (encrypted, eqos 0) now reads as ENCRYPTED with its
+ *   tag, where the old code read it as CLEAR without the tag;
+ * - [MessageType.ENCRYPTED_SIGNED] has the 8-byte tag like [MessageType.ENCRYPTED];
+ * - [signatureData] (O5 only) goes after the payload on the wire and is NOT counted in the size
+ *   field, exactly as OmnipodKit MessagePacket.swift does.
+ *
  * Known Android behaviour kept as is (see the notes in [parse]):
- * - the message type is read from the first flag byte, not from the second one;
  * - the size byte 6 is read as a signed byte;
  * - an ENCRYPTED message shorter than `16 + size + 8` bytes fails in `copyOfRange`.
  */
@@ -31,11 +43,17 @@ data class MessagePacket(
     val gateway: Boolean = false,
     val sas: Boolean = true, // TODO: understand, seems to always be true
     val tfs: Boolean = false, // TODO: understand, seems to be false
-    val version: Short = 0.toShort()
+    val version: Short = 0.toShort(),
+    /**
+     * O5 only: the raw P-256 signature (r || s, 64 bytes) of an [MessageType.ENCRYPTED_SIGNED]
+     * message, set after the payload was encrypted (see `Session`). Written after [payload], not
+     * counted in the size field. Null for every Dash message.
+     */
+    val signatureData: ByteArray? = null
 ) {
 
     fun asByteArray(forEncryption: Boolean = false): ByteArray {
-        val bb = PodByteBuffer.allocate(16 + payload.size)
+        val bb = PodByteBuffer.allocate(16 + payload.size + (signatureData?.size ?: 0))
         bb.put(MAGIC_PATTERN.encodeToByteArray())
 
         val f1 = Flag()
@@ -63,7 +81,7 @@ data class MessagePacket(
         bb.put(this.sequenceNumber)
         bb.put(this.ackNumber)
         val size = payload.size -
-            if (type == MessageType.ENCRYPTED && !forEncryption) 8 else 0
+            if (type.hasTag() && !forEncryption) 8 else 0
         bb.put((size ushr 3).toByte())
         bb.put((size shl 5).toByte())
 
@@ -71,9 +89,11 @@ data class MessagePacket(
         bb.put(this.destination.address)
 
         bb.put(this.payload)
+        signatureData?.let { bb.put(it) }
 
         // Android copies bytes [0, position) here. The buffer is always full at this point
-        // (2 + 6 + 4 + 4 + payload.size == capacity), so the whole array is the same thing.
+        // (2 + 6 + 4 + 4 + payload.size + signature size == capacity), so the whole array is the
+        // same thing.
         return bb.array()
     }
 
@@ -99,10 +119,9 @@ data class MessagePacket(
             val priority = f2.get(1) != 0
             val lastMessage = f2.get(2) != 0
             val gateway = f2.get(3) != 0
-            // Same as Android: the type is read from f1 (eqos and tfs bits), while asByteArray
-            // writes it into f2. Kept as is, see the class KDoc.
+            // milos/o5: the type is read from f2, where asByteArray writes it (see the class KDoc).
             val type =
-                MessageType.byValue((f1.get(7) or (f1.get(6) shl 1) or (f1.get(5) shl 2) or (f1.get(4) shl 3)).toByte())
+                MessageType.byValue((f2.get(7) or (f2.get(6) shl 1) or (f2.get(5) shl 2) or (f2.get(4) shl 3)).toByte())
             if (version.toInt() != 0) {
                 throw CouldNotParseMessageException(payload)
             }
@@ -113,7 +132,7 @@ data class MessagePacket(
             payload.assertSizeAtLeast(size + HEADER_SIZE)
 
             val payloadEnd = 16 + size +
-                if (type == MessageType.ENCRYPTED) 8 // TAG
+                if (type.hasTag()) 8 // TAG
                 else 0
 
             return MessagePacket(
@@ -137,6 +156,9 @@ data class MessagePacket(
 }
 
 internal fun Byte.toUnsignedInt() = this.toInt() and 0xff
+
+/** An encrypted message carries the 8-byte AES-CCM tag after its payload. */
+private fun MessageType.hasTag(): Boolean = this == MessageType.ENCRYPTED || this == MessageType.ENCRYPTED_SIGNED
 
 private fun ByteArray.assertSizeAtLeast(size: Int) {
     if (this.size < size) {

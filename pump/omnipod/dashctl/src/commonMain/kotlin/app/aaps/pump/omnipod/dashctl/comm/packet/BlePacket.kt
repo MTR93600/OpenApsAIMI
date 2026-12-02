@@ -4,28 +4,29 @@ import app.aaps.pump.omnipod.dashctl.comm.message.IncorrectPacketException
 import kotlin.math.min
 
 /**
- * One Bluetooth packet of a Dash message, at most [MAX_SIZE] bytes.
+ * One Bluetooth packet of a message, at most [BlePacketLayout.maxPayloadSize] bytes.
  *
  * Port of Android `app.aaps.pump.omnipod.common.bledriver.comm.packet.BlePacket`. The bytes are
  * the same. `java.nio.ByteBuffer` is replaced by explicit big-endian byte code.
+ *
+ * Omnipod 5 (milos/o5 `pump/omnipod/common/.../comm/packet/BlePacket.kt`): every function takes a
+ * [BlePacketLayout]. Here it has the default [BlePacketLayout.DASH], so a Dash caller gives the same
+ * bytes as before. As upstream, the size, count and index bytes are read as unsigned (0..255). For
+ * Dash this changes nothing: its values stay below 20, and only a value of 128 or more reads
+ * differently.
  */
 sealed class BlePacket {
 
     abstract val payload: ByteArray
-    abstract fun toByteArray(): ByteArray
-
-    companion object {
-
-        const val MAX_SIZE = 20
-    }
+    abstract fun toByteArray(layout: BlePacketLayout = BlePacketLayout.DASH): ByteArray
 }
 
 /**
  * The first packet of a message.
  *
- * Difference from Android: when the header plus [payload] does not fit in [BlePacket.MAX_SIZE]
- * bytes, Android throws `java.nio.BufferOverflowException` from [toByteArray]; this port throws
- * an `IndexOutOfBoundsException`. The splitter never builds such a packet.
+ * Difference from Android: when the header plus [payload] does not fit in the layout packet size,
+ * Android throws `java.nio.BufferOverflowException` from [toByteArray]; this port throws an
+ * `IndexOutOfBoundsException`. The splitter never builds such a packet.
  */
 data class FirstBlePacket(
     val fullFragments: Int,
@@ -35,9 +36,9 @@ data class FirstBlePacket(
     val oneExtraPacket: Boolean = false
 ) : BlePacket() {
 
-    override fun toByteArray(): ByteArray {
+    override fun toByteArray(layout: BlePacketLayout): ByteArray {
         // Same layout as Android's ByteBuffer code: the bytes after the last written one stay 0.
-        val ret = ByteArray(MAX_SIZE)
+        val ret = ByteArray(layout.maxPayloadSize)
         var pos = 0
         ret[pos++] = 0 // index
         ret[pos++] = fullFragments.toByte() // # of fragments except FirstBlePacket and LastOptionalPlusOneBlePacket
@@ -48,46 +49,48 @@ data class FirstBlePacket(
             ret[pos++] = it
         }
         ret.putBytes(pos, payload)
-        return ret
+        pos += payload.size
+        return if (layout.padToMaxPayloadSize) ret else ret.copyOf(pos)
     }
 
     companion object {
 
-        fun parse(payload: ByteArray): FirstBlePacket {
+        fun parse(payload: ByteArray, layout: BlePacketLayout = BlePacketLayout.DASH): FirstBlePacket {
             payload.assertSizeAtLeast(HEADER_SIZE_WITH_MIDDLE_PACKETS, 0)
 
             if (payload[0].toInt() != 0) {
                 // most likely we lost the first packet.
                 throw IncorrectPacketException(payload, 0)
             }
-            val fullFragments = payload[1].toInt()
-            require(fullFragments < MAX_FRAGMENTS) { "Received more than $MAX_FRAGMENTS fragments" }
+            val fullFragments = payload[1].toUnsignedInt()
+            require(fullFragments < layout.maxFragments) { "Received more than ${layout.maxFragments} fragments" }
 
             payload.assertSizeAtLeast(HEADER_SIZE_WITHOUT_MIDDLE_PACKETS, 0)
 
             return when {
 
-                fullFragments == 0      -> {
+                fullFragments == 0                    -> {
                     val rest = payload[6]
-                    val end = min(rest + HEADER_SIZE_WITHOUT_MIDDLE_PACKETS, payload.size)
+                    val restUnsigned = rest.toUnsignedInt()
+                    val end = min(restUnsigned + HEADER_SIZE_WITHOUT_MIDDLE_PACKETS, payload.size)
                     payload.assertSizeAtLeast(end, 0)
                     FirstBlePacket(
                         fullFragments = fullFragments,
                         payload = payload.copyOfRange(HEADER_SIZE_WITHOUT_MIDDLE_PACKETS, end),
                         crc32 = payload.copyOfRange(2, 6).readIntBigEndian().toUnsignedLong(),
                         size = rest,
-                        oneExtraPacket = rest + HEADER_SIZE_WITHOUT_MIDDLE_PACKETS > end
+                        oneExtraPacket = restUnsigned + HEADER_SIZE_WITHOUT_MIDDLE_PACKETS > end
                     )
                 }
 
                 // With middle packets
-                payload.size < MAX_SIZE ->
+                payload.size < layout.maxPayloadSize ->
                     throw IncorrectPacketException(payload, 0)
 
-                else                    -> {
+                else                                  -> {
                     FirstBlePacket(
                         fullFragments = fullFragments,
-                        payload = payload.copyOfRange(HEADER_SIZE_WITH_MIDDLE_PACKETS, MAX_SIZE)
+                        payload = payload.copyOfRange(HEADER_SIZE_WITH_MIDDLE_PACKETS, layout.maxPayloadSize)
                     )
                 }
             }
@@ -95,34 +98,24 @@ data class FirstBlePacket(
 
         private const val HEADER_SIZE_WITHOUT_MIDDLE_PACKETS = 7 // we are using all fields
         private const val HEADER_SIZE_WITH_MIDDLE_PACKETS = 2
-
-        internal const val CAPACITY_WITHOUT_MIDDLE_PACKETS =
-            MAX_SIZE - HEADER_SIZE_WITHOUT_MIDDLE_PACKETS // we are using all fields
-        internal const val CAPACITY_WITH_MIDDLE_PACKETS =
-            MAX_SIZE - HEADER_SIZE_WITH_MIDDLE_PACKETS // we are not using crc32 or size
-        internal const val CAPACITY_WITH_THE_OPTIONAL_PLUS_ONE_PACKET = 18
-
-        private const val MAX_FRAGMENTS = 15 // 15*20=300 bytes
     }
 }
 
 data class MiddleBlePacket(val index: Byte, override val payload: ByteArray) : BlePacket() {
 
-    override fun toByteArray(): ByteArray {
+    override fun toByteArray(layout: BlePacketLayout): ByteArray {
         return byteArrayOf(index) + payload
     }
 
     companion object {
 
-        fun parse(payload: ByteArray): MiddleBlePacket {
-            payload.assertSizeAtLeast(MAX_SIZE)
+        fun parse(payload: ByteArray, layout: BlePacketLayout = BlePacketLayout.DASH): MiddleBlePacket {
+            payload.assertSizeAtLeast(layout.maxPayloadSize)
             return MiddleBlePacket(
                 index = payload[0],
-                payload.copyOfRange(1, MAX_SIZE)
+                payload.copyOfRange(1, layout.maxPayloadSize)
             )
         }
-
-        internal const val CAPACITY = 19
     }
 }
 
@@ -141,37 +134,39 @@ data class LastBlePacket(
     val oneExtraPacket: Boolean = false
 ) : BlePacket() {
 
-    override fun toByteArray(): ByteArray {
-        val ret = ByteArray(MAX_SIZE)
+    override fun toByteArray(layout: BlePacketLayout): ByteArray {
+        val ret = ByteArray(layout.maxPayloadSize)
         var pos = 0
         ret[pos++] = index
         ret[pos++] = size
         pos = ret.putIntBigEndian(pos, crc32.toInt())
         ret.putBytes(pos, payload)
-        return ret
+        pos += payload.size
+        return if (layout.padToMaxPayloadSize) ret else ret.copyOf(pos)
     }
 
     companion object {
 
-        fun parse(payload: ByteArray): LastBlePacket {
+        @Suppress("UNUSED_PARAMETER") // the layout is taken for the same signature as upstream
+        fun parse(payload: ByteArray, layout: BlePacketLayout = BlePacketLayout.DASH): LastBlePacket {
             payload.assertSizeAtLeast(HEADER_SIZE)
 
             val rest = payload[1]
-            val end = min(rest + HEADER_SIZE, payload.size)
+            val restUnsigned = rest.toUnsignedInt()
+            val end = min(restUnsigned + HEADER_SIZE, payload.size)
 
             payload.assertSizeAtLeast(end)
 
             return LastBlePacket(
                 index = payload[0],
                 crc32 = payload.copyOfRange(2, 6).readIntBigEndian().toUnsignedLong(),
-                oneExtraPacket = rest + HEADER_SIZE > end,
+                oneExtraPacket = restUnsigned + HEADER_SIZE > end,
                 size = rest,
                 payload = payload.copyOfRange(HEADER_SIZE, end)
             )
         }
 
         private const val HEADER_SIZE = 6
-        internal const val CAPACITY = MAX_SIZE - HEADER_SIZE
     }
 }
 
@@ -181,15 +176,17 @@ data class LastOptionalPlusOneBlePacket(
     val size: Byte
 ) : BlePacket() {
 
-    override fun toByteArray(): ByteArray {
-        return byteArrayOf(index, size) + payload + ByteArray(MAX_SIZE - payload.size - 2)
+    override fun toByteArray(layout: BlePacketLayout): ByteArray {
+        val exact = byteArrayOf(index, size) + payload
+        return if (layout.padToMaxPayloadSize) exact + ByteArray(layout.maxPayloadSize - exact.size) else exact
     }
 
     companion object {
 
-        fun parse(payload: ByteArray): LastOptionalPlusOneBlePacket {
+        @Suppress("UNUSED_PARAMETER") // the layout is taken for the same signature as upstream
+        fun parse(payload: ByteArray, layout: BlePacketLayout = BlePacketLayout.DASH): LastOptionalPlusOneBlePacket {
             payload.assertSizeAtLeast(2)
-            val size = payload[1].toInt()
+            val size = payload[1].toUnsignedInt()
             payload.assertSizeAtLeast(HEADER_SIZE + size)
 
             return LastOptionalPlusOneBlePacket(
@@ -205,6 +202,12 @@ data class LastOptionalPlusOneBlePacket(
         private const val HEADER_SIZE = 2
     }
 }
+
+/**
+ * The byte as an unsigned value (0..255), its meaning on the wire for every size, count and index
+ * byte of this protocol. Ported from milos/o5 `BlePacket.kt`.
+ */
+internal fun Byte.toUnsignedInt(): Int = this.toInt() and 0xFF
 
 private fun ByteArray.assertSizeAtLeast(size: Int, index: Byte? = null) {
     if (this.size < size) {

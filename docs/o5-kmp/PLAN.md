@@ -7,6 +7,28 @@ loopandlearn). Base for every upstream diff below: `git merge-base milos/o5 milo
 This is a plan. Nothing in it is implemented yet. Nothing in it "works": a step is done when its
 tests pass on the JVM and on the iOS simulator, and the owner has reviewed it.
 
+## 0. Owner decisions (2026-12-02)
+
+- **Q1 = B.** One KMP driver (`dashctl` + `o5ctl`) for Android AND iOS. An Android `BleCentral`
+  comes in a later piece of work. Every platform part stays behind a seam, with the iOS
+  implementation now and a place for the Android one. Where this plan says "under Q1 = A", read B.
+- **Q2.** Keep porting from the pinned upstream commit (`milos/o5` `b6aedf874b`), catch up later.
+- **Q3.** Use the `dashctl` Dash dose recovery if it covers every upstream O5 recovery case, proven
+  by one test per upstream case; otherwise adapt it and say what changed (step 7).
+- **Q4 = yes.** For every pod: the 2-byte length is `(b0 shl 8) or b1`, and the message type is read
+  from flag byte 2. Done in step 2, with tests.
+- **Q7.** Later; credit by handle only.
+
+Step 2 notes (what differs from the text below):
+- PAIR_STATUS (0x08) is a constant (`BleCommandType.PAIR_STATUS_VALUE`), not an enum value, and only
+  the O5 profile skips it: as an enum value it would change how a Dash link parses 0x08 (Q5).
+- The O5 DATA characteristic and notify-or-indicate (`BleIOTest` upstream) stay in step 4.
+- The O5 pairing runs over a real `MessageIO` in `o5ctl` commonTest (`O5PacketPod`, a packet-level
+  pod in front of the step 1 fake pod), not behind `FakeDashPodCentral`, which needs the O5 DATA
+  characteristic of step 4.
+- The step 1 copy `O5StringLengthPrefixEncoding` is gone: after Q4 the `dashctl` parser reads the
+  same lengths.
+
 ---
 
 ## 1. What we checked (facts, re-checked on the branch, not taken from the summary)

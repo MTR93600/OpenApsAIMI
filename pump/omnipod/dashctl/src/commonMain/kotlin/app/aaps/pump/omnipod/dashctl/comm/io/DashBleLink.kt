@@ -5,9 +5,11 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.pump.ble.session.BleAdapterState
 import app.aaps.core.interfaces.pump.ble.session.BleCentral
 import app.aaps.core.interfaces.pump.ble.session.BleCentralEvent
+import app.aaps.pump.omnipod.dashctl.comm.PodProfile
 import app.aaps.pump.omnipod.dashctl.comm.command.BleCommand
 import app.aaps.pump.omnipod.dashctl.comm.command.BleCommandHello
 import app.aaps.pump.omnipod.dashctl.comm.command.BleCommandRTS
+import app.aaps.pump.omnipod.dashctl.comm.command.BleCommandType
 import app.aaps.pump.omnipod.dashctl.comm.exceptions.ConnectException
 import app.aaps.pump.omnipod.dashctl.comm.toCommLogHex
 import kotlinx.coroutines.CompletableDeferred
@@ -73,11 +75,16 @@ import kotlin.time.TimeSource
  *   itself (`setNotifyValue`).
  * - Android discovers services and characteristics in one step. CoreBluetooth needs two steps, so
  *   [prepare] has a separate characteristic discovery, with the same timeout.
+ *
+ * Omnipod 5: [profile] is [PodProfile.DASH] by default. With [PodProfile.OMNIPOD_5] the CMD wait
+ * skips the PAIR_STATUS packets of the pod (see [CmdBleIO.expectCommandType]). The O5 DATA
+ * characteristic is not wired yet (next step of the O5 port).
  */
 class DashBleLink(
     private val central: BleCentral,
     val peripheralId: String,
-    private val aapsLogger: AAPSLogger
+    private val aapsLogger: AAPSLogger,
+    private val profile: PodProfile = PodProfile.DASH
 ) {
 
     private val cmdQueue = Channel<ByteArray>(Channel.UNLIMITED)
@@ -432,11 +439,45 @@ class DashBleLink(
 
         override fun hello(): BleSendResult = sendAndConfirmPacket(BleCommandHello(CONTROLLER_ID).data)
 
-        override fun expectCommandType(expected: BleCommand, timeoutMs: Long): BleConfirmResult =
-            receivePacket(timeoutMs)?.let {
-                if (it.isNotEmpty() && it[0] == expected.data[0]) BleConfirmSuccess
-                else BleConfirmIncorrectData(it)
-            } ?: BleConfirmError("Error reading packet")
+        override fun expectCommandType(expected: BleCommand, timeoutMs: Long): BleConfirmResult {
+            if (!profile.skipsPairStatus) {
+                return receivePacket(timeoutMs)?.let {
+                    if (it.isNotEmpty() && it[0] == expected.data[0]) BleConfirmSuccess
+                    else BleConfirmIncorrectData(it)
+                } ?: BleConfirmError("Error reading packet")
+            }
+            return expectSkippingPairStatus(expected, timeoutMs)
+        }
+
+        /**
+         * Omnipod 5: like the Dash wait, but a PAIR_STATUS packet ("still working") is dropped and
+         * the wait goes on, until the same deadline. Ported from milos/o5 `CmdBleIO.expectCommandType`:
+         * same order of checks, same results. Only change: the deadline uses the monotonic
+         * `TimeSource` instead of the Android `SystemClock.elapsedRealtime`.
+         */
+        private fun expectSkippingPairStatus(expected: BleCommand, timeoutMs: Long): BleConfirmResult {
+            val start = TimeSource.Monotonic.markNow()
+            while (true) {
+                val remainingMs = timeoutMs - start.elapsedNow().inWholeMilliseconds
+                if (remainingMs <= 0) {
+                    return BleConfirmError("Error reading packet")
+                }
+                val received = receivePacket(remainingMs) ?: return BleConfirmError("Error reading packet")
+                when {
+                    received.isEmpty()                                  ->
+                        return BleConfirmIncorrectData(received)
+
+                    received[0] == expected.data[0]                     ->
+                        return BleConfirmSuccess
+
+                    received[0] == BleCommandType.PAIR_STATUS_VALUE ->
+                        aapsLogger.debug(LTag.PUMPBTCOMM, "expectCommandType: skipping intermediate PAIR_STATUS while waiting for $expected")
+
+                    else                                                ->
+                        return BleConfirmIncorrectData(received)
+                }
+            }
+        }
     }
 
     private inner class DashDataBleIO : DashCharacteristicIO(CharacteristicType.DATA, dataQueue, dataWritten), DataBleIO

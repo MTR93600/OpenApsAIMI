@@ -192,8 +192,9 @@ class O5LTKExchangerTest {
 
     /**
      * Real certificates are 400 to 700 bytes, so the pod's SPS2.1 and SPS2 answers are longer than
-     * 255 bytes. Their 2-byte length must be read as `(b0 shl 8) or b1`, as upstream O5 does. The
-     * `dashctl` parser (kept as Android Dash, `shl 1`) would read a 300-byte length `01 2C` as 46.
+     * 255 bytes. Their 2-byte length must be read as `(b0 shl 8) or b1`, as upstream O5 does (and
+     * `dashctl` now does for every pod, Q4). The old Android Dash formula (`shl 1`) read a 300-byte
+     * length `01 2C` as 46.
      */
     @Test
     fun o5NegotiateLtkReadsPodAnswersOf256BytesOrMore() {
