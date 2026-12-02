@@ -40,7 +40,9 @@ class DashWizardAppHost(
     private val preferences: Preferences,
     private val rh: TextResolver,
     private val rxBus: RxBus,
-    private val dateUtil: DateUtil
+    private val dateUtil: DateUtil,
+    /** The source of the profile and insulin switches: Omnipod Dash, or Omnipod 5 for the O5 plugin. */
+    private val source: Sources = Sources.OmnipodDash,
 ) : DashWizardHost {
 
     override suspend fun needsProfileGate(): Boolean = profileFunction.getRequestedProfile() == null
@@ -53,7 +55,7 @@ class DashWizardAppHost(
         val store = profileRepository.profile.value ?: return false
         // Android `fallbackICfg`: the first insulin set up.
         val iCfg = insulinManager.insulins.firstOrNull() ?: return false
-        if (!activateProfileFromGate(profileFunction, rh, rxBus, store, name, iCfg, Sources.OmnipodDash, dateUtil.now())) return false
+        if (!activateProfileFromGate(profileFunction, rh, rxBus, store, name, iCfg, source, dateUtil.now())) return false
         val deadline = dateUtil.now() + PROFILE_WAIT_MS
         while (pumpSync.expectedPumpState().profile == null && dateUtil.now() < deadline) delay(PROFILE_READ_INTERVAL_MS)
         return true
@@ -64,7 +66,7 @@ class DashWizardAppHost(
     override suspend fun activeInsulinLabel(insulins: List<ICfg>): String? = insulins.labelOfInsulin(profileFunction.getProfile()?.iCfg)
 
     override suspend fun switchInsulin(iCfg: ICfg) {
-        switchToWizardInsulin(profileFunction, rh, rxBus, iCfg, Sources.OmnipodDash)
+        switchToWizardInsulin(profileFunction, rh, rxBus, iCfg, source)
     }
 
     override val showSiteLocationStep: Boolean get() = preferences.get(BooleanKey.SiteRotationManagePump)

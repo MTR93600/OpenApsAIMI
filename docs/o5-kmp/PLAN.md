@@ -29,6 +29,152 @@ Step 2 notes (what differs from the text below):
 - The step 1 copy `O5StringLengthPrefixEncoding` is gone: after Q4 the `dashctl` parser reads the
   same lengths.
 
+Step 3 notes (what differs from the text below):
+- No `ActivationProgress.AID_SETUP`. `DashPodStateCodec` stores the activation progress by its
+  ordinal, so a value in the middle would read every stored Dash state one step wrong. The O5 part of
+  the state (`DashO5State`: controller id, pod id, next pod id, `aidSetupDone`) is added at the end of
+  the codec bytes behind a new flag bit, so a Dash state keeps its bytes. `aidSetupDone` gives the
+  same order as upstream (after GetVersion, before SetUniqueId).
+- `O5IdRotation` moved from `o5ctl` to `dashctl` (`comm/`): the reset of the pod state needs it, as
+  upstream `O5PodStateManager.reset`. Pod id choice and reset follow upstream `pairNewPod` and `reset`
+  (`DashPodStateManager.o5PodIdForPairing`, `startO5Pairing`).
+- After an O5 pairing the command sequence starts at the message counter of the pairing, as upstream
+  (`msgSequenceNumber = pairResult.msgSeq`). Dash is unchanged.
+- The activation is `dashctl` `DashActivation` with an optional `DashO5ActivationSteps`; `o5ctl`
+  gives `O5ActivationSteps` (AID setup batch, O5 expiration alerts) and `o5Activation(...)`. One
+  deliberate difference, fail closed: an O5 pod with no prime values from SetUniqueId stops; the
+  fixed Dash values are never used for O5.
+- Status pages 1 and 5 are parsed (`PodInfoTriggeredAlertsResponse`, `PodInfoActivationTimeResponse`);
+  their values are not stored in the pod state yet (upstream uses them for the overview, step 7).
+- `O5Protocol.kt` (`O5_FIXED_NONCE`) is not ported: it is `DashActivation.NONCE`, same value.
+- Not ported here, for step 4 or 7: upstream "a pod that is paired but took no command yet is paired
+  again" (`O5PodActivation.initializePod`), the activation-running mark of the plugin, and the
+  upstream automatic DST handling of the plugin.
+
+### Q3 verdict (step 3)
+
+The `dashctl` recovery (one open command in the pod state, decided by the sequence and delivery
+status of a later status read, the last bolus, the `PumpSync` recorder) covers the dose recovery
+cases of upstream `O5DoseRecoveryTest`, after three changes to it. Each case has one test in
+`dashctl` iosTest `O5DoseRecoveryCasesTest` (named `milos o5 <case>`), on the real iOS driver against
+the simulated pod; all pass on the iOS simulator. The pod there is a Dash pod: the recovery only reads
+the sequence of the last programming command and the delivery status, which both pods report the
+same way.
+
+The main difference in the mechanism: upstream may send a stop while a bolus is not confirmed, so its
+later status can carry the stop's sequence and say nothing about the bolus; upstream then keeps the
+dose open. Here nothing that programs the pod is sent while a command is open (a status is read
+first), so the sequence in a status always belongs to the last command sent and these cases end in a
+decided outcome. When no status can be read, the stop is not sent blind; the bolus is counted at the
+asked amount until a status decides it.
+
+Changes made to the Dash mechanism (they apply to Dash too):
+1. `IosDashPump` bolus wait: a status whose delivery status is UNKNOWN or PRIMING counts as no status.
+   Before, the wait ended the bolus with the pulses that status reported left, so a bolus the pod
+   still gave could be counted too low (upstream `deliveredBolusPulses` refuses it the same way).
+2. `DashPumpSyncRecorder`: an outcome whose `PumpSync` write threw is kept (in memory) and written
+   again before the next command, the next outcome, and after each command and status read
+   (`IosDashPluginPump.afterCommand`), with the bolus or temp basal type of its call. Before, it was
+   logged and lost, and the check after the command then stopped a low temp basal on the pod because
+   AAPS did not know it.
+3. `DashPodStateManager.resolveActiveCommand`: a BASAL_PROGRAM or RESUME_DELIVERY decided SUCCESS also
+   stores the phone time zone at the command time (the program set the pod clock when sent). Before,
+   only a program whose answer was read did, so a program decided late left the old time zone.
+
+| Upstream case | Upstream handling | Here | Test |
+|---|---|---|---|
+| lost temp response restores original type and delivery once | pending temp confirmed by sequence, recorded once with its saved type | open TEMP_BASAL decided SUCCESS by sequence; a temp below the schedule is written then, once, at the send time, with the type kept for the open command | `milos o5 lost temp response restores original type and delivery once` |
+| accepted expired temp is recorded without a running temp | recorded at its start, no active temp | same: record at the send time, `tempBasalActive()` false | `milos o5 accepted expired temp is recorded without a running temp` |
+| lost profile response restores exact program and ends suspension once | program and time zone restored, suspend ended once | program of the command stored, suspend stopped once; time zone stored (change 3) | `milos o5 lost profile response restores exact program and ends suspension once` |
+| old active basal does not confirm a rejected new profile | DENIED, old program kept, no stop record | DENIED by sequence (a running basal is no evidence for a program), old program kept, no stop record | `milos o5 old active basal does not confirm a rejected new profile` |
+| old active basal alone leaves a profile with no acceptance evidence pending | stays pending | stays open with no status; nothing new is sent | `milos o5 old active basal alone leaves a profile with no acceptance evidence pending` |
+| rejected temp does not create a delivery record | no temp record | DENIED; a temp below the schedule is never written | `milos o5 rejected temp does not create a delivery record` |
+| cancel sequence alone cannot settle an unaccepted bolus or zero its record | stays pending, never 0 U, next bolus refused | no stop is sent while the bolus is open and no status can be read; record stays at the asked amount; next bolus refused | `milos o5 cancel sequence alone cannot settle an unaccepted bolus or zero its record` |
+| older pending bolus without saved cancel intent cannot be rejected from another sequence | stays pending | cannot happen: nothing else is sent while the bolus is open, so another sequence means "not taken": DENIED, record 0 U | `milos o5 older pending bolus without saved cancel intent cannot be rejected from another sequence` |
+| accepted bolus survives a later cancel sequence and accounts partial delivery once | partial delivery counted once | the open stop is decided SUCCESS, the bolus ends at asked - left, the record is corrected once | `milos o5 accepted bolus survives a later cancel sequence and accounts partial delivery once` |
+| a running accepted bolus cannot be finalized from its remaining pulses | not finalized | last bolus not ended while it runs, no correction | `milos o5 a running accepted bolus cannot be finalized from its remaining pulses` |
+| saved acceptance cannot finalize from an unrelated inactive status | stays pending (record stays at the asked amount) | no bolus running and 0 left: ended with all of it given; same insulin counted, nothing blocked | `milos o5 saved acceptance cannot finalize from an unrelated inactive status` |
+| unknown delivery status cannot finalize or account a requested bolus | not finalized | not ended, counted at the asked amount (change 1) | `milos o5 unknown delivery status cannot finalize or account a requested bolus` |
+| failed finalization retains accounted progress and retry adds no pulses | pending kept, retry adds nothing | correction kept and written again once (change 2) | `milos o5 failed finalization retains accounted progress and retry adds no pulses` |
+| normal response saves acceptance before cancellation with lost stop responses (NORMAL, SMB) | acceptance saved, partial counted, never 0 U | bolus SUCCESS from its answer, lost stop decided later, partial counted with the type kept | `milos o5 normal response saves acceptance before cancellation with lost stop responses NORMAL` and `... SMB` |
+| successful write without response keeps SMB unknown rather than accepted | unknown, SMB notice, later status decides | open, SMB notice, decided by the later status | `milos o5 successful write without response keeps SMB unknown rather than accepted` |
+| cancel requested during lost program response sends a stop but does not invent acceptance | stop sent at once, no acceptance invented | a status decides the bolus first, then the stop goes; never 0 U | `milos o5 cancel requested during lost program response sends a stop but does not invent acceptance` |
+| normal temp and profile responses use the same confirmation state | both confirmed by their answers | the same | `milos o5 normal temp and profile responses use the same confirmation state` |
+| failed accounting leaves accepted temp pending until it can be saved | pending kept until written | written again before the checks, with its type (change 2) | `milos o5 failed accounting leaves accepted temp pending until it can be saved`, `a failed write of a late SUCCESS is written again before the checks with the type of its call` |
+| restart after accepted bolus and lost stop response keeps partial accounting once | partial counted once after a restart | open stop and bolus are in the stored state; decided after the restart, corrected once | `milos o5 restart after accepted bolus and lost stop response keeps partial accounting once` |
+| estimated delivery stays unconfirmed when final status cannot be read | outcome unknown, not finalized | asked amount reported (as Android), bolus not ended, never sent again | `milos o5 estimated delivery stays unconfirmed when final status cannot be read` |
+| cancellation stops the estimate and confirms the partial delivery | partial from the stop answer, no status read | the same | `milos o5 cancellation stops the estimate and confirms the partial delivery` |
+| bolus cancellation returns while the dose lock is held and sends a stop command | stop returns at once, the bolus sends the stop | the same (the stop only sets a flag) | `milos o5 bolus cancellation returns while the dose lock is held and sends a stop command` |
+
+Upstream tests in `O5DoseRecoveryTest` that are not dose recovery, left to step 7 with the plugin:
+the dose lock tests (status read waits for the lock, hung command, BLE callback dead lock, queued
+basal correction; here one command lock, `IosDashPluginPumpTest` "the basal correction check and
+cooldown wait for the command lock"), the bolus progress tests (UI), the basal correction timing
+(here `IosDashPluginPumpTest` "the basal correction is one 0_05 U bolus ..."), and the 8 automatic
+time change tests (Dash iOS has no automatic DST handling: `canHandleDST` false; to decide in step 7).
+
+One known gap, not changed: the type of an open bolus or temp basal is kept in memory only. After an
+app restart a temp basal below the schedule decided late is written as NORMAL (upstream
+`PersistedO5PodStateManagerTest` keeps its type). The amount and time are right. Fixing it needs the
+type in the stored open command (a codec change); owner to decide.
+
+Steps 4 and 5 notes (iOS first; what differs from the text below):
+- `dashctl`: `PodProfile` gets the DATA characteristic (`CharacteristicType.DATA_O5`), notify or
+  indicate by the property (O5 only; Dash always indicates as before, and CoreBluetooth picks by itself
+  anyway), the scan filter and a minimum write length. `DashBleLink`, `DashPodConnection`,
+  `DashHeldConnection` and `IosDashBleHost` take the profile and a HELLO controller id. The fault watch
+  scan stays Dash only (O5 has no known fault advertisement).
+- Risk R6: `BleCentral.maximumWriteValueLength` (new, default null) is
+  `CBPeripheral.maximumWriteValueLength(for: .withoutResponse)` on iOS. An O5 link that reports less
+  than 244 bytes is refused at set up (`DashLinkSetupStep.CHECK_WRITE_LENGTH`); upstream only logs a
+  warning. A central that cannot tell (null) is not refused.
+- The O5 scan is `DashPodScanner.scanForNewPod(profile)`, with `PodAdvertisement` (port of upstream,
+  UUIDs as text). `O5PairingCoordinator` is not ported as a class: its rules are `O5PodLink`.
+- `O5PodLink` (o5ctl) is the O5 side of a new seam in `dashctl`, `PodSessionRules`: `IosDashPump` takes
+  one (null = Dash, unchanged) and then pairs with `O5LTKExchanger`, uses `Ids.forController` and signs.
+  The pump is not built with it yet (plugin, step 7). `O5Radio` is the radio host seam; `IosO5Radio` is
+  `IosDashBleHost` with the O5 profile and its own restore identifier
+  (`BleRestoreIdentifier.OMNIPOD_5`). An Android radio implements `O5Radio` later (Q1 = B).
+- Step 5: `O5RegistrationStore` on a seam `O5RegistrationVault`; iOS `IosKeychainO5RegistrationVault`.
+  No Android vault yet (documented on the interface). Deliberate difference, fail closed: a stored text
+  that cannot be read now is never written over (upstream reads it as empty and overwrites).
+- The certificate screens are Compose MP in o5ctl (Compose plugins and `:core:ui` are added now, not in
+  step 7; strings in `src/androidMain/res/values/strings.xml`, generated `O5Strings`). One screen for
+  paste, file and the web page; the iOS web page is `O5CertificateWebView` (WKWebView, the bridge rules
+  in `O5CertificateBridge`). Not wired into the app yet.
+
+Steps 6 and 7 notes (iOS first; what differs from the text below):
+- Step 6: `PumpType.OMNIPOD_5`, `Sources.Omnipod5`, `UserEntry.Sources.Omnipod5`,
+  `InterfaceIDs.PumpType.OMNIPOD_5`, the two converters and the user entry icon and colour, the same
+  values and places as upstream. No preference key and no root graph accessor was added, so
+  `prefs-schema.txt` and `GraphScopeStabilityTest` are unchanged. `ExternalOptions.EMULATE_OMNIPOD_*`
+  is left for step 8 (emulator). The pod history is `DashPodHistory` with its own store
+  (`IosDashHistoryStore(key = "app.aaps.pump.omnipod.o5.history")`); upstream `O5HistoryTest` and
+  `ConvertersTest` test Room, so each case is mapped onto the shared history (`O5PodHistoryTest`).
+- Step 7 is the shortest path to a pod on the iPhone, not the full port of `O5PumpPlugin`:
+  - `dashctl` iOS plugin code is shared: `DashFamilyDriverHost` (was the body of `IosDashDriverHost`)
+    and `DashFamilyIosPlugin` (was the body of `IosOmnipodDashPlugin`). Both Dash classes are now thin
+    subclasses with the same Metro keys; Dash behaviour is unchanged (default of every new parameter).
+  - New parameters, Dash by default: the pump type in `IosDashPump`, `IosDashPluginPump`,
+    `DashPluginRules`, `DashPumpSyncRecorder`; the serial while no pod is paired (O5: upstream
+    `O5-unpaired`); the user entry source of `DashWizardAppHost`; extra management screens of
+    `DashOverviewContent` (`DashExtraScreen`, O5: "Certificates").
+  - `PodSessionRules` gets `helloControllerId`, `activationSteps` (the AID setup batch on the pump
+    session, O5 expiration alerts), `usesO5BolusFormat` (upstream `O5PumpPlugin`: every bolus with
+    `setO5BolusInfo(0, units)` and a fixed pulse interval of 16 eighths of a second) and
+    `alertConfigurations` (upstream `O5PumpPlugin.updateAlertConfiguration`: a changed alert setting
+    sends `buildO5ExpirationAlerts` + the low reservoir alert, not the four Dash alerts).
+  - `o5ctl` iosMain: `IosOmnipod5Plugin` (Metro key 1085 as upstream), `IosO5DriverHost`
+    (`O5PodLink`, `PumpType.OMNIPOD_5`), `IosO5Platform` / `CoreBluetoothO5Platform` (own Keychain
+    service `app.aaps.pump.omnipod.o5`, own history key, `IosO5Radio`). The certificates are read
+    from the Keychain when the plugin starts.
+  - The queue rules, notices, status checker and dose recovery are the iOS Dash ones (Q3). The O5
+    plugin is `OmnipodDash` (marker) so the setup wizard lets the user pass with no pod; upstream is
+    not. A certificate cannot be removed while a pod is paired (upstream: once activation is complete).
+  - Not done: upstream second pairing attempt after 3 s, "paired pod with no command is paired again",
+    automatic DST, page 1 and page 5 values in the overview, O5-specific wizard texts, the Android
+    side (Q1 = B, later).
+
 ---
 
 ## 1. What we checked (facts, re-checked on the branch, not taken from the summary)

@@ -48,6 +48,8 @@ import kotlin.time.Clock
  *   ([DashPluginRules.afterCommand]: `verifyPumpState`, `checkPodKaput`, overview refresh), and the
  *   notices of a command the pod did not confirm (`notifyOnUnconfirmed`, the bolus alarm);
  * - [executeCustomCommand]: the queue commands of Android ([DashPluginRules.executeCustomCommand]).
+ * - after every command and status read, first a `PumpSync` record whose write threw before is written
+ *   again ([DashPumpSyncRecorder.retryFailedWrites]); Android loses it.
  *
  * Deliberate difference: a bolus with carbs or with no insulin is refused with a failure. Android
  * throws (`require`) out of `deliverTreatment`; nothing is sent in both.
@@ -61,17 +63,21 @@ class IosDashPluginPump(
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     /** The pod history, told whether the next bolus is an SMB (Android `BolusType.SMB` in the record). */
     private val history: DashPodHistory? = null,
+    /** Omnipod Dash, or Omnipod 5 for the O5 plugin. */
+    private val pumpType: PumpType = PumpType.OMNIPOD_DASH,
+    /** The serial while no pod is paired: "4241" for Dash, "O5-unpaired" for O5 (milos/o5 `UNPAIRED_SERIAL`). */
+    private val noPodSerial: String = PUMP_SERIAL_FOR_FAKE_TBR,
 ) : Pump by driver {
 
-    override val pumpDescription: PumpDescription = PumpDescription().fillFor(PumpType.OMNIPOD_DASH)
+    override val pumpDescription: PumpDescription = PumpDescription().fillFor(pumpType)
 
-    override fun model(): PumpType = PumpType.OMNIPOD_DASH
+    override fun model(): PumpType = pumpType
 
     override fun isConfigured(): Boolean = true
 
     override fun isInitialized(): Boolean = stateManager.isPodRunning
 
-    override fun serialNumber(): String = stateManager.uniqueId?.toString() ?: PUMP_SERIAL_FOR_FAKE_TBR
+    override fun serialNumber(): String = stateManager.uniqueId?.toString() ?: noPodSerial
 
     override val baseBasalRate: PumpRate
         get() {
@@ -97,7 +103,7 @@ class IosDashPluginPump(
             recorder.endCommand(commandMadeSince(before))
             history?.nextBolusIsSmb = false
         }
-        rules.afterCommand()
+        afterCommand()
         rules.afterBolus(isSmb = detailedBolusInfo.bolusType == BS.Type.SMB, units = detailedBolusInfo.insulin)
         return result
     }
@@ -127,7 +133,7 @@ class IosDashPluginPump(
 
             else                            -> Unit
         }
-        rules.afterCommand()
+        afterCommand()
         return result
     }
 
@@ -138,7 +144,7 @@ class IosDashPluginPump(
         if (commandMadeSince(before)?.kind == DashCommandKind.STOP_TEMP_BASAL) {
             rules.notifyOnUnconfirmed(NotificationId.OMNIPOD_TBR_ALERTS, DashStrings.omnipod_dash_ios_cancel_tbr_unconfirmed, AlarmSound.BOLUS_ERROR)
         }
-        rules.afterCommand()
+        afterCommand()
         return result
     }
 
@@ -149,7 +155,7 @@ class IosDashPluginPump(
     override suspend fun setNewBasalProfile(profile: PumpProfile): PumpEnactResult {
         val before = stateManager.activeCommand
         val result = rules.basalProgramResult(before, driver.setNewBasalProfile(profile))
-        rules.afterCommand()
+        afterCommand()
         return result
     }
 
@@ -165,11 +171,21 @@ class IosDashPluginPump(
             return
         }
         driver.getPumpStatus(reason)
-        rules.afterCommand()
+        afterCommand()
     }
 
     /** Android `executeCustomCommand`, see [DashPluginRules.executeCustomCommand]. */
     override fun executeCustomCommand(customCommand: CustomCommand): PumpEnactResult = rules.executeCustomCommand(customCommand)
+
+    /**
+     * What runs after each command and status read: first a `PumpSync` record whose write threw before
+     * is written again ([DashPumpSyncRecorder.retryFailedWrites]), so [DashPluginRules.afterCommand]
+     * compares the pod with what AAPS really has; Android loses such a record. Then the checks of Android.
+     */
+    private suspend fun afterCommand() {
+        recorder.retryFailedWrites()
+        rules.afterCommand()
+    }
 
     /** See [commandMadeSince]. */
     private fun commandMadeSince(before: DashActiveCommand?): DashActiveCommand? = commandMadeSince(stateManager, before)

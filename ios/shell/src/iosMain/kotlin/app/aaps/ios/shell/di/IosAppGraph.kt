@@ -222,7 +222,7 @@ interface IosAppGraph : MetroViewModelMultibindings {
     @APS
     val contributedApsPlugins: Map<Int, PluginBase>
 
-    /** The pump drivers (Medtrum, Omnipod Dash). Merged only when `config.PUMPDRIVERS`. */
+    /** The pump drivers (Medtrum, Omnipod Dash, Omnipod 5). Merged only when `config.PUMPDRIVERS`. */
     @PumpDriver
     val contributedPumpDriverPlugins: Map<Int, PluginBase>
 

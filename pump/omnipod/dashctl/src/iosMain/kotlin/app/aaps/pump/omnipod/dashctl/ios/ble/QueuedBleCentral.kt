@@ -39,6 +39,9 @@ class QueuedBleCentral(private val central: CoreBluetoothCentral) : BleCentral {
 
     override fun canSendWriteWithoutResponse(id: String): Boolean = onRadio { central.canSendWriteWithoutResponse(id) }
 
+    override fun maximumWriteValueLength(id: String, withResponse: Boolean): Int? =
+        onRadio { central.maximumWriteValueLength(id, withResponse) }
+
     override fun enableNotify(id: String, characteristicUuid: String, indicate: Boolean): Boolean =
         onRadio { central.enableNotify(id, characteristicUuid, indicate) }
 

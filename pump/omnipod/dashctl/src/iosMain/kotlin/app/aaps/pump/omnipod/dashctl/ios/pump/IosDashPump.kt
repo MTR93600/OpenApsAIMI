@@ -34,6 +34,7 @@ import app.aaps.pump.omnipod.dashctl.comm.session.CommandSendErrorConfirming
 import app.aaps.pump.omnipod.dashctl.comm.session.CommandSendErrorSending
 import app.aaps.pump.omnipod.dashctl.comm.session.CommandSendSuccess
 import app.aaps.pump.omnipod.dashctl.comm.session.Session
+import app.aaps.pump.omnipod.dashctl.comm.session.PodSessionRules
 import app.aaps.pump.omnipod.dashctl.comm.session.SessionEstablisher
 import app.aaps.pump.omnipod.dashctl.comm.session.SessionKeys
 import app.aaps.pump.omnipod.dashctl.comm.session.SessionNegotiationResponse
@@ -357,6 +358,20 @@ class IosDashPump(
      * `DashPodConnection` by hand use that.
      */
     connectorFactory: ((DashLinkClient) -> DashPodConnector)? = null,
+    /**
+     * The pairing and session rules of a pod that is not Dash (Omnipod 5: `O5PodLink` of
+     * `:pump:omnipod:o5ctl`). Null: Dash, as before. With rules, [pair] runs [PodSessionRules.pair]
+     * instead of the Dash key exchange, the session uses [PodSessionRules.sessionIds] and
+     * [PodSessionRules.commandSigner], and [PodSessionRules.beforePairingScan] runs before the scan
+     * for a new pod. Everything else (the commands, the dose recovery, the activation steps) is the
+     * same code.
+     */
+    private val podRules: PodSessionRules? = null,
+    /**
+     * The pump type this pump reports ([model], [pumpDescription]) and maps a profile with.
+     * [PumpType.OMNIPOD_DASH] by default; the Omnipod 5 plugin gives [PumpType.OMNIPOD_5].
+     */
+    private val pumpType: PumpType = PumpType.OMNIPOD_DASH,
 ) : Pump, DashLinkClient {
 
     private var session: Session? = null
@@ -552,6 +567,16 @@ class IosDashPump(
             return
         }
         val current = requireLinkOpen()
+        val rules = podRules
+        if (rules != null) {
+            try {
+                pairMsgSeq = rules.pair(current.messageIO)
+            } catch (e: Exception) {
+                closeLink("pairing failed: ${e.message}")
+                throw e
+            }
+            return
+        }
         val ids = Ids(podIdOf(podAddress))
         try {
             val pairResult = LTKExchanger(aapsLogger, current.messageIO, ids, newKeyExchange()).negotiateLTK()
@@ -581,7 +606,7 @@ class IosDashPump(
         val current = requireLinkOpen()
         val ltk = stateManager.ltk ?: throw DashPumpNotPairedException("Missing LTK, activate the pod first")
         val uniqueId = stateManager.uniqueId ?: throw DashPumpNotPairedException("Missing unique id, activate the pod first")
-        val ids = Ids(uniqueId)
+        val ids = podRules?.sessionIds() ?: Ids(uniqueId)
         val msgSeq = pairMsgSeq ?: 1.toByte()
         pairMsgSeq = null
         session = null
@@ -603,7 +628,8 @@ class IosDashPump(
                 msgIO = current.messageIO,
                 ids = ids,
                 sessionKeys = keys,
-                enDecrypt = EnDecrypt(aapsLogger, keys.nonce, keys.ck, aesCcm)
+                enDecrypt = EnDecrypt(aapsLogger, keys.nonce, keys.ck, aesCcm),
+                commandSigner = podRules?.commandSigner()
             )
         } catch (e: Exception) {
             closeLink("session set up failed: ${e.message}")
@@ -645,7 +671,18 @@ class IosDashPump(
         override fun connectAfterWait() = reconnectInsideBolus("status after the activation wait")
     }
 
-    private fun activation() = DashActivation(stateManager, activationPod, aapsLogger, now, sleep)
+    /**
+     * The activation steps. With [podRules] of a pod that is not Dash, its own steps are added
+     * ([PodSessionRules.activationSteps]: for O5 the AID setup batch on the session of this pump and
+     * the O5 expiration alerts). A missing session makes the AID setup throw, so the activation stops.
+     */
+    private fun activation() = DashActivation(
+        stateManager, activationPod, aapsLogger, now, sleep,
+        o5 = podRules?.activationSteps { payload, prefix ->
+            val current = session ?: throw DashActivationException("AID setup: no session with the pod")
+            current.sendAidSetupCommand(payload, prefix)
+        }
+    )
 
     /**
      * Android `OmnipodDashManagerImpl.activatePodPart1`, as the wizard calls it (`doInitializePod`):
@@ -764,6 +801,13 @@ class IosDashPump(
         if (!newPod && !(progress.isAtLeast(ActivationProgress.PHASE_1_COMPLETED) && progress.isBefore(ActivationProgress.COMPLETED))) return null
         if (newPod && stateManager.ltk == null) {
             if (link?.isUsable == true) return null
+            podRules?.let { rules ->
+                try {
+                    rules.beforePairingScan()
+                } catch (e: Exception) {
+                    return "Could not start the pairing: ${e.message}"
+                }
+            }
             val result = try {
                 c.connectNewPod(DashHeldConnection.CONNECT_TIMEOUT_MS) { stateManager.updateBluetoothAddress(it) }
             } catch (e: IllegalStateException) {
@@ -844,12 +888,12 @@ class IosDashPump(
     // -- Pump identity ------------------------------------------------------
 
     override fun manufacturer(): ManufacturerType = ManufacturerType.Insulet
-    override fun model(): PumpType = PumpType.OMNIPOD_DASH
+    override fun model(): PumpType = pumpType
     override fun serialNumber(): String =
         stateManager.currentState().uniqueId?.toString() ?: ""
 
     override val pumpDescription: PumpDescription = PumpDescription().apply {
-        pumpType = PumpType.OMNIPOD_DASH
+        pumpType = this@IosDashPump.pumpType
         isBolusCapable = true
         bolusStep = 0.05
         isTempBasalCapable = true
@@ -1217,14 +1261,20 @@ class IosDashPump(
             aapsLogger.info(LTag.PUMP, "Bolus canceled during the status read, before it was sent")
             return DashPumpEnactResult(success = true, enacted = false, comment = "Bolus canceled, nothing sent")
         }
+        // Omnipod 5 (milos/o5 `O5PumpPlugin.deliverBolus` and the basal correction): the fixed pulse
+        // interval of 2 s and the O5 bolus info, meal 0 U and correction = the whole bolus.
+        val o5Format = podRules?.usesO5BolusFormat == true
         val outcome = sendDeliveryCommand(DashCommandKind.BOLUS, requestedBolusUnits = units, basalCorrection = basalCorrection) { uid, seq ->
             ProgramBolusCommand.Builder()
                 .setUniqueId(uid)
                 .setSequenceNumber(seq)
                 .setNonce(NONCE)
                 .setNumberOfUnits(units)
-                .setDelayBetweenPulsesInEighthSeconds(pulseRate.toByte())
+                .setDelayBetweenPulsesInEighthSeconds(
+                    if (o5Format) PodSessionRules.O5_BOLUS_DELAY_BETWEEN_PULSES_EIGHTH_SECONDS else pulseRate.toByte()
+                )
                 .setProgramReminder(ProgramReminder(atStart = bolusBeeps, atEnd = bolusBeeps, atInterval = 0))
+                .also { if (o5Format) it.setO5BolusInfo(mealUnits = 0.0, correctionUnits = units) }
                 .build()
         }
         var confirmation = outcome.confirmation
@@ -1282,9 +1332,22 @@ class IosDashPump(
     private val bolusWaitPod = object : DashBolusWaitPod {
         override fun isCanceled(): Boolean = bolusCanceled
 
+        /**
+         * Deliberate difference from Android, Q3 of the O5 port (milos/o5 `deliveredBolusPulses`): a status
+         * whose delivery status is UNKNOWN or PRIMING counts as no status here. It cannot say whether the
+         * bolus still runs, and the wait would otherwise end the bolus with the units it reports left, so a
+         * bolus the pod still gives would be counted too low. The wait tries again, and after its last try
+         * the bolus is counted at the asked amount and stays open for the next status, as after a lost status.
+         */
         override fun readStatus(): Boolean {
             reconnectInsideBolus("status")
-            return readStatusWithLock()
+            if (!readStatusWithLock()) return false
+            val delivery = stateManager.podStatus?.deliveryStatus
+            if (delivery == DeliveryStatus.UNKNOWN || delivery == DeliveryStatus.PRIMING) {
+                aapsLogger.warn(LTag.PUMP, "Bolus wait: delivery status $delivery says nothing about the bolus, not used")
+                return false
+            }
+            return true
         }
 
         /**
@@ -1566,7 +1629,7 @@ class IosDashPump(
             return DashPumpEnactResult(success = true, enacted = false, comment = "Pod not activated, basal program not sent")
         }
         val basalProgram = try {
-            mapProfileToBasalProgram(profile, PumpType.OMNIPOD_DASH)
+            mapProfileToBasalProgram(profile, pumpType)
         } catch (e: IllegalArgumentException) {
             return failure("Basal program refused: ${e.message}")
         }
@@ -1737,7 +1800,7 @@ class IosDashPump(
      */
     suspend fun resumeDelivery(profile: PumpProfile): PumpEnactResult {
         val basalProgram = try {
-            mapProfileToBasalProgram(profile, PumpType.OMNIPOD_DASH)
+            mapProfileToBasalProgram(profile, pumpType)
         } catch (e: IllegalArgumentException) {
             return failure("Resume refused: ${e.message}")
         }
@@ -1868,6 +1931,9 @@ class IosDashPump(
      *   the next update as "the settings did not change": the low reservoir and expiration alerts the
      *   user set would never reach the pod.
      * - no pod expiry known: failure, nothing sent (Android throws).
+     *
+     * With pod rules that give their own alerts ([PodSessionRules.alertConfigurations], Omnipod 5),
+     * those are sent instead of the Dash ones; the rest is the same.
      */
     suspend fun updateAlertConfiguration(settings: DashAlertSettings): PumpEnactResult = lockedCommand {
         if (stateManager.sameAlertSettings(settings)) {
@@ -1879,7 +1945,11 @@ class IosDashPump(
             return@lockedCommand DashPumpEnactResult(success = true, enacted = false, comment = "No active pod")
         }
         val expiry = stateManager.expiryMs ?: return@lockedCommand failure("Alert configuration: pod expiry not known, nothing sent")
-        val outcome = sendAlerts(DashAlerts.updateAlertConfigurations(settings, expiry - now(), aapsLogger))
+        val nowMs = now()
+        // Omnipod 5: the O5 alerts of the pod rules (milos/o5 `O5PumpPlugin.updateAlertConfiguration`).
+        val alerts = podRules?.alertConfigurations(settings, expiry, nowMs)
+            ?: DashAlerts.updateAlertConfigurations(settings, expiry - nowMs, aapsLogger)
+        val outcome = sendAlerts(alerts)
         if (outcome.confirmation == DashCommandConfirmation.SUCCESS) {
             stateManager.updateExpirationAlertSettings(settings.expiration)
             stateManager.updateLowReservoirAlertSettings(settings.lowReservoir)
@@ -2447,7 +2517,7 @@ class IosDashPump(
         if (!stateManager.isActivationCompleted) return true
         if (stateManager.isSuspended) return false
         val running = stateManager.basalProgram
-        val equal = mapProfileToBasalProgram(profile, PumpType.OMNIPOD_DASH) == running
+        val equal = mapProfileToBasalProgram(profile, pumpType) == running
         aapsLogger.info(LTag.PUMP, "isThisProfileSet: $equal, running=$running")
         return equal
     }

@@ -64,6 +64,8 @@ val migratedModules = listOf(
     // framework Swift sees - which for `:pump:medtrum:proto` is the whole iOS Medtrum driver.
     ":pump:medtrum",
     ":pump:omnipod:dashctl",
+    // Omnipod 5 on top of :pump:omnipod:dashctl: the iOS O5 plugin (step 7 of the O5 port).
+    ":pump:omnipod:o5ctl",
     ":pump:ui",
     ":pump:virtual",
     ":shared:clientbindings",
@@ -123,11 +125,8 @@ val checkMigratedModules = tasks.register("checkMigratedModules") {
             // are available to common tests, but it is fixtures, not product - linking it would put
             // test helpers into the framework header Swift sees. :pump:omnipod:dashctl:emulator is the
             // simulated Dash pod, for the same reason: only the tests of this module use it.
-            // :pump:omnipod:o5ctl (Omnipod 5) is not in the app yet: it has no plugin. When the O5
-            // plugin is added (step 7 of the O5 port), move it from this list to migratedModules.
             .filterNot {
-                it == ":ios:shell" || it == ":shared:tests" || it == ":pump:omnipod:dashctl:emulator" ||
-                    it == ":pump:omnipod:o5ctl"
+                it == ":ios:shell" || it == ":shared:tests" || it == ":pump:omnipod:dashctl:emulator"
             }
             .toSet()
 

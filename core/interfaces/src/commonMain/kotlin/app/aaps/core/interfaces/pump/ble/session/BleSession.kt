@@ -157,6 +157,9 @@ object BleRestoreIdentifier {
 
     /** The central the Omnipod Dash driver owns (`pump/omnipod/dashctl`, iOS). */
     const val OMNIPOD_DASH = "app.aaps.ble.pump.omnipod.dash"
+
+    /** The central the Omnipod 5 driver owns (`pump/omnipod/o5ctl` on `pump/omnipod/dashctl`, iOS). */
+    const val OMNIPOD_5 = "app.aaps.ble.pump.omnipod.o5"
 }
 
 /**
@@ -221,6 +224,16 @@ interface BleCentral {
      * (write and hope), it does not promise that the write will arrive.
      */
     fun canSendWriteWithoutResponse(id: String): Boolean = true
+
+    /**
+     * The largest value one write to [id] can carry, in bytes, as the platform reports it now. On
+     * iOS `CBPeripheral.maximumWriteValueLength(for:)`. With [withResponse] false this is the ATT MTU
+     * minus 3, the size that goes in one ATT packet.
+     *
+     * Null when the platform cannot tell (the default, and a peripheral the central does not know).
+     * A caller must not read null as "too small".
+     */
+    fun maximumWriteValueLength(id: String, withResponse: Boolean): Int? = null
     fun enableNotify(id: String, characteristicUuid: String, indicate: Boolean): Boolean
     fun cachedName(id: String): String?
 }

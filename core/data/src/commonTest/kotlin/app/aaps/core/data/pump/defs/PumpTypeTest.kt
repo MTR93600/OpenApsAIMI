@@ -36,4 +36,25 @@ class PumpTypeTest {
         assertEquals(PumpType.GENERIC_AAPS, PumpType.getByDescription("USER"))
         assertEquals(PumpType.GENERIC_AAPS, PumpType.getByDescription("CACHE"))
     }
+
+    /**
+     * Omnipod 5 (milos/o5): its own description, so a client reads it back as Omnipod 5, and the
+     * same steps and limits as Omnipod Dash, as upstream.
+     */
+    @Test
+    fun `Omnipod 5 has its own description and the limits of Omnipod Dash`() {
+        assertEquals(PumpType.OMNIPOD_5, PumpType.getByDescription("Omnipod 5"))
+        val o5 = PumpType.OMNIPOD_5
+        val dash = PumpType.OMNIPOD_DASH
+        assertEquals(dash.manufacturer(), o5.manufacturer())
+        assertEquals(dash.bolusSize(), o5.bolusSize())
+        assertEquals(dash.baseBasalMinValue(), o5.baseBasalMinValue())
+        assertEquals(dash.baseBasalStep(), o5.baseBasalStep())
+        assertEquals(dash.maxReservoirReading(), o5.maxReservoirReading())
+        assertEquals(dash.isPatchPump(), o5.isPatchPump())
+        assertEquals(dash.pumpCapability(), o5.pumpCapability())
+        assertEquals(dash.tbrSettings()?.step, o5.tbrSettings()?.step)
+        assertEquals(dash.tbrSettings()?.maxDuration, o5.tbrSettings()?.maxDuration)
+        assertEquals("5", o5.model())
+    }
 }

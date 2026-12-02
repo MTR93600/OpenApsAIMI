@@ -1,4 +1,4 @@
-package app.aaps.pump.omnipod.o5ctl.comm
+package app.aaps.pump.omnipod.dashctl.comm
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

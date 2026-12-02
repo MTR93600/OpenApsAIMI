@@ -1,11 +1,14 @@
-package app.aaps.pump.omnipod.o5ctl.comm
+package app.aaps.pump.omnipod.dashctl.comm
 
 /**
  * The pod ids an Omnipod 5 controller gives its pods. The low 2 bits of the controller id are
  * free; each new pod gets the next of the three ids controller+1, controller+2, controller+3, then
  * the rotation starts again at controller+1.
  *
- * Ported from milos/o5 `pump/omnipod/omnipod5/.../comm/O5IdRotation.kt`, unchanged.
+ * Ported from milos/o5 `pump/omnipod/omnipod5/.../comm/O5IdRotation.kt`, unchanged. It is in
+ * `dashctl`, not in `o5ctl`, because the pod state needs it when a pod is reset
+ * ([app.aaps.pump.omnipod.dashctl.session.DashPodStateManager.reset]), as milos/o5
+ * `O5PodStateManager.reset` does.
  */
 object O5IdRotation {
 

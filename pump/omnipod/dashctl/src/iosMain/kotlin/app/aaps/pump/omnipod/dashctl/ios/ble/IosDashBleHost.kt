@@ -4,6 +4,7 @@ import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.pump.ble.session.BleRestoreIdentifier
 import app.aaps.core.interfaces.pump.ble.session.CoreBluetoothCentral
+import app.aaps.pump.omnipod.dashctl.comm.PodProfile
 import app.aaps.pump.omnipod.dashctl.comm.connection.DashHeldConnection
 import app.aaps.pump.omnipod.dashctl.comm.connection.DashLinkClient
 import app.aaps.pump.omnipod.dashctl.comm.connection.DashPodConnector
@@ -33,13 +34,21 @@ import kotlinx.coroutines.launch
  * `CBCentralManager` only in `open()`, and only [open] calls it. So building the app graph does not
  * make iOS ask for the Bluetooth permission. `IosDashDriverHost` (the plugin) makes this host and
  * calls [open] from `onStart`.
+ *
+ * Omnipod 5 uses the same host with [profile] [PodProfile.OMNIPOD_5], its own [restoreIdentifier]
+ * ([BleRestoreIdentifier.OMNIPOD_5]: every `CBCentralManager` needs its own) and the controller id
+ * of its certificate for HELLO ([helloControllerId]). The fault watch scan reads the Dash fault
+ * advertisement, so it runs for Dash only.
  */
 class IosDashBleHost(
     private val aapsLogger: AAPSLogger,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + aapsIoDispatcher),
+    private val profile: PodProfile = PodProfile.DASH,
+    restoreIdentifier: String = BleRestoreIdentifier.OMNIPOD_DASH,
+    private val helloControllerId: () -> Int? = { null },
 ) {
 
-    private val central = CoreBluetoothCentral(BleRestoreIdentifier.OMNIPOD_DASH)
+    private val central = CoreBluetoothCentral(restoreIdentifier)
     private val queued = QueuedBleCentral(central)
 
     /** The connector for the pump [client]; [storedPodAddress] is the peripheral of the paired pod, if any. */
@@ -53,10 +62,12 @@ class IosDashBleHost(
             // The connect watchdog timer: on the radio queue, as OmnipodKit `managerQueue.asyncAfter`.
             // iOS does not run it while the app is suspended, so the held connect stays then.
             schedule = { ms, block -> central.postAfter(ms, block) },
-            watchForFaults = true,
+            watchForFaults = profile.podType.isDash,
             // The watchdog does not cut a link iOS has up before its event comes (OmnipodKit checks
             // the peripheral state the same way).
             peripheralConnected = { id -> central.isPeripheralConnected(id) },
+            profile = profile,
+            helloControllerId = helloControllerId,
         )
         storedPodAddress?.let { held.setPod(it) }
         central.events = held::onEvent
