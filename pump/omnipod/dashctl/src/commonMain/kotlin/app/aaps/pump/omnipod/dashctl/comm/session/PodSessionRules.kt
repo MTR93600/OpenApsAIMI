@@ -62,6 +62,17 @@ interface PodSessionRules {
     val usesO5BolusFormat: Boolean get() = false
 
     /**
+     * True for the pairing rules of milos/o5, in activation part 1:
+     * - a pod that is paired but took no command yet is paired again (`O5PodActivation.initializePod`).
+     *   On a real pod a pairing ended as done, but its key never gave a session;
+     * - a pairing that fails is tried once more after [PAIRING_RETRY_DELAY_MS]
+     *   (`O5BleManagerImpl.pairNewPod`).
+     *
+     * False: Dash, a paired pod is never paired again and a failed pairing is not tried again.
+     */
+    val pairsAgainBeforeFirstCommand: Boolean get() = false
+
+    /**
      * The alerts a changed alert setting sends to a running pod (`CommandUpdateAlertConfiguration`),
      * or null for the Dash alerts (`DashAlerts.updateAlertConfigurations`). Omnipod 5 gives the O5
      * expiration alerts and the low reservoir alert, as milos/o5 `O5PumpPlugin.updateAlertConfiguration`.
@@ -75,5 +86,8 @@ interface PodSessionRules {
 
         /** milos/o5 `O5PumpPlugin.BOLUS_DELAY_BETWEEN_PULSES_EIGHTH_SECONDS`: 2 seconds per pulse. */
         const val O5_BOLUS_DELAY_BETWEEN_PULSES_EIGHTH_SECONDS: Byte = 16
+
+        /** milos/o5 `O5BleManagerImpl.pairNewPod`: the wait before the second pairing try. */
+        const val PAIRING_RETRY_DELAY_MS = 3_000L
     }
 }

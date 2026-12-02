@@ -712,6 +712,47 @@ class IosDashPump(
     suspend fun activatePodPart1(
         lowReservoirAlertTrigger: AlertTrigger.ReservoirVolumeTrigger?,
         lowReservoirAlertSettings: DashLowReservoirAlertSettings? = null,
+    ): PumpEnactResult {
+        if (podRules?.pairsAgainBeforeFirstCommand != true) return activatePodPart1Once(lowReservoirAlertTrigger, lowReservoirAlertSettings)
+        pairAgainIfNoCommandTaken()
+        val first = activatePodPart1Once(lowReservoirAlertTrigger, lowReservoirAlertSettings)
+        if (first.success || !mayTryPairingAgain()) return first
+        // milos/o5 `O5BleManagerImpl.pairNewPod`: a second try after 3 s.
+        aapsLogger.info(LTag.PUMP, "Pod activation part 1: the pairing failed, one more try in ${PodSessionRules.PAIRING_RETRY_DELAY_MS} ms")
+        sleep(PodSessionRules.PAIRING_RETRY_DELAY_MS)
+        pairAgainIfNoCommandTaken()
+        return activatePodPart1Once(lowReservoirAlertTrigger, lowReservoirAlertSettings)
+    }
+
+    /**
+     * milos/o5 `O5PodActivation.initializePod`: a pod that is paired but took no command yet is paired
+     * again. On a real pod (2026-11-16) a pairing ended as done, but its key never gave a session; only
+     * a new pairing helped, and the same pod then paired well. The old pairing is thrown away as a
+     * discard does ([resetPodState]): the next pairing uses the next pod id. Nothing was sent to the
+     * pod after the pairing, so no insulin is involved.
+     */
+    private suspend fun pairAgainIfNoCommandTaken() {
+        if (!isPodStateKnown()) return
+        commandMutex.withLock {
+            if (stateManager.ltk == null || stateManager.activationProgress != ActivationProgress.NOT_STARTED) return
+            aapsLogger.info(LTag.PUMP, "Pod is paired but took no command yet: pairing it again")
+            resetPodState("paired pod took no command, pairing again")
+        }
+    }
+
+    /**
+     * milos/o5 `pairNewPod` tries again only when the failure came before any command (here: the
+     * progress is still NOT_STARTED), a pod id was chosen for the pairing, and the pod is not kaput.
+     */
+    private fun mayTryPairingAgain(): Boolean =
+        isPodStateKnown() &&
+            stateManager.activationProgress == ActivationProgress.NOT_STARTED &&
+            stateManager.o5?.podId != null &&
+            !stateManager.isPodKaput
+
+    private suspend fun activatePodPart1Once(
+        lowReservoirAlertTrigger: AlertTrigger.ReservoirVolumeTrigger?,
+        lowReservoirAlertSettings: DashLowReservoirAlertSettings?,
     ): PumpEnactResult =
         activationCall(
             "Pod activation part 1",

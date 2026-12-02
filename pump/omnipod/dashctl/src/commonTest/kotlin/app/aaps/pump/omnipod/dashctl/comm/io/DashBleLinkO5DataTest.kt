@@ -92,15 +92,14 @@ class DashBleLinkO5DataTest {
         assertTrue(failed.reason.contains(CharacteristicType.DATA_O5.value), failed.reason)
     }
 
+    /** milos/o5 only logs a smaller MTU; the link is set up as usual. */
     @Test
-    fun anO5LinkThatCannotSendOnePacketInOneWriteIsRefused() {
+    fun anO5LinkWithASmallWriteLengthIsNotRefused() {
         central.writeLength = 182
         val link = link(PodProfile.OMNIPOD_5, hello = 1)
 
-        val failed = assertIs<DashLinkSetupResult.Failed>(link.prepare(SHORT))
-        assertEquals(DashLinkSetupStep.CHECK_WRITE_LENGTH, failed.step)
-        assertEquals("The Bluetooth link takes 182 bytes per write, the pod needs 244", failed.reason)
-        assertTrue(central.calls.none { it.startsWith("write") || it.startsWith("enableNotify") }, "${central.calls}")
+        assertEquals(DashLinkSetupResult.Ready, link.prepare(SHORT))
+        assertTrue(central.calls.any { it.startsWith("enableNotify") }, "${central.calls}")
     }
 
     /** A platform that cannot tell is not refused (only logged). */

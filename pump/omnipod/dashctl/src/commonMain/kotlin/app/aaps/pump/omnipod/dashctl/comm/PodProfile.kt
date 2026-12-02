@@ -30,11 +30,10 @@ import app.aaps.pump.omnipod.dashctl.pod.definition.PodType
  *   pod type; here only O5 does, and Dash always asks for indications as before (a Dash pod has the
  *   INDICATE property, so the result is the same, and the Dash tests stay as they are). On iOS this
  *   choice has no effect: CoreBluetooth picks notify or indicate by itself;
- * - [minimumWriteLength]: the smallest write the link must be able to send in one ATT packet, or
- *   null for no check. O5 packets are up to 244 bytes (upstream asks for MTU 247 and only logs a
- *   warning when it gets less). Deliberate difference from upstream, risk R6 of the plan: an O5 link
- *   on which the platform reports less is refused, with a clear reason, because the pod would get
- *   cut packets. A platform that cannot tell is not refused;
+ * - [minimumWriteLength]: the largest packet, or null for no check. O5 packets are up to 244 bytes.
+ *   Upstream asks for MTU 247 and only logs a warning when it gets less; here too the link only logs
+ *   a smaller write length and is never refused (the commands are written with response, so the
+ *   platform splits a longer write);
  * - [scanFilterUuid]: the advertisement UUID of a pod that can be paired, the scan filter
  *   (upstream `BluetoothServiceUuids.unpairedAdvertisementUuid`).
  *

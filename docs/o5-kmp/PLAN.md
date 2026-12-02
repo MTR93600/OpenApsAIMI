@@ -125,9 +125,9 @@ Steps 4 and 5 notes (iOS first; what differs from the text below):
   `DashHeldConnection` and `IosDashBleHost` take the profile and a HELLO controller id. The fault watch
   scan stays Dash only (O5 has no known fault advertisement).
 - Risk R6: `BleCentral.maximumWriteValueLength` (new, default null) is
-  `CBPeripheral.maximumWriteValueLength(for: .withoutResponse)` on iOS. An O5 link that reports less
-  than 244 bytes is refused at set up (`DashLinkSetupStep.CHECK_WRITE_LENGTH`); upstream only logs a
-  warning. A central that cannot tell (null) is not refused.
+  `CBPeripheral.maximumWriteValueLength(for: .withoutResponse)` on iOS. Since 2026-12-03 a smaller
+  value is only logged, as upstream does: the commands are written with response, so the platform
+  splits a longer write itself. (Before, such a link was refused at set up.)
 - The O5 scan is `DashPodScanner.scanForNewPod(profile)`, with `PodAdvertisement` (port of upstream,
   UUIDs as text). `O5PairingCoordinator` is not ported as a class: its rules are `O5PodLink`.
 - `O5PodLink` (o5ctl) is the O5 side of a new seam in `dashctl`, `PodSessionRules`: `IosDashPump` takes
@@ -171,8 +171,10 @@ Steps 6 and 7 notes (iOS first; what differs from the text below):
   - The queue rules, notices, status checker and dose recovery are the iOS Dash ones (Q3). The O5
     plugin is `OmnipodDash` (marker) so the setup wizard lets the user pass with no pod; upstream is
     not. A certificate cannot be removed while a pod is paired (upstream: once activation is complete).
-  - Not done: upstream second pairing attempt after 3 s, "paired pod with no command is paired again",
-    automatic DST, page 1 and page 5 values in the overview, O5-specific wizard texts, the Android
+  - Done on 2026-12-03 (`PodSessionRules.pairsAgainBeforeFirstCommand`, O5 only): a paired pod that
+    took no command is paired again at the start of part 1, and a failed pairing is tried once more
+    after 3 s, as upstream `initializePod` and `pairNewPod`.
+  - Not done: automatic DST, page 1 and page 5 values in the overview, O5-specific wizard texts, the Android
     side (Q1 = B, later).
 
 ---

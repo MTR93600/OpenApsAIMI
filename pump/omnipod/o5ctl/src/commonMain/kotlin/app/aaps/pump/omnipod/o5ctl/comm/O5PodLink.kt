@@ -95,6 +95,9 @@ class O5PodLink(
     /** milos/o5 `O5PumpPlugin` sends every bolus in the O5 format. */
     override val usesO5BolusFormat: Boolean get() = true
 
+    /** milos/o5 `O5PodActivation.initializePod` and `O5BleManagerImpl.pairNewPod`. */
+    override val pairsAgainBeforeFirstCommand: Boolean get() = true
+
     /**
      * milos/o5 `O5PumpPlugin.updateAlertConfiguration`: [buildO5ExpirationAlerts], then the low
      * reservoir alert, in that order and with the same values. A turned off reminder or alarm is passed

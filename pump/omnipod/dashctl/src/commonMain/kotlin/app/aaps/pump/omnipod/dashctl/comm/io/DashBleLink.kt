@@ -273,10 +273,9 @@ class DashBleLink(
         }
         discoveredProperties = found
 
-        // 4b. Omnipod 5: one packet must fit in one write (risk R6 of the O5 port).
-        profile.minimumWriteLength?.let { needed ->
-            checkWriteLength(needed)?.let { return failed(DashLinkSetupStep.CHECK_WRITE_LENGTH, it) }
-        }
+        // 4b. Omnipod 5: the write length is only logged, as milos/o5 `O5Connection` does when the MTU
+        // it asked for is not given (risk R6 of the O5 port).
+        profile.minimumWriteLength?.let { logWriteLength(it) }
 
         // 5. HELLO: Android `Connection.hello` ignores the result.
         val helloId = helloControllerId()
@@ -303,23 +302,23 @@ class DashBleLink(
     }
 
     /**
-     * Null when a write of [needed] bytes fits in one ATT packet, or when the platform cannot tell
-     * (then only logged). Else the reason to refuse the link. The size without response is asked:
-     * that is the ATT MTU minus 3 (a write with response may be split by the platform instead).
+     * Logs whether a packet of [needed] bytes fits in one ATT packet. The size without response is
+     * asked: that is the ATT MTU minus 3. Never refuses the link, as milos/o5: the pod commands are
+     * written with response, and the platform then splits a longer write itself (a long write), as
+     * Android does when the MTU it asked for is not given.
      */
-    private fun checkWriteLength(needed: Int): String? {
+    private fun logWriteLength(needed: Int) {
         val length = try {
             central.maximumWriteValueLength(peripheralId, withResponse = false)
         } catch (e: Exception) {
             aapsLogger.warn(LTag.PUMPBTCOMM, "Could not read the write length: ${e.message}")
             null
         }
-        if (length == null) {
-            aapsLogger.warn(LTag.PUMPBTCOMM, "The write length is not known; packets of up to $needed bytes are sent")
-            return null
+        when {
+            length == null  -> aapsLogger.warn(LTag.PUMPBTCOMM, "The write length is not known; packets of up to $needed bytes are sent")
+            length < needed -> aapsLogger.warn(LTag.PUMPBTCOMM, "Write length of the link: $length bytes, a packet can be $needed: the platform splits it")
+            else            -> aapsLogger.debug(LTag.PUMPBTCOMM, "Write length of the link: $length bytes, needed: $needed")
         }
-        aapsLogger.debug(LTag.PUMPBTCOMM, "Write length of the link: $length bytes, needed: $needed")
-        return if (length < needed) "The Bluetooth link takes $length bytes per write, the pod needs $needed" else null
     }
 
     private fun failed(step: DashLinkSetupStep, reason: String): DashLinkSetupResult {
@@ -574,8 +573,6 @@ enum class DashLinkSetupStep {
     DISCOVER_CHARACTERISTICS,
     FIND_CHARACTERISTICS,
 
-    /** Omnipod 5 only: the link cannot send one O5 packet in one write ([PodProfile.minimumWriteLength]). */
-    CHECK_WRITE_LENGTH,
     ENABLE_CMD_INDICATIONS,
     ENABLE_DATA_INDICATIONS
 }
