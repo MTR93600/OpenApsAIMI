@@ -70,14 +70,14 @@ class MessageIO(
     private val aapsLogger: AAPSLogger,
     private val cmdBleIO: CmdBleIO,
     private val dataBleIO: DataBleIO,
-) {
+) : MessageChannel {
 
     private val receivedOutOfOrder = LinkedHashMap<Byte, ByteArray>()
     var maxMessageReadTries = 3
     var messageReadTries = 0
 
     @Suppress("ReturnCount")
-    fun sendMessage(msg: MessagePacket): MessageSendResult {
+    override fun sendMessage(msg: MessagePacket): MessageSendResult {
         val foundRTS = cmdBleIO.flushIncomingQueue()
         if (foundRTS) {
             val receivedMessage = receiveMessage(false)
@@ -136,7 +136,7 @@ class MessageIO(
     }
 
     @Suppress("ReturnCount")
-    fun receiveMessage(readRTS: Boolean = true): MessagePacket? {
+    override fun receiveMessage(readRTS: Boolean): MessagePacket? {
         if (readRTS) {
             val expectRTS = cmdBleIO.expectCommandType(BleCommandRTS, MESSAGE_READ_TIMEOUT_MS)
             if (expectRTS !is BleConfirmSuccess) {

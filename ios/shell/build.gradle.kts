@@ -123,7 +123,12 @@ val checkMigratedModules = tasks.register("checkMigratedModules") {
             // are available to common tests, but it is fixtures, not product - linking it would put
             // test helpers into the framework header Swift sees. :pump:omnipod:dashctl:emulator is the
             // simulated Dash pod, for the same reason: only the tests of this module use it.
-            .filterNot { it == ":ios:shell" || it == ":shared:tests" || it == ":pump:omnipod:dashctl:emulator" }
+            // :pump:omnipod:o5ctl (Omnipod 5) is not in the app yet: it has no plugin before step 7
+            // of docs/o5-kmp/PLAN.md, which adds it to migratedModules and removes it from this list.
+            .filterNot {
+                it == ":ios:shell" || it == ":shared:tests" || it == ":pump:omnipod:dashctl:emulator" ||
+                    it == ":pump:omnipod:o5ctl"
+            }
             .toSet()
 
         val missing = withIosTargets - listed
