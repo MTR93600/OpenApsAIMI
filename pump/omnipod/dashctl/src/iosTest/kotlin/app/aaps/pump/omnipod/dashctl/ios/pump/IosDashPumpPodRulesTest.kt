@@ -15,15 +15,18 @@ import app.aaps.pump.omnipod.dashctl.ios.crypto.IosX25519Dh
 import app.aaps.pump.omnipod.dashctl.parity.parityHex
 import app.aaps.pump.omnipod.dashctl.pod.command.ProgramAlertsCommand
 import app.aaps.pump.omnipod.dashctl.pod.command.ProgramBolusCommand
+import app.aaps.pump.omnipod.dashctl.pod.definition.AlarmType
 import app.aaps.pump.omnipod.dashctl.pod.definition.AlertConfiguration
 import app.aaps.pump.omnipod.dashctl.pod.definition.AlertTrigger
 import app.aaps.pump.omnipod.dashctl.pod.definition.AlertType
 import app.aaps.pump.omnipod.dashctl.pod.definition.BeepRepetitionType
 import app.aaps.pump.omnipod.dashctl.pod.definition.BeepType
+import app.aaps.pump.omnipod.dashctl.pod.definition.PodStatus
 import app.aaps.pump.omnipod.dashctl.pod.definition.ProgramReminder
 import app.aaps.pump.omnipod.dashctl.session.DashAlertSettings
 import app.aaps.pump.omnipod.dashctl.session.DashExpirationAlertSettings
 import app.aaps.pump.omnipod.dashctl.session.DashLowReservoirAlertSettings
+import app.aaps.pump.omnipod.dashctl.session.DashPodState
 import app.aaps.pump.omnipod.dashctl.session.DashPodStateManager
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -55,6 +58,11 @@ class IosDashPumpPodRulesTest {
         private val stateManager: DashPodStateManager,
         /** What [alertConfigurations] gives; null: the Dash alerts. */
         private val alerts: List<AlertConfiguration>? = null,
+        /**
+         * Not null: the session reads answers with the Omnipod 5 rules (CRC check, a NAK or an alarm
+         * answer is a failed command). The fake pod does not check signatures.
+         */
+        private val signer: CommandSigner? = null,
     ) : PodSessionRules {
 
         /** The arguments of the last [alertConfigurations] call. */
@@ -81,7 +89,7 @@ class IosDashPumpPodRulesTest {
 
         override fun sessionIds(): Ids = Ids(stateManager.uniqueId)
 
-        override fun commandSigner(): CommandSigner? = null
+        override fun commandSigner(): CommandSigner? = signer
 
         override val usesO5BolusFormat: Boolean get() = true
 
@@ -125,6 +133,26 @@ class IosDashPumpPodRulesTest {
         assertTrue(dash.none { it.contentEquals(sent) }, "not the Dash bolus")
         assertEquals(PumpType.OMNIPOD_5, f.pump.model())
         assertEquals(PumpType.OMNIPOD_5, f.pump.pumpDescription.pumpType)
+    }
+
+    @Test
+    fun `with O5 answer rules a faulted pod is stored from the alarm answer of a failed command`() = runTest {
+        val signer = object : CommandSigner {
+            override fun signRaw(data: ByteArray): ByteArray = ByteArray(64)
+        }
+        val f = DashPumpOnFakePod(podRules = { DashPairingO5BolusRules(it, signer = signer) }, pumpType = PumpType.OMNIPOD_5).also { fixture = it }
+        f.pairAndConnect()
+        val sequenceBefore = f.stateManager.messageSequenceNumber
+        f.faultAlarmType = DashPumpOnFakePod.OCCLUDED
+
+        f.pump.getPumpStatus("status")
+
+        // milos/o5 SharedBleManager: the alarm answer of a failed command is still stored.
+        assertEquals(PodStatus.ALARM, f.stateManager.reportedPodStatus)
+        assertTrue(f.stateManager.isPodKaput)
+        assertEquals(AlarmType.ALARM_OCCLUDED, f.stateManager.alarmType)
+        // The status command moved the sequence once; the failed answer does not move it again.
+        assertEquals((sequenceBefore + 1) and DashPodState.MESSAGE_SEQ_MAX, f.stateManager.messageSequenceNumber)
     }
 
     @Test

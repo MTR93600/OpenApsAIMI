@@ -2476,6 +2476,10 @@ class IosDashPump(
             is CommandReceiveError   -> null
         }
         response?.let(::onResponse)
+        // Omnipod 5: a fault or a NAK comes as a failed command that still carries the pod answer.
+        // Store the pod state it reports (milos/o5 `SharedBleManager.sendCommand`), but do not move
+        // the sequence: upstream does that only for an answer that was read as a success.
+        if (readResult is CommandReceiveError) readResult.result?.let(::onFailedCommandAnswer)
         val error = if (readResult is CommandReceiveError) "could not read the answer: ${readResult.msg}" else null
         return SentCommand(reachedRadio = true, error = error, response = response, sentEvent = true)
     }
@@ -2483,6 +2487,14 @@ class IosDashPump(
     /** `PodEventInterceptor`: the sequence goes up, then `handleResponse` ([DashPodStateManager.updateFromResponse]). */
     private fun onResponse(response: Response) {
         stateManager.increaseMessageSequenceNumber()
+        if (!stateManager.updateFromResponse(response, now())) {
+            aapsLogger.info(LTag.PUMPBTCOMM, "Answer not used: $response")
+        }
+    }
+
+    /** The answer of a failed Omnipod 5 command: the pod state is stored, the sequence stays. */
+    private fun onFailedCommandAnswer(response: Response) {
+        aapsLogger.warn(LTag.PUMPBTCOMM, "Command failed, pod answer stored: $response")
         if (!stateManager.updateFromResponse(response, now())) {
             aapsLogger.info(LTag.PUMPBTCOMM, "Answer not used: $response")
         }
