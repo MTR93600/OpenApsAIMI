@@ -1,6 +1,8 @@
 package app.aaps.pump.omnipod.dashctl.ios.pump
 
+import app.aaps.core.data.pump.defs.PumpType
 import app.aaps.core.interfaces.pump.BolusProgressData
+import app.aaps.pump.omnipod.dashctl.comm.session.PodSessionRules
 import app.aaps.pump.omnipod.dashctl.comm.connection.DashConnectResult
 import app.aaps.pump.omnipod.dashctl.comm.connection.DashPodConnection
 import app.aaps.pump.omnipod.dashctl.comm.connection.PodCentralSwitch
@@ -73,6 +75,10 @@ internal class DashPumpOnFakePod(
     bolusProgressData: BolusProgressData? = null,
     /** The beep settings the pump reads; all off by default, as the pump. */
     beeps: DashBeepSettings = DashBeepSettings(),
+    /** The pairing and session rules of a pod that is not Dash; null (Dash) by default, as the pump. */
+    podRules: ((DashPodStateManager) -> PodSessionRules)? = null,
+    /** The pump type the pump reports; Dash by default, as the pump. */
+    pumpType: PumpType = PumpType.OMNIPOD_DASH,
 ) {
 
     /** Every final outcome the pump gave to `onCommandDecided`, on every link, in order. */
@@ -130,6 +136,8 @@ internal class DashPumpOnFakePod(
         bolusProgressData = bolusProgressData,
         beeps = { beeps },
         expectedTempBasalRunning = { expectedTempBasalRunning },
+        podRules = podRules?.invoke(stateManager),
+        pumpType = pumpType,
     )
 
     /** The one central of the phone, in front of the fake central of the current link. */

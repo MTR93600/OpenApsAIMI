@@ -10,8 +10,17 @@ import app.aaps.pump.omnipod.dashctl.pod.util.PodByteBuffer
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
-// NOT SUPPORTED: extended bolus
+/**
+ * NOT SUPPORTED: extended bolus.
+ *
+ * Omnipod 5: with [Builder.setO5BolusInfo] the bolus part gets 5 more bytes at its end (body length 18
+ * instead of 13): the bolus source (always 1, "typically 1" in OmnipodKit), then the meal and the
+ * correction part of the bolus, each in tenth pulses (units x 200, rounded as Java `Math.round`). The
+ * O5 pod needs this format; a Dash pod gets the 13-byte body as before. Ported from milos/o5
+ * `pump/omnipod/common/.../ProgramBolusCommand.kt` (O5 part), same bytes.
+ */
 class ProgramBolusCommand private constructor(
     private val interlockCommand: ProgramInsulinCommand,
     uniqueId: Int,
@@ -19,20 +28,39 @@ class ProgramBolusCommand private constructor(
     multiCommandFlag: Boolean,
     private val programReminder: ProgramReminder,
     private val numberOfTenthPulses: Short,
-    private val delayUntilFirstTenthPulseInUsec: Int
+    private val delayUntilFirstTenthPulseInUsec: Int,
+    private val o5BolusInfo: O5BolusInfo?
 ) : HeaderEnabledCommand(CommandType.PROGRAM_BOLUS, uniqueId, sequenceNumber, multiCommandFlag) {
+
+    /**
+     * The O5-only end of the bolus part, see the class doc. [mealUnitsTenthPulses] and
+     * [correctionUnitsTenthPulses] are 0 for the prime and the cannula bolus.
+     */
+    class O5BolusInfo(
+        val bolusSource: Byte,
+        val mealUnitsTenthPulses: Short,
+        val correctionUnitsTenthPulses: Short
+    )
 
     override val encoded: ByteArray
         get() {
-            val bolusCommand = PodByteBuffer.allocate(LENGTH.toInt())
+            val length = if (o5BolusInfo != null) O5_LENGTH else LENGTH
+            val bodyLength = if (o5BolusInfo != null) O5_BODY_LENGTH else BODY_LENGTH
+            val bolusCommandBuffer = PodByteBuffer.allocate(length.toInt())
                 .put(commandType.value)
-                .put(BODY_LENGTH)
+                .put(bodyLength)
                 .put(programReminder.encoded)
                 .putShort(numberOfTenthPulses)
                 .putInt(delayUntilFirstTenthPulseInUsec)
                 .putShort(0.toShort()) // Extended bolus pulses
                 .putInt(0) // Delay between tenth extended pulses in usec
-                .array()
+            if (o5BolusInfo != null) {
+                bolusCommandBuffer
+                    .put(o5BolusInfo.bolusSource)
+                    .putShort(o5BolusInfo.mealUnitsTenthPulses)
+                    .putShort(o5BolusInfo.correctionUnitsTenthPulses)
+            }
+            val bolusCommand = bolusCommandBuffer.array()
             val interlockCommand = interlockCommand.encoded
             val header: ByteArray = encodeHeader(
                 uniqueId,
@@ -55,6 +83,7 @@ class ProgramBolusCommand private constructor(
             ", programReminder=" + programReminder +
             ", numberOfTenthPulses=" + numberOfTenthPulses +
             ", delayUntilFirstTenthPulseInUsec=" + delayUntilFirstTenthPulseInUsec +
+            ", o5BolusInfo=" + (o5BolusInfo != null) +
             ", commandType=" + commandType +
             ", uniqueId=" + uniqueId +
             ", sequenceNumber=" + sequenceNumber +
@@ -67,6 +96,8 @@ class ProgramBolusCommand private constructor(
         private var numberOfUnits: Double? = null
         private var delayBetweenPulsesInEighthSeconds: Byte? = null
         private var programReminder: ProgramReminder? = null
+        private var mealUnits: Double? = null
+        private var correctionUnits: Double? = null
 
         fun setNumberOfUnits(numberOfUnits: Double): Builder {
             require(numberOfUnits > 0.0) { "Number of units should be greater than zero" }
@@ -85,6 +116,16 @@ class ProgramBolusCommand private constructor(
 
         fun setProgramReminder(programReminder: ProgramReminder): Builder {
             this.programReminder = programReminder
+            return this
+        }
+
+        /**
+         * Omnipod 5 only: selects the O5 format (see the class doc). Never call it for a Dash pod, which
+         * takes the shorter format.
+         */
+        fun setO5BolusInfo(mealUnits: Double, correctionUnits: Double): Builder {
+            this.mealUnits = mealUnits
+            this.correctionUnits = correctionUnits
             return this
         }
 
@@ -108,6 +149,14 @@ class ProgramBolusCommand private constructor(
                 ProgramInsulinCommand.DeliveryType.BOLUS
             )
             val delayUntilFirstTenthPulseInUsec = delayBetweenPulsesInEighthSeconds!! / 8 * 100000
+            // Java Math.round, as upstream: Kotlin roundToLong also rounds a tie up.
+            val o5BolusInfo = mealUnits?.let { meal ->
+                O5BolusInfo(
+                    bolusSource = O5_BOLUS_SOURCE,
+                    mealUnitsTenthPulses = (meal * 200).roundToLong().toShort(),
+                    correctionUnitsTenthPulses = ((correctionUnits ?: 0.0) * 200).roundToLong().toShort()
+                )
+            }
             return ProgramBolusCommand(
                 interlockCommand,
                 uniqueId!!,
@@ -115,7 +164,8 @@ class ProgramBolusCommand private constructor(
                 multiCommandFlag,
                 programReminder!!,
                 (numberOfPulses * 10).toShort(),
-                delayUntilFirstTenthPulseInUsec
+                delayUntilFirstTenthPulseInUsec,
+                o5BolusInfo
             )
         }
     }
@@ -124,6 +174,10 @@ class ProgramBolusCommand private constructor(
 
         private const val LENGTH: Short = 15
         private const val BODY_LENGTH: Byte = 13
+        private const val O5_LENGTH: Short = 20
+        private const val O5_BODY_LENGTH: Byte = 18
+        private const val O5_BOLUS_SOURCE: Byte = 1
+
         private fun calculateChecksum(numberOfSlots: Byte, byte10And11: Short, numberOfPulses: Short): Short {
             return MessageUtil.calculateChecksum(
                 PodByteBuffer.allocate(7)

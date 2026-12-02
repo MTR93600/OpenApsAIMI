@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ported from milos/o5 pump/omnipod/common/src/main/res/values/strings.xml: same names and texts. -->
+    <string name="omnipod_5_login" translatable="false">https://api.osaid-keymanager.org/o5/aaps/start</string>
+    <string name="omnipod_5_certificate_store">Certificate store</string>
+    <string name="omnipod_5_certificate_store_imported" comment="%1$s=controller id in hex. Example: Imported certificate for controller 0x0012AB34">Imported certificate for controller %1$s</string>
+    <string name="omnipod_5_certificate_store_controller_id" comment="%1$s=controller id in hex. Example: Controller 0x0012AB34">Controller %1$s</string>
+    <string name="omnipod_5_certificate_store_installed_certificates">Installed certificates</string>
+    <string name="omnipod_5_certificate_store_remove_blocked">Certificate can only be removed when there is no active pod</string>
+    <string name="omnipod_5_certificate_manual_import_title">Import Omnipod 5 certificate</string>
+    <string name="omnipod_5_certificate_manual_import_description">Paste a certificate string obtained from a trusted source. This does not pair with a pod by itself - it only makes the certificate available for pairing.</string>
+    <string name="omnipod_5_certificate_manual_import_label">Certificate string</string>
+    <string name="omnipod_5_certificate_import_paste_first">Paste a certificate string first</string>
+    <string name="omnipod_5_certificate_import_empty">Empty certificate received</string>
+    <string name="omnipod_5_certificate_import_parse_error">Could not parse that certificate - check it was copied completely</string>
+    <string name="omnipod_5_certificate_import_failed">Could not import the certificate. Please try again.</string>
+    <string name="omnipod_5_certificate_import_try_again">Try again</string>
+    <string name="omnipod_5_certificate_internet_required_message">Unable to connect. An internet connection is needed to retrieve your Omnipod 5 certificate. This is a one-time step before pairing your first pod. Once the certificate is retrieved, you can pair later pods without internet. Please try again once you have a network connection.</string>
+    <!-- Not upstream: texts upstream takes from other modules or writes in code. -->
+    <string name="omnipod_5_certificate_import_unexpected">Import failed unexpectedly</string>
+    <string name="omnipod_5_certificate_import_button">Import</string>
+    <string name="omnipod_5_certificate_import_from_file">Import from a file</string>
+    <string name="omnipod_5_certificate_open_web_page">Get the certificate online</string>
+    <string name="omnipod_5_certificate_remove">Remove</string>
+    <string name="omnipod_5_certificate_loading">Loading</string>
+    <string name="omnipod_5_certificate_file_not_read">The file could not be read</string>
+    <string name="omnipod_5_pump_description">Pump integration for Omnipod 5.</string>
+    <string name="omnipod_5_ios_caution">Omnipod 5 on iPhone is new and has not been tested with a real pod yet. Check every pod activation, bolus and temp basal on the pod screen. While no pod runs, AAPS counts no basal insulin. This is software behaviour, not medical advice. Talk to your care team before you change how your pump is driven.</string>
+    <string name="omnipod_5_certificates">Certificates</string>
+</resources>

@@ -21,6 +21,7 @@ import app.aaps.plugins.smoothing.NoSmoothingPlugin
 import app.aaps.plugins.smoothing.UnscentedKalmanFilterPlugin
 import app.aaps.pump.medtrum.ios.IosMedtrumPlugin
 import app.aaps.pump.omnipod.dashctl.ios.plugin.IosOmnipodDashPlugin
+import app.aaps.pump.omnipod.o5ctl.ios.plugin.IosOmnipod5Plugin
 import app.aaps.shared.clientbindings.ClientGraphBindings
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.DependencyGraph
@@ -94,6 +95,13 @@ interface IosProbeGraph {
      * Building it does not start Bluetooth - see `IosDashDriverHost`.
      */
     val omnipodDashPump: IosOmnipodDashPlugin
+
+    /**
+     * The iOS Omnipod 5 pump plugin, for the same reason: the graph can hand over the plugin with the
+     * O5 driver host, its own Keychain state and its certificate store. Building it does not start
+     * Bluetooth and does not read the certificates (that happens when the plugin starts).
+     */
+    val omnipod5Pump: IosOmnipod5Plugin
 
     /** Real AAPS classes, built from the iOS implementations underneath them. */
     val dateUtil: DateUtil

@@ -245,6 +245,15 @@ class CoreBluetoothCentral(
     override fun canSendWriteWithoutResponse(id: String): Boolean =
         syncValue { peripherals[id]?.canSendWriteWithoutResponse ?: false }
 
+    /**
+     * `CBPeripheral.maximumWriteValueLength(for:)`, read on the radio queue. Null for an id this
+     * central does not know.
+     */
+    override fun maximumWriteValueLength(id: String, withResponse: Boolean): Int? = syncValue {
+        val type = if (withResponse) CBCharacteristicWriteWithResponse else CBCharacteristicWriteWithoutResponse
+        peripherals[id]?.maximumWriteValueLengthForType(type)?.toInt()
+    }
+
     override fun enableNotify(id: String, characteristicUuid: String, indicate: Boolean): Boolean {
         val peripheral = peripherals[id] ?: return false
         val characteristic = characteristics[key(id, characteristicUuid)] ?: return false

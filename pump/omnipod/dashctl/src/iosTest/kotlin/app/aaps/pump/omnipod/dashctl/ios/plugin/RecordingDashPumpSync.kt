@@ -39,6 +39,9 @@ internal class RecordingDashPumpSync : PumpSync {
     /** How many of the next `syncBolusWithPumpId` calls throw (a database error), with nothing written. */
     var bolusWritesToFail = 0
 
+    /** How many of the next `syncTemporaryBasalWithPumpId` calls throw (a database error), with nothing written. */
+    var tempBasalWritesToFail = 0
+
     override fun connectNewPump(endRunning: Boolean) {
         calls += "connectNewPump"
     }
@@ -89,6 +92,10 @@ internal class RecordingDashPumpSync : PumpSync {
     }
 
     override suspend fun syncTemporaryBasalWithPumpId(timestamp: Long, rate: PumpRate, duration: Long, isAbsolute: Boolean, type: PumpSync.TemporaryBasalType?, pumpId: Long, pumpType: PumpType, pumpSerial: String): Boolean {
+        if (tempBasalWritesToFail > 0) {
+            tempBasalWritesToFail--
+            error("database closed")
+        }
         calls += "tempBasal(timestamp=$timestamp, rate=${rate.cU}, duration=$duration, isAbsolute=$isAbsolute, type=$type, pumpId=$pumpId, pumpType=$pumpType, serial=$pumpSerial)"
         expectedTemporaryBasal = PumpSync.PumpState.TemporaryBasal(
             timestamp = timestamp, duration = duration, rate = rate.cU, isAbsolute = isAbsolute,

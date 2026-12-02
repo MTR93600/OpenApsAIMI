@@ -12,6 +12,7 @@ import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.ui.UiInteraction
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.pump.omnipod.dashctl.comm.session.PodSessionRules
 import app.aaps.pump.omnipod.dashctl.history.DashPodHistory
 import app.aaps.pump.omnipod.dashctl.ios.pump.DashBolusEndedByFault
 import app.aaps.pump.omnipod.dashctl.ios.pump.DashCommandOutcome
@@ -67,19 +68,47 @@ import kotlinx.coroutines.runBlocking
 @SingleIn(AppScope::class)
 @Inject
 class IosDashDriverHost(
+    aapsLogger: AAPSLogger,
+    pumpSync: PumpSync,
+    preferences: Preferences,
+    bolusProgressData: BolusProgressData,
+    notificationManager: NotificationManager,
+    rh: TextResolver,
+    // Providers: the queue, the bus and the alarm window are only needed once a command runs, and
+    // the queue reaches the active pump, which would be a cycle back to this plugin.
+    commandQueue: () -> CommandQueue,
+    rxBus: () -> RxBus,
+    uiInteraction: () -> UiInteraction,
+    /** The radio, the stores and the timer: CoreBluetooth, Keychain and real time on the iPhone. */
+    platform: IosDashPlatform,
+) : DashFamilyDriverHost(
+    aapsLogger, pumpSync, preferences, bolusProgressData, notificationManager, rh, commandQueue, rxBus, uiInteraction, platform
+)
+
+/**
+ * The driver host of the Omnipod pods this module drives: everything [IosDashDriverHost] describes,
+ * built for one pod type. Dash is the default of every parameter; the Omnipod 5 plugin
+ * (`:pump:omnipod:o5ctl`) builds one with [PumpType.OMNIPOD_5], its own serial while no pod is
+ * paired, and its pairing and session rules ([podRulesFactory]: `O5PodLink`). Its own platform gives
+ * its own Keychain item, history key and radio, so a Dash pod and an O5 pod never share state.
+ */
+open class DashFamilyDriverHost(
     private val aapsLogger: AAPSLogger,
     private val pumpSync: PumpSync,
     private val preferences: Preferences,
     bolusProgressData: BolusProgressData,
     notificationManager: NotificationManager,
     rh: TextResolver,
-    // Providers: the queue, the bus and the alarm window are only needed once a command runs, and
-    // the queue reaches the active pump, which would be a cycle back to this plugin.
     private val commandQueue: () -> CommandQueue,
     rxBus: () -> RxBus,
     uiInteraction: () -> UiInteraction,
-    /** The radio, the stores and the timer: CoreBluetooth, Keychain and real time on the iPhone. */
     private val platform: IosDashPlatform,
+    /** The pump type of the pump and of every `PumpSync` record. */
+    val pumpType: PumpType = PumpType.OMNIPOD_DASH,
+    /** The serial while no pod is paired ("4241" for Dash, as Android). */
+    noPodSerial: String = IosDashPluginPump.PUMP_SERIAL_FOR_FAKE_TBR,
+    /** The pairing and session rules of a pod that is not Dash, built on the pod state. Null: Dash. */
+    podRulesFactory: ((DashPodStateManager) -> PodSessionRules)? = null,
 ) {
 
     init {
@@ -119,11 +148,15 @@ class IosDashDriverHost(
         }
     }
 
+    /** The pairing and session rules of a pod that is not Dash, null for Dash. */
+    val podRules: PodSessionRules? = podRulesFactory?.invoke(stateManager)
+
     val recorder = DashPumpSyncRecorder(
         pumpSync = pumpSync,
         aapsLogger = aapsLogger,
         countAsTakenWhileUnknown = stateManager::countAsTakenWhileUnknown,
-        serialNumber = { stateManager.uniqueId?.toString() ?: IosDashPluginPump.PUMP_SERIAL_FOR_FAKE_TBR },
+        serialNumber = { stateManager.uniqueId?.toString() ?: noPodSerial },
+        pumpType = pumpType,
     )
 
     /** The pod history the pump screen shows (Android `DashHistory`), kept in the user defaults. */
@@ -145,7 +178,9 @@ class IosDashDriverHost(
         beeps = { DashBeepKey.beepSettings { key -> preferences.get(key) } },
         expectedTempBasalRunning = { expectedTempBasalRunning(pumpSync, aapsLogger) },
         sleep = platform::sleep,
-        connectorFactory = platform.connectorFactory(stateManager.bluetoothAddress),
+        connectorFactory = platform.connectorFactory(stateManager.bluetoothAddress, podRules),
+        podRules = podRules,
+        pumpType = pumpType,
     )
 
     /** The queue commands, notices, status checker and checks of Android, around the driver. */
@@ -161,10 +196,12 @@ class IosDashDriverHost(
         commandQueue = commandQueue,
         rxBus = rxBus,
         uiInteraction = uiInteraction,
-        serialNumber = { stateManager.uniqueId?.toString() ?: IosDashPluginPump.PUMP_SERIAL_FOR_FAKE_TBR },
+        serialNumber = { stateManager.uniqueId?.toString() ?: noPodSerial },
         launch = { block -> workScope.launch { block() } },
         now = { Clock.System.now().toEpochMilliseconds() },
         history = history,
+        pumpType = pumpType,
+        noPodSerial = noPodSerial,
     ).also { built ->
         // A pod fault seen in the advertisement queues a status read at once (OmnipodKit `omnipodDidDetectAlert`).
         driver.setPodFaultListener(built::onPodFaultAdvertised)
@@ -184,7 +221,10 @@ class IosDashDriverHost(
     }
 
     /** What the plugin delegates `Pump` to. */
-    val pump = IosDashPluginPump(driver = driver, stateManager = stateManager, recorder = recorder, rules = rules, aapsLogger = aapsLogger, history = history)
+    val pump = IosDashPluginPump(
+        driver = driver, stateManager = stateManager, recorder = recorder, rules = rules, aapsLogger = aapsLogger, history = history,
+        pumpType = pumpType, noPodSerial = noPodSerial
+    )
 
     /** Starts CoreBluetooth. The first call makes iOS ask for the Bluetooth permission. */
     fun openRadio() {
@@ -242,7 +282,14 @@ internal fun expectedTempBasalRunning(pumpSync: PumpSync, aapsLogger: AAPSLogger
  *
  * @return true when the temp basal was written
  */
-internal suspend fun writeNoPodTempBasal(podRunning: Boolean, pumpSync: PumpSync, nowMs: Long, aapsLogger: AAPSLogger): Boolean {
+internal suspend fun writeNoPodTempBasal(
+    podRunning: Boolean,
+    pumpSync: PumpSync,
+    nowMs: Long,
+    aapsLogger: AAPSLogger,
+    pumpType: PumpType = PumpType.OMNIPOD_DASH,
+    noPodSerial: String = IosDashPluginPump.PUMP_SERIAL_FOR_FAKE_TBR,
+): Boolean {
     if (podRunning) return false
     val tbr = pumpSync.expectedPumpState().temporaryBasal
     if (tbr != null && tbr.rate == 0.0) return false
@@ -255,7 +302,7 @@ internal suspend fun writeNoPodTempBasal(podRunning: Boolean, pumpSync: PumpSync
         type = PumpSync.TemporaryBasalType.PUMP_SUSPEND,
         // Android: not used, only unique.
         pumpId = nowMs,
-        pumpType = PumpType.OMNIPOD_DASH,
-        pumpSerial = IosDashPluginPump.PUMP_SERIAL_FOR_FAKE_TBR
+        pumpType = pumpType,
+        pumpSerial = noPodSerial
     )
 }
