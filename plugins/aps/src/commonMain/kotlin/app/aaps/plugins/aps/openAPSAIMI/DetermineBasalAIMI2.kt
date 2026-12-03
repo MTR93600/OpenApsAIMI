@@ -7759,7 +7759,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 contraceptiveType = wCyclePreferences.contraceptive().name,
                 wcycleBasalMult = wCycleInfo?.basalMultiplier,
                 wcycleSmbMult = wCycleInfo?.smbMultiplier,
-                wcycleIsfMult = if (variableSensitivity != 0.0f) (1.0 / variableSensitivity.toDouble()) else null,
+                wcycleIsfMult = causalState.lastWCycleBelief?.takeIf { it.enabled }?.let {
+                    EndocrineAmplitudeGovernor.productionAmp(it, EndocrineAmpAxis.ISF)
+                },
                 thyroidStatus = work.currentThyroidEffects.status.name,
                 inflammationStatus = wCyclePreferences.verneuil().name,
                 hrNowBpm = latestSnapshot.hrNow,
@@ -13144,6 +13146,19 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             work.basalaimi *= endoFactors.basalMult.toFloat()
         }
         work.endoSmbMult = endoFactors.smbMult  // Persist for downstream SMB dampening
+        // WCycle ISF of the phase. 1.0 unless WCycle is on and applied (not shadow, not waiting for
+        // confirmation). A value below 1 (more insulin) is already braked by the hypo load in
+        // EndocrineAmplitudeGovernor. The stress floor in applyIsfBoundsAndPhysioMultipliersAfterEndoActivity
+        // runs after this, so it still wins.
+        val wCycleIsfAmp = EndocrineAmplitudeGovernor.productionAmp(causalState.lastWCycleBelief, EndocrineAmpAxis.ISF)
+        if (wCycleIsfAmp != 1.0) {
+            val before = this.variableSensitivity
+            this.variableSensitivity *= wCycleIsfAmp.toFloat()
+            work.consoleLog.add(
+                "WCycle ISF: ${causalState.lastWCycleBelief?.phase?.name} x${aimiFmt2(wCycleIsfAmp)} " +
+                    "(${aimiFmt1(before.toDouble())} -> ${aimiFmt1(this.variableSensitivity.toDouble())})"
+            )
+        }
         val activityContext = activityManager.process(
             steps5min = recentSteps5Minutes, steps10min = recentSteps10Minutes,
             avgHr = averageBeatsPerMinute, avgHrResting = averageBeatsPerMinute60

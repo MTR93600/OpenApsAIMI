@@ -32,15 +32,17 @@ data class WCycleInfo(
     // 🔮 FCL 11.0: Deep Endo - IC Multiplier
     val icMultiplier: Double,
     val applied: Boolean,
-    val reason: String
+    val reason: String,
+    /** Multiplies the ISF (mg/dL per U). Below 1 = more insulin per mg/dL, above 1 = less. 1.0 unless [applied]. */
+    val isfMultiplier: Double = 1.0,
 )
 
 object WCycleDefaults {
     fun baseMultipliers(phase: CyclePhase): Pair<Double, Double> = when (phase) {
         CyclePhase.MENSTRUATION -> 1.0 - 0.08 to 1.0
         CyclePhase.FOLLICULAR   -> 1.0 to 1.0
-        // 🔮 FCL 11.0: Endoc. Update - LH Surge Resistance
-        CyclePhase.OVULATION    -> 1.0 + 0.05 to 1.0 + 0.05 
+        // Neutral: ovulation needs a little less insulin, which the ISF of the phase gives (see isfMultiplier).
+        CyclePhase.OVULATION    -> 1.0 to 1.0
         // 🔮 FCL 11.0: Endoc. Update - Progesterone Resistance (Stronger)
         CyclePhase.LUTEAL       -> 1.0 + 0.25 to 1.0 + 0.12
         else                    -> 1.0 to 1.0
@@ -51,11 +53,39 @@ object WCycleDefaults {
     // High Estrogen (Follicular) = High sensitivity -> Weaker Bolus (Lower IC)
     fun icMultiplier(phase: CyclePhase): Double = when(phase) {
         CyclePhase.LUTEAL       -> 1.15 // +15% Aggression
-        CyclePhase.OVULATION    -> 1.05 // +5% Aggression
+        CyclePhase.OVULATION    -> 1.0  // Neutral, the ISF of the phase carries ovulation
         CyclePhase.FOLLICULAR   -> 0.95 // -5% (Safety)
         CyclePhase.MENSTRUATION -> 0.95 // -5% (Safety)
         else                    -> 1.0
     }
+
+    /**
+     * ISF multiplier per phase. The ISF is in mg/dL per U, so a value below 1 gives more insulin for
+     * the same glucose, and a value above 1 gives less.
+     *
+     * Luteal needs more insulin (lower ISF). Menstruation, follicular and ovulation need a little
+     * less (higher ISF). Menstruation is the highest because sensitivity comes back fast at the
+     * start of the period, while the TDD (which the ISF of AIMI also follows) is still high from the
+     * luteal phase. Every value stays inside [ISF_MIN, ISF_MAX].
+     */
+    fun isfMultiplier(phase: CyclePhase): Double = when (phase) {
+        CyclePhase.LUTEAL       -> 0.85
+        CyclePhase.OVULATION    -> 1.05
+        CyclePhase.FOLLICULAR   -> 1.08
+        CyclePhase.MENSTRUATION -> 1.10
+        else                    -> 1.0
+    }
+
+    /** Lowest ISF multiplier of the cycle: ISF −15 %. */
+    const val ISF_MIN = 0.85
+
+    /** Highest ISF multiplier of the cycle: ISF +15 %. */
+    const val ISF_MAX = 1.15
+
+    /** Keeps an ISF multiplier inside the WCycle clamp and inside [ISF_MIN, ISF_MAX]. */
+    fun clampIsf(value: Double, clampMin: Double, clampMax: Double): Double =
+        value.coerceIn(clampMin, clampMax).coerceIn(ISF_MIN, ISF_MAX)
+
     fun amplitudeScale(c: ContraceptiveType): Double = when (c) {
         ContraceptiveType.NONE, ContraceptiveType.COPPER_IUD -> 1.0
         ContraceptiveType.HORMONAL_IUD, ContraceptiveType.IMPLANT, ContraceptiveType.INJECTION -> 0.5

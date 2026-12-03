@@ -62,6 +62,21 @@ class PhysiologicalPhaseClassifierTest {
     )
 
     @Test
+    fun cycle_lutealIsHormonal_ovulationIsNot() {
+        fun cycle(phase: CyclePhase) = dawnInput().copy(
+            wCycleEnabled = true,
+            wCycleTrackingMode = CycleTrackingMode.CALENDAR_VARIABLE,
+            wCyclePhase = phase,
+        )
+        assertTrue(PhysiologicalPhaseClassifier.isFemaleCycleHormonal(cycle(CyclePhase.LUTEAL)))
+        assertFalse(PhysiologicalPhaseClassifier.isFemaleCycleHormonal(cycle(CyclePhase.OVULATION)))
+        assertFalse(PhysiologicalPhaseClassifier.isFemaleCycleHormonal(cycle(CyclePhase.FOLLICULAR)))
+        assertFalse(PhysiologicalPhaseClassifier.isFemaleCycleHormonal(cycle(CyclePhase.MENSTRUATION)))
+        assertEquals(PhysiologicalPhase.FEMALE_CYCLE_HORMONAL, PhysiologicalPhaseClassifier.classify(cycle(CyclePhase.LUTEAL)).phase)
+        assertEquals(PhysiologicalPhase.DAWN_CORTISOL, PhysiologicalPhaseClassifier.classify(cycle(CyclePhase.OVULATION)).phase)
+    }
+
+    @Test
     fun morning_near_target_male_circadian() {
         val out = PhysiologicalPhaseClassifier.classify(dawnInput())
         assertEquals(PhysiologicalPhase.MALE_CIRCADIAN_HORMONAL, out.phase)

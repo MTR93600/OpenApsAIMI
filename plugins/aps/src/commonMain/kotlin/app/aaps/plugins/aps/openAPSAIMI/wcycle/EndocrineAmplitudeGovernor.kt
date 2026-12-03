@@ -61,6 +61,12 @@ object EndocrineAmplitudeGovernor {
             val ic0 = WCycleDefaults.icMultiplier(info.phase)
             (1.0 + (ic0 - 1.0) * ampCombined).coerceIn(prefs.clampMin(), prefs.clampMax())
         }
+        val intendedIsf = if (info.applied) {
+            WCycleDefaults.clampIsf(info.isfMultiplier, prefs.clampMin(), prefs.clampMax())
+        } else {
+            val isf0 = WCycleDefaults.isfMultiplier(info.phase)
+            WCycleDefaults.clampIsf(1.0 + (isf0 - 1.0) * ampCombined, prefs.clampMin(), prefs.clampMax())
+        }
 
         val load = hypoLoad.coerceIn(0.0, 1.0)
         val forceUnity =
@@ -81,6 +87,10 @@ object EndocrineAmplitudeGovernor {
         val effectiveBasal = dampTowardUnity(intendedBasal)
         val effectiveSmb = dampTowardUnity(intendedSmb)
         val effectiveIc = dampTowardUnity(intendedIc)
+        // The ISF works the other way round: below 1 asks for more insulin, so only that side is
+        // braked by the hypo load. Above 1 (menstruation, follicular) gives less insulin and is kept
+        // as it is, also under hypo load.
+        val effectiveIsf = if (intendedIsf < 1.0) dampTowardUnity(intendedIsf) else intendedIsf
 
         val phaseConfidence = when (info.phase) {
             CyclePhase.LUTEAL -> 0.72
@@ -99,6 +109,8 @@ object EndocrineAmplitudeGovernor {
             add("intended_basal=${fmt(intendedBasal)}")
             add("effective_basal=${fmt(effectiveBasal)}")
             add("adjuster_basal=${fmt(info.basalMultiplier)}")
+            add("intended_isf=${fmt(intendedIsf)}")
+            add("effective_isf=${fmt(effectiveIsf)}")
             add("hypo_dampen=${fmt(hypoDampen)}")
             if (forceUnity) add("hard_unity_hypo")
             if (dawnBias > 1.0) add("dawn_bias=${fmt(dawnBias)}")
@@ -136,6 +148,9 @@ object EndocrineAmplitudeGovernor {
             dosePathOwner = EndocrineDosePathOwner.PRODUCTION_GOVERNOR_DIRECT,
             confidence = confidence,
             reasons = reasons,
+            intendedIsfAmp = intendedIsf,
+            effectiveIsfAmp = effectiveIsf,
+            legacyDoseIsfAmp = info.isfMultiplier,
         )
     }
 
@@ -147,6 +162,7 @@ object EndocrineAmplitudeGovernor {
             EndocrineAmpAxis.BASAL -> belief.effectiveBasalAmp
             EndocrineAmpAxis.SMB -> belief.effectiveSmbAmp
             EndocrineAmpAxis.IC -> belief.effectiveIcAmp
+            EndocrineAmpAxis.ISF -> belief.effectiveIsfAmp
         }
     }
 
@@ -158,4 +174,5 @@ enum class EndocrineAmpAxis {
     BASAL,
     SMB,
     IC,
+    ISF,
 }
