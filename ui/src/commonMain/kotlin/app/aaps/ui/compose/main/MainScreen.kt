@@ -29,6 +29,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -238,8 +239,11 @@ fun MainScreen(
                 }
             }
 
-            Scaffold { scaffoldPadding ->
-                val hasToolbar = quickLaunchItems.isNotEmpty() && !isGlassSkin
+            Scaffold(
+                containerColor = if (immersiveAimiBr) Color.Transparent else MaterialTheme.colorScheme.background,
+                contentWindowInsets = if (immersiveAimiBr) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
+            ) { scaffoldPadding ->
+            val hasToolbar = quickLaunchItems.isNotEmpty() && !isGlassSkin
 
                 val contentPadding = if (immersiveAimiBr) {
                     PaddingValues(0.dp)

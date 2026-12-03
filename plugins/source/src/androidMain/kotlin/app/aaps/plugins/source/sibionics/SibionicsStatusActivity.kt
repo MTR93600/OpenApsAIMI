@@ -1,5 +1,6 @@
 package app.aaps.plugins.source.sibionics
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -34,12 +35,19 @@ class SibionicsStatusActivity : ComponentActivity() {
             prefsRef = WeakReference(preferences)
         }
 
+        fun launch(context: Context) {
+            val intent = Intent(context, SibionicsStatusActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(intent)
+        }
+
         fun launch(context: Context, plugin: SibionicsPlugin, preferences: Preferences) {
             register(plugin, preferences)
-            context.startActivity(
-                Intent(context, SibionicsStatusActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            launch(context)
         }
     }
 

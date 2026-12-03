@@ -105,7 +105,6 @@ class AimiBrHomeViewModel(
             }
         }
     }
-
     private suspend fun buildStatus(): AimiBrHomeStatus {
         val now = dateUtil.now()
         val profile = profileFunction.getProfile()
@@ -165,7 +164,6 @@ class AimiBrHomeViewModel(
             NO_VALUE
         }
         val isfText = if (profileIsfStr != NO_VALUE) "$profileIsfStr $unitSuffix" else NO_VALUE
-
         // Temp Target + Remaining Time
         val tempTargetText = if (activeTemporaryTarget != null) {
             profileUtil.toTargetRangeString(low = activeTemporaryTarget.lowTarget, high = activeTemporaryTarget.highTarget, sourceUnits = GlucoseUnit.MGDL)
@@ -201,13 +199,19 @@ class AimiBrHomeViewModel(
         val loopMode = persistenceLayer.getRunningModeActiveAt(now).mode
 
         val dayStart = dateUtil.beginOfDay(now)
-        val todayMgdl = persistenceLayer.getBgReadingsDataFromTimeToTime(dayStart, now, true).map { it.value }
+        val todayReadings = persistenceLayer.getBgReadingsDataFromTimeToTime(dayStart, now, true)
+        val todayMgdl = todayReadings.map { it.value }
         if (yesterdayDayStart != dayStart) {
             val yesterdayMgdl = persistenceLayer.getBgReadingsDataFromTimeToTime(dateUtil.beginOfDay(dayStart - 1), dayStart, true).map { it.value }
             yesterdayInRangePct = AimiBrHomeStats.inRangePct(yesterdayMgdl)
             yesterdayDayStart = dayStart
         }
         val tir = AimiBrHomeStats.tir(todayMgdl, yesterdayInRangePct, (now - dayStart) / 3_600_000.0)
+
+        val latestGv = todayReadings.maxByOrNull { it.timestamp }
+            ?: persistenceLayer.getBgReadingsDataFromTimeToTime(now - 30 * 60_000L, now, true).maxByOrNull { it.timestamp }
+        val liveBgText = latestGv?.let { profileUtil.fromMgdlToStringInUnits(it.value) }
+        val liveBgTimestampMs = latestGv?.timestamp
 
         val steps = AimiBrHomeStats.chooseStepsToday(
             healthStoreSteps = healthStoreStepsToday.value?.takeIf { it.dayStartMs == dayStart }?.steps,
@@ -248,9 +252,10 @@ class AimiBrHomeViewModel(
             activeCobText = activeCobText,
             tempTargetText = tempTargetText,
             tempTargetRemainingText = tempTargetRemainingText,
+            liveBgText = liveBgText,
+            liveBgTimestampMs = liveBgTimestampMs,
         )
     }
-
     private suspend fun buildPumpStatus(now: Long): AimiBrPumpStatusLine {
         val pump = activePlugin.activePump
         val reservoirUnits = pump.reservoirLevel.value?.cU ?: 0.0
@@ -325,6 +330,8 @@ data class AimiBrHomeStatus(
     val activeCobText: String = "--",
     val tempTargetText: String = "--",
     val tempTargetRemainingText: String = "",
+    val liveBgText: String? = null,
+    val liveBgTimestampMs: Long? = null,
 )
 
 internal object AimiBrHomeStats {

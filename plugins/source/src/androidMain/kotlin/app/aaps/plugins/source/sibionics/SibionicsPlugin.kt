@@ -1,11 +1,9 @@
-// Arquivo: plugins/source/src/androidMain/kotlin/app/aaps/plugins/source/sibionics/SibionicsPlugin.kt
 package app.aaps.plugins.source.sibionics
 
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -31,7 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.BluetoothSearching
-import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.BluetoothDisabled
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -39,6 +37,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
@@ -61,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -157,6 +157,7 @@ class SibionicsPlugin(
     )
 
     init {
+        SibionicsStatusActivity.register(this, preferences)
         pluginDescription.composeContent { _ ->
             SibionicsPluginComposeContent(
                 title = "Sibionics Direct",
@@ -192,15 +193,18 @@ class SibionicsPlugin(
         icon = pluginDescription.icon,
     )
 
-
     fun savedSensorId(): String = preferences.get(SibionicsStringKey.SensorId).trim().uppercase(Locale.US)
     fun savedQrCode(): String = preferences.get(SibionicsStringKey.QrCode).trim()
     fun getConnectionLogText(): String = bleManager.getConnectionLogText()
-    fun clearConnectionLog() { bleManager.clearConnectionLog(); uiTick++ }
+    fun clearConnectionLog() {
+        bleManager.clearConnectionLog()
+        uiTick++
+    }
 
     fun startDiscoveryScan() = bleManager.startDiscoveryScan()
     fun stopDiscoveryScan() = bleManager.stopDiscoveryScan()
     fun triggerReconnect() = bleManager.reconnect()
+    fun triggerDisconnect() = bleManager.stop()
     fun triggerBackfill() = bleManager.triggerBackfill()
     fun triggerResetSession() = bleManager.resetSession()
     fun triggerCalibrate(mgdl: Int) = bleManager.calibrate(mgdl)
@@ -222,8 +226,13 @@ class SibionicsPlugin(
         isStartScreenOpen = false
     }
 
-    fun openQrScanner() { isQrScannerOpen = true }
-    fun closeQrScanner() { isQrScannerOpen = false }
+    fun openQrScanner() {
+        isQrScannerOpen = true
+    }
+
+    fun closeQrScanner() {
+        isQrScannerOpen = false
+    }
 
     fun onQrScanned(rawCode: String): Boolean {
         val cleaned = rawCode.trim()
@@ -254,17 +263,6 @@ class SibionicsPlugin(
         isQrScannerOpen = false
         isStartScreenOpen = false
     }
-    fun connectWithoutWarmup() {
-        val id = savedSensorId().ifBlank { snapshotState.activeSensorId }
-        bleManager.start(
-            sensorInput = id.ifBlank { null },
-            qrCode = savedQrCode(),
-            variant = selectedVariant,
-            withoutWarmup = true,
-        )
-        isQrScannerOpen = false
-        isStartScreenOpen = false
-    }
     fun startNewSensor(sensorInput: String, qrCode: String, variant: SibionicsConstants.Variant) {
         selectVariant(variant)
         val cleanQr = qrCode.trim()
@@ -284,6 +282,7 @@ class SibionicsPlugin(
     }
     override suspend fun onStart() {
         super.onStart()
+        SibionicsStatusActivity.register(this, preferences)
         selectedVariant = SibionicsConstants.Variant.fromId(preferences.get(SibionicsStringKey.VariantId))
         val savedId = savedSensorId()
         if (savedId.isNotBlank()) {
@@ -324,7 +323,6 @@ internal class SibionicsPluginComposeContent(
         )
     }
 }
-
 @Composable
 internal fun SibionicsSettingsComposeContent(
     plugin: SibionicsPlugin,
@@ -352,6 +350,15 @@ internal fun SibionicsSettingsComposeContent(
     var calibrationText by rememberSaveable { mutableStateOf("") }
     var confirmReset by remember { mutableStateOf(false) }
     val logText = remember(tick) { plugin.getConnectionLogText() }
+    val isLinkActive = snap.connectionState != SibionicsBleManager.Phase.IDLE.name &&
+        snap.connectionState != SibionicsBleManager.Phase.ERROR.name
+    val isConnected = snap.connectionState in listOf(
+        SibionicsBleManager.Phase.STREAMING.name,
+        SibionicsBleManager.Phase.REQUESTING_DATA.name,
+        SibionicsBleManager.Phase.AUTHENTICATING.name,
+        SibionicsBleManager.Phase.ACTIVATING.name,
+        SibionicsBleManager.Phase.SYNCING_TIME.name,
+    )
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(AapsSpacing.large),
@@ -401,23 +408,16 @@ internal fun SibionicsSettingsComposeContent(
                         horizontalArrangement = Arrangement.spacedBy(AapsSpacing.small),
                     ) {
                         Button(
-                            onClick = { plugin.connectWithoutWarmup() },
+                            onClick = {
+                                if (snap.isDiscoveryScanning) plugin.stopDiscoveryScan()
+                                else plugin.startDiscoveryScan()
+                            },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.Filled.Bluetooth, contentDescription = null)
+                            Icon(Icons.AutoMirrored.Filled.BluetoothSearching, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Conectar (sem aquecer)")
+                            Text(if (snap.isDiscoveryScanning) "Parar Busca" else "Buscar BLE")
                         }
-                        OutlinedButton(onClick = { plugin.triggerReconnect() }) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Reconectar")
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(AapsSpacing.small),
-                    ) {
                         OutlinedButton(
                             onClick = { plugin.openStartScreen() },
                             modifier = Modifier.weight(1f),
@@ -426,16 +426,34 @@ internal fun SibionicsSettingsComposeContent(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Novo Sensor / QR")
                         }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(AapsSpacing.small),
+                    ) {
                         OutlinedButton(
-                            onClick = {
-                                if (snap.isDiscoveryScanning) plugin.stopDiscoveryScan()
-                                else plugin.startDiscoveryScan()
-                            },
+                            onClick = { plugin.triggerReconnect() },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.BluetoothSearching, contentDescription = null)
+                            Icon(Icons.Filled.Refresh, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (snap.isDiscoveryScanning) "Parar Busca" else "Buscar BLE")
+                            Text("Reconectar")
+                        }
+                        Button(
+                            onClick = {
+                                confirmReset = false
+                                plugin.triggerDisconnect()
+                            },
+                            enabled = isLinkActive,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Filled.BluetoothDisabled, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Desconectar")
                         }
                     }
                 }
@@ -512,7 +530,7 @@ internal fun SibionicsSettingsComposeContent(
                     HorizontalDivider()
                     SibionicsRow("ID / Serial", snap.activeSensorId.ifBlank { "--" })
                     SibionicsRow("Última Glicose", snap.lastGlucoseMgdl?.let { "${it.toInt()} mg/dL" } ?: "--")
-                    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+                    val configuration = LocalConfiguration.current
                     val dateFormat = remember(configuration) {
                         SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault())
                     }
@@ -520,7 +538,6 @@ internal fun SibionicsSettingsComposeContent(
                         "Horário",
                         if (snap.lastTimestampMs > 0L) dateFormat.format(Date(snap.lastTimestampMs)) else "--",
                     )
-
                     SibionicsRow("Aquecimento", if (snap.isWarmup) "Em aquecimento (60m)" else "Concluído")
                     SibionicsRow(
                         "Vida Útil",
@@ -532,7 +549,6 @@ internal fun SibionicsSettingsComposeContent(
                             if (snap.batteryIsEstimated) "$pct% (estimada)" else "$pct%"
                         } ?: "--",
                     )
-
                     SibionicsRow("Sensibilidade QR", String.format(Locale.US, "%.2f", snap.sensitivity))
                     snap.lastError?.takeIf { it.isNotBlank() }?.let { err ->
                         SibionicsRow("Aviso", err, isError = true)
@@ -564,6 +580,7 @@ internal fun SibionicsSettingsComposeContent(
                             onValueChange = { calibrationText = it.filter { ch -> ch.isDigit() }.take(3) },
                             label = { Text("Ponta de dedo (mg/dL)") },
                             singleLine = true,
+                            enabled = isConnected,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
                         )
@@ -575,7 +592,7 @@ internal fun SibionicsSettingsComposeContent(
                                     calibrationText = ""
                                 }
                             },
-                            enabled = (calibrationText.toIntOrNull() ?: 0) in 20..600,
+                            enabled = isConnected && (calibrationText.toIntOrNull() ?: 0) in 20..600,
                         ) {
                             Text("Calibrar")
                         }
@@ -584,15 +601,27 @@ internal fun SibionicsSettingsComposeContent(
                         horizontalArrangement = Arrangement.spacedBy(AapsSpacing.small),
                         verticalArrangement = Arrangement.spacedBy(AapsSpacing.small),
                     ) {
-                        OutlinedButton(onClick = { plugin.triggerBackfill() }) {
+                        OutlinedButton(
+                            onClick = { plugin.triggerBackfill() },
+                            enabled = isConnected,
+                        ) {
                             Text("Puxar Histórico")
                         }
                         if (!confirmReset) {
-                            OutlinedButton(onClick = { confirmReset = true }) {
+                            OutlinedButton(
+                                onClick = { confirmReset = true },
+                                enabled = isConnected,
+                            ) {
                                 Text("Resetar Sessão")
                             }
                         } else {
-                            Button(onClick = { plugin.triggerResetSession(); confirmReset = false }) {
+                            Button(
+                                onClick = {
+                                    plugin.triggerResetSession()
+                                    confirmReset = false
+                                },
+                                enabled = isConnected,
+                            ) {
                                 Text("Confirmar Reset")
                             }
                             OutlinedButton(onClick = { confirmReset = false }) {

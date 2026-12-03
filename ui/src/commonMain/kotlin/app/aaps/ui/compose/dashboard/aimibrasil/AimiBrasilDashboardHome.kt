@@ -72,8 +72,12 @@ fun AimiBrasilDashboardHome(
     LaunchedEffect(healthStoreStepsToday) { homeViewModel.onHealthStoreStepsToday(healthStoreStepsToday) }
 
     val treatmentData by graphViewModel.treatmentGraphFlow.collectAsStateWithLifecycle()
-
     val bgInfo = bgInfoState.bgInfo
+    val liveBgText = homeStatus.liveBgText
+    val liveBgTs = homeStatus.liveBgTimestampMs
+    val useLiveBg = liveBgText != null && liveBgTs != null && (bgInfo == null || liveBgTs > bgInfo.timestamp)
+
+    val effectiveTimestamp = if (useLiveBg) liveBgTs else bgInfo?.timestamp
     val deltaValue: String = bgInfo?.shortAvgDeltaText?.takeIf { bgInfo.shortAvgDelta?.isFinite() == true }
         ?: bgInfo?.deltaText ?: "--"
     val deltaText: String = "\u0394 $deltaValue"
@@ -82,9 +86,9 @@ fun AimiBrasilDashboardHome(
         val formatted = decimalFormatter.to2Decimal(it)
         if (it >= 0) "$formatted U" else "$formatted U"
     }
-    val timeAgo: String = bgInfo?.let { dateUtil.minAgoShort(it.timestamp) } ?: ""
+    val timeAgo: String = effectiveTimestamp?.let { dateUtil.minAgoShort(it) } ?: ""
 
-    val state: AimiBrUiState = buildAimiBrUiState(
+    val baseState: AimiBrUiState = buildAimiBrUiState(
         bgInfo = bgInfo,
         timeAgo = timeAgo,
         deltaText = deltaText,
@@ -100,6 +104,16 @@ fun AimiBrasilDashboardHome(
         nowMs = nowMs,
     )
 
+    val state: AimiBrUiState = if (useLiveBg) {
+        baseState.copy(
+            currentBg = liveBgText,
+            glucoseTimestampMs = liveBgTs,
+            isGlucoseActual = (nowMs - liveBgTs) < 15 * 60_000L,
+        )
+    } else {
+        baseState
+    }
+
     val isMmol: Boolean = profileUtil.units == GlucoseUnit.MMOL
     val lowLine: Float = if (isMmol) 3.9f else 70f
     val highLine: Float = if (isMmol) 10.0f else 180f
@@ -108,8 +122,13 @@ fun AimiBrasilDashboardHome(
     }
 
     val clientRole = LocalClientRole.current
-    val commands = remember(onNavigate, effectiveCommandsAllowed, clientRole) {
-        AimiBrNavigationCommands(onNavigate, effectiveCommandsAllowed, clientRole)
+    val commands = remember(onNavigate, effectiveCommandsAllowed, clientRole, bgSourcePluginClassName) {
+        AimiBrNavigationCommands(
+            onNavigate = onNavigate,
+            commandsAllowed = effectiveCommandsAllowed,
+            clientRole = clientRole,
+            bgSourcePluginClassName = bgSourcePluginClassName,
+        )
     }
 
     CompositionLocalProvider(LocalAimiBrHeroCommands provides commands) {
@@ -131,7 +150,6 @@ fun AimiBrasilDashboardHome(
         )
     }
 }
-
 @Composable
 internal fun AimiBrasilOverviewContent(
     graphViewModel: GraphViewModel,
@@ -167,39 +185,51 @@ internal fun AimiBrasilOverviewContent(
             else raw.split(",").mapNotNull { id -> AimiBrMetricItem.entries.firstOrNull { it.id == id } }
         }
     }
+    val activeSideButtons: List<AimiBrSideActionItem> = remember(savedPrefsRaw) {
+        if ("AIMIBR_SIDE_BTNS:" !in savedPrefsRaw) {
+            val legacyBtn = savedPrefsRaw.substringAfter("AIMIBR_ACTION_BTN:", "").substringBefore(";")
+            val fourth = if (legacyBtn == "INSULIN") AimiBrSideActionItem.INSULIN else AimiBrSideActionItem.BOLUS
+            listOf(
+                AimiBrSideActionItem.MEAL_ADVISOR,
+                AimiBrSideActionItem.CONTEXT,
+                AimiBrSideActionItem.AIMI_TOOLS,
+                fourth,
+            )
+        } else {
+            val raw = savedPrefsRaw.substringAfter("AIMIBR_SIDE_BTNS:", "").substringBefore(";")
+            if (raw.isBlank()) emptyList()
+            else raw.split(",").mapNotNull { id -> AimiBrSideActionItem.entries.firstOrNull { it.id == id } }
+        }
+    }
     val isImmersive: Boolean = remember(savedPrefsRaw) {
         savedPrefsRaw.substringAfter("AIMIBR_IMMERSIVE:", "false").substringBefore(";") == "true"
-    }
-    val primaryActionBtn: AimiBrPrimaryActionBtn = remember(savedPrefsRaw) {
-        val raw = savedPrefsRaw.substringAfter("AIMIBR_ACTION_BTN:", "").substringBefore(";")
-        AimiBrPrimaryActionBtn.entries.firstOrNull { it.name == raw } ?: AimiBrPrimaryActionBtn.BOLUS
     }
 
     LaunchedEffect(isImmersive) {
         AimiBrImmersiveState.value = isImmersive
     }
-    DisposableEffect(Unit) {
+        DisposableEffect(Unit) {
         onDispose { AimiBrImmersiveState.value = false }
     }
-
     fun saveAimiBrPrefs(
         newStyle: AimiBrVisualStyle = visualStyle,
         newMetrics: List<AimiBrMetricItem> = activeMetrics,
+        newSideButtons: List<AimiBrSideActionItem> = activeSideButtons,
         newImmersive: Boolean = isImmersive,
-        newActionBtn: AimiBrPrimaryActionBtn = primaryActionBtn,
     ) {
         val base = savedPrefsRaw.substringBefore("|AIMIBR_PREFS|")
         val metricsStr = newMetrics.joinToString(",") { it.id }
+        val sideBtnsStr = newSideButtons.joinToString(",") { it.id }
         val updated = buildString {
             append(base)
             append("|AIMIBR_PREFS|AIMIBR_STYLE:")
             append(newStyle.name)
             append(";AIMIBR_METRICS:")
             append(metricsStr)
+            append(";AIMIBR_SIDE_BTNS:")
+            append(sideBtnsStr)
             append(";AIMIBR_IMMERSIVE:")
             append(newImmersive)
-            append(";AIMIBR_ACTION_BTN:")
-            append(newActionBtn.name)
             append(";")
         }
         preferences.put(StringNonKey.GlassSelectedPills, updated)
@@ -215,6 +245,9 @@ internal fun AimiBrasilOverviewContent(
         Brush.verticalGradient(listOf(Color(0xFFE2E8F0), Color(0xFFCBD5E1), Color(0xFFF1F5F9)))
     }
 
+    val statusBarTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     Box(modifier = modifier.fillMaxSize().background(screenBg)) {
         if (visualStyle == AimiBrVisualStyle.LIQUID_GLASS) {
             AimiBrLiquidBackdrop(
@@ -227,10 +260,13 @@ internal fun AimiBrasilOverviewContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(
+                    start = 8.dp,
+                    end = 8.dp,
+                    top = statusBarTopInset + 6.dp,
+                    bottom = navBarBottomInset + 6.dp,
+                ),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             AimiBrasilStatusCard(
@@ -250,10 +286,10 @@ internal fun AimiBrasilOverviewContent(
                 onChangeVisualStyle = { saveAimiBrPrefs(newStyle = it) },
                 activeMetrics = activeMetrics,
                 onChangeActiveMetrics = { saveAimiBrPrefs(newMetrics = it) },
+                activeSideButtons = activeSideButtons,
+                onChangeActiveSideButtons = { saveAimiBrPrefs(newSideButtons = it) },
                 isImmersive = isImmersive,
                 onToggleImmersive = { saveAimiBrPrefs(newImmersive = !isImmersive) },
-                primaryActionBtn = primaryActionBtn,
-                onChangePrimaryActionBtn = { saveAimiBrPrefs(newActionBtn = it) },
             )
             Box(
                 modifier = Modifier
@@ -293,8 +329,7 @@ internal fun AimiBrasilOverviewContent(
             onClick = { showNotificationSheet = true },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = 16.dp, bottom = NOTIFICATION_FAB_BOTTOM),
+                .padding(end = 16.dp, bottom = navBarBottomInset + NOTIFICATION_FAB_BOTTOM),
         )
     }
     if (showNotificationSheet && notifications.isNotEmpty()) {

@@ -90,7 +90,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
-
 internal enum class AimiBrMetricItem(val id: String, val label: String) {
     STEPS_HR("steps_hr", "Passos / FC"),
     IOB("iob", "IOB"),
@@ -105,9 +104,16 @@ internal enum class AimiBrMetricItem(val id: String, val label: String) {
     }
 }
 
-internal enum class AimiBrPrimaryActionBtn(val label: String) {
-    BOLUS("Calculadora (Bolus)"),
-    INSULIN("Insulina")
+internal enum class AimiBrSideActionItem(val id: String, val label: String) {
+    MEAL_ADVISOR("meal_advisor", "Sugestão AIMI"),
+    CONTEXT("context", "Contexto"),
+    AIMI_TOOLS("aimi_tools", "AIMI"),
+    BOLUS("bolus", "Bolus (Calculadora)"),
+    INSULIN("insulin", "Insulina");
+
+    companion object {
+        val defaultOrder: List<AimiBrSideActionItem> = listOf(MEAL_ADVISOR, CONTEXT, AIMI_TOOLS, BOLUS)
+    }
 }
 
 private fun TrendArrow?.toAngleDegrees(): Float? = when (this) {
@@ -118,9 +124,15 @@ private fun TrendArrow?.toAngleDegrees(): Float? = when (this) {
     TrendArrow.FLAT -> 0f
     TrendArrow.FORTY_FIVE_DOWN -> 25f
     TrendArrow.SINGLE_DOWN -> 55f
-    TrendArrow.DOUBLE_DOWN -> 90f
+    TrendArrow.DOUBLE_DOWN -> 75f
     TrendArrow.TRIPLE_DOWN -> 90f
     else -> null
+}
+
+private fun TrendArrow?.extraChevronLines(): Int = when (this) {
+    TrendArrow.DOUBLE_UP, TrendArrow.DOUBLE_DOWN -> 1
+    TrendArrow.TRIPLE_UP, TrendArrow.TRIPLE_DOWN -> 2
+    else -> 0
 }
 
 @Composable
@@ -141,16 +153,15 @@ internal fun AimiBrasilStatusCard(
     onChangeVisualStyle: (AimiBrVisualStyle) -> Unit = {},
     activeMetrics: List<AimiBrMetricItem> = AimiBrMetricItem.defaultOrder,
     onChangeActiveMetrics: (List<AimiBrMetricItem>) -> Unit = {},
+    activeSideButtons: List<AimiBrSideActionItem> = AimiBrSideActionItem.defaultOrder,
+    onChangeActiveSideButtons: (List<AimiBrSideActionItem>) -> Unit = {},
     isImmersive: Boolean = false,
     onToggleImmersive: () -> Unit = {},
-    primaryActionBtn: AimiBrPrimaryActionBtn = AimiBrPrimaryActionBtn.BOLUS,
-    onChangePrimaryActionBtn: (AimiBrPrimaryActionBtn) -> Unit = {},
 ) {
     var topExpanded: Boolean by rememberSaveable { mutableStateOf(true) }
     var showIobDialog: Boolean by remember { mutableStateOf(false) }
     var showSensDialog: Boolean by remember { mutableStateOf(false) }
-    var showEditMetricsDialog: Boolean by remember { mutableStateOf(false) }
-    var showStyleDialog: Boolean by remember { mutableStateOf(false) }
+    var showUnifiedMenuDialog: Boolean by remember { mutableStateOf(false) }
 
     val stale: Boolean = GlassCgmLinkStatus.isStale(state.isGlucoseActual, state.glucoseTimestampMs, nowMs)
     val zone: AimiBrGlucoseZone = classifyAimiBrZone(currentBgValue, stale, lowLine, highLine, isMmol)
@@ -176,7 +187,6 @@ internal fun AimiBrasilStatusCard(
 
     val txtPrimary: Color = if (isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
     val txtMuted: Color = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
-
     val pumpLabelStr = "Bomba"
     val insulinLabelStr = "Insulina"
     val sensorLabelStr = "Sensor"
@@ -222,16 +232,12 @@ internal fun AimiBrasilStatusCard(
     }
 
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val topBarSidePadding = if (isImmersive) 44.dp else 12.dp
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .aimiBrSurface(isDark = isDark, style = visualStyle, zoneAccent = coreAnim, radius = 18.dp)
-                .padding(
-                    start = if (isImmersive) 42.dp else 12.dp,
-                    end = if (isImmersive) 42.dp else 12.dp,
-                    top = 9.dp,
-                    bottom = 9.dp
-                ),
+                .padding(start = topBarSidePadding, end = topBarSidePadding, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -263,7 +269,7 @@ internal fun AimiBrasilStatusCard(
                         value = insulinUnitsValue,
                         valueColor = insulinTint,
                         labelColor = txtMuted,
-                        onClick = commands::openPump
+                        onClick = commands::openLoopDashboard
                     )
                     DeviceBadgeCustom(
                         iconContent = { RoundWhiteSensorGraphic() },
@@ -458,7 +464,7 @@ internal fun AimiBrasilStatusCard(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(18.dp)
+                                .size(20.dp)
                                 .clip(CircleShape)
                                 .background(
                                     when (visualStyle) {
@@ -467,30 +473,30 @@ internal fun AimiBrasilStatusCard(
                                         AimiBrVisualStyle.LIQUID_GLASS -> Color(0xFF38BDF8).copy(alpha = 0.35f)
                                     }
                                 )
-                                .clickable { showStyleDialog = true }
+                                .clickable { showUnifiedMenuDialog = true }
                         ) {
-                            Text(
-                                text = "*",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Black,
-                                color = when (visualStyle) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Personalizar",
+                                tint = when (visualStyle) {
                                     AimiBrVisualStyle.NEUTRAL -> txtMuted
                                     AimiBrVisualStyle.DYNAMIC_BG -> glowAnim
                                     AimiBrVisualStyle.LIQUID_GLASS -> Color(0xFF38BDF8)
                                 },
-                                lineHeight = 14.sp
+                                modifier = Modifier.size(12.dp)
                             )
                         }
                     }
                 }
                 val arrowAngle: Float? = state.trendArrow.toAngleDegrees()
+                val extraLines: Int = state.trendArrow.extraChevronLines()
                 val ringColor: Color = coreAnim
                 val accentColor: Color = glowAnim
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(200.dp)
-                        .clickable { commands.openLoopDashboard() }
+                        .clickable { commands.openBgSourceSettings() }
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val center = Offset(size.width / 2f, size.height / 2f)
@@ -585,6 +591,48 @@ internal fun AimiBrasilStatusCard(
                                 close()
                             }
                             drawPath(path = arrowPath, color = accentColor)
+
+                            val wingAngle = 15f * (PI.toFloat() / 180f)
+                            for (lineIdx in 1..extraLines) {
+                                val offsetPx = (lineIdx * 4.5f).dp.toPx()
+                                val lineAlpha = if (lineIdx == 1) 0.88f else 0.58f
+                                val extTip = Offset(
+                                    x = center.x + (tipDist + offsetPx) * cos(rad),
+                                    y = center.y + (tipDist + offsetPx) * sin(rad)
+                                )
+                                val extBaseLeft = Offset(
+                                    x = center.x + (baseDist + offsetPx) * cos(rad - headSpread),
+                                    y = center.y + (baseDist + offsetPx) * sin(rad - headSpread)
+                                )
+                                val extBaseRight = Offset(
+                                    x = center.x + (baseDist + offsetPx) * cos(rad + headSpread),
+                                    y = center.y + (baseDist + offsetPx) * sin(rad + headSpread)
+                                )
+                                val extWingLeft = Offset(
+                                    x = center.x + (ringOuterEdge + offsetPx) * cos(rad - wingAngle),
+                                    y = center.y + (ringOuterEdge + offsetPx) * sin(rad - wingAngle)
+                                )
+                                val extWingRight = Offset(
+                                    x = center.x + (ringOuterEdge + offsetPx) * cos(rad + wingAngle),
+                                    y = center.y + (ringOuterEdge + offsetPx) * sin(rad + wingAngle)
+                                )
+                                val contourPath = Path().apply {
+                                    moveTo(extWingLeft.x, extWingLeft.y)
+                                    lineTo(extBaseLeft.x, extBaseLeft.y)
+                                    lineTo(extTip.x, extTip.y)
+                                    lineTo(extBaseRight.x, extBaseRight.y)
+                                    lineTo(extWingRight.x, extWingRight.y)
+                                }
+                                drawPath(
+                                    path = contourPath,
+                                    color = accentColor.copy(alpha = lineAlpha),
+                                    style = Stroke(
+                                        width = 2.2.dp.toPx(),
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round
+                                    )
+                                )
+                            }
                         }
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -628,196 +676,174 @@ internal fun AimiBrasilStatusCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.padding(end = 2.dp)
                 ) {
-                    GlassWideActionBtn(
-                        icon = Icons.Default.CameraAlt,
-                        label = "Sugestão AIMI",
-                        accent = Color(0xFF38BDF8),
-                        isDark = isDark,
-                        visualStyle = visualStyle,
-                        zoneAccent = coreAnim,
-                        onClick = onOpenMealAdvisor
-                    )
-                    GlassWideActionBtn(
-                        icon = Icons.Default.LocationOn,
-                        label = "Contexto",
-                        accent = Color(0xFF94A3B8),
-                        isDark = isDark,
-                        visualStyle = visualStyle,
-                        zoneAccent = coreAnim,
-                        onClick = onOpenAimiContext
-                    )
-                    GlassWideActionBtn(
-                        icon = Icons.Default.Settings,
-                        label = "AIMI",
-                        accent = Color(0xFFF59E0B),
-                        isDark = isDark,
-                        visualStyle = visualStyle,
-                        zoneAccent = coreAnim,
-                        onClick = onOpenTools
-                    )
-                    when (primaryActionBtn) {
-                        AimiBrPrimaryActionBtn.BOLUS -> {
-                            GlassWideActionBtn(
-                                icon = Icons.Default.Calculate,
-                                label = "Bolus",
-                                accent = Color(0xFF22C55E),
-                                isDark = isDark,
-                                visualStyle = visualStyle,
-                                zoneAccent = coreAnim,
-                                onClick = commands::openCalculator
-                            )
-                        }
-                        AimiBrPrimaryActionBtn.INSULIN -> {
-                            GlassWideActionBtn(
-                                icon = Icons.Default.Vaccines,
-                                label = "Insulina",
-                                accent = Color(0xFF38BDF8),
-                                isDark = isDark,
-                                visualStyle = visualStyle,
-                                zoneAccent = coreAnim,
-                                onClick = commands::openInsulin
-                            )
-                        }
-                    }
-                }
-            }
-            val cols: Int = when {
-                activeMetrics.size <= 2 -> 2
-                activeMetrics.size == 4 -> 2
-                else -> 3
-            }
-            val rows = activeMetrics.chunked(cols)
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                rows.forEachIndexed { rowIndex, rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        rowItems.forEach { metric ->
-                            AimiBrMetricCardItem(
-                                item = metric,
-                                state = state,
-                                isDark = isDark,
-                                visualStyle = visualStyle,
-                                zoneAccent = coreAnim,
-                                txtPrimary = txtPrimary,
-                                txtMuted = txtMuted,
-                                carbPulseAlpha = carbPulseAlpha,
-                                compact = cols == 3,
-                                modifier = Modifier.weight(1f),
-                                onOpenStats = commands::openStatsScreen,
-                                onOpenIob = { showIobDialog = true },
-                                onOpenBasal = commands::openBasal,
-                                onOpenCarbs = commands::openInsulin,
-                                onOpenSens = { showSensDialog = true },
-                                onOpenTarget = commands::openFullTempTarget,
-                                onLongEdit = { showEditMetricsDialog = true }
-                            )
-                        }
-                        if (rowIndex == rows.lastIndex) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(width = 30.dp, height = 46.dp)
-                                    .aimiBrSurface(isDark = isDark, style = visualStyle, zoneAccent = coreAnim, radius = 12.dp)
-                                    .clickable { showEditMetricsDialog = true }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = "Personalizar",
-                                    tint = txtMuted,
-                                    modifier = Modifier.size(15.dp)
+                    activeSideButtons.take(4).forEach { sideItem ->
+                        when (sideItem) {
+                            AimiBrSideActionItem.MEAL_ADVISOR -> {
+                                GlassWideActionBtn(
+                                    icon = Icons.Default.CameraAlt,
+                                    label = "Sugestão AIMI",
+                                    accent = Color(0xFF38BDF8),
+                                    isDark = isDark,
+                                    visualStyle = visualStyle,
+                                    zoneAccent = coreAnim,
+                                    onClick = onOpenMealAdvisor
+                                )
+                            }
+                            AimiBrSideActionItem.CONTEXT -> {
+                                GlassWideActionBtn(
+                                    icon = Icons.Default.LocationOn,
+                                    label = "Contexto",
+                                    accent = Color(0xFF94A3B8),
+                                    isDark = isDark,
+                                    visualStyle = visualStyle,
+                                    zoneAccent = coreAnim,
+                                    onClick = onOpenAimiContext
+                                )
+                            }
+                            AimiBrSideActionItem.AIMI_TOOLS -> {
+                                GlassWideActionBtn(
+                                    icon = Icons.Default.Settings,
+                                    label = "AIMI",
+                                    accent = Color(0xFFF59E0B),
+                                    isDark = isDark,
+                                    visualStyle = visualStyle,
+                                    zoneAccent = coreAnim,
+                                    onClick = onOpenTools
+                                )
+                            }
+                            AimiBrSideActionItem.BOLUS -> {
+                                GlassWideActionBtn(
+                                    icon = Icons.Default.Calculate,
+                                    label = "Bolus",
+                                    accent = Color(0xFF22C55E),
+                                    isDark = isDark,
+                                    visualStyle = visualStyle,
+                                    zoneAccent = coreAnim,
+                                    onClick = commands::openCalculator
+                                )
+                            }
+                            AimiBrSideActionItem.INSULIN -> {
+                                GlassWideActionBtn(
+                                    icon = Icons.Default.Vaccines,
+                                    label = "Insulina",
+                                    accent = Color(0xFF38BDF8),
+                                    isDark = isDark,
+                                    visualStyle = visualStyle,
+                                    zoneAccent = coreAnim,
+                                    onClick = commands::openInsulin
                                 )
                             }
                         }
                     }
                 }
-                if (rows.isEmpty()) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(38.dp)
-                            .aimiBrSurface(isDark = isDark, style = visualStyle, zoneAccent = coreAnim, radius = 12.dp)
-                            .clickable { showEditMetricsDialog = true }
-                    ) {
-                        Text(
-                            text = "Adicionar botões",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = txtMuted
-                        )
+            }
+            val rows = activeMetrics.chunked(3)
+            if (rows.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    rows.forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            rowItems.forEach { metric ->
+                                AimiBrMetricCardItem(
+                                    item = metric,
+                                    state = state,
+                                    isDark = isDark,
+                                    visualStyle = visualStyle,
+                                    zoneAccent = coreAnim,
+                                    txtPrimary = txtPrimary,
+                                    txtMuted = txtMuted,
+                                    carbPulseAlpha = carbPulseAlpha,
+                                    compact = true,
+                                    modifier = Modifier.weight(1f),
+                                    onOpenStats = commands::openStatsScreen,
+                                    onOpenIob = { showIobDialog = true },
+                                    onOpenBasal = commands::openBasal,
+                                    onOpenCarbs = commands::openInsulin,
+                                    onOpenSens = { showSensDialog = true },
+                                    onOpenTarget = commands::openFullTempTarget,
+                                    onLongEdit = { showUnifiedMenuDialog = true }
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
-    if (showStyleDialog) {
+
+    if (showUnifiedMenuDialog) {
         AlertDialog(
-            onDismissRequest = { showStyleDialog = false },
+            onDismissRequest = { showUnifiedMenuDialog = false },
             title = {
-                Text("Estilo visual", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Personalizar painel", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        "Estilo visual",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = txtPrimary
+                    )
                     AimiBrVisualStyle.entries.forEach { option ->
                         val selected: Boolean = option == visualStyle
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    onChangeVisualStyle(option)
-                                    showStyleDialog = false
-                                }
-                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onChangeVisualStyle(option) }
+                                .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             RadioButton(
                                 selected = selected,
-                                onClick = {
-                                    onChangeVisualStyle(option)
-                                    showStyleDialog = false
-                                }
+                                onClick = { onChangeVisualStyle(option) }
                             )
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(option.name, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text(option.name, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Text(
                                     text = when (option) {
                                         AimiBrVisualStyle.NEUTRAL -> "Fundo neutro com anel na cor da glicemia"
                                         AimiBrVisualStyle.DYNAMIC_BG -> "Cores dinâmicas pela glicemia"
                                         AimiBrVisualStyle.LIQUID_GLASS -> "Efeito vidro líquido"
                                     },
-                                    fontSize = 11.5.sp,
+                                    fontSize = 11.sp,
                                     color = txtMuted
                                 )
                             }
                         }
                     }
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable { onToggleImmersive() }
-                            .padding(vertical = 6.dp, horizontal = 4.dp),
+                            .padding(vertical = 4.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Modo imersivo",
-                                fontSize = 14.sp,
+                                text = "Modo imersivo (Full Screen)",
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Ajusta margens para tela cheia",
-                                fontSize = 11.5.sp,
+                                text = "Remove barras pretas mantendo o alinhamento",
+                                fontSize = 11.sp,
                                 color = txtMuted
                             )
                         }
@@ -826,52 +852,86 @@ internal fun AimiBrasilStatusCard(
                             onCheckedChange = { onToggleImmersive() }
                         )
                     }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showStyleDialog = false }) {
-                    Text("Fechar", fontWeight = FontWeight.Bold)
-                }
-            }
-        )
-    }
-    if (showEditMetricsDialog) {
-        AlertDialog(
-            onDismissRequest = { showEditMetricsDialog = false },
-            title = {
-                Text("Personalizar botões", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+
                     Text(
-                        "Botão lateral (Bolus / Insulina)",
+                        "Botões laterais (até 4 • escolha e ordene)",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = txtPrimary
                     )
-                    AimiBrPrimaryActionBtn.entries.forEach { option ->
+                    val allSideOrdered = activeSideButtons + AimiBrSideActionItem.entries.filter { it !in activeSideButtons }
+                    allSideOrdered.forEach { sideItem ->
+                        val isChecked: Boolean = sideItem in activeSideButtons
+                        val idx: Int = activeSideButtons.indexOf(sideItem)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable { onChangePrimaryActionBtn(option) }
+                                .clickable {
+                                    if (isChecked) {
+                                        onChangeActiveSideButtons(activeSideButtons - sideItem)
+                                    } else if (activeSideButtons.size < 4) {
+                                        onChangeActiveSideButtons(activeSideButtons + sideItem)
+                                    }
+                                }
                                 .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            RadioButton(
-                                selected = primaryActionBtn == option,
-                                onClick = { onChangePrimaryActionBtn(option) }
-                            )
-                            Text(option.label, fontSize = 13.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Checkbox(
+                                    checked = isChecked,
+                                    enabled = isChecked || activeSideButtons.size < 4,
+                                    onCheckedChange = { checked ->
+                                        if (checked && activeSideButtons.size < 4) {
+                                            onChangeActiveSideButtons(activeSideButtons + sideItem)
+                                        } else if (!checked) {
+                                            onChangeActiveSideButtons(activeSideButtons - sideItem)
+                                        }
+                                    }
+                                )
+                                Text(sideItem.label, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (isChecked) {
+                                Row {
+                                    IconButton(
+                                        onClick = {
+                                            if (idx > 0) {
+                                                val list = activeSideButtons.toMutableList()
+                                                val moved = list.removeAt(idx)
+                                                list.add(idx - 1, moved)
+                                                onChangeActiveSideButtons(list)
+                                            }
+                                        },
+                                        enabled = idx > 0,
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Icon(Icons.Default.KeyboardArrowUp, null, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (idx < activeSideButtons.lastIndex) {
+                                                val list = activeSideButtons.toMutableList()
+                                                val moved = list.removeAt(idx)
+                                                list.add(idx + 1, moved)
+                                                onChangeActiveSideButtons(list)
+                                            }
+                                        },
+                                        enabled = idx < activeSideButtons.lastIndex,
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Icon(Icons.Default.KeyboardArrowDown, null, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
                         }
                     }
                     HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+
                     Text(
-                        "Cartões inferiores (escolha e ordene)",
+                        "Cartões inferiores (3 por linha • escolha e ordene)",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = txtPrimary
@@ -938,7 +998,7 @@ internal fun AimiBrasilStatusCard(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showEditMetricsDialog = false }) {
+                TextButton(onClick = { showUnifiedMenuDialog = false }) {
                     Text("Concluir", fontWeight = FontWeight.Bold)
                 }
             }
@@ -1130,20 +1190,41 @@ private fun AimiBrMetricCardItem(
             }
         }
         AimiBrMetricItem.SENS -> {
-            GlassGridMetricCard(
-                modifier = modifier,
-                isDark = isDark,
-                visualStyle = visualStyle,
-                zoneAccent = zoneAccent,
-                icon = Icons.Default.Speed,
-                iconTint = Color(0xFF2DD4BF),
-                label = if (compact) "" else "ISF:",
-                value = state.isfInlineText,
-                txtColor = txtPrimary,
-                compact = compact,
-                onClick = onOpenSens,
-                onLongClick = onLongEdit
-            )
+            val isfMainText = state.isfInlineText.substringBefore("(").trim()
+            Box(
+                modifier = modifier
+                    .height(46.dp)
+                    .aimiBrSurface(isDark = isDark, style = visualStyle, zoneAccent = zoneAccent, radius = 12.dp)
+                    .combinedClickable(onClick = onOpenSens, onLongClick = onLongEdit)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Default.Speed, null, tint = Color(0xFF2DD4BF), modifier = Modifier.size(15.dp))
+                    Column(verticalArrangement = Arrangement.Center) {
+                        Text(
+                            text = if (compact) isfMainText else "ISF: $isfMainText",
+                            fontSize = fontSize,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = txtPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            lineHeight = 12.sp
+                        )
+                        Text(
+                            text = "(${state.autosensRatioText})",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = txtMuted,
+                            maxLines = 1,
+                            lineHeight = 10.5.sp
+                        )
+                    }
+                }
+            }
         }
         AimiBrMetricItem.TARGET -> {
             val targetDisplay: String = if (state.isTempTargetActive && state.tempTargetRemainingText.isNotBlank()) {

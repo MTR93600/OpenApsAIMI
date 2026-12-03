@@ -1,5 +1,6 @@
 package app.aaps.plugins.source.medtrum
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -38,10 +39,13 @@ class MedtrumStatusActivity : ComponentActivity() {
         }
 
         fun launch(context: Context) {
-            context.startActivity(
-                Intent(context, MedtrumStatusActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            val intent = Intent(context, MedtrumStatusActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(intent)
         }
 
         fun launch(context: Context, plugin: MedtrumNanoPlugin, preferences: Preferences) {

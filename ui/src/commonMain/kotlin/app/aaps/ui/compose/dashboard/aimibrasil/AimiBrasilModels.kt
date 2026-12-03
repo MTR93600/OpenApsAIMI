@@ -1,5 +1,6 @@
 package app.aaps.ui.compose.dashboard.aimibrasil
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
@@ -19,17 +20,18 @@ import app.aaps.core.ui.compose.navigation.NavigationRequest
 import app.aaps.ui.compose.overview.statusLights.StatusUiState
 
 private const val NO_VALUE = "--"
+@Suppress("SpellCheckingInspection")
 private const val AIMI_PLUGIN_CLASS_NAME = "OpenAPSAIMIPlugin"
 private const val AIMI_MEAL_ADVISOR_SCREEN_KEY = "aimi_meal_advisor_compose"
 private const val AIMI_CONTEXT_SCREEN_KEY = "aimi_context_compose"
 
-internal enum class AimiBrGlucoseZone(val titleEn: String) {
-    VERY_LOW("VERY LOW"),
-    LOW("LOW"),
-    IN_RANGE("IN RANGE"),
-    HIGH("HIGH"),
-    VERY_HIGH("VERY HIGH"),
-    NO_DATA("NO DATA")
+internal enum class AimiBrGlucoseZone {
+    VERY_LOW,
+    LOW,
+    IN_RANGE,
+    HIGH,
+    VERY_HIGH,
+    NO_DATA
 }
 
 internal data class AimiBrZoneColors(val core: Color, val deep: Color, val glow: Color, val border: Color)
@@ -55,7 +57,6 @@ internal fun classifyAimiBrZone(bg: Float, stale: Boolean, low: Float, high: Flo
         else -> AimiBrGlucoseZone.VERY_HIGH
     }
 }
-
 data class AimiBrUiState(
     val currentBg: String = "--",
     val unit: String = "mg/dL",
@@ -121,7 +122,6 @@ data class AimiBrPumpStatusLine(
     val sensorAgeText: String? = null,
     val sensorAgeWarning: Boolean = false,
 )
-
 internal interface AimiBrHeroCommands {
     fun openLoop()
     fun openLoopDashboard()
@@ -138,6 +138,7 @@ internal interface AimiBrHeroCommands {
     fun openSensorQuality()
     fun openStatsScreen()
     fun openTreatmentsScreen()
+    fun openBgSourceSettings()
     fun openMealAdvisor()
     fun openAimiContext()
     fun openAimiV4()
@@ -159,6 +160,7 @@ internal object NoopAimiBrHeroCommands : AimiBrHeroCommands {
     override fun openSensorQuality() {}
     override fun openStatsScreen() {}
     override fun openTreatmentsScreen() {}
+    override fun openBgSourceSettings() {}
     override fun openMealAdvisor() {}
     override fun openAimiContext() {}
     override fun openAimiV4() {}
@@ -166,11 +168,11 @@ internal object NoopAimiBrHeroCommands : AimiBrHeroCommands {
 
 internal val LocalAimiBrHeroCommands = compositionLocalOf<AimiBrHeroCommands> { NoopAimiBrHeroCommands }
 val AimiBrImmersiveState = mutableStateOf(false)
-
 internal class AimiBrNavigationCommands(
     private val onNavigate: (NavigationRequest) -> Unit,
     private val commandsAllowed: Boolean,
     private val clientRole: ClientRole,
+    private val bgSourcePluginClassName: String? = null,
 ) : AimiBrHeroCommands {
 
     private fun element(type: ElementType) = onNavigate(NavigationRequest.Element(type))
@@ -195,6 +197,11 @@ internal class AimiBrNavigationCommands(
     override fun openStatsScreen() = element(ElementType.STATISTICS)
     override fun openTreatmentsScreen() = element(ElementType.TREATMENTS)
 
+    override fun openBgSourceSettings() {
+        val pluginName = bgSourcePluginClassName?.takeIf { it.isNotBlank() } ?: return
+        onNavigate(NavigationRequest.PluginPreferences(pluginKey = pluginName))
+    }
+
     override fun openMealAdvisor() = onNavigate(
         NavigationRequest.PluginPreferences(
             pluginKey = AIMI_PLUGIN_CLASS_NAME,
@@ -213,7 +220,6 @@ internal class AimiBrNavigationCommands(
 
     override fun openAimiV4() = onNavigate(NavigationRequest.AimiDashboard(AimiDashboardDestination.ADJUSTMENT_DETAILS))
 }
-
 internal fun buildAimiBrUiState(
     bgInfo: BgInfoData?,
     timeAgo: String,
