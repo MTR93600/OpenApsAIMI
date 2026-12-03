@@ -595,4 +595,11 @@
     <string name="anytime_history_backfill">History</string>
     <string name="anytime_reset_session">Reset</string>
 
+    <!-- Sibionics CGM native source -->
+    <string name="sibionics_native_name">Sibionics Direct (BLE)</string>
+    <string name="sibionics_native_description">Native Bluetooth reader for Sibionics SBI Global, SB2 Split, and S3</string>
+    <string name="sibionics_native_settings_title">Sibionics Direct (BLE)</string>
+    <string name="sibionics_native_settings_summary">Configure Sibionics SBI Global / SB2 Split / S3 sensor</string>
+
+
 </resources>

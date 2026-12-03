@@ -92,6 +92,7 @@ data class GlucoseValue(
         MM_UNKNOWN,
         SIBIONIC_UNKNOWN,
         SIBIONIC_GS1,
+        SIBIONIC_SB2,
         SIBIONIC_GS3,
         ACCU_CHEK,
         CARESENS_AIR,

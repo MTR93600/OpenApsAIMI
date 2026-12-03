@@ -58,6 +58,9 @@
             android:name=".medtrum.MedtrumStatusActivity"
             android:exported="false" />
         <activity
+            android:name=".sibionics.SibionicsStatusActivity"
+            android:exported="false" />
+        <activity
             android:name=".activities.Libre3StatusActivity"
             android:exported="false" />
         <activity

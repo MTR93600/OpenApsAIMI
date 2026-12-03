@@ -88,4 +88,11 @@
     <string name="anytime_send_calibration">Calibrar</string>
     <string name="anytime_history_backfill">Histórico</string>
     <string name="anytime_reset_session">Reiniciar</string>
+
+    <!-- Sibionics CGM native source -->
+    <string name="sibionics_native_name">Sibionics Direct (BLE)</string>
+    <string name="sibionics_native_description">Leitor Bluetooth nativo para Sibionics SBI Global, SB2 Split e S3</string>
+    <string name="sibionics_native_settings_title">Sibionics Direct (BLE)</string>
+    <string name="sibionics_native_settings_summary">Configurar sensor Sibionics SBI Global / SB2 Split / S3</string>
+
 </resources>
