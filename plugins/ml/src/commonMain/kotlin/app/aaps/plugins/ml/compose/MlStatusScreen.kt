@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -45,8 +46,10 @@ import app.aaps.plugins.aimilearning.progress.CoverageLevel
 import app.aaps.plugins.aimilearning.progress.LearningStage
 import app.aaps.plugins.aimilearning.progress.ProgressCounter
 import app.aaps.plugins.aimilearning.registry.ModelState
+import app.aaps.plugins.aimilearning.training.TrainRunConstants
 import app.aaps.plugins.ml.MlStrings
 import app.aaps.plugins.ml.serving.ModelGestureResult
+import app.aaps.plugins.ml.training.MlTrainingLogEntry
 
 @Composable
 internal fun MlStatusScreen(
@@ -90,6 +93,7 @@ internal fun MlStatusScreen(
         formatDateTime = viewModel.dateUtil::dateAndTimeString,
         formatDate = viewModel.dateUtil::dateString,
         onModelAction = viewModel::askModelAction,
+        onTrainNow = viewModel::trainNow,
         smbImport = { MlImportSection(controller = viewModel.historyImport, pluginEnabled = state.pluginEnabled) }
     )
     state.modelDialog?.let { dialog ->
@@ -107,6 +111,7 @@ internal fun MlStatusScreenContent(
     formatDateTime: (Long) -> String,
     formatDate: (Long) -> String,
     onModelAction: (MlModelHost, MlModelAction, MlModelRow) -> Unit,
+    onTrainNow: (MlModelHost) -> Unit = {},
     smbImport: @Composable () -> Unit = {}
 ) {
     if (state.loading) {
@@ -153,7 +158,8 @@ internal fun MlStatusScreenContent(
                 formatDateTime = formatDateTime,
                 gestureRunning = state.gestureRunning,
                 notice = state.gestureNotice?.takeIf { it.host == MlModelHost.OPENAPS_SMB },
-                onModelAction = onModelAction
+                onModelAction = onModelAction,
+                trainNow = TrainNowPart(state.trainNowRunning, state.trainNowNotice?.takeIf { it.host == MlModelHost.OPENAPS_SMB }, onTrainNow)
             )
         }
         else if (state.smbModelLoadFailed) TextCard(texts = listOf(MlStrings.ml_smb_model_load_failed), isError = true)
@@ -165,10 +171,12 @@ internal fun MlStatusScreenContent(
                 formatDateTime = formatDateTime,
                 gestureRunning = state.gestureRunning,
                 notice = state.gestureNotice?.takeIf { it.host == MlModelHost.AIMI },
-                onModelAction = onModelAction
+                onModelAction = onModelAction,
+                trainNow = TrainNowPart(state.trainNowRunning, state.trainNowNotice?.takeIf { it.host == MlModelHost.AIMI }, onTrainNow)
             )
         }
         else if (state.modelLoadFailed) TextCard(texts = listOf(MlStrings.ml_model_load_failed), isError = true)
+        TrainingLogCard(entries = state.trainingLog, formatDateTime = formatDateTime)
         TitledCard(
             title = MlStrings.ml_restart_title,
             texts = listOf(MlStrings.ml_restart_text, MlStrings.ml_restart_not_yet)
@@ -417,7 +425,8 @@ private fun ModelCard(
     formatDateTime: (Long) -> String,
     gestureRunning: Boolean,
     notice: MlGestureNotice?,
-    onModelAction: (MlModelHost, MlModelAction, MlModelRow) -> Unit
+    onModelAction: (MlModelHost, MlModelAction, MlModelRow) -> Unit,
+    trainNow: TrainNowPart
 ) {
     val texts = model.host.texts()
     AapsCard(modifier = Modifier.fillMaxWidth()) {
@@ -457,6 +466,7 @@ private fun ModelCard(
             if (training != null) {
                 SubTitle(MlStrings.ml_training_title)
                 TrainingPart(training = training, texts = texts.training, formatDateTime = formatDateTime)
+                TrainNowButton(host = model.host, part = trainNow)
             }
 
             SubTitle(texts.runsTitle)
@@ -570,7 +580,20 @@ private fun TrainingPart(training: MlTrainingSection, texts: TrainingTexts, form
                     else stringResource(MlStrings.ml_training_samples, samples)
                 )
             }
+            last.split?.let { split ->
+                SmallText(
+                    stringResource(
+                        MlStrings.ml_training_split,
+                        split.trainRows, TrainRunConstants.MIN_TRAIN_ROWS,
+                        split.validationRows, TrainRunConstants.MIN_VALIDATION_ROWS,
+                        split.heldoutRows,
+                    )
+                )
+                SmallText(stringResource(MlStrings.ml_training_split_why))
+                split.readyAtMs?.let { BodyText(stringResource(MlStrings.ml_training_ready_around, formatDateTime(it))) }
+            }
             last.leftOut?.let { SmallText(stringResource(MlStrings.ml_training_left_out, it)) }
+            last.kernelLine?.let { SmallText(it) }
         }
     }
     BodyText(
@@ -584,6 +607,63 @@ private fun TrainingPart(training: MlTrainingSection, texts: TrainingTexts, form
         }
     )
     SmallText(stringResource(texts.after))
+}
+
+/** The state of the "Train now" button of one card: which host runs, what the last run of this card gave, the action. */
+private class TrainNowPart(val running: MlModelHost?, val notice: MlTrainNowNotice?, val onTrainNow: (MlModelHost) -> Unit)
+
+/** The "Train now" button of [host], what it does, and what the last press gave. */
+@Composable
+private fun TrainNowButton(host: MlModelHost, part: TrainNowPart) {
+    OutlinedButton(onClick = { part.onTrainNow(host) }, enabled = part.running == null) {
+        Text(stringResource(MlStrings.ml_train_now))
+    }
+    SmallText(stringResource(MlStrings.ml_train_now_info))
+    if (part.running == host) {
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        SmallText(stringResource(MlStrings.ml_train_now_running))
+    }
+    part.notice?.let { notice ->
+        Text(
+            text = stringResource(notice.result.label()),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (notice.result.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
+private fun MlTrainNowResult.label(): TextRef = when (this) {
+    MlTrainNowResult.RAN             -> MlStrings.ml_train_now_done
+    MlTrainNowResult.PLUGIN_OFF      -> MlStrings.ml_train_now_skipped_plugin_off
+    MlTrainNowResult.NO_ENGINE       -> MlStrings.ml_train_now_skipped_no_engine
+    MlTrainNowResult.HELD            -> MlStrings.ml_train_now_skipped_held
+    MlTrainNowResult.ALREADY_RUNNING -> MlStrings.ml_train_now_skipped_running
+}
+
+/** The training log of both hosts, newest first. The text can be selected, so the user can copy it for support. */
+@Composable
+private fun TrainingLogCard(entries: List<MlTrainingLogEntry>, formatDateTime: (Long) -> String) {
+    AapsCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(AapsSpacing.extraLarge),
+            verticalArrangement = Arrangement.spacedBy(AapsSpacing.small)
+        ) {
+            Text(
+                text = stringResource(MlStrings.ml_training_log_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() }
+            )
+            SmallText(stringResource(MlStrings.ml_training_log_info))
+            if (entries.isEmpty()) BodyText(stringResource(MlStrings.ml_training_log_empty))
+            else SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(AapsSpacing.small)) {
+                    entries.forEach { entry ->
+                        SmallText(stringResource(MlStrings.ml_training_log_row, formatDateTime(entry.atMs), entry.host, entry.text))
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** The confirmation dialog of a model gesture. Long text, so it scrolls; one paragraph per string. */

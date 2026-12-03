@@ -91,6 +91,15 @@ internal class AimiTickWorkingState {
     var tubeDoseBaseline: DetermineBasalaimiSMB2.TubeDoseBaseline? = null
     var tubeAppliedFromDoseSnapshotThisTick: Boolean = false
     var lastAdvancedPredictionCurves: AdvancedPredictionCurves? = null
+
+    /**
+     * The PKPD hybrid series of the last `computePkpdPredictions` of this tick (sanitised, one point
+     * per 5 minutes). Its last point is the eventual BG that call wrote to `rT.eventualBG`. The AIMI ML
+     * plugin reads its +30 min point when no dose terminal was published this tick (a safety return
+     * before the publish). [lastAdvancedPredictionCurves] cannot be used for that: the prediction
+     * pipeline writes it again later with other inputs. Read only by the ML plugin, never for a dose.
+     */
+    var lastPkpdEventualSeries: List<Int>? = null
     var lastSafetyTerminalsForRbt: SafetyPredictionTerminals? = null
     var lastHyperTrajectoryRelease: HyperTrajectoryReleaseResult? = null
     var lastRecursiveBeliefSnapshot: RecursiveBeliefSnapshot? = null

@@ -48,4 +48,11 @@ enum class MlStringKey(
      * Not exportable: each phone has its own.
      */
     AimiTrainMasterSeed("aimi_ml_aimi_train_master_seed", ""),
+
+    /**
+     * The last events of the training on this phone, both hosts, one per line (`MlTrainingLog`): why a
+     * check did not start a run, the start and the end of each run, and the numbers of the kernel.
+     * Kept for the status screen, so a missing model can be explained. Never used for a decision.
+     */
+    TrainingLog("aimi_ml_training_log", ""),
 }

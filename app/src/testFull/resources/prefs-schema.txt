@@ -153,6 +153,7 @@ aimi_ml_smb_active_model|MlStringKey|false
 aimi_ml_smb_adjustment|MlBooleanKey|false
 aimi_ml_smb_train_last_outcome|MlStringKey|false
 aimi_ml_smb_train_last_start_ms|MlLongKey|false
+aimi_ml_training_log|MlStringKey|false
 aimi_mode_settings_compose|ApsIntentKey|false
 aimi_mpc_insulin_u_per_kg_per_5min|DoubleKey|true
 aimi_ngr_state_info|ApsIntentKey|false

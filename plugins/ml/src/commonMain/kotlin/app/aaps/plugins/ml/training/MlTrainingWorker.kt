@@ -19,6 +19,7 @@ import app.aaps.plugins.aimilearning.training.TrainingOutcome
 import app.aaps.plugins.aimilearning.training.TrainingOutcomeKind
 import app.aaps.plugins.aimilearning.training.TrainingOutcomeText
 import app.aaps.plugins.aimilearning.training.TrainingRules
+import app.aaps.plugins.aimilearning.training.TrainingSplit
 import app.aaps.plugins.ml.MlRegimeEventSource
 import app.aaps.plugins.ml.kernel.AimiMlKernel
 import app.aaps.plugins.ml.kernel.KernelFailure
@@ -125,6 +126,8 @@ class MlTrainingWorker(
     private val logError: (String) -> Unit,
     private val pollEveryMs: Long = POLL_EVERY_MS,
     private val host: MlTrainingHost = MlTrainingHost.AIMI,
+    /** The training log of the status screen ([MlTrainingLog]). */
+    private val events: MlTrainingEvents = MlTrainingEvents { _, _ -> },
 ) {
 
     /** Made on the worker at the first run: on Android the folder choice may touch the disk. */
@@ -145,6 +148,13 @@ class MlTrainingWorker(
     private var holdSetAtMs = Long.MIN_VALUE
     private var holdCheckAfterMs = Long.MIN_VALUE
 
+    /**
+     * The reason of the last check that did not start a run, or null after a run. A skip is written to
+     * the log and to [events] only when its reason changes, so a check every 5 minutes does not fill
+     * them. Read and written only under [running].
+     */
+    private var lastSkip: MlTrainingSkip? = null
+
     /** On the loop tick of the host: posts a check at most every [CHECK_EVERY_MS]. Memory work only. */
     fun onTick(nowMs: Long) {
         if (running.isLocked || !isPluginEnabled()) return
@@ -163,19 +173,63 @@ class MlTrainingWorker(
     }
 
     /** Runs one training when it is due. Off the tick only. */
-    suspend fun runIfDue(): MlTrainingCheck {
-        if (!running.tryLock()) return MlTrainingCheck.Skipped(MlTrainingSkip.ALREADY_RUNNING)
+    suspend fun runIfDue(): MlTrainingCheck = runLocked(manual = false)
+
+    /**
+     * The "train now" button of the status screen: the same run as [runIfDue], without the wait of
+     * 24 hours since the last run. Every other rule stays: the plugin must be on, the kernel must be
+     * there, a model in silent evaluation keeps its place, and the data must be enough. The new model
+     * is a SHADOW challenger like any other: it changes no dose. The run counts as the run of the day.
+     * Off the main thread only.
+     */
+    suspend fun runNow(): MlTrainingCheck {
+        events.add(host.hostId, "Training asked by the user")
+        return runLocked(manual = true)
+    }
+
+    private suspend fun runLocked(manual: Boolean): MlTrainingCheck {
+        if (!running.tryLock()) {
+            if (manual) events.add(host.hostId, "No run: ${MlTrainingSkip.ALREADY_RUNNING}")
+            return MlTrainingCheck.Skipped(MlTrainingSkip.ALREADY_RUNNING)
+        }
         try {
-            return check()
+            val result = check(manual)
+            note(result, manual)
+            return result
         } finally {
             running.unlock()
         }
     }
 
-    private suspend fun check(): MlTrainingCheck {
+    /** Writes a skip when its reason changed (or always for a manual run), and clears it after a run. Under [running]. */
+    private fun note(result: MlTrainingCheck, manual: Boolean) {
+        when (result) {
+            is MlTrainingCheck.Ran     -> lastSkip = null
+            is MlTrainingCheck.Skipped -> {
+                if (!manual && result.reason == lastSkip) return
+                lastSkip = result.reason
+                val text = "No run: ${result.reason}${skipDetail(result.reason)}"
+                log("${host.logName} $text")
+                events.add(host.hostId, text)
+            }
+        }
+    }
+
+    /** A few words on when the skip ends, for the log. */
+    private fun skipDetail(reason: MlTrainingSkip): String {
+        val t = now()
+        return when (reason) {
+            MlTrainingSkip.NOT_DUE                  -> " (next run in ${duration(state.lastStartMs() + TrainingRules.MIN_INTERVAL_MS - t)})"
+            MlTrainingSkip.CHALLENGER_IN_EVALUATION -> " (a model in silent evaluation keeps its place, checked again in ${duration(holdCheckAfterMs - t)})"
+            MlTrainingSkip.KERNEL_MISSING           -> " (no model engine in this app build)"
+            else                                    -> ""
+        }
+    }
+
+    private suspend fun check(manual: Boolean): MlTrainingCheck {
         if (!isPluginEnabled()) return MlTrainingCheck.Skipped(MlTrainingSkip.PLUGIN_OFF)
         val startMs = now()
-        if (!TrainingRules.isDue(startMs, state.lastStartMs())) return MlTrainingCheck.Skipped(MlTrainingSkip.NOT_DUE)
+        if (!manual && !TrainingRules.isDue(startMs, state.lastStartMs())) return MlTrainingCheck.Skipped(MlTrainingSkip.NOT_DUE)
         // A clock that went back ends the hold early: the registry is then read again.
         if (startMs >= holdSetAtMs && startMs < holdCheckAfterMs) return MlTrainingCheck.Skipped(MlTrainingSkip.CHALLENGER_IN_EVALUATION)
         if (!kernel.isAvailable) return MlTrainingCheck.Skipped(MlTrainingSkip.KERNEL_MISSING)
@@ -198,8 +252,10 @@ class MlTrainingWorker(
             outcome(startMs, TrainingOutcomeKind.INTERNAL_ERROR, detail = e.message ?: e::class.simpleName.orEmpty())
         }
         state.saveOutcome(outcome)
-        val text = "${host.logName} ${outcome.kind} code=${outcome.failureCode ?: "-"} model=${outcome.modelId ?: "-"} rows=${outcome.corpusRows ?: "-"} ${outcome.detail}"
+        val line = "${outcome.kind} code=${outcome.failureCode ?: "-"} model=${outcome.modelId ?: "-"} rows=${outcome.corpusRows ?: "-"} ${outcome.detail}"
+        val text = "${host.logName} $line"
         if (outcome.isSuccess) log(text) else logError(text)
+        events.add(host.hostId, "End: $line")
         return MlTrainingCheck.Ran(outcome)
     }
 
@@ -219,10 +275,13 @@ class MlTrainingWorker(
         // Why rows are not in the corpus, by reason: kept in the stored detail (shown on the status
         // screen) and in the log, so a run with too few rows says what took them.
         val leftOut = corpus.leftOut.toString().ifEmpty { "-" }
-        if (!TrainingRules.enoughRows(labelled)) {
+        // The kernel keeps the last 7 days aside and cuts the rest (TrainingSplit): 2000 rows are not
+        // enough on their own. A run the kernel would refuse for its split is not started.
+        val split = TrainingSplit.estimate(corpus.rowTimesMs, startMs, corpus.rowNative)
+        if (!TrainingRules.enoughRows(labelled) || !split.enough) {
             return outcome(
                 startMs, TrainingOutcomeKind.NOT_ENOUGH_DATA, corpusRows = labelled,
-                detail = "$labelled rows with a label, at least ${TrainRunConstants.MIN_LABELLED_ROWS} needed. $LEFT_OUT_MARKER$leftOut",
+                detail = "${splitText(split)} $LEFT_OUT_MARKER$leftOut",
             )
         }
         val reference = corpus.residualReference
@@ -248,13 +307,20 @@ class MlTrainingWorker(
             is KernelResult.Failed -> return kernelFailed(startMs, r, labelled)
         }
         log("${host.logName} run ${runId.hex()} started on $labelled rows, model version $version. $LEFT_OUT_MARKER$leftOut")
+        events.add(host.hostId, "Start: run ${runId.hex()} on $labelled rows, model version $version. ${splitText(split)} $LEFT_OUT_MARKER$leftOut")
         val output = when (val r = waitAndCollect(runId, now())) {
             null -> return pluginTurnedOff(startMs, labelled)
             is KernelResult.Ok -> r.value
             is KernelResult.Failed -> return kernelFailed(startMs, r, labelled)
         }
+        // The numbers of the kernel journal say why the run ended: kept first in the stored detail.
+        val kernelLine = KernelJournalSummary.of(output.journal)
+        kernelLine?.let { events.add(host.hostId, it) }
         output.failure?.let { failure ->
-            return outcome(startMs, TrainingOutcomeKind.KERNEL_FAILED, failureCode = failure.name, corpusRows = labelled, detail = output.message)
+            return outcome(
+                startMs, TrainingOutcomeKind.KERNEL_FAILED, failureCode = failure.name, corpusRows = labelled,
+                detail = listOfNotNull(kernelLine, output.message).joinToString(" "),
+            )
         }
         val model = output.model
             ?: return outcome(startMs, TrainingOutcomeKind.KERNEL_FAILED, failureCode = KernelFailure.INTERNAL.name, corpusRows = labelled, detail = "no model")
@@ -424,6 +490,41 @@ class MlTrainingWorker(
 
     companion object {
 
+        /** Starts the split part of a stored detail ([splitText]); the status screen reads what follows it. */
+        const val SPLIT_MARKER = "Split: "
+
+        /**
+         * [split] as `Split: train=680/1500 val=170/400 heldout=2020 missing=1320 readyAt=1796...`
+         * (`readyAt` only when it is known). Read back by the status screen ([parseSplit]).
+         */
+        fun splitText(split: TrainingSplit): String = buildString {
+            append(SPLIT_MARKER)
+            append("train=${split.trainRows}/${TrainRunConstants.MIN_TRAIN_ROWS} ")
+            append("val=${split.validationRows}/${TrainRunConstants.MIN_VALIDATION_ROWS} ")
+            append("heldout=${split.heldoutRows} missing=${split.missingRows}")
+            split.readyAtMs?.let { append(" readyAt=$it") }
+        }
+
+        /** The numbers [splitText] wrote in [detail], or null when there are none. */
+        fun parseSplit(detail: String): StoredSplit? {
+            val part = detail.substringAfter(SPLIT_MARKER, missingDelimiterValue = "")
+            if (part.isEmpty()) return null
+            val fields = part.split(' ').mapNotNull { word ->
+                val key = word.substringBefore('=', missingDelimiterValue = "")
+                if (key.isEmpty()) null else key to word.substringAfter('=')
+            }.toMap()
+            val train = fields["train"]?.substringBefore('/')?.toIntOrNull() ?: return null
+            val validation = fields["val"]?.substringBefore('/')?.toIntOrNull() ?: return null
+            val heldout = fields["heldout"]?.toIntOrNull() ?: return null
+            return StoredSplit(train, validation, heldout, fields["missing"]?.toIntOrNull() ?: 0, fields["readyAt"]?.toLongOrNull())
+        }
+
+        /** [ms] as `13 h 10 min`, or `0 min` when it is over. */
+        private fun duration(ms: Long): String {
+            val minutes = (ms.coerceAtLeast(0L) + 59_999L) / 60_000L
+            return if (minutes >= 60L) "${minutes / 60L} h ${minutes % 60L} min" else "$minutes min"
+        }
+
         /** How often the tick may post a check (a few setting reads, off the tick). */
         const val CHECK_EVERY_MS = 5L * 60_000L
 
@@ -446,3 +547,9 @@ class MlTrainingWorker(
         private const val MAX_ROUNDS = 3
     }
 }
+
+/**
+ * The split numbers of a run that stopped for its split, read back from the stored detail
+ * ([MlTrainingWorker.parseSplit]). [readyAtMs] is when the missing rows are expected, or null.
+ */
+data class StoredSplit(val trainRows: Int, val validationRows: Int, val heldoutRows: Int, val missingRows: Int, val readyAtMs: Long?)

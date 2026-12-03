@@ -27,7 +27,10 @@ import app.aaps.plugins.ml.serving.MlTickContext
 import app.aaps.plugins.ml.serving.ModelGestureResult
 import app.aaps.plugins.ml.serving.PreferenceActiveModelBinding
 import app.aaps.plugins.ml.serving.platformModelFileStore
+import app.aaps.plugins.ml.training.MlTrainingCheck
 import app.aaps.plugins.ml.training.MlTrainingHost
+import app.aaps.plugins.ml.training.MlTrainingLog
+import app.aaps.plugins.ml.training.MlTrainingLogEntry
 import app.aaps.plugins.ml.training.MlTrainingRecord
 import app.aaps.plugins.ml.training.MlTrainingWorker
 import app.aaps.plugins.ml.training.PreferenceMlTrainingState
@@ -41,6 +44,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.datetime.TimeZone
 
 /**
@@ -60,7 +64,7 @@ class MlSmbAdjusterImpl(
     private val store: MlSampleStore,
     historySource: MlHistorySource,
     private val dateUtil: DateUtil,
-    aapsLogger: AAPSLogger,
+    private val aapsLogger: AAPSLogger,
     private val preferences: Preferences,
     private val modelFolder: MlModelFolder,
     regimeEventSource: MlRegimeEventSource,
@@ -95,6 +99,9 @@ class MlSmbAdjusterImpl(
         logError = { aapsLogger.error(LTag.APS, it) },
     )
 
+    /** The training events of both hosts, for the status screen ([readTrainingLog]). */
+    private val trainingLog = MlTrainingLog(preferences, now = { dateUtil.now() })
+
     /** The stored training state. The worker writes it; the status screen reads it ([readTrainingRecord]). */
     private val trainingState = PreferenceMlTrainingState.forAimi(preferences)
 
@@ -117,6 +124,7 @@ class MlSmbAdjusterImpl(
         newMasterSeed = { platformSecureSeed() },
         log = { aapsLogger.debug(LTag.APS, it) },
         logError = { aapsLogger.error(LTag.APS, it) },
+        events = trainingLog,
     )
 
     /**
@@ -176,6 +184,7 @@ class MlSmbAdjusterImpl(
         log = { aapsLogger.debug(LTag.APS, it) },
         logError = { aapsLogger.error(LTag.APS, it) },
         host = MlTrainingHost.OPENAPS_SMB,
+        events = trainingLog,
     )
 
     /**
@@ -233,8 +242,8 @@ class MlSmbAdjusterImpl(
     override fun adjust(request: MlSmbRequest): MlSmbAdjustment? {
         val answer = runCatching { residualPath.answer(request, dateUtil.now()) }.getOrNull()
         capture.record(request, answer?.decision ?: MlTickDecision.BASELINE)
-        runCatching { smbTrainer.onTick(dateUtil.now()) }
-        runCatching { smbShadowEvaluator.onTick(dateUtil.now()) }
+        runCatching { smbTrainer.onTick(dateUtil.now()) }.onFailure { logTickFailure("SMB training", it) }
+        runCatching { smbShadowEvaluator.onTick(dateUtil.now()) }.onFailure { logTickFailure("SMB silent evaluation", it) }
         return answer?.adjustment
     }
 
@@ -246,10 +255,31 @@ class MlSmbAdjusterImpl(
     override fun predictValue(request: MlSmbRequest): MlSmbValue? {
         val answer = runCatching { valuePath.answer(request, dateUtil.now()) }.getOrNull()
         capture.record(request, answer?.decision ?: MlTickDecision.BASELINE)
-        runCatching { trainer.onTick(dateUtil.now()) }
-        runCatching { shadowEvaluator.onTick(dateUtil.now()) }
+        runCatching { trainer.onTick(dateUtil.now()) }.onFailure { logTickFailure("training", it) }
+        runCatching { shadowEvaluator.onTick(dateUtil.now()) }.onFailure { logTickFailure("silent evaluation", it) }
         return answer?.value
     }
+
+    /** A tick hook must never stop the tick, but its failure must not be silent either. */
+    private fun logTickFailure(what: String, e: Throwable) {
+        aapsLogger.error(LTag.APS, "AIMI_ML $what tick hook failed: ${e.message ?: e::class.simpleName}")
+    }
+
+    /**
+     * The "train now" button of the status screen for [host] ([MlTrainingWorker.runNow]): one run
+     * now, without the wait of 24 hours; every other rule stays. Waits for the end of the run (up to
+     * the 10 minutes of the kernel): call it off the main thread, never from the tick. The run goes on
+     * in [scope], so a caller that is cancelled (the screen is closed) stops waiting, not the run.
+     */
+    internal suspend fun trainNow(host: MlModelHost): MlTrainingCheck = scope.async {
+        when (host) {
+            MlModelHost.AIMI        -> trainer.runNow()
+            MlModelHost.OPENAPS_SMB -> smbTrainer.runNow()
+        }
+    }.await()
+
+    /** The training events of both hosts, newest first, for the status screen. Reads one setting. */
+    internal fun readTrainingLog(): List<MlTrainingLogEntry> = trainingLog.entries()
 
     /** The state of the sample writer, for the status screen. Memory only. */
     internal fun readCaptureHealth(): MlCaptureHealth = capture.health()

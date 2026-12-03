@@ -62,6 +62,9 @@ internal data class AimiPkpdTargetStage(
 internal interface AimiPkpdCurveCalls {
     fun setAdvancedCurves(curves: AdvancedPredictionCurves)
     fun recordSoftFloor(curves: AdvancedPredictionCurves): PkpdSoftFloorTelemetry
+
+    /** The hybrid series whose last point is the eventual BG this call gives back. For the ML plugin only. */
+    fun setEventualSeries(series: List<Int>)
 }
 
 internal interface AimiPkpdTargetCalls : AimiPkpdCurveCalls {
@@ -195,6 +198,7 @@ internal fun decideComputePkpdPredictions(
     }
 
     val eventual = hybridInts.lastOrNull()?.toDouble() ?: currentBg
+    calls.setEventualSeries(hybridInts)
     consoleLog.add(
         "PKPD predictions → eventual=${aimiFmt0(eventual)} mg/dL from ${hybridInts.size} steps " +
             "uamT=${uamInts.lastOrNull() ?: "n/a"} " +

@@ -4785,6 +4785,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     work.lastAdvancedPredictionCurves = curves
                 }
                 override fun recordSoftFloor(curves: AdvancedPredictionCurves) = recordPkpdSoftFloor(curves)
+                override fun setEventualSeries(series: List<Int>) {
+                    work.lastPkpdEventualSeries = series
+                }
                 override fun setEventualBg(value: Double) {
                     work.eventualBG = value
                 }
@@ -11371,6 +11374,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             pkpdEventualMgdl = work.lastDecisionPredictionAuthority?.pkpdEventualMgdl,
             scenarioBest = lastScenarioProjection?.scenarioBest,
             hybrid = work.lastAdvancedPredictionCurves?.hybrid,
+            pkpdEventualSeries = work.lastPkpdEventualSeries,
         )
         if (!live) return AimiMlTickState(predBg30Mgdl = predBg30)
         val declaredMeal = work.lastDeclaredMeal
@@ -12620,6 +12624,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     work.lastAdvancedPredictionCurves = curves
                 }
                 override fun recordSoftFloor(curves: AdvancedPredictionCurves) = recordPkpdSoftFloor(curves)
+                override fun setEventualSeries(series: List<Int>) {
+                    work.lastPkpdEventualSeries = series
+                }
             },
         )
         return PredictionResult(predicted.eventual, predicted.series, predicted.pathBounds)

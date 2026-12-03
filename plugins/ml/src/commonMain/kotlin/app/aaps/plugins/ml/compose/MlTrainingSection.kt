@@ -9,8 +9,11 @@ import app.aaps.plugins.aimilearning.training.TrainingRules
 import app.aaps.plugins.ml.residual.MlSmbTrainingStatus
 import app.aaps.plugins.ml.serving.MlServingStatus
 import app.aaps.plugins.ml.serving.RegistryStatus
+import app.aaps.plugins.ml.training.KernelJournalSummary
 import app.aaps.plugins.ml.training.LEFT_OUT_MARKER
 import app.aaps.plugins.ml.training.MlTrainingRecord
+import app.aaps.plugins.ml.training.MlTrainingWorker
+import app.aaps.plugins.ml.training.StoredSplit
 
 /**
  * The "Training on this phone" part of the AIMI model card and of the OpenAPS SMB host card. Made by
@@ -50,6 +53,13 @@ sealed interface MlLastTraining {
         val samplesNeeded: Int?,
         /** Why rows were not used, as stored by the run (`TDD_NOT_RELIABLE=2372 PENDING=9`), or null. */
         val leftOut: String? = null,
+        /**
+         * How the rows were cut (learn, check, last 7 days kept aside), only for
+         * [MlTrainingResult.NOT_ENOUGH_DATA] when the run stored it; null otherwise.
+         */
+        val split: StoredSplit? = null,
+        /** The numbers of the kernel journal (`Kernel: ...`), for support, when the run stored them; null otherwise. */
+        val kernelLine: String? = null,
     ) : MlLastTraining
 }
 
@@ -139,15 +149,25 @@ internal fun lastTraining(record: MlTrainingRecord): MlLastTraining {
     }
     if (started != null && started > outcome.atMs) return MlLastTraining.NoResult(started)
     val result = outcome.kind.toResult()
+    val split = if (result == MlTrainingResult.NOT_ENOUGH_DATA) MlTrainingWorker.parseSplit(outcome.detail) else null
     return MlLastTraining.Done(
         startedAtMs = outcome.atMs,
         result = result,
         code = if (result.showsCode) outcome.failureCode else null,
         modelShortId = outcome.modelId?.let { shortModelId(it) },
         samples = outcome.corpusRows,
-        samplesNeeded = if (result == MlTrainingResult.NOT_ENOUGH_DATA) TrainRunConstants.MIN_LABELLED_ROWS else null,
+        // With the split, "at least 2000" would be wrong: the split lines say what is missing.
+        samplesNeeded = if (result == MlTrainingResult.NOT_ENOUGH_DATA && split == null) TrainRunConstants.MIN_LABELLED_ROWS else null,
         leftOut = if (result == MlTrainingResult.NOT_ENOUGH_DATA) leftOutOf(outcome.detail) else null,
+        split = split,
+        kernelLine = kernelLineOf(outcome.detail),
     )
+}
+
+/** The kernel part of a stored detail, from [KernelJournalSummary.MARKER] on, or null when there is none. */
+internal fun kernelLineOf(detail: String): String? {
+    val start = detail.indexOf(KernelJournalSummary.MARKER)
+    return if (start < 0) null else detail.substring(start).trim().ifEmpty { null }
 }
 
 /** The left-out reasons that the run wrote after [LEFT_OUT_MARKER] in its detail, or null when there are none. */
