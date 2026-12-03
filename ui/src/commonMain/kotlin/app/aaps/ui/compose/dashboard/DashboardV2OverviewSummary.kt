@@ -15,7 +15,7 @@ import app.aaps.core.interfaces.overview.graph.BgInfoData
 import app.aaps.ui.compose.overview.BgInfoSection
 import app.aaps.ui.compose.overview.SensitivityChipBlock
 import app.aaps.ui.compose.overview.chips.CobUiState
-import app.aaps.ui.compose.overview.chips.IobCobChipsRow
+import app.aaps.ui.compose.overview.chips.IobCobValues
 import app.aaps.ui.compose.overview.chips.IobUiState
 import app.aaps.ui.compose.overview.chips.SensitivityUiState
 
@@ -54,10 +54,12 @@ internal fun DashboardV2OverviewSummary(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            IobCobChipsRow(
+            // IobCobChipsRow is gone upstream (new overview header): the same values, side by side.
+            IobCobValues(
                 iobUiState = iob,
                 cobUiState = cob,
-                onIobChipClick = onIobClick,
+                onIobClick = onIobClick,
+                stacked = false,
             )
             SensitivityChipBlock(
                 state = sensitivity,
