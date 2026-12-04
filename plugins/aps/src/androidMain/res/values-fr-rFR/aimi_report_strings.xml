@@ -162,4 +162,19 @@
     <string name="aimi_report_footer_period">Période : du %1$s au %2$s (%3$d jours)</string>
     <string name="aimi_report_footer_generated">Fait le %1$s</string>
     <string name="aimi_report_footer_disclaimer">Document d\'analyse pour la discussion avec le médecin. Il ne prescrit rien.</string>
+
+    <!-- PDF export -->
+    <string name="aimi_report_pdf_export">Exporter en PDF</string>
+    <string name="aimi_report_pdf_writing">Écriture du PDF…</string>
+    <string name="aimi_report_pdf_failed">Le PDF n\'a pas pu être écrit ou partagé. Réessayez.</string>
+    <string name="aimi_report_pdf_subject">Rapport AIMI, du %1$s au %2$s</string>
+    <string name="aimi_report_pdf_share_text">Le rapport AIMI est joint en PDF.</string>
+    <string name="aimi_report_pdf_chooser">Partager le rapport AIMI</string>
+    <string name="aimi_report_pdf_page">Page %1$d sur %2$d</string>
+    <string name="aimi_report_pdf_footer">Ce n\'est pas un avis médical. À discuter avec votre équipe soignante.</string>
+    <string name="aimi_report_pdf_hypo_list">Les hypos une par une</string>
+    <string name="aimi_report_pdf_hyper_list">Les longues périodes hautes une par une</string>
+    <string name="aimi_report_pdf_hypo_row">%1$s : %2$d min, minimum %3$s</string>
+    <string name="aimi_report_pdf_hypo_row_severe">%1$s : %2$d min, minimum %3$s (sévère)</string>
+    <string name="aimi_report_pdf_hyper_row">%1$s : %2$d min, maximum %3$s</string>
 </resources>

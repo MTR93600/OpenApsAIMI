@@ -95,4 +95,21 @@ class ReportTextsTest {
         assertEquals(listOf<Any?>(6), ref.args)
         assertEquals("%1\$02d:00", template(ref))
     }
+
+    @Test
+    fun `a change smaller than the step is the same and a bigger one is more or less`() {
+        assertEquals(ReportChange.SAME, ReportRules.change(70.0, 70.04, ReportRules.SAME_POINTS))
+        assertEquals(ReportChange.MORE, ReportRules.change(72.0, 70.0, ReportRules.SAME_POINTS))
+        assertEquals(ReportChange.LESS, ReportRules.change(150.0, 160.0, ReportRules.SAME_MGDL))
+    }
+
+    @Test
+    fun `every band has a label with one argument per placeholder and every legend entry has a text`() {
+        assertEquals(5, ReportRules.BANDS_HIGH_TO_LOW.toSet().size)
+        ReportRules.BANDS_HIGH_TO_LOW.forEach { band ->
+            val ref = named(ReportTexts.band(band, format))
+            assertEquals(placeholderCount(template(ref)), ref.args.size, ref.name)
+        }
+        ReportTexts.LEGEND.forEach { template(it) }
+    }
 }

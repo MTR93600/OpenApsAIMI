@@ -2,12 +2,14 @@ package app.aaps.plugins.aps.openAPSAIMI.report.ui
 
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.keys.interfaces.TextRef.Companion.withArgs
+import app.aaps.core.utils.glucosestats.GlucoseBand
 import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.openAPSAIMI.report.EpisodeDetector
 import app.aaps.plugins.aps.openAPSAIMI.report.Highlight
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealthKind
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportPeriod
 import kotlinx.datetime.LocalDate
+import kotlin.math.abs
 
 /**
  * How the report shows values that depend on the phone and the user: glucose in the user's unit, dates and times in
@@ -29,8 +31,73 @@ class ReportFormat(
     val dayStartMs: (LocalDate) -> Long
 )
 
+/** The rules the screen and the PDF share, so both show the same thing for the same numbers. */
+object ReportRules {
+
+    /** Below this CGM coverage the report warns that the numbers may not show the whole picture. */
+    const val LOW_COVERAGE = 0.5
+
+    /** A change smaller than this, in per cent points, is shown as "same": the report shows one decimal. */
+    const val SAME_POINTS = 0.05
+
+    /** A change of the mean smaller than this, in mg/dL, is shown as "same". */
+    const val SAME_MGDL = 1.0
+
+    const val DAYS_PER_WEEK = 7.0
+
+    /** The consensus band limits, in mg/dL, the same for every user. */
+    const val VERY_HIGH_MGDL = 250.0
+    const val HIGH_MGDL = 180.0
+    const val LOW_MGDL = 70.0
+    const val VERY_LOW_MGDL = 54.0
+
+    /** The five consensus bands, from the highest to the lowest as the consensus shows them. */
+    val BANDS_HIGH_TO_LOW: List<GlucoseBand> = listOf(GlucoseBand.VERY_HIGH, GlucoseBand.HIGH, GlucoseBand.IN_RANGE, GlucoseBand.LOW, GlucoseBand.VERY_LOW)
+
+    /** How [current] compares with [previous]: changes smaller than [same] are [ReportChange.SAME]. */
+    fun change(current: Double, previous: Double, same: Double): ReportChange {
+        val change = current - previous
+        return when {
+            abs(change) < same -> ReportChange.SAME
+            change > 0.0       -> ReportChange.MORE
+            else               -> ReportChange.LESS
+        }
+    }
+}
+
+/** A value against the period before. */
+enum class ReportChange { SAME, MORE, LESS }
+
 /** The texts of the report that are picked by kind. Pure, so a test can check that every kind has its text. */
 object ReportTexts {
+
+    /** The words explained at the end of the report, in the order they are shown. */
+    val LEGEND: List<TextRef> = listOf(
+        ApsStrings.aimi_report_legend_tir,
+        ApsStrings.aimi_report_legend_gmi,
+        ApsStrings.aimi_report_legend_cv,
+        ApsStrings.aimi_report_legend_lbgi,
+        ApsStrings.aimi_report_legend_agp,
+        ApsStrings.aimi_report_legend_smb,
+        ApsStrings.aimi_report_legend_uam,
+        ApsStrings.aimi_report_legend_prebolus,
+        ApsStrings.aimi_report_legend_basal_profile,
+        ApsStrings.aimi_report_legend_high_temp,
+        ApsStrings.aimi_report_legend_hypo,
+        ApsStrings.aimi_report_legend_severe_hypo,
+        ApsStrings.aimi_report_legend_hyper,
+        ApsStrings.aimi_report_legend_rise,
+        ApsStrings.aimi_report_legend_counts,
+    )
+
+    /** The name of a consensus band with its limits, in the user's unit. */
+    fun band(band: GlucoseBand, format: ReportFormat): TextRef = when (band) {
+        GlucoseBand.VERY_HIGH -> ApsStrings.aimi_report_band_very_high.withArgs(format.glucose(ReportRules.VERY_HIGH_MGDL))
+        GlucoseBand.HIGH      -> ApsStrings.aimi_report_band_high.withArgs(format.glucose(ReportRules.HIGH_MGDL), format.glucose(ReportRules.VERY_HIGH_MGDL))
+        GlucoseBand.IN_RANGE  -> ApsStrings.aimi_report_band_in_range.withArgs(format.glucose(ReportRules.LOW_MGDL), format.glucose(ReportRules.HIGH_MGDL))
+        GlucoseBand.LOW       -> ApsStrings.aimi_report_band_low.withArgs(format.glucose(ReportRules.VERY_LOW_MGDL), format.glucose(ReportRules.LOW_MGDL))
+        GlucoseBand.VERY_LOW  -> ApsStrings.aimi_report_band_very_low.withArgs(format.glucose(ReportRules.VERY_LOW_MGDL))
+    }
 
     fun period(period: ReportPeriod): TextRef = when (period) {
         ReportPeriod.WEEK_1   -> ApsStrings.aimi_report_period_week_1

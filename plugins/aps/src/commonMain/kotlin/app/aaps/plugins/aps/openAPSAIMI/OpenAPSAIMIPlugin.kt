@@ -184,6 +184,9 @@ import app.aaps.plugins.aps.openAPSAIMI.compose.AimiSettingsAuditScreen
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportRepository
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.AimiReportScreen
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportFormat
+import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportPdfActions
+import app.aaps.plugins.aps.openAPSAIMI.report.pdf.ReportPdfExport
+import app.aaps.plugins.aps.openAPSAIMI.report.pdf.ReportPdfExporter
 import kotlinx.datetime.atStartOfDayIn
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiNightGrowthStateScreen
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiPkpdSettingsScreen
@@ -280,6 +283,9 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
     private val mlSmbAdjuster: MlSmbAdjuster,
     // The report for the doctor: builds the days of a period, with a cache. Only read by its screen.
     private val reportRepository: ReportRepository,
+    // Writes the PDF of the report. Bound on every platform; where it cannot write one it says so and the screen
+    // shows no export button.
+    private val reportPdfExporter: ReportPdfExporter,
 ) : PluginBase(
     PluginDescription()
         .mainType(PluginType.APS)
@@ -2115,11 +2121,13 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 )
             },
             report = ComposeScreenContent { onBack ->
+                val format = reportFormat()
                 AimiReportScreen(
                     load = { period, onProgress -> reportRepository.report(period, onProgress) },
-                    format = reportFormat(),
+                    format = format,
                     now = dateUtil::now,
                     onBack = onBack,
+                    pdf = reportPdfActions(format),
                 )
             },
             settingsAudit = ComposeScreenContent { onBack ->
@@ -2132,6 +2140,21 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 AimiNightGrowthStateScreen(preferences = preferences, onBack = onBack)
             },
         ).build(icon = pluginDescription.icon)
+
+    /**
+     * The PDF export of the report screen, or null where this platform cannot write a PDF. The text comes from [rh],
+     * so the PDF is in the phone language like the screen. The file is written off the main thread; the share sheet
+     * is opened from the screen's own scope.
+     */
+    private fun reportPdfActions(format: ReportFormat): ReportPdfActions? {
+        if (!reportPdfExporter.isAvailable) return null
+        val export = ReportPdfExport(reportPdfExporter, sharing, { rh.gs(it) }, format)
+        return ReportPdfActions(
+            write = { report, generatedAtMs -> withContext(Dispatchers.Default) { export.write(report, generatedAtMs) } },
+            share = { path, report -> export.share(path, report) },
+            onError = { aapsLogger.error(LTag.APS, "AIMI report PDF export failed", it) },
+        )
+    }
 
     /** Glucose in the user's unit and dates in the phone's format, for the report screen. */
     private fun reportFormat(): ReportFormat = ReportFormat(

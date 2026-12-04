@@ -162,4 +162,19 @@
     <string name="aimi_report_footer_period" comment="%1$s=first day, %2$s=last day, %3$d=number of days. Example: Period: 6 Nov 2026 to 3 Dec 2026 (28 days)">Period: %1$s to %2$s (%3$d days)</string>
     <string name="aimi_report_footer_generated" comment="%1$s=date and time. Example: Made on 4 Dec 2026 09:15">Made on %1$s</string>
     <string name="aimi_report_footer_disclaimer">Analysis document for the discussion with the doctor. It prescribes nothing.</string>
+
+    <!-- PDF export -->
+    <string name="aimi_report_pdf_export">Export PDF</string>
+    <string name="aimi_report_pdf_writing">Writing the PDF…</string>
+    <string name="aimi_report_pdf_failed">The PDF could not be written or shared. Try again.</string>
+    <string name="aimi_report_pdf_subject" comment="%1$s=first day, %2$s=last day, both as dates. Example: AIMI report, 6 Nov 2026 to 3 Dec 2026">AIMI report, %1$s to %2$s</string>
+    <string name="aimi_report_pdf_share_text">The AIMI report is attached as a PDF.</string>
+    <string name="aimi_report_pdf_chooser">Share the AIMI report</string>
+    <string name="aimi_report_pdf_page" comment="%1$d=number of this page, %2$d=number of pages. Example: Page 2 of 5">Page %1$d of %2$d</string>
+    <string name="aimi_report_pdf_footer">Not medical advice. To discuss with your care team.</string>
+    <string name="aimi_report_pdf_hypo_list">Hypos, one by one</string>
+    <string name="aimi_report_pdf_hyper_list">Long high periods, one by one</string>
+    <string name="aimi_report_pdf_hypo_row" comment="%1$s=date and time of the start, %2$d=length in minutes, %3$s=lowest glucose with unit. Example: 12 Nov 2026 03:10: 35 min, lowest 52 mg/dL">%1$s: %2$d min, lowest %3$s</string>
+    <string name="aimi_report_pdf_hypo_row_severe" comment="%1$s=date and time of the start, %2$d=length in minutes, %3$s=lowest glucose with unit. Example: 12 Nov 2026 03:10: 35 min, lowest 48 mg/dL (severe)">%1$s: %2$d min, lowest %3$s (severe)</string>
+    <string name="aimi_report_pdf_hyper_row" comment="%1$s=date and time of the start, %2$d=length in minutes, %3$s=highest glucose with unit. Example: 12 Nov 2026 14:20: 95 min, highest 310 mg/dL">%1$s: %2$d min, highest %3$s</string>
 </resources>

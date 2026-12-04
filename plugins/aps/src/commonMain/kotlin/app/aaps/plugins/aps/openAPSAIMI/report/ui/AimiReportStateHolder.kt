@@ -2,6 +2,7 @@ package app.aaps.plugins.aps.openAPSAIMI.report.ui
 
 import app.aaps.plugins.aps.openAPSAIMI.report.AimiReport
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportPeriod
+import app.aaps.plugins.aps.openAPSAIMI.utils.AimiPath
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -36,6 +37,32 @@ sealed interface ReportContent {
 }
 
 /**
+ * Writes and shares the PDF of a report. Given by the plugin only where the platform can make a PDF.
+ *
+ * @param write writes the PDF of the report made at `generatedAtMs` and answers its path. Runs off the main thread
+ * itself; throws when the file cannot be written.
+ * @param share hands the written file to the share sheet
+ * @param onError gets the error of a failed write or share, so it can be logged: the screen only shows a message
+ */
+class ReportPdfActions(
+    val write: suspend (report: AimiReport, generatedAtMs: Long) -> AimiPath,
+    val share: (path: AimiPath, report: AimiReport) -> Unit,
+    val onError: (Throwable) -> Unit = {}
+)
+
+/** What the PDF button of the report screen shows. */
+sealed interface PdfExportState {
+
+    data object Idle : PdfExportState
+
+    /** The file is being written: the button is off and a progress is shown. */
+    data object Writing : PdfExportState
+
+    /** The last export failed (writing or share sheet): a message is shown, and the button can be pressed again. */
+    data object Failed : PdfExportState
+}
+
+/**
  * Holds the state of the report screen. One build at a time: a new period cancels the running build. The repository
  * keeps the days it built before the cancel, so the work is not lost.
  *
@@ -43,19 +70,52 @@ sealed interface ReportContent {
  * screen gives its own scope, so leaving the screen cancels the build.
  *
  * @param now the clock, for the generation time of the footer
+ * @param pdf the PDF export, or null where the platform cannot make one
  */
 class AimiReportStateHolder(
     private val load: ReportLoader,
     private val scope: CoroutineScope,
     private val now: () -> Long,
-    initialPeriod: ReportPeriod = ReportPeriod.DEFAULT
+    initialPeriod: ReportPeriod = ReportPeriod.DEFAULT,
+    private val pdf: ReportPdfActions? = null
 ) {
 
     private var request = 0
     private var job: Job? = null
+    private var pdfJob: Job? = null
 
     private val _state = MutableStateFlow(ReportUiState(initialPeriod, ReportContent.Loading(request)))
     val state: StateFlow<ReportUiState> = _state.asStateFlow()
+
+    private val _pdfState = MutableStateFlow<PdfExportState>(PdfExportState.Idle)
+    val pdfState: StateFlow<PdfExportState> = _pdfState.asStateFlow()
+
+    /** False where the platform cannot make a PDF: the screen then shows no export button. */
+    val pdfAvailable: Boolean get() = pdf != null
+
+    /**
+     * Writes the PDF of the report shown now, then shares it. Does nothing while no report is shown or while a PDF is
+     * being written. A failure of the writing or of the share sheet is shown, never passed over in silence.
+     */
+    fun exportPdf() {
+        val actions = pdf ?: return
+        val ready = _state.value.content as? ReportContent.Ready ?: return
+        if (_pdfState.value == PdfExportState.Writing) return
+        _pdfState.value = PdfExportState.Writing
+        pdfJob = scope.launch {
+            try {
+                val path = actions.write(ready.report, ready.generatedAtMs)
+                _pdfState.value = PdfExportState.Idle
+                actions.share(path, ready.report)
+            } catch (e: CancellationException) {
+                _pdfState.value = PdfExportState.Idle
+                throw e
+            } catch (e: Exception) {
+                actions.onError(e)
+                _pdfState.value = PdfExportState.Failed
+            }
+        }
+    }
 
     /** Builds the report of the current period. Called once when the screen opens. */
     fun start() {
@@ -74,6 +134,9 @@ class AimiReportStateHolder(
 
     private fun build(period: ReportPeriod) {
         job?.cancel()
+        // A PDF belongs to the report it was started from: another period stops it and clears an old failure.
+        pdfJob?.cancel()
+        _pdfState.value = PdfExportState.Idle
         val id = ++request
         _state.value = ReportUiState(period, ReportContent.Loading(id))
         job = scope.launch {

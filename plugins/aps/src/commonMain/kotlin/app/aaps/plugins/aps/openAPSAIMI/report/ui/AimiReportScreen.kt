@@ -17,7 +17,10 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,18 +59,11 @@ import app.aaps.plugins.aps.openAPSAIMI.report.ReportInsulin
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportMl
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportPeriod
 import app.aaps.plugins.aps.openAPSAIMI.report.RiseEpisode
+import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportRules.DAYS_PER_WEEK
+import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportRules.LOW_COVERAGE
+import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportRules.SAME_MGDL
+import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportRules.SAME_POINTS
 import kotlin.math.abs
-
-/** Below this CGM coverage the screen warns that the numbers may not show the whole picture. */
-private const val LOW_COVERAGE = 0.5
-
-/** A change smaller than this, in per cent points, is shown as "same": the screen shows one decimal. */
-private const val SAME_POINTS = 0.05
-
-/** A change of the mean smaller than this, in mg/dL, is shown as "same". */
-private const val SAME_MGDL = 1.0
-
-private const val DAYS_PER_WEEK = 7.0
 
 /**
  * The AIMI report of a period, for the discussion with the doctor. Read only.
@@ -76,6 +72,8 @@ private const val DAYS_PER_WEEK = 7.0
  * unit and dates in the phone's format through [format]. Shared code: the same screen runs on Android and iOS.
  *
  * @param now the clock, for the time the report was made
+ * @param pdf writes and shares the PDF of the report. Null where this platform cannot make a PDF: the button is then
+ * not shown at all, rather than shown and dead.
  */
 @Composable
 internal fun AimiReportScreen(
@@ -83,12 +81,14 @@ internal fun AimiReportScreen(
     format: ReportFormat,
     now: () -> Long,
     onBack: () -> Unit,
+    pdf: ReportPdfActions? = null,
 ) {
     // The scope of the screen: leaving it cancels a running build. The repository keeps the days already built.
     val scope = rememberCoroutineScope()
-    val holder = remember { AimiReportStateHolder(load, scope, now) }
+    val holder = remember { AimiReportStateHolder(load, scope, now, pdf = pdf) }
     LaunchedEffect(holder) { holder.start() }
     val state by holder.state.collectAsState()
+    val pdfState by holder.pdfState.collectAsState()
 
     ProvidePreferenceTheme {
         Scaffold(
@@ -119,6 +119,9 @@ internal fun AimiReportScreen(
                 verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium),
             ) {
                 item { PeriodChips(selected = state.period, onSelect = holder::select) }
+                if (holder.pdfAvailable) {
+                    item { PdfExportRow(ready = state.content is ReportContent.Ready, pdfState = pdfState, onExport = holder::exportPdf) }
+                }
                 when (val content = state.content) {
                     is ReportContent.Loading -> item { LoadingCard(content) }
                     ReportContent.Failed     -> item { ErrorCard(onRetry = holder::retry) }
@@ -137,6 +140,33 @@ private fun PeriodChips(selected: ReportPeriod, onSelect: (ReportPeriod) -> Unit
                 selected = period == selected,
                 onClick = { onSelect(period) },
                 label = { Text(stringResource(ReportTexts.period(period))) },
+            )
+        }
+    }
+}
+
+/** The "Export PDF" button, with the progress while the file is written and a visible message when it failed. */
+@Composable
+private fun PdfExportRow(ready: Boolean, pdfState: PdfExportState, onExport: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(AapsSpacing.small)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = onExport, enabled = ready && pdfState != PdfExportState.Writing) {
+                Icon(imageVector = Icons.Filled.PictureAsPdf, contentDescription = null)
+                Spacer(modifier = Modifier.width(AapsSpacing.medium))
+                Text(stringResource(ApsStrings.aimi_report_pdf_export))
+            }
+            if (pdfState == PdfExportState.Writing) {
+                Spacer(modifier = Modifier.width(AapsSpacing.extraLarge))
+                CircularProgressIndicator(modifier = Modifier.size(AapsSpacing.xxLarge))
+                Spacer(modifier = Modifier.width(AapsSpacing.medium))
+                Text(stringResource(ApsStrings.aimi_report_pdf_writing), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (pdfState == PdfExportState.Failed) {
+            Text(
+                text = stringResource(ApsStrings.aimi_report_pdf_failed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
             )
         }
     }
@@ -215,13 +245,16 @@ private class BandRow(val band: GlucoseBand, val color: Color, val label: String
 @Composable
 private fun bandRows(format: ReportFormat): List<BandRow> {
     val colors = AapsTheme.generalColors
-    return listOf(
-        BandRow(GlucoseBand.VERY_HIGH, colors.bgVeryHigh, stringResource(ApsStrings.aimi_report_band_very_high, format.glucose(250.0))),
-        BandRow(GlucoseBand.HIGH, colors.bgHigh, stringResource(ApsStrings.aimi_report_band_high, format.glucose(180.0), format.glucose(250.0))),
-        BandRow(GlucoseBand.IN_RANGE, colors.bgInRange, stringResource(ApsStrings.aimi_report_band_in_range, format.glucose(70.0), format.glucose(180.0))),
-        BandRow(GlucoseBand.LOW, colors.bgLow, stringResource(ApsStrings.aimi_report_band_low, format.glucose(54.0), format.glucose(70.0))),
-        BandRow(GlucoseBand.VERY_LOW, colors.bgVeryLow, stringResource(ApsStrings.aimi_report_band_very_low, format.glucose(54.0))),
-    )
+    return ReportRules.BANDS_HIGH_TO_LOW.map { band ->
+        val color = when (band) {
+            GlucoseBand.VERY_HIGH -> colors.bgVeryHigh
+            GlucoseBand.HIGH      -> colors.bgHigh
+            GlucoseBand.IN_RANGE  -> colors.bgInRange
+            GlucoseBand.LOW       -> colors.bgLow
+            GlucoseBand.VERY_LOW  -> colors.bgVeryLow
+        }
+        BandRow(band, color, stringResource(ReportTexts.band(band, format)))
+    }
 }
 
 @Composable
@@ -277,11 +310,11 @@ private fun GlucoseSection(glucose: GlucoseSummary, previous: GlucoseSummary?, f
 @Composable
 private fun changeText(current: Double, previous: Double?, same: Double, size: @Composable (Double) -> String): String? {
     if (previous == null) return null
-    val change = current - previous
-    return when {
-        abs(change) < same -> stringResource(ApsStrings.aimi_report_change_same)
-        change > 0.0       -> stringResource(ApsStrings.aimi_report_change_more, size(abs(change)))
-        else               -> stringResource(ApsStrings.aimi_report_change_less, size(abs(change)))
+    val size = abs(current - previous)
+    return when (ReportRules.change(current, previous, same)) {
+        ReportChange.SAME -> stringResource(ApsStrings.aimi_report_change_same)
+        ReportChange.MORE -> stringResource(ApsStrings.aimi_report_change_more, size(size))
+        ReportChange.LESS -> stringResource(ApsStrings.aimi_report_change_less, size(size))
     }
 }
 
@@ -465,28 +498,10 @@ private fun MealsSection(report: AimiReport) {
     }
 }
 
-private val LEGEND = listOf(
-    ApsStrings.aimi_report_legend_tir,
-    ApsStrings.aimi_report_legend_gmi,
-    ApsStrings.aimi_report_legend_cv,
-    ApsStrings.aimi_report_legend_lbgi,
-    ApsStrings.aimi_report_legend_agp,
-    ApsStrings.aimi_report_legend_smb,
-    ApsStrings.aimi_report_legend_uam,
-    ApsStrings.aimi_report_legend_prebolus,
-    ApsStrings.aimi_report_legend_basal_profile,
-    ApsStrings.aimi_report_legend_high_temp,
-    ApsStrings.aimi_report_legend_hypo,
-    ApsStrings.aimi_report_legend_severe_hypo,
-    ApsStrings.aimi_report_legend_hyper,
-    ApsStrings.aimi_report_legend_rise,
-    ApsStrings.aimi_report_legend_counts,
-)
-
 @Composable
 private fun LegendSection() {
     ReportCard(title = ApsStrings.aimi_report_section_legend) {
-        LEGEND.forEach { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+        ReportTexts.LEGEND.forEach { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
     }
 }
 
