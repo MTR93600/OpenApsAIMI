@@ -151,7 +151,7 @@ class GlucoseAccumulator private constructor(
         internal val BAND_COUNT = GlucoseBand.entries.size
 
         /** Readings below this are sensor errors (LOW or ??? on the receiver). Same limit as `DexcomTirImpl`. */
-        internal const val MIN_VALID_MGDL = 39.0
+        const val MIN_VALID_MGDL = 39.0
 
         /** The histogram starts here. Lower values go into the first bin. */
         internal const val HISTOGRAM_LOW_MGDL = 40.0
