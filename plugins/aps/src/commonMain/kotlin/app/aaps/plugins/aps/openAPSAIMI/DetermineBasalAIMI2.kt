@@ -3816,12 +3816,14 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val current = rT.units ?: 0.0
         if (!work.smbTerminalSealed || requested <= current + 1e-9) {
             rT.units = requested
+            stampSmbOrigin(owner, requested)
             return
         }
         if (owner in smbPostSealRaiseAllowedOwners) {
             work.smbSealAllowedRaiseCount++
             work.consoleLog.add("🔓 SMB_SEAL_EXCEPTION[$owner]: ${aimiFmt2(current)} -> ${aimiFmt2(requested)} U")
             rT.units = requested
+            stampSmbOrigin(owner, requested)
             return
         }
         work.smbSealRefusedCount++
@@ -3830,6 +3832,18 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             "🔒 SMB_SEAL_REFUSED[$owner]: tentative ${aimiFmt2(current)} -> ${aimiFmt2(requested)} U " +
                 "apres le terminal ; la dose reste a ${aimiFmt2(current)} U"
         )
+    }
+
+    /**
+     * Names the owner of a dose set through [applySmbUnits] in the binding trace, when no channel owned the tick yet.
+     * Before, a meal prebolus left the origin at "NONE" with a dose above 0. Observation only: the trace never feeds
+     * the dose. The SMB corpus filter (`AimiSmbCorpus.isDoseFromOutsideSmb`) keeps such rows out of SMB training by
+     * these owner names.
+     */
+    private fun stampSmbOrigin(owner: String, units: Double) {
+        if (units <= 0.0) return
+        val draft = work.lastSmbBindingTraceDraft
+        if (draft.originOwner == "NONE") work.lastSmbBindingTraceDraft = draft.copy(originOwner = owner)
     }
 
     /** Closes the terminal for this tick. Called once, at the end of `finalizeAndCapSMB`. */
