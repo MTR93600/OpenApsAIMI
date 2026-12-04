@@ -58,6 +58,12 @@ internal object AimiRetentionPolicy {
     /** A managed file untouched for this long is treated as RETIRE on the next pass. */
     const val STALE_DAYS = 90
 
+    /**
+     * About 400 days of the daily snapshot files, at up to 48 lines a day (one every 30 minutes). A line is under
+     * 1 kB, so this stays under 20 MB per file.
+     */
+    const val DAILY_SNAPSHOT_HOT_LINES = 400 * 48
+
     /** Suffix the append guard uses when it rotates a file aside at its hard cap. */
     const val OVERFLOW_SUFFIX = ".overflow"
 
@@ -96,18 +102,19 @@ internal object AimiRetentionPolicy {
             timestampKey = "wall_ms",
             archiveMonths = 3,
         ),
-        // No epoch field: only "generated_at" as an ISO string and "day_local" as a date.
-        // Measured at about one line a day, so 400 lines is roughly a year.
+        // No epoch field: only "generated_at" as an ISO string and "day_local" as a date. The exporter writes a
+        // snapshot of the day every 30 minutes (DAILY_EMIT_INTERVAL_MS), so up to 48 lines a day. The old limit of
+        // 400 lines assumed one line a day and kept only about 8 days.
         AimiRetentionRule(
             fileName = "AIMI_HORMONITOR_daily_outcomes_v1.jsonl",
             op = AimiRetentionOp.TRIM_LINES,
-            hotLines = 400,
+            hotLines = DAILY_SNAPSHOT_HOT_LINES,
             archiveMonths = 24,
         ),
         AimiRetentionRule(
             fileName = "AIMI_HORMONITOR_dataset_qa_v1.jsonl",
             op = AimiRetentionOp.TRIM_LINES,
-            hotLines = 400,
+            hotLines = DAILY_SNAPSHOT_HOT_LINES,
             archiveMonths = 24,
         ),
         // Column 0 is a date string and column 1 is epoch MINUTES, so it is trimmed by line count.
