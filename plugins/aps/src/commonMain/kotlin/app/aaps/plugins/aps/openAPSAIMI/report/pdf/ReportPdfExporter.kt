@@ -41,9 +41,13 @@ class ReportPdfExport(
     private val format: ReportFormat
 ) {
 
-    /** Writes the PDF of [report], made at [generatedAtMs]. Blocks: call it off the main thread. */
-    fun write(report: AimiReport, generatedAtMs: Long): AimiPath =
-        exporter.write(fileName(report)) { painter -> ReportPdfLayout(painter, text, format).draw(report, generatedAtMs) }
+    /**
+     * Writes the PDF of [report], made at [generatedAtMs]. Blocks: call it off the main thread.
+     *
+     * @param extraSections sections the user chose to add, such as the AI interpretation
+     */
+    fun write(report: AimiReport, generatedAtMs: Long, extraSections: List<ReportPdfExtraSection> = emptyList()): AimiPath =
+        exporter.write(fileName(report)) { painter -> ReportPdfLayout(painter, text, format).draw(report, generatedAtMs, extraSections) }
 
     /** Hands the PDF at [path] to the share sheet, with the period in the mail subject. */
     fun share(path: AimiPath, report: AimiReport) {

@@ -106,10 +106,25 @@ class AiCoachingService @Inject constructor(
         private const val DEEPSEEK_URL = "https://api.deepseek.com/v1/chat/completions"
         private const val DEEPSEEK_MODEL = "deepseek-chat"
 
+        /** The Gemini model `callGemini` asks first, as a label. Kept apart so the call itself is not touched. */
+        private const val GEMINI_PREFERRED_MODEL_LABEL = "gemini-flash-latest"
+
         private const val CLAUDE_URL = "https://api.anthropic.com/v1/messages"
 
         /** HTTP status for "too many requests": the quota or the rate limit is used up. */
         private const val HTTP_TOO_MANY_REQUESTS = 429
+    }
+
+    /**
+     * The model a request to [provider] asks for, for a label only (the AI badge of the report). Read only: the calls
+     * below keep their own constants. For Gemini this is the model asked first; `GeminiModelResolver` can pick
+     * another one, so the label may differ from the model that answered.
+     */
+    fun requestedModelName(provider: Provider): String = when (provider) {
+        Provider.OPENAI   -> OPENAI_MODEL
+        Provider.GEMINI   -> GEMINI_PREFERRED_MODEL_LABEL
+        Provider.DEEPSEEK -> DEEPSEEK_MODEL
+        Provider.CLAUDE   -> ClaudeModelResolver.current()
     }
 
     /**

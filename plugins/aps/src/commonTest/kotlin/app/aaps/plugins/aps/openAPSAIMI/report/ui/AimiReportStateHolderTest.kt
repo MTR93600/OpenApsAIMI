@@ -166,7 +166,7 @@ class AimiReportStateHolderTest {
         val errors = mutableListOf<Throwable>()
 
         val actions = ReportPdfActions(
-            write = { report, generatedAtMs ->
+            write = { report, generatedAtMs, _ ->
                 writes += report to generatedAtMs
                 result.await()
             },

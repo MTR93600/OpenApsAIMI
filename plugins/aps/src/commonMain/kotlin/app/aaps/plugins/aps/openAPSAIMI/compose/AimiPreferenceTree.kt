@@ -179,7 +179,11 @@ internal class AimiPreferenceTree(
             PreferenceSubScreenDef(
                 key = "aimi_compose_ai_keys",
                 title = ApsStrings.aimi_prefs_ai_title,
-                items = shown(AimiSettingsSectionId.AiAdvisorKeys, AimiSettingsSectionId.PreferencesAiAdvisorLearning),
+                items = shown(
+                    AimiSettingsSectionId.AiAdvisorKeys,
+                    AimiSettingsSectionId.AiReportInterpretation,
+                    AimiSettingsSectionId.PreferencesAiAdvisorLearning,
+                ),
             )
         )
         // Single string pref: inline avoids an extra nested sub-screen + full-screen drill-down.

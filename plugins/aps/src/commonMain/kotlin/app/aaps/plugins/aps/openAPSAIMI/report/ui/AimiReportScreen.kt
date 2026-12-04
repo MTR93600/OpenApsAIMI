@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -59,6 +60,8 @@ import app.aaps.plugins.aps.openAPSAIMI.report.ReportInsulin
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportMl
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportPeriod
 import app.aaps.plugins.aps.openAPSAIMI.report.RiseEpisode
+import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiResult
+import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiTexts
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportRules.DAYS_PER_WEEK
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportRules.LOW_COVERAGE
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportRules.SAME_MGDL
@@ -74,6 +77,7 @@ import kotlin.math.abs
  * @param now the clock, for the time the report was made
  * @param pdf writes and shares the PDF of the report. Null where this platform cannot make a PDF: the button is then
  * not shown at all, rather than shown and dead.
+ * @param ai the AI interpretation, asked only from its button. Null where the screen offers none.
  */
 @Composable
 internal fun AimiReportScreen(
@@ -82,13 +86,16 @@ internal fun AimiReportScreen(
     now: () -> Long,
     onBack: () -> Unit,
     pdf: ReportPdfActions? = null,
+    ai: ReportAiActions? = null,
 ) {
     // The scope of the screen: leaving it cancels a running build. The repository keeps the days already built.
     val scope = rememberCoroutineScope()
-    val holder = remember { AimiReportStateHolder(load, scope, now, pdf = pdf) }
+    val holder = remember { AimiReportStateHolder(load, scope, now, pdf = pdf, ai = ai) }
     LaunchedEffect(holder) { holder.start() }
     val state by holder.state.collectAsState()
     val pdfState by holder.pdfState.collectAsState()
+    val aiState by holder.aiState.collectAsState()
+    val includeAi by holder.includeAiInPdf.collectAsState()
 
     ProvidePreferenceTheme {
         Scaffold(
@@ -120,12 +127,23 @@ internal fun AimiReportScreen(
             ) {
                 item { PeriodChips(selected = state.period, onSelect = holder::select) }
                 if (holder.pdfAvailable) {
-                    item { PdfExportRow(ready = state.content is ReportContent.Ready, pdfState = pdfState, onExport = holder::exportPdf) }
+                    item {
+                        PdfExportRow(
+                            ready = state.content is ReportContent.Ready,
+                            pdfState = pdfState,
+                            onExport = holder::exportPdf,
+                            // The choice exists only when there is a validated AI text to put in the PDF.
+                            includeAi = if (aiState is ReportAiState.Ready) includeAi else null,
+                            onIncludeAi = holder::setIncludeAiInPdf,
+                        )
+                    }
                 }
                 when (val content = state.content) {
                     is ReportContent.Loading -> item { LoadingCard(content) }
                     ReportContent.Failed     -> item { ErrorCard(onRetry = holder::retry) }
-                    is ReportContent.Ready   -> reportItems(content.report, content.generatedAtMs, format)
+                    is ReportContent.Ready   -> reportItems(content.report, content.generatedAtMs, format) {
+                        AiSection(aiState, format, onRequest = holder::requestAi)
+                    }
                 }
             }
         }
@@ -145,9 +163,13 @@ private fun PeriodChips(selected: ReportPeriod, onSelect: (ReportPeriod) -> Unit
     }
 }
 
-/** The "Export PDF" button, with the progress while the file is written and a visible message when it failed. */
+/**
+ * The "Export PDF" button, with the progress while the file is written and a visible message when it failed.
+ *
+ * @param includeAi the state of the "Include the AI interpretation" box, or null to show no box
+ */
 @Composable
-private fun PdfExportRow(ready: Boolean, pdfState: PdfExportState, onExport: () -> Unit) {
+private fun PdfExportRow(ready: Boolean, pdfState: PdfExportState, onExport: () -> Unit, includeAi: Boolean?, onIncludeAi: (Boolean) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(AapsSpacing.small)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = onExport, enabled = ready && pdfState != PdfExportState.Writing) {
@@ -160,6 +182,12 @@ private fun PdfExportRow(ready: Boolean, pdfState: PdfExportState, onExport: () 
                 CircularProgressIndicator(modifier = Modifier.size(AapsSpacing.xxLarge))
                 Spacer(modifier = Modifier.width(AapsSpacing.medium))
                 Text(stringResource(ApsStrings.aimi_report_pdf_writing), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (includeAi != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = includeAi, onCheckedChange = onIncludeAi)
+                Text(stringResource(ApsStrings.aimi_report_pdf_include_ai), style = MaterialTheme.typography.bodyMedium)
             }
         }
         if (pdfState == PdfExportState.Failed) {
@@ -198,7 +226,8 @@ private fun ErrorCard(onRetry: () -> Unit) {
     }
 }
 
-private fun LazyListScope.reportItems(report: AimiReport, generatedAtMs: Long, format: ReportFormat) {
+/** @param aiSection the AI card, put after the facts and before the words explained, apart from the facts. */
+private fun LazyListScope.reportItems(report: AimiReport, generatedAtMs: Long, format: ReportFormat, aiSection: @Composable () -> Unit) {
     item { HeaderSection(report, format) }
     if (report.cgmCoverage < LOW_COVERAGE) item { LowCoverageWarning() }
     val glucose = report.glucose
@@ -215,6 +244,7 @@ private fun LazyListScope.reportItems(report: AimiReport, generatedAtMs: Long, f
     report.health?.let { health -> item { HealthSection(health, format) } }
     report.ml?.let { ml -> item { MlSection(ml, report, format) } }
     item { MealsSection(report) }
+    item { aiSection() }
     item { LegendSection() }
     item { FooterSection(report, generatedAtMs, format) }
 }
@@ -522,6 +552,82 @@ private fun FooterSection(report: AimiReport, generatedAtMs: Long, format: Repor
     }
 }
 
+
+/**
+ * The AI interpretation, in its own card. Its badge says that an AI wrote it, with the provider, the model and the
+ * date, and a line says it is not medical advice, so it is never read as one of the facts above. Nothing is sent
+ * before the user presses the button.
+ */
+@Composable
+private fun AiSection(state: ReportAiState, format: ReportFormat, onRequest: () -> Unit) {
+    ReportCard(title = ApsStrings.aimi_report_ai_title) {
+        when (state) {
+            ReportAiState.Off       -> Note(stringResource(ApsStrings.aimi_report_ai_off))
+            ReportAiState.Idle      -> {
+                Note(stringResource(ApsStrings.aimi_report_ai_intro))
+                Button(onClick = onRequest) { Text(stringResource(ApsStrings.aimi_report_ai_button)) }
+            }
+
+            ReportAiState.Running   -> {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Note(stringResource(ApsStrings.aimi_report_ai_running))
+            }
+
+            is ReportAiState.Ready  -> AiInterpretation(state.result, format)
+            is ReportAiState.Hidden -> {
+                Note(stringResource(ReportAiTexts.hidden(state.issues)))
+                TextButton(onClick = onRequest) { Text(stringResource(ApsStrings.aimi_report_ai_retry)) }
+            }
+
+            is ReportAiState.Failed -> {
+                Note(stringResource(ReportAiTexts.failed(state.kind)))
+                TextButton(onClick = onRequest) { Text(stringResource(ApsStrings.aimi_report_ai_retry)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.AiInterpretation(result: ReportAiResult, format: ReportFormat) {
+    val ai = result.interpretation
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
+        Text(
+            text = stringResource(ReportAiTexts.badge(result, format.dateTime)),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = AapsSpacing.medium, vertical = AapsSpacing.small),
+        )
+    }
+    Text(stringResource(ApsStrings.aimi_report_ai_not_advice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    Text(stringResource(ApsStrings.aimi_report_ai_summary), style = MaterialTheme.typography.titleSmall)
+    Text(ai.summary, style = MaterialTheme.typography.bodyMedium)
+    if (ai.causes.isNotEmpty()) {
+        Text(stringResource(ApsStrings.aimi_report_ai_causes), style = MaterialTheme.typography.titleSmall)
+        ai.causes.forEach { AiItem(stringResource(ReportAiTexts.cause(it))) }
+    }
+    if (ai.discussionPoints.isNotEmpty()) {
+        Text(stringResource(ApsStrings.aimi_report_ai_discussion), style = MaterialTheme.typography.titleSmall)
+        ai.discussionPoints.forEach { AiItem(it) }
+    }
+    if (ai.questionsForDoctor.isNotEmpty()) {
+        Text(stringResource(ApsStrings.aimi_report_ai_questions), style = MaterialTheme.typography.titleSmall)
+        ai.questionsForDoctor.forEach { AiItem(it) }
+    }
+}
+
+/** One item of an AI list, with a small dot in front. */
+@Composable
+private fun AiItem(text: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Surface(
+            modifier = Modifier.padding(top = AapsSpacing.medium).size(AapsSpacing.small),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        ) {}
+        Spacer(modifier = Modifier.width(AapsSpacing.medium))
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
 
 /**
  * A section of the report, on the shared [AapsCard]. A [warning] card has a warning icon and its title in the error

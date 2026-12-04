@@ -171,7 +171,7 @@ class ReportPdfLayoutTest {
 
     @Test
     fun `an extra section is drawn before the words explained`() {
-        val drawn = draw(fullReport(), extra = listOf(ReportPdfExtraSection("Extra title", listOf("First paragraph.", "Second paragraph."))))
+        val drawn = draw(fullReport(), extra = listOf(ReportPdfExtraSection("Extra title", listOf(ReportPdfExtraBlock.Paragraph("First paragraph."), ReportPdfExtraBlock.Bullet("Second paragraph.")))))
         assertWellFormed(drawn)
         val texts = drawn.painter.texts
         val extra = texts.indexOfFirst { it.text == "Extra title" }

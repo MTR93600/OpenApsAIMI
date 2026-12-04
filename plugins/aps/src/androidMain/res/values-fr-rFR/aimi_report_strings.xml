@@ -177,4 +177,28 @@
     <string name="aimi_report_pdf_hypo_row">%1$s : %2$d min, minimum %3$s</string>
     <string name="aimi_report_pdf_hypo_row_severe">%1$s : %2$d min, minimum %3$s (sévère)</string>
     <string name="aimi_report_pdf_hyper_row">%1$s : %2$d min, maximum %3$s</string>
+
+    <!-- Interprétation par IA -->
+    <string name="aimi_report_ai_title">Interprétation par IA</string>
+    <string name="aimi_report_ai_intro">Une IA peut lire les chiffres de ce rapport et écrire des explications possibles et des questions pour votre médecin. Seuls les chiffres agrégés de ce rapport sont envoyés, au fournisseur d’IA que vous avez choisi. Rien qui vous identifie n’est envoyé.</string>
+    <string name="aimi_report_ai_button">Demander à l’IA</string>
+    <string name="aimi_report_ai_retry">Redemander</string>
+    <string name="aimi_report_ai_running">L’IA lit le rapport…</string>
+    <string name="aimi_report_ai_off">L’interprétation par IA est désactivée. Vous pouvez l’activer dans les réglages AIMI, page IA.</string>
+    <string name="aimi_report_ai_badge">Généré par IA · %1$s · %2$s · %3$s</string>
+    <string name="aimi_report_ai_not_advice">Ce n’est pas un avis médical. Une IA a écrit ce texte à partir des chiffres du rapport, et elle peut se tromper. Vérifiez chaque point avec votre équipe soignante.</string>
+    <string name="aimi_report_ai_summary">Résumé</string>
+    <string name="aimi_report_ai_causes">Causes possibles</string>
+    <string name="aimi_report_ai_cause_int">%1$s (%2$s = %3$d)</string>
+    <string name="aimi_report_ai_cause_decimal">%1$s (%2$s = %3$.1f)</string>
+    <string name="aimi_report_ai_discussion">Points à discuter</string>
+    <string name="aimi_report_ai_questions">Questions pour le médecin</string>
+    <string name="aimi_report_ai_hidden_numbers">Le texte de l’IA est masqué : il utilisait des chiffres absents du rapport.</string>
+    <string name="aimi_report_ai_hidden_advice">Le texte de l’IA est masqué : il donnait un conseil de traitement, ce qui est interdit.</string>
+    <string name="aimi_report_ai_hidden_format">Le texte de l’IA est masqué : sa réponse était illisible.</string>
+    <string name="aimi_report_ai_error_key">Aucune clé d’IA pour le fournisseur choisi. Ajoutez-en une dans les réglages AIMI, page IA.</string>
+    <string name="aimi_report_ai_error_network">Le service d’IA est injoignable. Vérifiez la connexion et réessayez.</string>
+    <string name="aimi_report_ai_error_quota">Le service d’IA a refusé : son quota est épuisé. Réessayez plus tard.</string>
+    <string name="aimi_report_ai_error_other">Le service d’IA n’a pas donné de réponse utilisable. Réessayez plus tard.</string>
+    <string name="aimi_report_pdf_include_ai">Inclure l’interprétation par IA</string>
 </resources>

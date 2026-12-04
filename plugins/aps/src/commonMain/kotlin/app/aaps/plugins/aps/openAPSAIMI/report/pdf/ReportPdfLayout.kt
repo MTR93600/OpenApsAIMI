@@ -22,10 +22,28 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * An optional section added near the end of the PDF, before the words explained. Lot 9 puts the AI summary here,
- * behind a choice of the user. The texts are given already resolved.
+ * An optional section added near the end of the PDF, before the words explained. The AI interpretation goes here,
+ * behind a choice of the user (`ReportAiTexts.pdfSection`). The texts are given already resolved.
  */
-class ReportPdfExtraSection(val title: String, val paragraphs: List<String>)
+class ReportPdfExtraSection(val title: String, val blocks: List<ReportPdfExtraBlock>)
+
+/** One part of a [ReportPdfExtraSection]. */
+sealed interface ReportPdfExtraBlock {
+
+    val text: String
+
+    /** Body text. */
+    data class Paragraph(override val text: String) : ReportPdfExtraBlock
+
+    /** A smaller grey line, for a badge or a warning. */
+    data class Note(override val text: String) : ReportPdfExtraBlock
+
+    /** A bold line over a group of blocks. */
+    data class Subheading(override val text: String) : ReportPdfExtraBlock
+
+    /** One item of a list, with the same mark as the other lists of the PDF. */
+    data class Bullet(override val text: String) : ReportPdfExtraBlock
+}
 
 /**
  * The pages of the AIMI report PDF, for the doctor. Shared code: the same pages on Android and iOS. The platform only
@@ -379,7 +397,14 @@ class ReportPdfLayout(
     }
 
     private fun extraSection(extra: ReportPdfExtraSection): Section =
-        Section(listOf(heading(extra.title)) + extra.paragraphs.map { paragraph(it) })
+        Section(listOf(heading(extra.title)) + extra.blocks.map { block ->
+            when (block) {
+                is ReportPdfExtraBlock.Paragraph  -> paragraph(block.text)
+                is ReportPdfExtraBlock.Note       -> paragraph(block.text, SMALL)
+                is ReportPdfExtraBlock.Subheading -> paragraph(block.text, BODY_BOLD)
+                is ReportPdfExtraBlock.Bullet     -> bullet(block.text)
+            }
+        })
 
     private fun legendSection(): Section =
         Section(listOf(heading(t(ApsStrings.aimi_report_section_legend))) + ReportTexts.LEGEND.map { paragraph(t(it), SMALL) })

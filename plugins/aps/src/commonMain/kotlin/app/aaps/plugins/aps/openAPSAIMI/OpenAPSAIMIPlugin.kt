@@ -172,6 +172,7 @@ import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryHistoryProvider
 import kotlin.math.abs
 import kotlin.math.exp
 import app.aaps.plugins.aps.openAPSAIMI.advisor.AiCoachingService
+import app.aaps.plugins.aps.openAPSAIMI.llm.AimiLlmSettings
 import app.aaps.plugins.aps.openAPSAIMI.advisor.AimiSharing
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiLearnedLive
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiLearnedScreen
@@ -182,7 +183,11 @@ import app.aaps.plugins.aps.openAPSAIMI.compose.AimiEssentialsContent
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiPreferenceTree
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiSettingsAuditScreen
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportRepository
+import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiBackend
+import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiInterpreter
+import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiTexts
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.AimiReportScreen
+import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportAiActions
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportFormat
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportPdfActions
 import app.aaps.plugins.aps.openAPSAIMI.report.pdf.ReportPdfExport
@@ -2128,6 +2133,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     now = dateUtil::now,
                     onBack = onBack,
                     pdf = reportPdfActions(format),
+                    ai = reportAiActions(),
                 )
             },
             settingsAudit = ComposeScreenContent { onBack ->
@@ -2150,10 +2156,50 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
         if (!reportPdfExporter.isAvailable) return null
         val export = ReportPdfExport(reportPdfExporter, sharing, { rh.gs(it) }, format)
         return ReportPdfActions(
-            write = { report, generatedAtMs -> withContext(Dispatchers.Default) { export.write(report, generatedAtMs) } },
+            write = { report, generatedAtMs, ai ->
+                withContext(Dispatchers.Default) {
+                    val extra = listOfNotNull(ai?.let { ReportAiTexts.pdfSection(it, { ref -> rh.gs(ref) }, format.dateTime) })
+                    export.write(report, generatedAtMs, extra)
+                }
+            },
             share = { path, report -> export.share(path, report) },
             onError = { aapsLogger.error(LTag.APS, "AIMI report PDF export failed", it) },
         )
+    }
+
+    /**
+     * The AI reading of the report screen. It uses the provider and the key of the AI settings, the same way the
+     * coach screen does (`AimiLlmSettings.resolve`), and the plain text request of [aiCoachingService]. Nothing is
+     * sent while `OApsAIMIReportAiInterpretation` is off: the screen then has no button.
+     */
+    private fun reportAiActions(): ReportAiActions = ReportAiActions(
+        enabled = { preferences.get(BooleanKey.OApsAIMIReportAiInterpretation) },
+        interpret = { report -> reportAiInterpreter.interpret(report, aimiDeviceLanguageName()) },
+        onError = { aapsLogger.error(LTag.APS, "AIMI report AI interpretation failed", it) },
+    )
+
+    /** Lives as long as the plugin, so its cache of validated texts outlives one visit of the screen. */
+    private val reportAiInterpreter: ReportAiInterpreter by lazy {
+        ReportAiInterpreter(
+            backend = {
+                val selection = AimiLlmSettings.resolve(preferences)
+                ReportAiBackend(
+                    provider = providerLabel(selection.provider),
+                    model = aiCoachingService.requestedModelName(selection.provider),
+                    ask = { prompt -> aiCoachingService.fetchTextResult(prompt, selection.apiKey, selection.provider) },
+                )
+            },
+            now = dateUtil::now,
+            log = { aapsLogger.warn(LTag.APS, it) },
+        )
+    }
+
+    /** The provider as people know it, for the AI badge. Product names: not translated. */
+    private fun providerLabel(provider: AiCoachingService.Provider): String = when (provider) {
+        AiCoachingService.Provider.OPENAI   -> "OpenAI"
+        AiCoachingService.Provider.GEMINI   -> "Gemini"
+        AiCoachingService.Provider.DEEPSEEK -> "DeepSeek"
+        AiCoachingService.Provider.CLAUDE   -> "Claude"
     }
 
     /** Glucose in the user's unit and dates in the phone's format, for the report screen. */
