@@ -431,6 +431,8 @@ import app.aaps.plugins.aps.openAPSAIMI.prediction.minPredictedAcrossCurves
 import app.aaps.plugins.aps.openAPSAIMI.quality.IobSurveillanceExport
 import app.aaps.plugins.aps.openAPSAIMI.quality.ReplayQualityExportBuilder
 import app.aaps.plugins.aps.openAPSAIMI.quality.SmbBindingTrace
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealthKind
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportJournal
 import app.aaps.plugins.aps.openAPSAIMI.recursive.BasalFirstChannel
 import app.aaps.plugins.aps.openAPSAIMI.recursive.RecursiveBeliefAuthorityGate
 import app.aaps.plugins.aps.openAPSAIMI.release.HyperSeverityClassifier
@@ -860,6 +862,14 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     // The shared storage seam. Every file this tick names goes through it, so the tick holds no
     // `java.io.File` any more and the Android storage helper is reached only through this port.
     @Inject lateinit var storage: AimiStorage
+
+    /**
+     * Journals for the AIMI report: bolus intent, meal mode starts, technical problems. Observation only, written off
+     * the tick. Null when the storage is not injected (tests that build this class by hand).
+     */
+    private val reportJournal: ReportJournal? by lazy {
+        runCatching { ReportJournal(storage, startedAtMs = aimiWallClockMs()) }.getOrNull()
+    }
 
     // Keeps the decisions journal under its hard cap between retention passes. See AimiAppendCap.
     @Inject lateinit var appendCap: AimiAppendCap
@@ -1828,6 +1838,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             try {
                 val physioLog = physioAdapter.getDetailedLogString()
                 work.consoleError.add(physioLog)
+                if (physioLog.contains("NO DATA")) {
+                    runCatching { reportJournal?.count(ReportHealthKind.PHYSIO_NO_DATA, aimiWallClockMs(), TimeZone.currentSystemDefault()) }
+                }
                 physioAdapter.getLastDecisionTrace()?.let { trace ->
                     work.consoleLog.add(
                         "PHYSIO_TRACE state=${trace.physioState} conf=${aimiFmt2(trace.physioConfidence)} " +
@@ -2130,6 +2143,20 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     work.dinnerruntime = therapy.getTimeElapsedSinceLastEvent("dinner")
                     work.highCarbrunTime = therapy.getTimeElapsedSinceLastEvent("highcarb")
                     work.snackrunTime = therapy.getTimeElapsedSinceLastEvent("snack")
+                    // Observation only — meal mode starts for the AIMI report. A "stop" note deletes the mode note,
+                    // so this journal is the only trace of it.
+                    runCatching {
+                        reportJournal?.mealModes(ctx.currentTime, buildMap {
+                            if (work.mealTime) put("meal", work.mealruntime)
+                            if (this@DetermineBasalaimiSMB2.bfastTime) put("bfast", work.bfastruntime)
+                            if (this@DetermineBasalaimiSMB2.lunchTime) put("lunch", work.lunchruntime)
+                            if (this@DetermineBasalaimiSMB2.dinnerTime) put("dinner", work.dinnerruntime)
+                            if (this@DetermineBasalaimiSMB2.highCarbTime) put("highcarb", work.highCarbrunTime)
+                            if (work.snackTime) put("snack", work.snackrunTime)
+                            if (this@DetermineBasalaimiSMB2.fclTime) put("fcl", this@DetermineBasalaimiSMB2.fclruntime)
+                            if (this@DetermineBasalaimiSMB2.anticipTime) put("anticip", this@DetermineBasalaimiSMB2.anticipruntime)
+                        })
+                    }
                     // The *runtime fields above stop at 60 min; the PK/PD learning gate needs the whole meal.
                     work.lastDeclaredMeal = therapy.lastDeclaredMeal(ctx.currentTime)
                     work.coffeeNote = therapy.activeCoffee(ctx.currentTime)
@@ -7701,6 +7728,20 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             )
             decisionCtx.adjustments.insulin_origin =
                 insulinOriginMeter.read(decisionCtx.timestamp).toJsonObject()
+        }
+
+        // Observation only — the AIMI report journals. Every exit path runs through this stage, so each tick is
+        // counted once. Nothing here can change the dose: the journal only queues lines for a background writer.
+        runCatching {
+            reportJournal?.let { journal ->
+                val zone = TimeZone.currentSystemDefault()
+                journal.count(ReportHealthKind.TICK, decisionCtx.timestamp, zone)
+                if (!AimiUamHandler.isModelPresent) journal.count(ReportHealthKind.UAM_MODEL_MISSING, decisionCtx.timestamp, zone)
+                if (work.wCycleInfoForRun?.reason?.endsWith("CSV FAIL") == true) {
+                    journal.count(ReportHealthKind.WCYCLE_CSV_FAIL, decisionCtx.timestamp, zone)
+                }
+                journal.bolusIntent(decisionCtx.timestamp, bindingExportDraft.originOwner, bindingExportDraft.finalOwner, bindingFinalU)
+            }
         }
 
         lastAuditorLoopSnapshot?.let { snapshot ->
@@ -14923,6 +14964,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             },
             onTickAbort = { tickId, startedWallMs, endedWallMs, error ->
                 determineBasalInvocationCaches.abandonInvocationAfterUnhandledError()
+                runCatching { reportJournal?.count(ReportHealthKind.TICK_ABORTED, endedWallMs, TimeZone.currentSystemDefault()) }
                 try {
                     hormonitorStudyExporter?.recordLoopTickAborted(
                         tickId = tickId,

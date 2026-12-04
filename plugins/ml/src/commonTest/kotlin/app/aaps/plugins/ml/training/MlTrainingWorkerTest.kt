@@ -66,6 +66,9 @@ class MlTrainingWorkerTest {
 
     private class MemoryStore : ModelFileStore {
         val files = mutableMapOf<String, ByteArray>()
+
+        /** The files other than the training run journal, which every run writes on purpose. */
+        val modelFiles: Map<String, ByteArray> get() = files.filterKeys { !it.endsWith("/" + TrainingRunJournal.FILE_NAME) }
         var failWrites = false
 
         /** Reads and folder lists: what a check costs on the disk. */
@@ -356,9 +359,13 @@ class MlTrainingWorkerTest {
         assertEquals(TrainingOutcomeKind.KERNEL_FAILED, outcome.kind)
         assertEquals(KernelFailure.MODEL_REFUSED.name, outcome.failureCode)
         assertEquals(outcome, s.state.outcome)
-        assertTrue(s.store.files.isEmpty())
+        assertTrue(s.store.modelFiles.isEmpty())
         assertEquals(0, s.registryChanges())
         assertTrue(s.errors.any { it.contains("MODEL_REFUSED") })
+        // The run itself is in the run journal of the AIMI report, with its code and no model.
+        val run = TrainingRunJournal.read(s.store, host).single()
+        assertEquals(KernelFailure.MODEL_REFUSED.name, run.failureCode)
+        assertNull(run.modelId)
     }
 
     @Test
@@ -511,7 +518,7 @@ class MlTrainingWorkerTest {
         val outcome = ran(s.worker.runIfDue())
 
         assertEquals(TrainingOutcomeKind.FILE_NOT_WRITTEN, outcome.kind)
-        assertTrue(store.files.isEmpty())
+        assertTrue(store.modelFiles.isEmpty())
         assertEquals(0, s.registryChanges())
     }
 
@@ -525,7 +532,7 @@ class MlTrainingWorkerTest {
         assertEquals(1, kernel.cancels)
         assertEquals(TrainingOutcomeKind.KERNEL_FAILED, outcome.kind)
         assertEquals(KernelFailure.BUDGET_EXCEEDED.name, outcome.failureCode)
-        assertTrue(s.store.files.isEmpty())
+        assertTrue(s.store.modelFiles.isEmpty())
     }
 
     @Test
@@ -543,7 +550,7 @@ class MlTrainingWorkerTest {
         assertEquals(TrainingOutcomeKind.PLUGIN_TURNED_OFF, outcome.kind)
         assertEquals(1, kernel.cancels)
         assertEquals(0, kernel.collects)
-        assertTrue(s.store.files.isEmpty())
+        assertTrue(s.store.modelFiles.isEmpty())
         assertEquals(0, s.registryChanges())
         assertEquals(outcome, s.state.outcome)
     }
@@ -558,7 +565,7 @@ class MlTrainingWorkerTest {
 
         assertEquals(TrainingOutcomeKind.PLUGIN_TURNED_OFF, outcome.kind)
         assertEquals(1, kernel.collects)
-        assertTrue(s.store.files.isEmpty())
+        assertTrue(s.store.modelFiles.isEmpty())
         assertEquals(0, s.registryChanges())
     }
 

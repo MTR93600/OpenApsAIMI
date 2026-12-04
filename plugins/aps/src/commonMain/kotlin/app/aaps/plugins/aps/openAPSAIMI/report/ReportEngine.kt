@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.report
 
+import app.aaps.core.interfaces.aps.ml.MlHistory
 import app.aaps.core.utils.glucosestats.GlucoseAccumulator
 import app.aaps.core.utils.glucosestats.GlucoseSummary
 import kotlinx.datetime.LocalDate
@@ -35,8 +36,51 @@ data class AimiReport(
     val episodes: DayEpisodes,
     val highlights: List<Highlight>,
     /** False while meal modes are not part of the announcements: the meal facts are then left out. */
-    val announcementsComplete: Boolean
+    val announcementsComplete: Boolean,
+    /** Technical problems over the days the health journal covers. Null when it covers none. */
+    val health: ReportHealth?,
+    /** The ML plugin over the period. Null when the plugin never trained or served a model on this phone. */
+    val ml: ReportMl? = null
 )
+
+/**
+ * The ML plugin over one period.
+ *
+ * @param runs training runs in the period
+ * @param runsWithoutModel the runs that added no model, by reason. Most are routine (not enough data yet, a model
+ * that did not pass its checks), not faults.
+ * @param errorRuns the runs that stopped on a real fault (a file, the registry, the data or the phone code)
+ * @param modelsAdded models created in the period that are still in the registry (removed ones are not counted)
+ * @param activeModels the model each host serves now, with the time it became active
+ * @param runsKnownFromMs runs before this time are not known (the run journal started then)
+ */
+data class ReportMl(
+    val runs: Int,
+    val runsWithoutModel: Map<String, Int>,
+    val errorRuns: Int,
+    val modelsAdded: Int,
+    val activeModels: List<ActiveMlModel>,
+    val runsKnownFromMs: Long?
+)
+
+data class ActiveMlModel(val hostId: String, val modelId: String, val activeSinceMs: Long?)
+
+/**
+ * Technical problems of the period, from the loop's own counts.
+ *
+ * @param days days of the period the health journal covers
+ * @param ticks loop ticks counted over those days
+ * @param problems one entry per kind of problem seen at least once, most frequent first
+ */
+data class ReportHealth(val days: Int, val ticks: Int, val problems: List<HealthProblem>)
+
+/**
+ * One kind of problem over the period.
+ *
+ * @param count how many times it was counted (ticks, writes)
+ * @param days on how many days it was seen
+ */
+data class HealthProblem(val kind: ReportHealthKind, val count: Int, val days: Int, val firstDay: LocalDate, val lastDay: LocalDate)
 
 /** Mean insulin per day, in units, over [days] days with enough basal data. Shares are 0..1. */
 data class ReportInsulin(
@@ -48,6 +92,8 @@ data class ReportInsulin(
     val basalPerDay: Double,
     val profileBasalPerDay: Double,
     val basalInsulinPerDay: Double,
+    /** Part of [smbPerDay] that was an AIMI meal prebolus. Null unless the bolus intent journal covers every counted day. */
+    val prebolusPerDay: Double?,
     val zeroBasalShare: Double,
     val highTempShare: Double
 ) {
@@ -108,8 +154,34 @@ object ReportEngine {
                 ?.let { d -> d.sumOf { it.carbs.grams } / d.size },
             episodes = episodes,
             highlights = ReportHighlights.of(inPeriod.map { it.episodes }, announcementsComplete),
-            announcementsComplete = announcementsComplete
+            announcementsComplete = announcementsComplete,
+            health = healthOf(inPeriod)
         )
+    }
+
+    /** The ML part of the report for `[startMs, endMs)`. Null when the plugin has no run and no model at all. */
+    fun mlOf(history: MlHistory, startMs: Long, endMs: Long): ReportMl? {
+        if (history.runs.isEmpty() && history.models.isEmpty()) return null
+        val runs = history.runs.filter { it.atMs in startMs until endMs }
+        return ReportMl(
+            runs = runs.size,
+            runsWithoutModel = runs.filterNot { it.success }.groupingBy { it.failureCode ?: it.outcome }.eachCount(),
+            errorRuns = runs.count { it.outcome in ERROR_OUTCOMES },
+            modelsAdded = history.models.count { it.createdAtMs in startMs until endMs },
+            activeModels = history.models.filter { it.state == ACTIVE_STATE }.map { ActiveMlModel(it.hostId, it.modelId, it.activatedAtMs) },
+            runsKnownFromMs = history.runsKnownFromMs
+        )
+    }
+
+    private fun healthOf(days: List<DayAggregate>): ReportHealth? {
+        val covered = days.filter { it.health != null }
+        if (covered.isEmpty()) return null
+        val problems = ReportHealthKind.entries.filter { it != ReportHealthKind.TICK }.mapNotNull { kind ->
+            val seen = covered.filter { (it.health?.get(kind) ?: 0) > 0 }
+            if (seen.isEmpty()) null
+            else HealthProblem(kind, seen.sumOf { it.health?.get(kind) ?: 0 }, seen.size, seen.minOf { it.date }, seen.maxOf { it.date })
+        }.sortedByDescending { it.count }
+        return ReportHealth(covered.size, covered.sumOf { it.health?.get(ReportHealthKind.TICK) ?: 0 }, problems)
     }
 
     private fun merged(days: List<DayAggregate>): GlucoseAccumulator =
@@ -129,10 +201,17 @@ object ReportEngine {
             basalPerDay = counted.sumOf { it.insulin.basalDeliveredUnits } / n,
             profileBasalPerDay = counted.sumOf { it.insulin.basalProfileUnits } / n,
             basalInsulinPerDay = counted.sumOf { it.insulin.basalInsulinUnits } / n,
+            prebolusPerDay = counted.map { it.insulin.prebolusUnits }.takeIf { all -> all.none { it == null } }?.sumOf { it ?: 0.0 }?.div(n),
             zeroBasalShare = counted.sumOf { it.insulin.zeroBasalMinutes } / basalMinutes,
             highTempShare = counted.sumOf { it.insulin.highTempMinutes } / basalMinutes
         )
     }
 
     private const val MINUTES_PER_DAY = 24 * 60.0
+
+    /** Training outcomes that are a fault, not a routine "no model this time" (names of `TrainingOutcomeKind`). */
+    private val ERROR_OUTCOMES = setOf("REGISTRY_NOT_READABLE", "FILE_NOT_WRITTEN", "DATA_NOT_READ", "NO_SEED", "CONFIG_NOT_VALID", "INTERNAL_ERROR")
+
+    /** Name of the state of a served model in the ML registry. */
+    private const val ACTIVE_STATE = "ACTIVE"
 }

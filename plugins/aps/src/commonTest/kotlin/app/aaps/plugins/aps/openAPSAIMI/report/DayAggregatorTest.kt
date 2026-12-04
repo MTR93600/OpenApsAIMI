@@ -25,7 +25,7 @@ class DayAggregatorTest {
 
     @Test
     fun emptyDay_hasNoGlucoseAndNoInsulin() {
-        val agg = DayAggregator.aggregate(day, paris, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), false, 0L)
+        val agg = DayAggregator.aggregate(day, paris, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), false, DayJournal.NONE, 0L)
         assertNull(GlucoseAccumulator.restore(agg.glucose).summary())
         assertEquals(0.0, agg.cgmCoverage, tol)
         assertEquals(DayInsulin(), agg.insulin)
@@ -36,7 +36,7 @@ class DayAggregatorTest {
     fun fullDayOfFiveMinuteCgm_coversTheWholeDay_andUsesLocalHours() {
         // 288 readings at 100, then a reading the previous evening sets the weight of the first one.
         val readings = listOf(ReportGlucose(start - 5 * MIN, 300.0)) + List(288) { ReportGlucose(start + it * 5 * MIN, 100.0) }
-        val agg = DayAggregator.aggregate(day, paris, readings, emptyList(), emptyList(), emptyList(), emptyList(), false, 0L)
+        val agg = DayAggregator.aggregate(day, paris, readings, emptyList(), emptyList(), emptyList(), emptyList(), false, DayJournal.NONE, 0L)
         val summary = GlucoseAccumulator.restore(agg.glucose).summary()!!
         assertEquals(1.0, agg.cgmCoverage, tol)
         assertEquals(288, summary.readingCount)
@@ -50,7 +50,7 @@ class DayAggregatorTest {
     fun firstReadingAfterAGapAcrossMidnight_countsItsRealGap() {
         // Last reading 2 min before midnight, first of the day 1 min after: it counts 3 min, not 5.
         val readings = listOf(ReportGlucose(start - 2 * MIN, 100.0), ReportGlucose(start + 1 * MIN, 60.0))
-        val agg = DayAggregator.aggregate(day, paris, readings, emptyList(), emptyList(), emptyList(), emptyList(), false, 0L)
+        val agg = DayAggregator.aggregate(day, paris, readings, emptyList(), emptyList(), emptyList(), emptyList(), false, DayJournal.NONE, 0L)
         assertEquals(3.0, GlucoseAccumulator.restore(agg.glucose).minutes, tol)
     }
 
@@ -63,7 +63,7 @@ class DayAggregatorTest {
             ReportGlucose(start + 3 * MIN, 100.0),
             ReportGlucose(start + 24 * 60 * MIN, 100.0)
         )
-        val agg = DayAggregator.aggregate(day, paris, readings, emptyList(), emptyList(), emptyList(), emptyList(), false, 0L)
+        val agg = DayAggregator.aggregate(day, paris, readings, emptyList(), emptyList(), emptyList(), emptyList(), false, DayJournal.NONE, 0L)
         // 5 (first) + 3 (gap to the previous valid reading)
         assertEquals(8.0, GlucoseAccumulator.restore(agg.glucose).minutes, tol)
     }
@@ -87,7 +87,7 @@ class DayAggregatorTest {
             ReportBolus(start + 800 * MIN, 0.0, ReportBolus.Kind.SMB),
             ReportBolus(start + 801 * MIN, Double.NaN, ReportBolus.Kind.SMB)
         )
-        val insulin = DayAggregator.aggregate(day, paris, emptyList(), boluses, emptyList(), emptyList(), emptyList(), false, 0L).insulin
+        val insulin = DayAggregator.aggregate(day, paris, emptyList(), boluses, emptyList(), emptyList(), emptyList(), false, DayJournal.NONE, 0L).insulin
         assertEquals(2.1, insulin.smbUnits, 1e-9)
         assertEquals(6, insulin.smbCount)
         assertEquals(1.4, insulin.smbSeriesUnits, 1e-9)
@@ -112,7 +112,7 @@ class DayAggregatorTest {
             add(ReportInsulinStep(start, 1.0, 1.0))
             add(ReportInsulinStep(start + 24 * 60 * MIN, 5.0, 1.0))
         }
-        val insulin = DayAggregator.aggregate(day, paris, emptyList(), emptyList(), steps, emptyList(), emptyList(), false, 0L).insulin
+        val insulin = DayAggregator.aggregate(day, paris, emptyList(), emptyList(), steps, emptyList(), emptyList(), false, DayJournal.NONE, 0L).insulin
         assertEquals(1.0 + 0.0 + 1.25, insulin.basalDeliveredUnits, 1e-9)
         assertEquals(2.0, insulin.basalProfileUnits, 1e-9)
         assertEquals(0.6, insulin.extendedBolusUnits, 1e-9)
@@ -126,7 +126,7 @@ class DayAggregatorTest {
         // A pump that fakes a temp basal of 3 U/h with an extended bolus: the adapter puts it into the basal rate
         // and leaves extendedUph at 0, as TddCalculatorImpl does.
         val steps = List(12) { ReportInsulinStep(start + it * 5 * MIN, basalUph = 3.0, profileBasalUph = 1.0) }
-        val insulin = DayAggregator.aggregate(day, paris, emptyList(), emptyList(), steps, emptyList(), emptyList(), false, 0L).insulin
+        val insulin = DayAggregator.aggregate(day, paris, emptyList(), emptyList(), steps, emptyList(), emptyList(), false, DayJournal.NONE, 0L).insulin
         assertEquals(3.0, insulin.basalDeliveredUnits, 1e-9)
         assertEquals(0.0, insulin.extendedBolusUnits, tol)
         assertEquals(3.0, insulin.pumpTotalUnits, 1e-9)
@@ -140,7 +140,7 @@ class DayAggregatorTest {
             ReportBolus(start + 180 * MIN, 10.0, ReportBolus.Kind.BASAL_INSULIN)
         )
         val steps = List(24) { ReportInsulinStep(start + it * 5 * MIN, 0.8, 1.0, extendedUph = if (it < 12) 0.6 else 0.0) }
-        val insulin = DayAggregator.aggregate(day, paris, emptyList(), boluses, steps, emptyList(), emptyList(), false, 0L).insulin
+        val insulin = DayAggregator.aggregate(day, paris, emptyList(), boluses, steps, emptyList(), emptyList(), false, DayJournal.NONE, 0L).insulin
         // TDD by hand: basal 24 steps x 0.8 U/h x 5 min = 1.6 U; bolus 0.5 + 3 + 10 + extended 12 x 0.6 x 5/60 = 0.6
         val tddBasal = 1.6
         val tddBolus = 0.5 + 3.0 + 10.0 + 0.6
@@ -156,7 +156,7 @@ class DayAggregatorTest {
             ReportInsulinStep(start + 5 * MIN, 1.39, 0.7),
             ReportInsulinStep(start + 10 * MIN, 1.0, 0.0)
         )
-        val insulin = DayAggregator.aggregate(day, paris, emptyList(), emptyList(), steps, emptyList(), emptyList(), false, 0L).insulin
+        val insulin = DayAggregator.aggregate(day, paris, emptyList(), emptyList(), steps, emptyList(), emptyList(), false, DayJournal.NONE, 0L).insulin
         assertEquals(5.0, insulin.highTempMinutes, tol)
     }
 
@@ -168,7 +168,7 @@ class DayAggregatorTest {
             ReportCarbs(start - MIN, 30.0),
             ReportCarbs(start + 13 * 60 * MIN, 0.0)
         )
-        assertEquals(DayCarbs(grams = 100.5, entries = 2), DayAggregator.aggregate(day, paris, emptyList(), emptyList(), emptyList(), carbs, emptyList(), false, 0L).carbs)
+        assertEquals(DayCarbs(grams = 100.5, entries = 2), DayAggregator.aggregate(day, paris, emptyList(), emptyList(), emptyList(), carbs, emptyList(), false, DayJournal.NONE, 0L).carbs)
     }
 
     @Test
@@ -176,7 +176,7 @@ class DayAggregatorTest {
         val shortDay = LocalDate(2026, 3, 29)
         val s = DayAggregator.dayBounds(shortDay, paris).startMs
         val readings = List(23 * 12) { ReportGlucose(s + it * 5 * MIN, 120.0) }
-        val agg = DayAggregator.aggregate(shortDay, paris, readings, emptyList(), emptyList(), emptyList(), emptyList(), false, 0L)
+        val agg = DayAggregator.aggregate(shortDay, paris, readings, emptyList(), emptyList(), emptyList(), emptyList(), false, DayJournal.NONE, 0L)
         assertEquals(1.0, agg.cgmCoverage, tol)
     }
 

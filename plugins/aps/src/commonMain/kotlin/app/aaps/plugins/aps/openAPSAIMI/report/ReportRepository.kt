@@ -1,6 +1,8 @@
 package app.aaps.plugins.aps.openAPSAIMI.report
 
 import app.aaps.core.data.time.SystemTimeZone
+import app.aaps.core.interfaces.aps.ml.MlHistory
+import app.aaps.core.interfaces.aps.ml.MlTrainingHistory
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
@@ -21,14 +23,18 @@ import kotlinx.datetime.toLocalDateTime
 class ReportRepository @Inject constructor(
     storage: AimiStorage,
     loader: ReportDayLoader,
-    private val dateUtil: DateUtil
+    private val dateUtil: DateUtil,
+    private val mlHistory: MlTrainingHistory
 ) {
 
     private val days = ReportDays(DailyAggregateStore(storage), loader)
 
     /** @param onProgress called on the IO thread with (days built, days to build) while days are built from the database */
     suspend fun report(period: ReportPeriod, onProgress: (Int, Int) -> Unit = { _, _ -> }): AimiReport =
-        withContext(aapsIoDispatcher) { days.report(period, SystemTimeZone.current(), dateUtil.now(), onProgress) }
+        withContext(aapsIoDispatcher) {
+            val ml = runCatching { mlHistory.read() }.getOrDefault(MlHistory.EMPTY)
+            days.report(period, SystemTimeZone.current(), dateUtil.now(), onProgress, ml)
+        }
 }
 
 /**
@@ -40,7 +46,13 @@ internal class ReportDays(private val store: DailyAggregateStore, private val lo
     private val lock = Mutex()
     private var cache: MutableMap<LocalDate, DayAggregate>? = null
 
-    suspend fun report(period: ReportPeriod, zone: TimeZone, nowMs: Long, onProgress: (Int, Int) -> Unit): AimiReport = lock.withLock {
+    suspend fun report(
+        period: ReportPeriod,
+        zone: TimeZone,
+        nowMs: Long,
+        onProgress: (Int, Int) -> Unit,
+        ml: MlHistory = MlHistory.EMPTY
+    ): AimiReport = lock.withLock {
         val days = cache ?: store.load().toMutableMap().also { cache = it }
         val today = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(zone).date
         val dates = period.dates(today)
@@ -65,7 +77,10 @@ internal class ReportDays(private val store: DailyAggregateStore, private val lo
         }
         // Keep memory bounded over the life of the app, like the file.
         days.keys.sorted().dropLast(DailyAggregateStore.MAX_DAYS).forEach { days.remove(it) }
+        val periodStart = DayAggregator.dayBounds(dates.first(), zone).startMs
+        val periodEnd = DayAggregator.dayBounds(dates.last(), zone).endMs
         ReportEngine.build(period, dates, dates.mapNotNull { days[it] }, previousDates.mapNotNull { days[it] })
+            .copy(ml = ReportEngine.mlOf(ml, periodStart, periodEnd))
     }
 
     /**
@@ -73,9 +88,10 @@ internal class ReportDays(private val store: DailyAggregateStore, private val lo
      * the same kind of announcements as the loader gives now.
      */
     private fun isUsable(day: DayAggregate?, date: LocalDate, zone: TimeZone): Boolean {
-        if (day == null || !day.isFinal || day.announcementsComplete != loader.announcementsComplete) return false
+        if (day == null || !day.isFinal) return false
         val bounds = DayAggregator.dayBounds(date, zone)
-        return day.startMs == bounds.startMs && day.endMs == bounds.endMs
+        return day.startMs == bounds.startMs && day.endMs == bounds.endMs &&
+            day.announcementsComplete == loader.announcementsCompleteFor(bounds.startMs)
     }
 
     private companion object {

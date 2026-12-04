@@ -50,7 +50,7 @@ class ReportStorageTest {
     fun json_brokenOrOtherVersion_isNull() {
         assertNull(DayAggregateJson.decode("not json"))
         assertNull(DayAggregateJson.decode("{}"))
-        val other = DayAggregateJson.encode(sampleDay(LocalDate(2026, 6, 10))).replaceFirst("\"v\":1", "\"v\":99")
+        val other = DayAggregateJson.encode(sampleDay(LocalDate(2026, 6, 10))).replaceFirst("\"v\":${DayAggregate.SCHEMA_VERSION}", "\"v\":99")
         assertNull(DayAggregateJson.decode(other))
     }
 
@@ -91,6 +91,7 @@ class ReportStorageTest {
             carbs = listOf(ReportCarbs(start + 12 * 60 * MIN, 55.0)),
             announcements = emptyList(),
             announcementsComplete = false,
+            journal = DayJournal.NONE,
             nowMs = start + 40 * 60 * MIN
         )
     }

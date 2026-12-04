@@ -27,11 +27,20 @@ object AimiUamHandler {
     fun interface AimiUamPredictor {
         /** Returns the raw SMB dose in units, >= 0. */
         fun predict(features: FloatArray, reason: StringBuilder?, rh: TextResolver): Float
+
+        /**
+         * True when the model is loaded or its file is there. Without it, [predict] gives 0 on every tick. For the
+         * AIMI report only; a file that is there but cannot be loaded still counts as present here.
+         */
+        fun isModelPresent(): Boolean = true
     }
 
     @Volatile private var predictor: AimiUamPredictor? = null
     @Volatile private var runtimeConfidence: Double? = null
     @Volatile private var confidenceSupplier: (() -> Double?)? = null
+
+    /** False when no UAM model can run on this phone: [predictSmbUam] then gives 0 on every tick. */
+    val isModelPresent: Boolean get() = predictor?.isModelPresent() == true
 
     /** Installed once by the platform shell that owns the model. */
     fun installPredictor(predictor: AimiUamPredictor?) {

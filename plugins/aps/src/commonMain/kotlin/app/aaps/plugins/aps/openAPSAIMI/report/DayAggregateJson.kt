@@ -14,6 +14,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -35,6 +36,8 @@ object DayAggregateJson {
         put("end", day.endMs)
         put("computed", day.computedAtMs)
         put("announcementsComplete", day.announcementsComplete)
+        put("mealModes", day.mealModeStarts)
+        day.health?.let { h -> put("health", buildJsonObject { h.forEach { (kind, n) -> put(kind.name, n) } }) }
         put("glucose", glucose(day.glucose))
         put("insulin", insulin(day.insulin))
         put("carbs", buildJsonObject {
@@ -101,6 +104,8 @@ object DayAggregateJson {
                 }
             ),
             announcementsComplete = o.bool("announcementsComplete"),
+            mealModeStarts = o["mealModes"]?.jsonPrimitive?.intOrNull,
+            health = o["health"]?.jsonObject?.entries?.associate { (k, v) -> ReportHealthKind.valueOf(k) to v.jsonPrimitive.int },
             computedAtMs = o.long("computed")
         )
     }.getOrNull()
@@ -145,6 +150,7 @@ object DayAggregateJson {
         put("smb", i.smbUnits); put("smbN", i.smbCount)
         put("series", i.smbSeriesUnits); put("seriesN", i.smbSeriesCount)
         put("user", i.userBolusUnits); put("userN", i.userBolusCount)
+        put("prebolus", i.prebolusUnits); put("prebolusN", i.prebolusCount)
         put("basalInsulin", i.basalInsulinUnits); put("extended", i.extendedBolusUnits)
         put("basal", i.basalDeliveredUnits); put("profile", i.basalProfileUnits); put("basalMin", i.basalMinutes)
         put("zeroMin", i.zeroBasalMinutes); put("highMin", i.highTempMinutes)
@@ -154,6 +160,7 @@ object DayAggregateJson {
         smbUnits = o.double("smb"), smbCount = o.int("smbN"),
         smbSeriesUnits = o.double("series"), smbSeriesCount = o.int("seriesN"),
         userBolusUnits = o.double("user"), userBolusCount = o.int("userN"),
+        prebolusUnits = o.doubleOrNull("prebolus"), prebolusCount = o["prebolusN"]?.jsonPrimitive?.intOrNull,
         basalInsulinUnits = o.double("basalInsulin"), extendedBolusUnits = o.double("extended"),
         basalDeliveredUnits = o.double("basal"), basalProfileUnits = o.double("profile"), basalMinutes = o.double("basalMin"),
         zeroBasalMinutes = o.double("zeroMin"), highTempMinutes = o.double("highMin")

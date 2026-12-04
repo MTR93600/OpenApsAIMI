@@ -13,8 +13,12 @@ import kotlinx.datetime.toLocalDateTime
 /** One CGM reading. */
 data class ReportGlucose(val timeMs: Long, val valueMgdl: Double)
 
-/** One bolus. Priming is not a dose and must not be passed in. */
-data class ReportBolus(val timeMs: Long, val units: Double, val kind: Kind) {
+/**
+ * One bolus. Priming is not a dose and must not be passed in.
+ *
+ * @param prebolus an SMB that the bolus intent journal names as an AIMI meal prebolus
+ */
+data class ReportBolus(val timeMs: Long, val units: Double, val kind: Kind, val prebolus: Boolean = false) {
 
     enum class Kind {
 
@@ -43,6 +47,22 @@ data class ReportInsulinStep(val startMs: Long, val basalUph: Double, val profil
 
 /** One carb entry from the expanded list (extended carbs in pieces). */
 data class ReportCarbs(val timeMs: Long, val grams: Double)
+
+/**
+ * What the report journals say about one day.
+ *
+ * @param intentKnown the bolus intent journal covers the day, so [ReportBolus.prebolus] is known
+ * @param mealModeStarts meal modes started in the day, null when the journal did not cover it
+ * @param health technical problems counted in the day, null when not recorded
+ */
+data class DayJournal(val intentKnown: Boolean, val mealModeStarts: Int?, val health: Map<ReportHealthKind, Int>?) {
+
+    companion object {
+
+        /** A day before the journals existed. */
+        val NONE = DayJournal(intentKnown = false, mealModeStarts = null, health = null)
+    }
+}
 
 /** Start and end of one local day, in ms. The end is the next midnight. */
 internal data class DayBounds(val startMs: Long, val endMs: Long)
@@ -74,6 +94,7 @@ object DayAggregator {
      * @param boluses, steps, carbs any order; items outside the day are ignored
      * @param announcements carbs, user boluses and meal modes over the same span as [glucose]
      * @param announcementsComplete true when meal modes are part of [announcements]
+     * @param journal what the report journals know about the day
      * @param nowMs when this is built, stored to know whether the day is final
      */
     fun aggregate(
@@ -85,6 +106,7 @@ object DayAggregator {
         carbs: List<ReportCarbs>,
         announcements: List<ReportAnnouncement>,
         announcementsComplete: Boolean,
+        journal: DayJournal,
         nowMs: Long
     ): DayAggregate {
         val bounds = dayBounds(date, zone)
@@ -93,10 +115,12 @@ object DayAggregator {
             startMs = bounds.startMs,
             endMs = bounds.endMs,
             glucose = glucoseOf(glucose, bounds, zone),
-            insulin = insulinOf(boluses, steps, bounds),
+            insulin = insulinOf(boluses, steps, bounds, journal.intentKnown),
             carbs = carbsOf(carbs, bounds),
             episodes = EpisodeDetector.detect(bounds.startMs, bounds.endMs, zone, glucose, announcements),
             announcementsComplete = announcementsComplete,
+            mealModeStarts = journal.mealModeStarts,
+            health = journal.health,
             computedAtMs = nowMs
         )
     }
@@ -115,7 +139,7 @@ object DayAggregator {
             }
         }.snapshot()
 
-    private fun insulinOf(boluses: List<ReportBolus>, steps: List<ReportInsulinStep>, bounds: DayBounds): DayInsulin {
+    private fun insulinOf(boluses: List<ReportBolus>, steps: List<ReportInsulinStep>, bounds: DayBounds, intentKnown: Boolean): DayInsulin {
         val inDay = boluses.filter { it.timeMs in bounds.startMs until bounds.endMs && it.units.isFinite() && it.units > 0.0 }
         val smbs = inDay.filter { it.kind == ReportBolus.Kind.SMB }.sortedBy { it.timeMs }
         val user = inDay.filter { it.kind == ReportBolus.Kind.USER }
@@ -143,6 +167,8 @@ object DayAggregator {
             smbSeriesCount = series.size,
             userBolusUnits = user.sumOf { it.units },
             userBolusCount = user.size,
+            prebolusUnits = if (intentKnown) smbs.filter { it.prebolus }.sumOf { it.units } else null,
+            prebolusCount = if (intentKnown) smbs.count { it.prebolus } else null,
             basalInsulinUnits = inDay.filter { it.kind == ReportBolus.Kind.BASAL_INSULIN }.sumOf { it.units },
             extendedBolusUnits = extended,
             basalDeliveredUnits = delivered,

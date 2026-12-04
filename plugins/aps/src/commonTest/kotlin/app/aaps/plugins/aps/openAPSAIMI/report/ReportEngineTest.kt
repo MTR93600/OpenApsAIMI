@@ -142,7 +142,7 @@ class ReportEngineTest {
     fun days_progressIsReported() = runTest {
         val progress = mutableListOf<Pair<Int, Int>>()
         val now = DayAggregator.dayBounds(today, paris).startMs + 10 * 60 * MIN
-        ReportDays(DailyAggregateStore(InMemoryAimiStorage()), CountingLoader()).report(ReportPeriod.WEEK_1, paris, now) { done, total -> progress += done to total }
+        ReportDays(DailyAggregateStore(InMemoryAimiStorage()), CountingLoader()).report(ReportPeriod.WEEK_1, paris, now, onProgress = { done, total -> progress += done to total })
         assertEquals(0 to 14, progress.first())
         assertEquals(14 to 14, progress.last())
     }
@@ -152,7 +152,7 @@ class ReportEngineTest {
         val calls = mutableListOf<LocalDate>()
         var complete = false
 
-        override val announcementsComplete: Boolean get() = complete
+        override fun announcementsCompleteFor(dayStartMs: Long): Boolean = complete
 
         override suspend fun load(date: LocalDate, zone: TimeZone, nowMs: Long): DayAggregate {
             calls += date
@@ -171,6 +171,7 @@ class ReportEngineTest {
             carbs = emptyList(),
             announcements = emptyList(),
             announcementsComplete = false,
+            journal = DayJournal.NONE,
             nowMs = nowMs
         )
     }

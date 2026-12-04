@@ -7,17 +7,23 @@ import app.aaps.core.interfaces.db.ProcessedTbrEbData
 import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.profile.ProfileFunction
 import app.aaps.core.objects.extensions.convertedToAbsolute
+import app.aaps.plugins.aps.openAPSAIMI.safety.SmbSwitchGate
+import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
+import kotlin.math.abs
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 
 /** Builds one [DayAggregate] from the stored therapy data. */
 interface ReportDayLoader {
 
-    /** True when meal modes are part of the announcements this loader passes. A stored day with another value is built again. */
-    val announcementsComplete: Boolean
+    /**
+     * True when meal modes are part of the announcements this loader passes for the day starting at [dayStartMs]. A
+     * stored day with another value is built again, so days fill in once the meal mode journal covers them.
+     */
+    fun announcementsCompleteFor(dayStartMs: Long): Boolean
 
     suspend fun load(date: LocalDate, zone: TimeZone, nowMs: Long): DayAggregate
 }
@@ -38,11 +44,16 @@ class PersistenceReportDayLoader @Inject constructor(
     private val persistenceLayer: PersistenceLayer,
     private val profileFunction: ProfileFunction,
     private val processedTbrEbData: ProcessedTbrEbData,
-    private val activePlugin: ActivePlugin
+    private val activePlugin: ActivePlugin,
+    storage: AimiStorage
 ) : ReportDayLoader {
 
-    // Meal modes are not stored yet (they are deleted when they stop).
-    override val announcementsComplete: Boolean = false
+    private val journals = ReportJournalReader(storage)
+
+    // Meal mode notes are deleted when they stop, so only the meal mode journal knows them. It must cover the margin
+    // the episode detector reads before the day too.
+    override fun announcementsCompleteFor(dayStartMs: Long): Boolean =
+        journals.mealModeStarts().covers(dayStartMs - EpisodeDetector.LOOKBACK_MS)
 
     override suspend fun load(date: LocalDate, zone: TimeZone, nowMs: Long): DayAggregate {
         val bounds = DayAggregator.dayBounds(date, zone)
@@ -52,14 +63,33 @@ class PersistenceReportDayLoader @Inject constructor(
         val glucose = persistenceLayer.getBgReadingsDataFromTimeToTime(from, to, true)
             .filter { it.isValid }
             .map { ReportGlucose(it.timestamp, it.value) }
+        val intents = journals.bolusIntents()
+        val intentKnown = intents.covers(bounds.startMs)
+        // Only the intents of this read: the journal holds months of them.
+        val readIntents = intents.entries.filter { it.timeMs in from - 5 * 60_000L until to + 5 * 60_000L }
         val boluses = persistenceLayer.getBolusesFromTimeToTime(from, to, true)
             .filter { it.isValid && it.type != BS.Type.PRIMING }
-            .map { ReportBolus(it.timestamp, it.amount, kindOf(it)) }
+            .map { bolus ->
+                val kind = kindOf(bolus)
+                val prebolus = kind == ReportBolus.Kind.SMB && intentKnown &&
+                    intentFor(bolus.timestamp, readIntents)?.originOwner in SmbSwitchGate.MEAL_PREBOLUS_OWNERS
+                ReportBolus(bolus.timestamp, bolus.amount, kind, prebolus)
+            }
         val carbs = persistenceLayer.getCarbsFromTimeToTimeExpanded(from, to, true)
             .filter { it.isValid }
             .map { ReportCarbs(it.timestamp, it.amount) }
-        val announcements = (carbs.filter { it.grams > 0.0 }.map { ReportAnnouncement(it.timeMs) } +
-            boluses.filter { it.kind == ReportBolus.Kind.USER }.map { ReportAnnouncement(it.timeMs) })
+        val mealModes = journals.mealModeStarts()
+        val announcementsComplete = announcementsCompleteFor(bounds.startMs)
+        val announcements = carbs.filter { it.grams > 0.0 }.map { ReportAnnouncement(it.timeMs) } +
+            boluses.filter { it.kind == ReportBolus.Kind.USER }.map { ReportAnnouncement(it.timeMs) } +
+            mealModes.entries.filter { it.timeMs in from until to }.map { ReportAnnouncement(it.timeMs) }
+        val health = journals.healthByDay()
+        val journal = DayJournal(
+            intentKnown = intentKnown,
+            mealModeStarts = if (mealModes.covers(bounds.startMs)) mealModes.entries.count { it.timeMs in bounds.startMs until bounds.endMs } else null,
+            // The health journal is kept per local day by the loop; a day before it started has no counts.
+            health = if (health.covers(bounds.startMs)) health.entries.firstOrNull { it.first == date.toString() }?.second ?: emptyMap() else null
+        )
 
         return DayAggregator.aggregate(
             date = date,
@@ -70,6 +100,7 @@ class PersistenceReportDayLoader @Inject constructor(
             carbs = carbs,
             announcements = announcements,
             announcementsComplete = announcementsComplete,
+            journal = journal,
             nowMs = nowMs
         )
     }
@@ -100,6 +131,19 @@ class PersistenceReportDayLoader @Inject constructor(
         else                      -> ReportBolus.Kind.USER
     }
 }
+
+/**
+ * The decided dose a stored bolus came from: the last intent at most [INTENT_BEFORE_MS] before the bolus, or just
+ * after it (the pump can stamp the bolus a few seconds before the tick writes its intent). Null when none.
+ */
+internal fun intentFor(bolusTimeMs: Long, intents: List<BolusIntent>): BolusIntent? =
+    intents
+        .filter { it.timeMs >= bolusTimeMs - INTENT_BEFORE_MS && it.timeMs <= bolusTimeMs + INTENT_AFTER_MS }
+        .minByOrNull { abs(it.timeMs - bolusTimeMs) }
+
+/** One loop cycle: a slow pump (BLE retry, a command queued before) can stamp the bolus that late. */
+private const val INTENT_BEFORE_MS = 5L * 60_000L
+private const val INTENT_AFTER_MS = 60_000L
 
 /** Basal rates at one time, in U/h. */
 internal data class BasalRates(val delivered: Double, val profile: Double)

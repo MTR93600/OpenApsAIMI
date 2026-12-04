@@ -64,6 +64,9 @@ internal object AimiRetentionPolicy {
      */
     const val DAILY_SNAPSHOT_HOT_LINES = 400 * 48
 
+    /** Days the AIMI report journals keep in clear: two 3-month periods and a margin. */
+    const val REPORT_HOT_DAYS = 200
+
     /** Suffix the append guard uses when it rotates a file aside at its hard cap. */
     const val OVERFLOW_SUFFIX = ".overflow"
 
@@ -101,6 +104,29 @@ internal object AimiRetentionPolicy {
             hotDays = 7,
             timestampKey = "wall_ms",
             archiveMonths = 3,
+        ),
+        // The AIMI report journals (ReportJournal). The report reads two 3-month periods plus 72 h before a day is
+        // final, so 200 days in clear. A few lines a tick at most, under 10 MB each.
+        AimiRetentionRule(
+            fileName = "AIMI_Report_bolus_intent_v1.jsonl",
+            op = AimiRetentionOp.TRIM_TIME,
+            hotDays = REPORT_HOT_DAYS,
+            timestampKey = "t",
+            archiveMonths = 12,
+        ),
+        AimiRetentionRule(
+            fileName = "AIMI_Report_meal_modes_v1.jsonl",
+            op = AimiRetentionOp.TRIM_TIME,
+            hotDays = REPORT_HOT_DAYS,
+            timestampKey = "t",
+            archiveMonths = 12,
+        ),
+        AimiRetentionRule(
+            fileName = "AIMI_Report_health_v1.jsonl",
+            op = AimiRetentionOp.TRIM_TIME,
+            hotDays = REPORT_HOT_DAYS,
+            timestampKey = "t",
+            archiveMonths = 12,
         ),
         // No epoch field: only "generated_at" as an ISO string and "day_local" as a date. The exporter writes a
         // snapshot of the day every 30 minutes (DAILY_EMIT_INTERVAL_MS), so up to 48 lines a day. The old limit of

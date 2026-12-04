@@ -252,6 +252,8 @@ class MlTrainingWorker(
             outcome(startMs, TrainingOutcomeKind.INTERNAL_ERROR, detail = e.message ?: e::class.simpleName.orEmpty())
         }
         state.saveOutcome(outcome)
+        // For the AIMI report: the status log keeps 60 events, this keeps every run of the last half year.
+        runCatching { TrainingRunJournal.append(store, host.hostId, outcome) }
         val line = "${outcome.kind} code=${outcome.failureCode ?: "-"} model=${outcome.modelId ?: "-"} rows=${outcome.corpusRows ?: "-"} ${outcome.detail}"
         val text = "${host.logName} $line"
         if (outcome.isSuccess) log(text) else logError(text)

@@ -22,6 +22,10 @@ data class DayAggregate(
     val episodes: DayEpisodes,
     /** True when meal modes were part of the announcements of this day (see `ReportHighlights.of`). */
     val announcementsComplete: Boolean,
+    /** Meal modes started this day. Null when the meal mode journal did not cover the day. */
+    val mealModeStarts: Int?,
+    /** Technical problems of the day, counted by the loop (see [ReportHealthKind]). Null when not recorded. */
+    val health: Map<ReportHealthKind, Int>?,
     /** When this day was built. See [isFinal]. */
     val computedAtMs: Long
 ) {
@@ -48,7 +52,7 @@ data class DayAggregate(
          * database. Bump it also when the rules of `DayAggregator` or `EpisodeDetector` change: nothing else tells
          * the cache that its days were counted the old way.
          */
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = 2
 
         /**
          * How long after its end a day can still get data: a G7 backfills up to 24 h, other sensors and Nightscout
@@ -84,6 +88,12 @@ data class DayInsulin(
     val smbSeriesCount: Int = 0,
     val userBolusUnits: Double = 0.0,
     val userBolusCount: Int = 0,
+    /**
+     * Part of [smbUnits] that was an AIMI meal prebolus (meal modes, FCL, the prebolus retry, the meal advisor),
+     * from the bolus intent journal. Null when that journal did not cover the day.
+     */
+    val prebolusUnits: Double? = null,
+    val prebolusCount: Int? = null,
     /**
      * Insulin of a bolus marked as basal insulin (`BS.isBasalInsulin`, e.g. a long-acting injection). Kept apart: it is
      * neither a pump bolus nor pump basal.
