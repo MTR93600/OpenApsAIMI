@@ -181,6 +181,10 @@ import app.aaps.plugins.aps.openAPSAIMI.compose.AimiEssentialsLive
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiEssentialsContent
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiPreferenceTree
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiSettingsAuditScreen
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportRepository
+import app.aaps.plugins.aps.openAPSAIMI.report.ui.AimiReportScreen
+import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportFormat
+import kotlinx.datetime.atStartOfDayIn
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiNightGrowthStateScreen
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiPkpdSettingsScreen
 import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIPhysioContextStoreMTR
@@ -274,6 +278,8 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
     // AIMI ML plugin (spec 6). Always bound: when the ML plugin is off, it answers null and the dose is
     // exactly the AIMI dose. Required, like tickCaptureHook, so the compiler checks the binding.
     private val mlSmbAdjuster: MlSmbAdjuster,
+    // The report for the doctor: builds the days of a period, with a cache. Only read by its screen.
+    private val reportRepository: ReportRepository,
 ) : PluginBase(
     PluginDescription()
         .mainType(PluginType.APS)
@@ -2108,6 +2114,14 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     onBack = onBack,
                 )
             },
+            report = ComposeScreenContent { onBack ->
+                AimiReportScreen(
+                    load = { period, onProgress -> reportRepository.report(period, onProgress) },
+                    format = reportFormat(),
+                    now = dateUtil::now,
+                    onBack = onBack,
+                )
+            },
             settingsAudit = ComposeScreenContent { onBack ->
                 AimiSettingsAuditScreen(
                     preferences = preferences,
@@ -2118,6 +2132,16 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 AimiNightGrowthStateScreen(preferences = preferences, onBack = onBack)
             },
         ).build(icon = pluginDescription.icon)
+
+    /** Glucose in the user's unit and dates in the phone's format, for the report screen. */
+    private fun reportFormat(): ReportFormat = ReportFormat(
+        glucose = { profileUtil.fromMgdlToStringInUnits(it) },
+        glucoseWithUnit = { profileUtil.fromMgdlToStringWithUnits(it) },
+        glucoseUnit = profileUtil.units.displayLabel,
+        date = { dateUtil.dateString(it.atStartOfDayIn(SystemTimeZone.current()).toEpochMilliseconds()) },
+        dateTime = { dateUtil.dateAndTimeString(it) },
+        dayStartMs = { it.atStartOfDayIn(SystemTimeZone.current()).toEpochMilliseconds() },
+    )
 
     /**
      * What the loop uses now, for the Essentials page: the active basal mode with the max basal after

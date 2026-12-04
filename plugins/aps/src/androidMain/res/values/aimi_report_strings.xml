@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AIMI report for the doctor. The French file next to this one is written by hand: these strings are not on Crowdin. -->
+
+    <!-- Entry row and screen -->
+    <string name="aimi_report_entry_title">Report for the doctor</string>
+    <string name="aimi_report_entry_summary">Glucose, insulin and events over a period, to discuss with your doctor.</string>
+    <string name="aimi_report_title">AIMI report</string>
+
+    <!-- Periods -->
+    <string name="aimi_report_period_week_1">1 week</string>
+    <string name="aimi_report_period_weeks_2">2 weeks</string>
+    <string name="aimi_report_period_weeks_4">4 weeks</string>
+    <string name="aimi_report_period_months_2">2 months</string>
+    <string name="aimi_report_period_months_3">3 months</string>
+
+    <!-- Loading and error -->
+    <string name="aimi_report_loading">Preparing the report…</string>
+    <string name="aimi_report_loading_progress" comment="%1$d=number of days already built, %2$d=number of days to build. Example: Building day 12 of 91">Building day %1$d of %2$d</string>
+    <string name="aimi_report_loading_note">The first report of a long period can take some time. Days already built are kept for the next time.</string>
+    <string name="aimi_report_error">The report could not be built.</string>
+    <string name="aimi_report_retry">Try again</string>
+
+    <!-- Header -->
+    <string name="aimi_report_section_period">Period</string>
+    <string name="aimi_report_dates" comment="%1$s=first day, %2$s=last day, both as dates. Example: 6 Nov 2026 to 3 Dec 2026">%1$s to %2$s</string>
+    <string name="aimi_report_cgm_coverage" comment="%1$.0f=share of the time with sensor data, in per cent. Example: Sensor data: 93 % of the time">Sensor data: %1$.0f%% of the time</string>
+    <string name="aimi_report_valid_days" comment="%1$d=days with at least 70 per cent sensor data, %2$d=days in the period. Example: Days with enough sensor data: 26 of 28">Days with enough sensor data: %1$d of %2$d</string>
+    <string name="aimi_report_low_coverage_title">Little sensor data</string>
+    <string name="aimi_report_low_coverage_warning">Sensor data covers less than half of this period. Read the numbers with care: they may not show the whole picture.</string>
+    <string name="aimi_report_no_glucose">No sensor data in this period.</string>
+    <string name="aimi_report_units_note" comment="%1$s=glucose unit. Example: Glucose values in mg/dL">Glucose values in %1$s</string>
+
+    <!-- Glucose result -->
+    <string name="aimi_report_section_glucose">Glucose result</string>
+    <string name="aimi_report_tir_title">Time in each range</string>
+    <string name="aimi_report_band_very_high" comment="%1$s=glucose value with no unit. Example: Very high, above 250">Very high, above %1$s</string>
+    <string name="aimi_report_band_high" comment="%1$s and %2$s=glucose values with no unit. Example: High, above 180 to 250">High, above %1$s to %2$s</string>
+    <string name="aimi_report_band_in_range" comment="%1$s and %2$s=glucose values with no unit. Example: In range, 70 to 180">In range, %1$s to %2$s</string>
+    <string name="aimi_report_band_low" comment="%1$s and %2$s=glucose values with no unit. Example: Low, 54 to below 70">Low, %1$s to below %2$s</string>
+    <string name="aimi_report_band_very_low" comment="%1$s=glucose value with no unit. Example: Very low, below 54">Very low, below %1$s</string>
+    <string name="aimi_report_percent" comment="%1$.1f=a share in per cent. Example: 72.4 %">%1$.1f%%</string>
+    <string name="aimi_report_points" comment="%1$.1f=a difference between two shares in per cent, in percentage points. Example: 3.2 points">%1$.1f points</string>
+    <string name="aimi_report_mean">Mean glucose</string>
+    <string name="aimi_report_gmi">GMI</string>
+    <string name="aimi_report_cv">CV (variability)</string>
+    <string name="aimi_report_lbgi">LBGI (hypo risk index)</string>
+    <string name="aimi_report_decimal" comment="%1$.1f=a number with one decimal and no unit. Example: 1.4">%1$.1f</string>
+    <string name="aimi_report_time_below">Time below range</string>
+    <string name="aimi_report_change_more" comment="%1$s=size of the change with its unit. Example: 3.2 points more than the period before">%1$s more than the period before</string>
+    <string name="aimi_report_change_less" comment="%1$s=size of the change with its unit. Example: 12 mg/dL less than the period before">%1$s less than the period before</string>
+    <string name="aimi_report_change_same">Same as the period before</string>
+
+    <!-- AGP -->
+    <string name="aimi_report_agp_title">Daily glucose profile (AGP)</string>
+    <string name="aimi_report_agp_description">All days of the period laid over one day. The line is the median. The dark band holds half of the values, the light band 8 values out of 10.</string>
+    <string name="aimi_report_agp_median">Median</string>
+    <string name="aimi_report_agp_p25_p75">Half of the values (25th to 75th percentile)</string>
+    <string name="aimi_report_agp_p10_p90">8 values out of 10 (10th to 90th percentile)</string>
+    <string name="aimi_report_agp_target" comment="%1$s and %2$s=glucose values with units. Example: Target range 70 mg/dL to 180 mg/dL">Target range %1$s to %2$s</string>
+    <string name="aimi_report_hour" comment="%1$02d=hour of the day, 0 to 23. Example: 06:00">%1$02d:00</string>
+
+    <!-- Reading aids -->
+    <string name="aimi_report_section_highlights">Reading aids</string>
+    <string name="aimi_report_highlights_intro">Facts found in the data, without AI. They help to read the report. They are not advice.</string>
+    <string name="aimi_report_highlights_none">Nothing stands out in this period.</string>
+    <string name="aimi_report_highlight_hypo_window" comment="%1$d=hypos in the time window, %2$d=all hypos, %3$s and %4$s=hours like 02:00 and 05:00. Example: 6 of 9 hypos started between 02:00 and 05:00.">%1$d of %2$d hypos started between %3$s and %4$s.</string>
+    <string name="aimi_report_highlight_hyper_window" comment="%1$d=high periods in the time window, %2$d=all high periods, %3$s and %4$s=hours like 12:00 and 15:00. Example: 5 of 8 high periods started between 12:00 and 15:00.">%1$d of %2$d high periods started between %3$s and %4$s.</string>
+    <string name="aimi_report_highlight_severe_hypos" comment="%1$d=severe hypos, %2$d=all hypos, %3$s=glucose value with unit. Example: 2 of 9 hypos went below 54 mg/dL for 15 minutes or more.">%1$d of %2$d hypos went below %3$s for 15 minutes or more.</string>
+    <string name="aimi_report_highlight_rebounds" comment="%1$d=hypos with a rebound, %2$d=all hypos, %3$s=glucose value with unit. Example: After 3 of 9 hypos, glucose went above 250 mg/dL within 3 hours.">After %1$d of %2$d hypos, glucose went above %3$s within 3 hours.</string>
+    <string name="aimi_report_highlight_slow_recoveries" comment="%1$d=hypos with a slow recovery, %2$d=all hypos, %3$s=glucose value with unit. Example: After 2 of 9 hypos, glucose stayed below 100 mg/dL for more than 45 minutes.">After %1$d of %2$d hypos, glucose stayed below %3$s for more than 45 minutes.</string>
+    <string name="aimi_report_highlight_rises_without_announcement" comment="%1$d=rises with no announcement, %2$d=all rises. Example: 4 of 30 rises had no carbs, bolus or meal mode around them.">%1$d of %2$d rises had no carbs, bolus or meal mode around them. This is not always a meal: stress or a faulty infusion site also make glucose rise.</string>
+    <string name="aimi_report_highlight_late_announcements" comment="%1$d=rises announced late, %2$d=all rises, %3$.0f=median delay in minutes. Example: 5 of 30 rises were announced more than 10 minutes after they started (median delay 18 min).">%1$d of %2$d rises were announced more than 10 minutes after they started (median delay %3$.0f min).</string>
+
+    <!-- Events -->
+    <string name="aimi_report_section_events">Events</string>
+    <string name="aimi_report_events_hypos">Hypos</string>
+    <string name="aimi_report_events_severe_hypos">Severe hypos</string>
+    <string name="aimi_report_events_hypers">Long high periods</string>
+    <string name="aimi_report_events_rises">Glucose rises</string>
+    <string name="aimi_report_events_rebounds">High rebounds after a hypo</string>
+    <string name="aimi_report_events_slow_recoveries">Slow recoveries after a hypo</string>
+    <string name="aimi_report_count_per_week" comment="%1$d=number of events in the period, %2$.1f=the same number per week of days with sensor data. Example: 9 (2.3 per week with data)">%1$d (%2$.1f per week with data)</string>
+
+    <!-- Insulin -->
+    <string name="aimi_report_section_insulin">Insulin</string>
+    <string name="aimi_report_insulin_days" comment="%1$d=number of days used for the means. Example: Mean per day, over 27 days with complete basal data">Mean per day, over %1$d days with complete basal data</string>
+    <string name="aimi_report_insulin_none">Not enough basal data in this period to give insulin per day.</string>
+    <string name="aimi_report_units" comment="%1$.1f=insulin in units. Example: 38.4 U">%1$.1f U</string>
+    <string name="aimi_report_insulin_total">Pump total</string>
+    <string name="aimi_report_insulin_basal">Basal given</string>
+    <string name="aimi_report_insulin_profile_basal">Basal of the profile</string>
+    <string name="aimi_report_insulin_smb">SMB (small automatic boluses)</string>
+    <string name="aimi_report_insulin_prebolus">of which AIMI meal prebolus</string>
+    <string name="aimi_report_insulin_user_bolus">Boluses you gave</string>
+    <string name="aimi_report_insulin_extended">Extended boluses</string>
+    <string name="aimi_report_insulin_long_acting">Long-acting insulin (outside the pump)</string>
+    <string name="aimi_report_insulin_zero_basal">Time with basal at zero</string>
+    <string name="aimi_report_insulin_high_temp">Time with a high temporary basal</string>
+
+    <!-- Hypo risk per hour -->
+    <string name="aimi_report_section_hypo_risk">Hypo risk by hour</string>
+    <string name="aimi_report_hypo_risk_description" comment="%1$s=glucose value with unit. Example: Share of the time below 70 mg/dL, for each hour of the day.">Share of the time below %1$s, for each hour of the day.</string>
+    <string name="aimi_report_hypo_risk_highest" comment="%1$s=share with its per cent sign, %2$s=hour like 03:00. Example: Highest: 6.5 % at 03:00">Highest: %1$s at %2$s</string>
+    <string name="aimi_report_hypo_risk_no_data">A thin grey mark: no sensor data in this hour.</string>
+    <string name="aimi_report_hypo_risk_none">No time below range in this period.</string>
+
+    <!-- Technical health -->
+    <string name="aimi_report_section_health">Technical health</string>
+    <string name="aimi_report_health_ok" comment="%1$d=number of days the health journal covers. Example: No technical problem seen over 28 days.">No technical problem seen over %1$d days.</string>
+    <string name="aimi_report_health_problems" comment="%1$d=number of days the health journal covers, %2$d=number of loop runs. Example: Technical problems over 28 days (8040 loop runs)">Technical problems over %1$d days (%2$d loop runs)</string>
+    <string name="aimi_report_health_uam_model_missing">The UAM model (meal detection) was not loaded: its dose was 0.</string>
+    <string name="aimi_report_health_wcycle_csv_fail">The cycle data file could not be written.</string>
+    <string name="aimi_report_health_physio_no_data">No body data (heart rate, sleep) from Health Connect or HealthKit.</string>
+    <string name="aimi_report_health_tick_aborted">A loop run stopped with an error.</string>
+    <string name="aimi_report_health_count_share" comment="%1$d=times counted, %2$.1f=the same as a share of all loop runs in per cent, %3$d=days, %4$s and %5$s=first and last day as dates. Example: 120 times (1.5 % of loop runs), on 4 days, from 6 Nov 2026 to 20 Nov 2026">%1$d times (%2$.1f%% of loop runs), on %3$d days, from %4$s to %5$s</string>
+    <string name="aimi_report_health_count" comment="%1$d=times counted, %2$d=days, %3$s and %4$s=first and last day as dates. Example: 12 times, on 3 days, from 6 Nov 2026 to 20 Nov 2026">%1$d times, on %2$d days, from %3$s to %4$s</string>
+
+    <!-- Machine learning -->
+    <string name="aimi_report_section_ml">Machine learning (ML)</string>
+    <string name="aimi_report_ml_runs">Training runs</string>
+    <string name="aimi_report_ml_runs_known_from" comment="%1$s=date and time. Example: Runs before 12 Nov 2026 14:02 are not known.">Runs before %1$s are not known.</string>
+    <string name="aimi_report_ml_without_model">Runs that added no model</string>
+    <string name="aimi_report_ml_without_model_note">Most of these are normal: not enough data yet, or a model that did not pass its checks.</string>
+    <string name="aimi_report_ml_reason" comment="%1$s=technical reason code, %2$d=number of runs. Example: NOT_ENOUGH_DATA: 4">%1$s: %2$d</string>
+    <string name="aimi_report_ml_errors">Runs stopped by a fault</string>
+    <string name="aimi_report_ml_models_added">Models added</string>
+    <string name="aimi_report_ml_active" comment="%1$s=part of AIMI that uses the model, %2$s=model name, %3$s=date and time. Example: smb: model m-0012, in use since 20 Nov 2026 03:10">%1$s: model %2$s, in use since %3$s</string>
+    <string name="aimi_report_ml_active_no_date" comment="%1$s=part of AIMI that uses the model, %2$s=model name. Example: smb: model m-0012">%1$s: model %2$s</string>
+    <string name="aimi_report_ml_no_active">No model is in use now.</string>
+    <string name="aimi_report_count" comment="%1$d=a number of things. Example: 12">%1$d</string>
+
+    <!-- Meals -->
+    <string name="aimi_report_section_meals">Meals</string>
+    <string name="aimi_report_meals_not_complete">Meal modes are recorded from now on. The meal facts will show when a whole period has them.</string>
+    <string name="aimi_report_meals_rises">Glucose rises (not counting the way out of a hypo)</string>
+    <string name="aimi_report_meals_on_time">Announced in time</string>
+    <string name="aimi_report_meals_late">Announced late (more than 10 minutes after the start)</string>
+    <string name="aimi_report_meals_none">Not announced</string>
+    <string name="aimi_report_meals_carbs">Logged carbs per day</string>
+    <string name="aimi_report_grams" comment="%1$.0f=carbs in grams. Example: 145 g">%1$.0f g</string>
+
+    <!-- Legend -->
+    <string name="aimi_report_section_legend">Words used in this report</string>
+    <string name="aimi_report_legend_tir">Time in range: the share of the time with glucose between 70 and 180 mg/dL (3.9 and 10 mmol/L). The ranges are the ones of the international consensus, the same for every person.</string>
+    <string name="aimi_report_legend_gmi">GMI: an estimate of HbA1c computed from the mean sensor glucose. It can differ from a lab HbA1c.</string>
+    <string name="aimi_report_legend_cv">CV: how much glucose varies, as a share of the mean. 36 or less is seen as stable.</string>
+    <string name="aimi_report_legend_lbgi">LBGI: an index of the risk of hypo, from the sensor values. Below 1.1 the risk is low, above 5 it is high.</string>
+    <string name="aimi_report_legend_agp">AGP: all days of the period laid over one day, to see the usual shape of a day.</string>
+    <string name="aimi_report_legend_smb">SMB: small boluses that the loop gives by itself.</string>
+    <string name="aimi_report_legend_uam">UAM: the part of AIMI that sees a meal that was not announced, from the way glucose rises.</string>
+    <string name="aimi_report_legend_prebolus">Prebolus: a bolus that AIMI gives at the start of a meal mode, before glucose rises.</string>
+    <string name="aimi_report_legend_basal_profile">Basal of the profile: the basal rates set in the profile, what the pump gives when the loop changes nothing.</string>
+    <string name="aimi_report_legend_high_temp">High temporary basal: for a while, the loop gives more basal than the profile.</string>
+    <string name="aimi_report_legend_hypo">Hypo: glucose below 70 mg/dL (3.9 mmol/L) for 15 minutes in a row. A compression low (lying on the sensor) also counts as a hypo.</string>
+    <string name="aimi_report_legend_severe_hypo">Severe hypo: glucose below 54 mg/dL (3.0 mmol/L) for 15 minutes in a row.</string>
+    <string name="aimi_report_legend_hyper">Long high period: glucose above 250 mg/dL (13.9 mmol/L) for 15 minutes in a row (consensus level 2).</string>
+    <string name="aimi_report_legend_rise">Glucose rise: a rise of at least 50 mg/dL (2.8 mmol/L) within one hour.</string>
+    <string name="aimi_report_legend_counts">Stopped loop runs and checks without body data are counts, not a share of the loop runs.</string>
+
+    <!-- Footer -->
+    <string name="aimi_report_footer_period" comment="%1$s=first day, %2$s=last day, %3$d=number of days. Example: Period: 6 Nov 2026 to 3 Dec 2026 (28 days)">Period: %1$s to %2$s (%3$d days)</string>
+    <string name="aimi_report_footer_generated" comment="%1$s=date and time. Example: Made on 4 Dec 2026 09:15">Made on %1$s</string>
+    <string name="aimi_report_footer_disclaimer">Analysis document for the discussion with the doctor. It prescribes nothing.</string>
+</resources>

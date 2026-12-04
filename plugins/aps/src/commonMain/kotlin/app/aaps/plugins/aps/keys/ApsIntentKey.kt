@@ -30,6 +30,14 @@ enum class ApsIntentKey(
         preferenceType = PreferenceType.CLICK,
     ),
 
+    /** The read only report of a period, for the discussion with the doctor. */
+    AimiReport(
+        key = "aimi_report_compose",
+        title = ApsStrings.aimi_report_entry_title,
+        summary = ApsStrings.aimi_report_entry_summary,
+        preferenceType = PreferenceType.CLICK,
+    ),
+
     AimiSettingsAudit(
         key = "aimi_settings_audit_compose",
         title = ApsStrings.aimi_settings_audit_entry_title,

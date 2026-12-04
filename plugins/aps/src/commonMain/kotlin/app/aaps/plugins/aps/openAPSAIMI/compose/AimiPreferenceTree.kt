@@ -32,7 +32,8 @@ import app.aaps.plugins.aps.openAPSAIMI.ports.AimiPlatformPreferenceSlot
  * - the Essentials page (first row of the card, see [AimiEssentials]);
  * - one feature card per feature ([featureCards]): an on/off switch, one plain sentence, and the
  *   settings of that feature;
- * - "What AIMI learned" (read only) and "Changes" (the settings audit);
+ * - "What AIMI learned" (read only), the report for the doctor (read only) and "Changes" (the
+ *   settings audit);
  * - the pages for the person's data, the SMB limits, the AI keys and TPO;
  * - the Expert area: every remaining EXPERT key grouped by family, the technical pages, a search.
  *
@@ -42,6 +43,7 @@ import app.aaps.plugins.aps.openAPSAIMI.ports.AimiPlatformPreferenceSlot
  * @param platformItems entries only the platform can show; a `null` entry is left out of the tree
  * @param essentials the Essentials page
  * @param learned the "What AIMI learned" page
+ * @param report the report of a period, for the discussion with the doctor
  * @param settingsAudit the settings audit screen
  * @param nightGrowthState the read only "Night growth support now" page of the night growth settings
  */
@@ -49,6 +51,7 @@ internal class AimiPreferenceTree(
     private val platformItems: AimiPlatformPreferenceItems,
     private val essentials: ComposeScreenContent,
     private val learned: ComposeScreenContent,
+    private val report: ComposeScreenContent,
     private val settingsAudit: ComposeScreenContent,
     private val nightGrowthState: ComposeScreenContent,
 ) {
@@ -152,6 +155,7 @@ internal class AimiPreferenceTree(
     private fun userPreferenceItems(): List<PreferenceItem> = buildList {
         featureCards(platformItems, nightGrowthState).forEach { add(it.screen) }
         add(ApsIntentKey.AimiLearned.withCompose(learned))
+        add(ApsIntentKey.AimiReport.withCompose(report))
         add(ApsIntentKey.AimiSettingsAudit.withCompose(settingsAudit))
         add(
             PreferenceSubScreenDef(
