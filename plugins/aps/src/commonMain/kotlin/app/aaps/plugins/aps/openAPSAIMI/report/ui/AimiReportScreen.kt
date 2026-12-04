@@ -97,6 +97,40 @@ internal fun AimiReportScreen(
     val aiState by holder.aiState.collectAsState()
     val includeAi by holder.includeAiInPdf.collectAsState()
 
+    AimiReportContent(
+        state = state,
+        pdfState = if (holder.pdfAvailable) pdfState else null,
+        aiState = aiState,
+        includeAi = includeAi,
+        format = format,
+        onBack = onBack,
+        onSelect = holder::select,
+        onExportPdf = holder::exportPdf,
+        onIncludeAi = holder::setIncludeAiInPdf,
+        onRetry = holder::retry,
+        onRequestAi = holder::requestAi,
+    )
+}
+
+/**
+ * The report screen without its state holder, so it can be shown in a preview.
+ *
+ * @param pdfState the PDF button, or null when this platform cannot make a PDF: the button is then not shown
+ */
+@Composable
+internal fun AimiReportContent(
+    state: ReportUiState,
+    pdfState: PdfExportState?,
+    aiState: ReportAiState,
+    includeAi: Boolean,
+    format: ReportFormat,
+    onBack: () -> Unit,
+    onSelect: (ReportPeriod) -> Unit,
+    onExportPdf: () -> Unit,
+    onIncludeAi: (Boolean) -> Unit,
+    onRetry: () -> Unit,
+    onRequestAi: () -> Unit,
+) {
     ProvidePreferenceTheme {
         Scaffold(
             topBar = {
@@ -125,24 +159,24 @@ internal fun AimiReportScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium),
             ) {
-                item { PeriodChips(selected = state.period, onSelect = holder::select) }
-                if (holder.pdfAvailable) {
+                item { PeriodChips(selected = state.period, onSelect = onSelect) }
+                if (pdfState != null) {
                     item {
                         PdfExportRow(
                             ready = state.content is ReportContent.Ready,
                             pdfState = pdfState,
-                            onExport = holder::exportPdf,
+                            onExport = onExportPdf,
                             // The choice exists only when there is a validated AI text to put in the PDF.
                             includeAi = if (aiState is ReportAiState.Ready) includeAi else null,
-                            onIncludeAi = holder::setIncludeAiInPdf,
+                            onIncludeAi = onIncludeAi,
                         )
                     }
                 }
                 when (val content = state.content) {
                     is ReportContent.Loading -> item { LoadingCard(content) }
-                    ReportContent.Failed     -> item { ErrorCard(onRetry = holder::retry) }
+                    ReportContent.Failed     -> item { ErrorCard(onRetry = onRetry) }
                     is ReportContent.Ready   -> reportItems(content.report, content.generatedAtMs, format) {
-                        AiSection(aiState, format, onRequest = holder::requestAi)
+                        AiSection(aiState, format, onRequest = onRequestAi)
                     }
                 }
             }

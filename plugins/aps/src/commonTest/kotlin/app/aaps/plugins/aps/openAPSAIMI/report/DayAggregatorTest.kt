@@ -96,7 +96,7 @@ class DayAggregatorTest {
         assertEquals(1, insulin.userBolusCount)
         assertEquals(12.0, insulin.basalInsulinUnits, tol)
         // long-acting insulin is not pump insulin
-        assertEquals(6.1, insulin.pumpTotalUnits, 1e-9)
+        assertEquals(6.1, pumpTotal(insulin), 1e-9)
     }
 
     @Test
@@ -129,7 +129,7 @@ class DayAggregatorTest {
         val insulin = DayAggregator.aggregate(day, paris, emptyList(), emptyList(), steps, emptyList(), emptyList(), false, DayJournal.NONE, 0L).insulin
         assertEquals(3.0, insulin.basalDeliveredUnits, 1e-9)
         assertEquals(0.0, insulin.extendedBolusUnits, tol)
-        assertEquals(3.0, insulin.pumpTotalUnits, 1e-9)
+        assertEquals(3.0, pumpTotal(insulin), 1e-9)
     }
 
     @Test
@@ -146,7 +146,7 @@ class DayAggregatorTest {
         val tddBolus = 0.5 + 3.0 + 10.0 + 0.6
         assertEquals(tddBasal, insulin.basalDeliveredUnits, 1e-9)
         assertEquals(tddBolus, insulin.smbUnits + insulin.userBolusUnits + insulin.basalInsulinUnits + insulin.extendedBolusUnits, 1e-9)
-        assertEquals(tddBasal + tddBolus, insulin.pumpTotalUnits + insulin.basalInsulinUnits, 1e-9)
+        assertEquals(tddBasal + tddBolus, pumpTotal(insulin) + insulin.basalInsulinUnits, 1e-9)
     }
 
     @Test
@@ -189,4 +189,8 @@ class DayAggregatorTest {
 
         const val MIN = 60_000L
     }
+
+    /** All pump insulin: basal, SMB, user and extended boluses. Long-acting insulin is not included. */
+    private fun pumpTotal(insulin: DayInsulin): Double =
+        insulin.basalDeliveredUnits + insulin.smbUnits + insulin.userBolusUnits + insulin.extendedBolusUnits
 }

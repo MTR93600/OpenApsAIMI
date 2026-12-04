@@ -30,13 +30,13 @@ class ReportJournalReader(private val storage: AimiStorage) {
 
     private val cache = mutableMapOf<String, Pair<Long?, JournalContent<*>>>()
 
-    fun bolusIntents(): JournalContent<BolusIntent> = read(ReportJournal.BOLUS_INTENT_FILE) { o ->
+    fun bolusIntents(): JournalContent<BolusIntent> = read(ReportJournal.BOLUS_INTENT_FILE, timeOf = { it.timeMs }) { o ->
         BolusIntent(o.long("t"), o.string("owner"), o.string("final"), o.double("u"))
     }
 
     /** Meal mode starts. A mode seen again after an app restart is kept once (same kind within 2 minutes). */
     fun mealModeStarts(): JournalContent<MealModeStart> {
-        val raw = read(ReportJournal.MEAL_MODES_FILE) { o -> MealModeStart(o.long("t"), o.string("kind")) }
+        val raw = read(ReportJournal.MEAL_MODES_FILE, timeOf = { it.timeMs }) { o -> MealModeStart(o.long("t"), o.string("kind")) }
         val kept = mutableListOf<MealModeStart>()
         raw.entries.sortedBy { it.timeMs }.forEach { start ->
             val dup = kept.lastOrNull { it.kind == start.kind }?.let { start.timeMs - it.timeMs <= SAME_MODE_MS } == true
@@ -51,7 +51,8 @@ class ReportJournalReader(private val storage: AimiStorage) {
      */
     fun healthByDay(): JournalContent<Pair<String, Map<ReportHealthKind, Int>>> {
         data class Line(val day: String, val session: Long, val kind: ReportHealthKind, val n: Int)
-        val raw = read(ReportJournal.HEALTH_FILE) { o ->
+        // A health line has a day, not a time: without an `installed` line the start of the journal stays unknown.
+        val raw = read(ReportJournal.HEALTH_FILE, timeOf = { null }) { o ->
             Line(o.string("day"), o.long("session"), ReportHealthKind.valueOf(o.string("kind")), o.int("n"))
         }
         val byDay = raw.entries
@@ -62,8 +63,12 @@ class ReportJournalReader(private val storage: AimiStorage) {
         return JournalContent(raw.installedAtMs, byDay.toList())
     }
 
+    /**
+     * Parses one journal file. [timeOf] gives the time of an entry; it dates the journal when the `installed` line
+     * was cut away by the retention.
+     */
     @Suppress("UNCHECKED_CAST")
-    private fun <T> read(fileName: String, parse: (JsonObject) -> T): JournalContent<T> {
+    private fun <T> read(fileName: String, timeOf: (T) -> Long?, parse: (JsonObject) -> T): JournalContent<T> {
         val path = storage.file(fileName)
         if (!storage.exists(path)) return JournalContent(null, emptyList())
         val modified = storage.lastModifiedMs(path)
@@ -83,12 +88,6 @@ class ReportJournalReader(private val storage: AimiStorage) {
         val content = JournalContent(installed ?: firstEntry?.let { timeOf(it) }, entries.toList())
         cache[fileName] = modified to content
         return content
-    }
-
-    private fun timeOf(entry: Any?): Long? = when (entry) {
-        is BolusIntent    -> entry.timeMs
-        is MealModeStart -> entry.timeMs
-        else              -> null
     }
 
     private fun JsonObject.string(key: String): String = getValue(key).jsonPrimitive.content

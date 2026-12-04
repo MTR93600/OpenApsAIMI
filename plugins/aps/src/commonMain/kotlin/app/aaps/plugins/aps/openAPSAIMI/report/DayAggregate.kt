@@ -73,7 +73,7 @@ data class DayAggregate(
  * Link with the TDD of AAPS (`TddCalculatorImpl`) over the same day:
  * - TDD basal = [basalDeliveredUnits]
  * - TDD bolus = [smbUnits] + [userBolusUnits] + [basalInsulinUnits] + [extendedBolusUnits]
- * - so TDD total = [pumpTotalUnits] + [basalInsulinUnits]
+ * - so TDD total = [basalDeliveredUnits] + [smbUnits] + [userBolusUnits] + [extendedBolusUnits] + [basalInsulinUnits]
  */
 data class DayInsulin(
     val smbUnits: Double = 0.0,
@@ -117,11 +117,7 @@ data class DayInsulin(
      * Minutes with a profile rate of 0 never count here.
      */
     val highTempMinutes: Double = 0.0
-) {
-
-    /** All pump insulin: basal, SMB, user and extended boluses. Long-acting insulin is not included. */
-    val pumpTotalUnits: Double get() = basalDeliveredUnits + smbUnits + userBolusUnits + extendedBolusUnits
-}
+)
 
 /**
  * Carbs of one day. The input is the expanded carbs list (as for the TDD), so extended carbs come in pieces and
