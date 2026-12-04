@@ -25,30 +25,57 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.aaps.ui.UiStrings
 
 internal enum class AimiBrVisualStyle {
     NEUTRAL,
     DYNAMIC_BG,
     LIQUID_GLASS;
 
-    val titleRes get() = when (this) {
-        NEUTRAL -> UiStrings.aimibr_style_neutral_title
-        DYNAMIC_BG -> UiStrings.aimibr_style_dynamic_title
-        LIQUID_GLASS -> UiStrings.aimibr_style_glass_title
-    }
-
-    val subtitleRes get() = when (this) {
-        NEUTRAL -> UiStrings.aimibr_style_neutral_sub
-        DYNAMIC_BG -> UiStrings.aimibr_style_dynamic_sub
-        LIQUID_GLASS -> UiStrings.aimibr_style_glass_sub
-    }
-
     fun next(): AimiBrVisualStyle = when (this) {
         NEUTRAL -> DYNAMIC_BG
         DYNAMIC_BG -> LIQUID_GLASS
         LIQUID_GLASS -> NEUTRAL
     }
+}
+
+internal enum class AimiBrArrowStyle {
+    ARC_CONTOUR,
+    MULTI_TIPS;
+}
+
+internal object AimiBrPrefsStore {
+    private var styleCache: AimiBrVisualStyle = AimiBrVisualStyle.NEUTRAL
+    private var arrowStyleCache: AimiBrArrowStyle = AimiBrArrowStyle.ARC_CONTOUR
+    private var metricsCache: List<String>? = null
+    private var sideBtnsCache: List<String>? = null
+    private var immersiveCache: Boolean = false
+    private var graphHoursCache: Int = 6
+    private var graphPredictionsCache: Boolean = true
+    private var graphSecondaryCache: Boolean = true
+
+    fun getVisualStyle(): AimiBrVisualStyle = styleCache
+    fun setVisualStyle(style: AimiBrVisualStyle) { styleCache = style }
+
+    fun getArrowStyle(): AimiBrArrowStyle = arrowStyleCache
+    fun setArrowStyle(style: AimiBrArrowStyle) { arrowStyleCache = style }
+
+    fun getActiveMetricIds(): List<String>? = metricsCache
+    fun setActiveMetricIds(ids: List<String>) { metricsCache = ids }
+
+    fun getActiveSideButtonIds(): List<String>? = sideBtnsCache
+    fun setActiveSideButtonIds(ids: List<String>) { sideBtnsCache = ids }
+
+    fun isImmersive(): Boolean = immersiveCache
+    fun setImmersive(enabled: Boolean) { immersiveCache = enabled }
+
+    fun getGraphHours(): Int = graphHoursCache
+    fun setGraphHours(hours: Int) { graphHoursCache = hours }
+
+    fun getGraphShowPredictions(): Boolean = graphPredictionsCache
+    fun setGraphShowPredictions(show: Boolean) { graphPredictionsCache = show }
+
+    fun getGraphShowSecondary(): Boolean = graphSecondaryCache
+    fun setGraphShowSecondary(show: Boolean) { graphSecondaryCache = show }
 }
 
 internal fun Modifier.aimiBrSurface(

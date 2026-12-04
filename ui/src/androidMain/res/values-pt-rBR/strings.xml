@@ -885,56 +885,65 @@
     <string name="essential_shape_description" comment="Screen reader text. %1$s=glucose with unit, %2$s=situation. Example: Glucose 168 mg/dL, Rising">Glicemia %1$s, %2$s</string>
     <string name="essential_previous_step">Anterior</string>
     <string name="essential_next_step">Próximo</string>
-    <!-- AIMI Brasil Dashboard -->
-    <string name="aimibr_pump_label">Bomba</string>
-    <string name="aimibr_insulin_label">Insulina</string>
-    <string name="aimibr_sensor_label">Sensor</string>
-    <string name="aimibr_unreachable">Sem conexão</string>
-    <string name="aimibr_super_bolus">Super Bolus</string>
-    <string name="aimibr_disconnected">Desconectada</string>
-    <string name="aimibr_pump_suspended">Bomba Suspensa</string>
-    <string name="aimibr_loop_suspended">Loop Suspenso</string>
-    <string name="aimibr_closed_loop">Loop Fechado</string>
-    <string name="aimibr_open_loop">Loop Aberto</string>
-    <string name="aimibr_disabled_loop">Loop Desativado</string>
-    <string name="aimibr_advisor_btn">Consultor</string>
-    <string name="aimibr_context_btn">Contexto</string>
-    <string name="aimibr_calc_btn">Calc</string>
-    <string name="aimibr_carbs_prefix">Carbo:</string>
-    <string name="aimibr_sens_prefix">Sens:</string>
-    <string name="aimibr_target_prefix">Alvo:</string>
-    <string name="aimibr_bolus_prefix">Bolus:</string>
-    <string name="aimibr_metric_steps_hr">Passos e FC</string>
-    <string name="aimibr_metric_iob">IOB (Insulina Ativa)</string>
-    <string name="aimibr_metric_basal">Basal</string>
-    <string name="aimibr_metric_carbs">Carboidratos (COB)</string>
-    <string name="aimibr_metric_sens">Sensibilidade (FSI)</string>
-    <string name="aimibr_metric_target">Alvo Glicêmico</string>
-    <string name="aimibr_metric_last_bolus">Último Bolus</string>
-    <string name="aimibr_style_dialog_title">Estilo Visual AIMI Brasil</string>
-    <string name="aimibr_style_neutral_title">Escuro / Cinza Neutro</string>
-    <string name="aimibr_style_neutral_sub">Cartões escuros neutros, apenas o anel muda de cor</string>
-    <string name="aimibr_style_dynamic_title">Cor da Zona Glicêmica</string>
-    <string name="aimibr_style_dynamic_sub">Cartões tingidos suavemente pela faixa da glicemia</string>
-    <string name="aimibr_style_glass_title">Liquid Glass</string>
-    <string name="aimibr_style_glass_sub">Camadas de vidro translúcido com brilho especular</string>
-    <string name="aimibr_fullscreen_title">Modo Tela Inteira</string>
-    <string name="aimibr_fullscreen_sub">Ocultar barra de pesquisa superior e barra inferior (mantém menu ☰)</string>
-    <string name="aimibr_customize_title">Personalizar Botões</string>
-    <string name="aimibr_customize_hint">Selecione e reordene os botões da tela inicial:</string>
-    <string name="aimibr_add_buttons">+ Adicionar Botões</string>
+    <!-- Painel AimiBrasil -->
+    <string name="aimibr_device_pump">Bomba</string>
+    <string name="aimibr_device_insulin">Insulina</string>
+    <string name="aimibr_device_sensor">Sensor</string>
+
+    <string name="aimibr_loop_closed">Closed Loop</string>
+    <string name="aimibr_loop_open">Open Loop</string>
+    <string name="aimibr_loop_lgs">Closed Loop (LGS)</string>
+    <string name="aimibr_loop_super_bolus">Super Bolus</string>
+    <string name="aimibr_loop_disconnected">Bomba desconectada</string>
+    <string name="aimibr_loop_pump_suspended">Suspenso pela bomba</string>
+    <string name="aimibr_loop_suspended">Loop suspenso</string>
+    <string name="aimibr_loop_disabled">Loop desativado</string>
+
+    <string name="aimibr_customize">Personalizar</string>
+    <string name="aimibr_menu_title">Personalizar painel</string>
+    <string name="aimibr_menu_visual_style">Estilo visual</string>
+    <string name="aimibr_style_neutral_title">Neutro</string>
+    <string name="aimibr_style_neutral_sub">Fundo neutro com anel na cor da glicemia</string>
+    <string name="aimibr_style_dynamic_title">Dinâmico</string>
+    <string name="aimibr_style_dynamic_sub">Cores dinâmicas pela zona da glicemia</string>
+    <string name="aimibr_style_glass_title">Vidro Líquido</string>
+    <string name="aimibr_style_glass_sub">Efeito vidro líquido translúcido</string>
+
+    <string name="aimibr_menu_arrow_style">Estilo da seta</string>
+    <string name="aimibr_arrow_arc_title">Arco com ponteiro</string>
+    <string name="aimibr_arrow_arc_sub">Arco luminoso com bico e linhas de intensidade</string>
+    <string name="aimibr_arrow_tips_title">Pontas múltiplas</string>
+    <string name="aimibr_arrow_tips_sub">Anel limpo com 1, 2 ou 3 pontas direcionais</string>
+
+    <string name="aimibr_menu_immersive_title">Modo imersivo (Full Screen)</string>
+    <string name="aimibr_menu_immersive_sub">Remove barras pretas mantendo o alinhamento</string>
+    <string name="aimibr_menu_side_buttons">Botões laterais (até 4 • escolha e ordene)</string>
+    <string name="aimibr_menu_bottom_cards">Cartões inferiores (3 por linha • escolha e ordene)</string>
     <string name="aimibr_done">Concluir</string>
-    <string name="aimibr_close">Fechar</string>
     <string name="aimibr_cancel">Cancelar</string>
-    <string name="aimibr_iob_dialog_title">Insulina Ativa (IOB)</string>
-    <string name="aimibr_bolus_iob_format">IOB de Bolus: %1$s</string>
-    <string name="aimibr_basal_iob_format">IOB de Basal: %1$s</string>
-    <string name="aimibr_total_iob_format">IOB Total: %1$s</string>
-    <string name="aimibr_sens_dialog_title">Sensibilidade à Insulina (FSI)</string>
-    <string name="aimibr_autosens_ratio_format">Proporção Autosens: %1$s</string>
-    <string name="aimibr_profile_isf_format">FSI do Perfil: %1$s</string>
-    <string name="aimibr_variable_isf_format">FSI Variável: %1$s</string>
-    <string name="aimibr_algo_autosens_format">Autosens do Algoritmo: %1$s</string>
-    <string name="aimibr_avg_isf_format">FSI Média: %1$s</string>
+
+    <string name="aimibr_action_meal_advisor">Sugestão AIMI</string>
+    <string name="aimibr_action_context">Contexto</string>
+    <string name="aimibr_action_aimi_tools">AIMI</string>
+    <string name="aimibr_action_bolus">Bolus</string>
+    <string name="aimibr_action_bolus_full">Bolus (Calculadora)</string>
+    <string name="aimibr_action_insulin">Insulina</string>
+
+    <string name="aimibr_metric_steps_hr">Passos / FC</string>
+    <string name="aimibr_metric_iob">IOB</string>
+    <string name="aimibr_metric_basal">Basal</string>
+    <string name="aimibr_metric_carbs">Carboidratos</string>
+    <string name="aimibr_metric_sens">Sensibilidade</string>
+    <string name="aimibr_metric_target">Alvo</string>
+    <string name="aimibr_metric_last_bolus">Último bolus</string>
+
+    <string name="aimibr_dialog_iob_title">Detalhes do IOB</string>
+    <string name="aimibr_dialog_sens_title">Sensibilidade (ISF)</string>
+    <string name="aimibr_profile_isf">ISF Perfil</string>
+    <string name="aimibr_variable_isf">ISF Variável</string>
+    <string name="aimibr_algo_autosens">Autosens Algoritmo</string>
+    <string name="aimibr_average_isf">ISF Médio</string>
+
+    <string name="aimibr_graph_predictions">Previsões</string>
 
 </resources>

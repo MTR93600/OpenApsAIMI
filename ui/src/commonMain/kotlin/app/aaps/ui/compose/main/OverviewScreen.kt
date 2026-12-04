@@ -326,7 +326,6 @@ fun OverviewScreen(
                     commandsAllowed = commandsAllowed,
                     onNavigate = onNavigate,
                     onOpenActions = { manageSheetState.show() },
-                    aimiDashboardData = aimiGlassDashboardData,
                     cgmWarmupStatus = (activePlugin.activeBgSource as? CgmWarmupProvider)?.warmupStatus,
                 )
             }

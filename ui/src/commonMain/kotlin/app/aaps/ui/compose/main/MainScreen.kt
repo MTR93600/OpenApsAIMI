@@ -1,5 +1,6 @@
 package app.aaps.ui.compose.main
 
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
@@ -219,6 +220,8 @@ fun MainScreen(
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val density = LocalDensity.current
+            val systemTopPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val systemBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val immersiveAimiBr by AimiBrImmersiveState
             val previewMode = maxHeight < PREVIEW_MODE_MIN_HEIGHT
             var chromeVisible by remember { mutableStateOf(false) }
@@ -470,7 +473,6 @@ fun MainScreen(
                     }
 
                     // Botões flutuantes no modo Tela Inteira do AIMI Brasil (☰ à esquerda e ⚙ à direita)
-                    // Botões flutuantes no modo Tela Inteira do AIMI Brasil (☰ à esquerda e ⚙ à direita)
                     if (immersiveAimiBr) {
                         Surface(
                             onClick = {
@@ -480,12 +482,12 @@ fun MainScreen(
                                 }
                             },
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
                             shadowElevation = 4.dp,
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .padding(
-                                    top = scaffoldPadding.calculateTopPadding() + 6.dp,
+                                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp,
                                     start = 8.dp
                                 )
                         ) {
@@ -498,25 +500,25 @@ fun MainScreen(
                         }
 
                         Surface(
-                            onClick = { onNavigate(NavigationRequest.Element(ElementType.SETTINGS)) },
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                            shadowElevation = 4.dp,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(
-                                    top = scaffoldPadding.calculateTopPadding() + 6.dp,
-                                    end = 8.dp
+                                onClick = { onNavigate(NavigationRequest.Element(ElementType.SETTINGS)) },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                                shadowElevation = 4.dp,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(
+                                        top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp,
+                                        end = 8.dp
+                                    )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = "Settings",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(8.dp)
                                 )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = "Settings",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(8.dp)
-                            )
+                            }
                         }
-                    }
 
                     // Bottom bar overlay (oculta no modo Tela Inteira do AIMI Brasil)
                     AnimatedVisibility(
@@ -581,12 +583,14 @@ fun MainScreen(
                         )
                     }
 
-                    // Quick launch toolbar overlay (mantida visível no modo Tela Inteira!)
+                    // Quick launch toolbar overlay (mantida visível no modo Tela Inteira acima dos botões do celular!)
+                    // Quick launch toolbar overlay (mantida visível no modo Tela Inteira acima dos botões do celular!)
                     val quickLaunchBottomPad = if (immersiveAimiBr) {
-                        scaffoldPadding.calculateBottomPadding() + 8.dp
+                        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 10.dp
                     } else {
                         scaffoldPadding.calculateBottomPadding() + with(density) { bottomBarHeightPx.toDp() } + 8.dp
                     }
+
                     AnimatedVisibility(
                         visible = hasToolbar && (showChrome || immersiveAimiBr),
                         enter = slideInVertically { it },

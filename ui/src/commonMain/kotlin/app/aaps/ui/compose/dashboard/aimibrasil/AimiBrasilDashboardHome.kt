@@ -1,11 +1,29 @@
 package app.aaps.ui.compose.dashboard.aimibrasil
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -14,22 +32,23 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.aaps.core.data.model.GlucoseUnit
-import app.aaps.core.interfaces.dashboard.AimiGlassDashboardData
 import app.aaps.core.interfaces.notifications.AapsNotification
 import app.aaps.core.interfaces.source.CgmWarmupStatus
-import app.aaps.core.keys.StringNonKey
-import app.aaps.core.ui.compose.*
+import app.aaps.core.ui.compose.LocalClientRole
+import app.aaps.core.ui.compose.LocalDateUtil
+import app.aaps.core.ui.compose.LocalDecimalFormatter
+import app.aaps.core.ui.compose.LocalProfileUtil
+import app.aaps.core.ui.compose.metroViewModel
 import app.aaps.core.ui.compose.navigation.NavigationRequest
-import app.aaps.ui.compose.dashboard.GlassCgmLinkStatus
 import app.aaps.ui.compose.notificationsSheet.NotificationBottomSheet
 import app.aaps.ui.compose.notificationsSheet.NotificationFab
 import app.aaps.ui.compose.overview.chips.ChipsViewModel
 import app.aaps.ui.compose.overview.graphs.GraphViewModel
-import app.aaps.ui.compose.overview.graphs.GraphsSection
 import app.aaps.ui.compose.overview.statusLights.StatusViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 private val NOTIFICATION_FAB_BOTTOM = 64.dp
 private val NOTIFICATION_FAB_CLEARANCE = 124.dp
@@ -47,8 +66,8 @@ fun AimiBrasilDashboardHome(
     commandsAllowed: Boolean,
     onNavigate: (NavigationRequest) -> Unit,
     onOpenActions: () -> Unit,
-    aimiDashboardData: Flow<AimiGlassDashboardData>,
     modifier: Modifier = Modifier,
+    externalStepsFlow: Flow<AimiBrStepsToday?> = emptyFlow(),
     cgmWarmupStatus: StateFlow<CgmWarmupStatus?>? = null,
     homeViewModel: AimiBrHomeViewModel = metroViewModel(),
 ) {
@@ -67,9 +86,8 @@ fun AimiBrasilDashboardHome(
     val iobState by chipsViewModel.iobUiState.collectAsStateWithLifecycle()
     val statusLights by statusViewModel.uiState.collectAsStateWithLifecycle()
     val homeStatus by homeViewModel.status.collectAsStateWithLifecycle()
-    val aimiData by aimiDashboardData.collectAsStateWithLifecycle(initialValue = AimiGlassDashboardData())
-    val healthStoreStepsToday = aimiData.safety?.stepsToday
-    LaunchedEffect(healthStoreStepsToday) { homeViewModel.onHealthStoreStepsToday(healthStoreStepsToday) }
+    val externalSteps by externalStepsFlow.collectAsStateWithLifecycle(initialValue = null)
+    LaunchedEffect(externalSteps) { homeViewModel.onExternalStepsToday(externalSteps) }
 
     val treatmentData by graphViewModel.treatmentGraphFlow.collectAsStateWithLifecycle()
     val bgInfo = bgInfoState.bgInfo
@@ -168,74 +186,44 @@ internal fun AimiBrasilOverviewContent(
     modifier: Modifier = Modifier,
 ) {
     val commands = LocalAimiBrHeroCommands.current
-    val preferences = LocalPreferences.current
     var showNotificationSheet: Boolean by remember { mutableStateOf(false) }
 
-    val savedPrefsRaw: String by preferences.observe(StringNonKey.GlassSelectedPills).collectAsStateWithLifecycle()
-    val visualStyle: AimiBrVisualStyle = remember(savedPrefsRaw) {
-        val raw = savedPrefsRaw.substringAfter("AIMIBR_STYLE:", "").substringBefore(";")
-        AimiBrVisualStyle.entries.firstOrNull { it.name == raw } ?: AimiBrVisualStyle.NEUTRAL
+    var visualStyle: AimiBrVisualStyle by remember {
+        mutableStateOf(AimiBrPrefsStore.getVisualStyle())
     }
-    val activeMetrics: List<AimiBrMetricItem> = remember(savedPrefsRaw) {
-        if ("AIMIBR_METRICS:" !in savedPrefsRaw) {
+    var arrowStyle: AimiBrArrowStyle by remember {
+        mutableStateOf(AimiBrPrefsStore.getArrowStyle())
+    }
+    var activeMetrics: List<AimiBrMetricItem> by remember {
+        val savedIds = AimiBrPrefsStore.getActiveMetricIds()
+        val initial = if (savedIds == null) {
             AimiBrMetricItem.defaultOrder
         } else {
-            val raw = savedPrefsRaw.substringAfter("AIMIBR_METRICS:", "").substringBefore(";")
-            if (raw.isBlank()) emptyList()
-            else raw.split(",").mapNotNull { id -> AimiBrMetricItem.entries.firstOrNull { it.id == id } }
+            savedIds.mapNotNull { id -> AimiBrMetricItem.entries.firstOrNull { it.id == id } }
         }
+        mutableStateOf(initial)
     }
-    val activeSideButtons: List<AimiBrSideActionItem> = remember(savedPrefsRaw) {
-        if ("AIMIBR_SIDE_BTNS:" !in savedPrefsRaw) {
-            val legacyBtn = savedPrefsRaw.substringAfter("AIMIBR_ACTION_BTN:", "").substringBefore(";")
-            val fourth = if (legacyBtn == "INSULIN") AimiBrSideActionItem.INSULIN else AimiBrSideActionItem.BOLUS
-            listOf(
-                AimiBrSideActionItem.MEAL_ADVISOR,
-                AimiBrSideActionItem.CONTEXT,
-                AimiBrSideActionItem.AIMI_TOOLS,
-                fourth,
-            )
+    var activeSideButtons: List<AimiBrSideActionItem> by remember {
+        val savedIds = AimiBrPrefsStore.getActiveSideButtonIds()
+        val initial = if (savedIds == null) {
+            AimiBrSideActionItem.defaultOrder
         } else {
-            val raw = savedPrefsRaw.substringAfter("AIMIBR_SIDE_BTNS:", "").substringBefore(";")
-            if (raw.isBlank()) emptyList()
-            else raw.split(",").mapNotNull { id -> AimiBrSideActionItem.entries.firstOrNull { it.id == id } }
+            savedIds.mapNotNull { id -> AimiBrSideActionItem.entries.firstOrNull { it.id == id } }
         }
+        mutableStateOf(initial)
     }
-    val isImmersive: Boolean = remember(savedPrefsRaw) {
-        savedPrefsRaw.substringAfter("AIMIBR_IMMERSIVE:", "false").substringBefore(";") == "true"
+    var isImmersive: Boolean by remember {
+        mutableStateOf(AimiBrPrefsStore.isImmersive())
     }
 
     LaunchedEffect(isImmersive) {
         AimiBrImmersiveState.value = isImmersive
     }
-        DisposableEffect(Unit) {
+    DisposableEffect(Unit) {
         onDispose { AimiBrImmersiveState.value = false }
     }
-    fun saveAimiBrPrefs(
-        newStyle: AimiBrVisualStyle = visualStyle,
-        newMetrics: List<AimiBrMetricItem> = activeMetrics,
-        newSideButtons: List<AimiBrSideActionItem> = activeSideButtons,
-        newImmersive: Boolean = isImmersive,
-    ) {
-        val base = savedPrefsRaw.substringBefore("|AIMIBR_PREFS|")
-        val metricsStr = newMetrics.joinToString(",") { it.id }
-        val sideBtnsStr = newSideButtons.joinToString(",") { it.id }
-        val updated = buildString {
-            append(base)
-            append("|AIMIBR_PREFS|AIMIBR_STYLE:")
-            append(newStyle.name)
-            append(";AIMIBR_METRICS:")
-            append(metricsStr)
-            append(";AIMIBR_SIDE_BTNS:")
-            append(sideBtnsStr)
-            append(";AIMIBR_IMMERSIVE:")
-            append(newImmersive)
-            append(";")
-        }
-        preferences.put(StringNonKey.GlassSelectedPills, updated)
-    }
 
-    val stale: Boolean = GlassCgmLinkStatus.isStale(state.isGlucoseActual, state.glucoseTimestampMs, nowMs)
+    val stale: Boolean = isBgStale(state.isGlucoseActual, state.glucoseTimestampMs, nowMs)
     val zone: AimiBrGlucoseZone = classifyAimiBrZone(currentBgValue, stale, lowLine, highLine, isMmol)
     val zonePalette: AimiBrZoneColors = zone.zoneColors()
 
@@ -264,10 +252,10 @@ internal fun AimiBrasilOverviewContent(
                 .padding(
                     start = 8.dp,
                     end = 8.dp,
-                    top = statusBarTopInset + 6.dp,
-                    bottom = navBarBottomInset + 6.dp,
+                    top = statusBarTopInset + (if (isImmersive) 6.dp else 10.dp),
+                    bottom = navBarBottomInset + (if (isImmersive) 68.dp else 10.dp),
                 ),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             AimiBrasilStatusCard(
                 state = state,
@@ -283,46 +271,45 @@ internal fun AimiBrasilOverviewContent(
                 onOpenMealAdvisor = commands::openMealAdvisor,
                 onOpenAimiContext = commands::openAimiContext,
                 visualStyle = visualStyle,
-                onChangeVisualStyle = { saveAimiBrPrefs(newStyle = it) },
+                onChangeVisualStyle = {
+                    visualStyle = it
+                    AimiBrPrefsStore.setVisualStyle(it)
+                },
+                arrowStyle = arrowStyle,
+                onChangeArrowStyle = {
+                    arrowStyle = it
+                    AimiBrPrefsStore.setArrowStyle(it)
+                },
                 activeMetrics = activeMetrics,
-                onChangeActiveMetrics = { saveAimiBrPrefs(newMetrics = it) },
+                onChangeActiveMetrics = {
+                    activeMetrics = it
+                    AimiBrPrefsStore.setActiveMetricIds(it.map { m -> m.id })
+                },
                 activeSideButtons = activeSideButtons,
-                onChangeActiveSideButtons = { saveAimiBrPrefs(newSideButtons = it) },
+                onChangeActiveSideButtons = {
+                    activeSideButtons = it
+                    AimiBrPrefsStore.setActiveSideButtonIds(it.map { s -> s.id })
+                },
                 isImmersive = isImmersive,
-                onToggleImmersive = { saveAimiBrPrefs(newImmersive = !isImmersive) },
+                onToggleImmersive = {
+                    val next = !isImmersive
+                    isImmersive = next
+                    AimiBrPrefsStore.setImmersive(next)
+                },
             )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aimiBrSurface(isDark = isDark, style = visualStyle, zoneAccent = zonePalette.glow, radius = 20.dp)
-                    .padding(vertical = 2.dp)
-            ) {
-                val glassScheme = MaterialTheme.colorScheme.copy(
-                    background = Color.Transparent,
-                    onBackground = if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B),
-                    surface = Color.Transparent,
-                    onSurface = if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B),
-                    surfaceVariant = Color.Transparent,
-                    onSurfaceVariant = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569),
-                    surfaceContainerLowest = Color.Transparent,
-                    surfaceContainerLow = Color.Transparent,
-                    surfaceContainer = Color.Transparent,
-                    surfaceContainerHigh = Color.Transparent,
-                    surfaceContainerHighest = Color.Transparent,
-                )
-                MaterialTheme(colorScheme = glassScheme) {
-                    GraphsSection(
-                        graphViewModel = graphViewModel,
-                        isSimpleMode = false,
-                        iobText = state.iobText,
-                        cobText = state.activeCobText,
-                        transparentBgBackdrop = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
+
+            AimiBrGlucoseGraphCard(
+                graphViewModel = graphViewModel,
+                isDark = isDark,
+                visualStyle = visualStyle,
+                zoneAccent = zonePalette.glow,
+                nowMs = nowMs,
+                modifier = Modifier.fillMaxWidth()
+            )
+
             if (notifications.isNotEmpty()) Spacer(modifier = Modifier.height(NOTIFICATION_FAB_CLEARANCE))
         }
+
         NotificationFab(
             notificationCount = notifications.size,
             highestLevel = notifications.minByOrNull { it.level.ordinal }?.level,
@@ -332,6 +319,7 @@ internal fun AimiBrasilOverviewContent(
                 .padding(end = 16.dp, bottom = navBarBottomInset + NOTIFICATION_FAB_BOTTOM),
         )
     }
+
     if (showNotificationSheet && notifications.isNotEmpty()) {
         NotificationBottomSheet(notifications, { showNotificationSheet = false }, onDismissNotification, onNotificationActionClick)
     }

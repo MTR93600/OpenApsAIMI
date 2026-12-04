@@ -3,10 +3,17 @@ package app.aaps.ui.compose.dashboard.aimibrasil
 import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.aaps.core.data.model.*
+import app.aaps.core.data.model.GV
+import app.aaps.core.data.model.GlucoseUnit
+import app.aaps.core.data.model.HR
+import app.aaps.core.data.model.PS
+import app.aaps.core.data.model.RM
+import app.aaps.core.data.model.SC
+import app.aaps.core.data.model.TB
+import app.aaps.core.data.model.TE
+import app.aaps.core.data.model.TT
 import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
-import app.aaps.core.interfaces.dashboard.AimiGlassDashboardData
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.db.ProcessedTbrEbData
 import app.aaps.core.interfaces.iob.IobCobCalculator
@@ -30,11 +37,26 @@ import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+data class AimiBrStepsToday(
+    val dayStartMs: Long,
+    val steps: Long,
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
@@ -58,10 +80,10 @@ class AimiBrHomeViewModel(
     private val _status = MutableStateFlow(AimiBrHomeStatus())
     val status: StateFlow<AimiBrHomeStatus> = _status.asStateFlow()
 
-    private val healthStoreStepsToday = MutableStateFlow<AimiGlassDashboardData.StepsToday?>(null)
+    private val externalStepsToday = MutableStateFlow<AimiBrStepsToday?>(null)
 
-    fun onHealthStoreStepsToday(stepsToday: AimiGlassDashboardData.StepsToday?) {
-        healthStoreStepsToday.value = stepsToday
+    fun onExternalStepsToday(stepsToday: AimiBrStepsToday?) {
+        externalStepsToday.value = stepsToday
     }
 
     private var yesterdayDayStart: Long? = null
@@ -88,7 +110,7 @@ class AimiBrHomeViewModel(
         persistenceLayer.observeChanges(PS::class).map { },
         activePlugin.activePump.reservoirLevel.map { },
         persistenceLayer.databaseClearedFlow.map { },
-        healthStoreStepsToday.map { },
+        externalStepsToday.map { },
     )
 
     private var refreshJob: Job? = null
@@ -117,7 +139,6 @@ class AimiBrHomeViewModel(
             profileUtil.toTargetRangeString(low = lowMgdl, high = highMgdl, sourceUnits = GlucoseUnit.MGDL)
         } else null
 
-        // Detailed IOB
         val iobTotal = iobCobCalculator.calculateIobFromBolus()
         val basalIob = iobCobCalculator.calculateIobFromTempBasalsIncludingConvertedExtended()
         val bolusIobText = "${decimalFormatter.to2Decimal(iobTotal.iob)} U"
@@ -127,7 +148,6 @@ class AimiBrHomeViewModel(
             "${decimalFormatter.to2Decimal(basalIob.basaliob)} U"
         }
 
-        // COB
         val cobInfo = iobCobCalculator.getCobInfo("AimiBrHomeViewModel")
         val activeCobText = when {
             cobInfo.displayCob != null && cobInfo.futureCarbs > 0.0 ->
@@ -139,7 +159,6 @@ class AimiBrHomeViewModel(
             else -> "0 g"
         }
 
-        // Sensitivity
         val request = loop.lastRun?.request
         val autosensRatio = request?.autosensResult?.ratio ?: 1.0
         val profileIsfMgdl = profile?.getIsfMgdl("AimiBrHomeViewModel")
@@ -164,7 +183,7 @@ class AimiBrHomeViewModel(
             NO_VALUE
         }
         val isfText = if (profileIsfStr != NO_VALUE) "$profileIsfStr $unitSuffix" else NO_VALUE
-        // Temp Target + Remaining Time
+
         val tempTargetText = if (activeTemporaryTarget != null) {
             profileUtil.toTargetRangeString(low = activeTemporaryTarget.lowTarget, high = activeTemporaryTarget.highTarget, sourceUnits = GlucoseUnit.MGDL)
         } else {
@@ -175,7 +194,6 @@ class AimiBrHomeViewModel(
             if (remMin >= 60) "${remMin / 60}h${(remMin % 60).toString().padStart(2, '0')}m" else "${remMin}m"
         } else ""
 
-        // Effective Basal + Temp Basal %
         val activeTempBasal = processedTbrEbData.getTempBasalIncludingConvertedExtended(now)?.takeIf { it.isInProgress(dateUtil) }
         val scheduledBasal = profile?.getBasal(now)
         val effectiveBasalRateUh = when {
@@ -195,7 +213,6 @@ class AimiBrHomeViewModel(
             val baseStr = "${decimalFormatter.to2Decimal(effectiveBasalRateUh)} U/h"
             if (activeTempBasal != null) "$baseStr ($tempBasalPct%)" else baseStr
         } else null
-
         val loopMode = persistenceLayer.getRunningModeActiveAt(now).mode
 
         val dayStart = dateUtil.beginOfDay(now)
@@ -214,7 +231,7 @@ class AimiBrHomeViewModel(
         val liveBgTimestampMs = latestGv?.timestamp
 
         val steps = AimiBrHomeStats.chooseStepsToday(
-            healthStoreSteps = healthStoreStepsToday.value?.takeIf { it.dayStartMs == dayStart }?.steps,
+            healthStoreSteps = externalStepsToday.value?.takeIf { it.dayStartMs == dayStart }?.steps,
             databaseSteps = AimiBrHomeStats.stepsToday(persistenceLayer.getStepsCountFromTimeToTime(dayStart, now)),
         )
         val stepsText = when {
@@ -256,6 +273,7 @@ class AimiBrHomeViewModel(
             liveBgTimestampMs = liveBgTimestampMs,
         )
     }
+
     private suspend fun buildPumpStatus(now: Long): AimiBrPumpStatusLine {
         val pump = activePlugin.activePump
         val reservoirUnits = pump.reservoirLevel.value?.cU ?: 0.0

@@ -1,6 +1,5 @@
 package app.aaps.ui.compose.dashboard.aimibrasil
 
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
@@ -14,16 +13,22 @@ import app.aaps.core.interfaces.protection.ProtectionCheck
 import app.aaps.core.interfaces.source.CgmWarmupStatus
 import app.aaps.core.keys.interfaces.ClientRole
 import app.aaps.core.ui.compose.StatusLevel
-import app.aaps.core.ui.compose.navigation.AimiDashboardDestination
-import app.aaps.core.ui.compose.navigation.GlassDestination
 import app.aaps.core.ui.compose.navigation.NavigationRequest
 import app.aaps.ui.compose.overview.statusLights.StatusUiState
 
 private const val NO_VALUE = "--"
+private const val STALE_THRESHOLD_MS = 15 * 60_000L
+
 @Suppress("SpellCheckingInspection")
 private const val AIMI_PLUGIN_CLASS_NAME = "OpenAPSAIMIPlugin"
 private const val AIMI_MEAL_ADVISOR_SCREEN_KEY = "aimi_meal_advisor_compose"
 private const val AIMI_CONTEXT_SCREEN_KEY = "aimi_context_compose"
+
+internal fun isBgStale(isGlucoseActual: Boolean, glucoseTimestampMs: Long?, nowMs: Long): Boolean {
+    if (!isGlucoseActual) return true
+    val ts = glucoseTimestampMs ?: return true
+    return (nowMs - ts) > STALE_THRESHOLD_MS
+}
 
 internal enum class AimiBrGlucoseZone {
     VERY_LOW,
@@ -57,6 +62,7 @@ internal fun classifyAimiBrZone(bg: Float, stale: Boolean, low: Float, high: Flo
         else -> AimiBrGlucoseZone.VERY_HIGH
     }
 }
+
 data class AimiBrUiState(
     val currentBg: String = "--",
     val unit: String = "mg/dL",
@@ -106,7 +112,6 @@ data class AimiBrUiState(
     val isGlucoseActual: Boolean = true,
     val glucoseTimestampMs: Long? = null,
 )
-
 data class AimiBrTir(
     val belowPct: Float,
     val inRangePct: Float,
@@ -122,6 +127,7 @@ data class AimiBrPumpStatusLine(
     val sensorAgeText: String? = null,
     val sensorAgeWarning: Boolean = false,
 )
+
 internal interface AimiBrHeroCommands {
     fun openLoop()
     fun openLoopDashboard()
@@ -167,7 +173,9 @@ internal object NoopAimiBrHeroCommands : AimiBrHeroCommands {
 }
 
 internal val LocalAimiBrHeroCommands = compositionLocalOf<AimiBrHeroCommands> { NoopAimiBrHeroCommands }
+
 val AimiBrImmersiveState = mutableStateOf(false)
+
 internal class AimiBrNavigationCommands(
     private val onNavigate: (NavigationRequest) -> Unit,
     private val commandsAllowed: Boolean,
@@ -176,24 +184,20 @@ internal class AimiBrNavigationCommands(
 ) : AimiBrHeroCommands {
 
     private fun element(type: ElementType) = onNavigate(NavigationRequest.Element(type))
-    private fun glass(destination: GlassDestination) = onNavigate(NavigationRequest.Glass(destination))
-    private fun command(destination: GlassDestination) {
-        if (destination.isAllowed(commandsAllowed, clientRole)) glass(destination)
-    }
 
-    override fun openLoop() = command(GlassDestination.LOOP_DETAIL)
-    override fun openLoopDashboard() = glass(GlassDestination.LOOP_DASHBOARD)
-    override fun openTarget() = command(GlassDestination.TARGET_DETAIL)
+    override fun openLoop() = element(ElementType.LOOP)
+    override fun openLoopDashboard() = element(ElementType.LOOP)
+    override fun openTarget() = element(ElementType.TEMP_TARGET_MANAGEMENT)
     override fun openFullTempTarget() = element(ElementType.TEMP_TARGET_MANAGEMENT)
     override fun openProfile() = element(ElementType.PROFILE_MANAGEMENT)
     override fun openCalculator() = element(ElementType.BOLUS_WIZARD)
-    override fun openInsulin() = command(GlassDestination.INSULIN_DETAIL)
+    override fun openInsulin() = element(ElementType.INSULIN)
     override fun openPump() = element(ElementType.PUMP)
-    override fun openCannula() = command(GlassDestination.CANNULA_DETAIL)
-    override fun openBattery() = glass(GlassDestination.BATTERY_DETAIL)
-    override fun openBasal() = command(GlassDestination.BASAL_DETAIL)
+    override fun openCannula() = element(ElementType.CANNULA_CHANGE)
+    override fun openBattery() = element(ElementType.PUMP)
+    override fun openBasal() = element(ElementType.TEMP_BASAL)
     override fun openSensorInsert() = element(ElementType.SENSOR_INSERT)
-    override fun openSensorQuality() = glass(GlassDestination.SENSOR_QUALITY)
+    override fun openSensorQuality() = element(ElementType.STATISTICS)
     override fun openStatsScreen() = element(ElementType.STATISTICS)
     override fun openTreatmentsScreen() = element(ElementType.TREATMENTS)
 
@@ -218,8 +222,11 @@ internal class AimiBrNavigationCommands(
         )
     )
 
-    override fun openAimiV4() = onNavigate(NavigationRequest.AimiDashboard(AimiDashboardDestination.ADJUSTMENT_DETAILS))
+    override fun openAimiV4() = onNavigate(
+        NavigationRequest.PluginPreferences(pluginKey = AIMI_PLUGIN_CLASS_NAME)
+    )
 }
+
 internal fun buildAimiBrUiState(
     bgInfo: BgInfoData?,
     timeAgo: String,
