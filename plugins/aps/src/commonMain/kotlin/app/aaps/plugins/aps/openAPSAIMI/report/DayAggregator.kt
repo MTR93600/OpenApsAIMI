@@ -68,10 +68,13 @@ object DayAggregator {
     )
 
     /**
-     * @param glucose readings of the day plus the last reading before midnight, and nothing older. That reading is not
-     * counted, but it sets the weight of the first reading of the day (see [readingMinutes]). Without it, the first
-     * reading of the day counts 5 minutes.
+     * @param glucose readings from `EpisodeDetector.LOOKBACK_MS` before the day to `EpisodeDetector.LOOKAHEAD_MS` after
+     * it. Only readings inside the day are counted in the glucose statistics; the last one before midnight sets the
+     * weight of the first reading of the day (see [readingMinutes]), the others feed the episode detector.
      * @param boluses, steps, carbs any order; items outside the day are ignored
+     * @param announcements carbs, user boluses and meal modes over the same span as [glucose]
+     * @param announcementsComplete true when meal modes are part of [announcements]
+     * @param nowMs when this is built, stored to know whether the day is final
      */
     fun aggregate(
         date: LocalDate,
@@ -79,7 +82,10 @@ object DayAggregator {
         glucose: List<ReportGlucose>,
         boluses: List<ReportBolus>,
         steps: List<ReportInsulinStep>,
-        carbs: List<ReportCarbs>
+        carbs: List<ReportCarbs>,
+        announcements: List<ReportAnnouncement>,
+        announcementsComplete: Boolean,
+        nowMs: Long
     ): DayAggregate {
         val bounds = dayBounds(date, zone)
         return DayAggregate(
@@ -88,7 +94,10 @@ object DayAggregator {
             endMs = bounds.endMs,
             glucose = glucoseOf(glucose, bounds, zone),
             insulin = insulinOf(boluses, steps, bounds),
-            carbs = carbsOf(carbs, bounds)
+            carbs = carbsOf(carbs, bounds),
+            episodes = EpisodeDetector.detect(bounds.startMs, bounds.endMs, zone, glucose, announcements),
+            announcementsComplete = announcementsComplete,
+            computedAtMs = nowMs
         )
     }
 

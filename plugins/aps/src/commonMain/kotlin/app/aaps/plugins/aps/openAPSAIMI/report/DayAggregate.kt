@@ -18,12 +18,44 @@ data class DayAggregate(
     val endMs: Long,
     val glucose: GlucoseAccumulatorState,
     val insulin: DayInsulin,
-    val carbs: DayCarbs
+    val carbs: DayCarbs,
+    val episodes: DayEpisodes,
+    /** True when meal modes were part of the announcements of this day (see `ReportHighlights.of`). */
+    val announcementsComplete: Boolean,
+    /** When this day was built. See [isFinal]. */
+    val computedAtMs: Long
 ) {
 
     /** Share of the day covered by valid CGM readings, 0..1. Days below a limit are not valid days in the report. */
-    internal val cgmCoverage: Double
+    val cgmCoverage: Double
         get() = (GlucoseAccumulator.restore(glucose).minutes / ((endMs - startMs) / 60_000.0)).coerceIn(0.0, 1.0)
+
+    /**
+     * A stored copy can be used as it is: the day was built [SETTLE_AFTER_MS] after its end, so late data (CGM
+     * backfill, Nightscout sync) had time to arrive. A day with glucose or boluses but no basal at all was built while
+     * the profile was not available (app start, settings import), so it is never final.
+     */
+    val isFinal: Boolean
+        get() {
+            val profileWasMissing = insulin.basalMinutes == 0.0 && (glucose.readingCount > 0 || insulin.smbCount + insulin.userBolusCount > 0)
+            return computedAtMs >= endMs + SETTLE_AFTER_MS && !profileWasMissing
+        }
+
+    companion object {
+
+        /**
+         * Changes when the meaning or the content of a stored day changes, so stored days are built again from the
+         * database. Bump it also when the rules of `DayAggregator` or `EpisodeDetector` change: nothing else tells
+         * the cache that its days were counted the old way.
+         */
+        const val SCHEMA_VERSION = 1
+
+        /**
+         * How long after its end a day can still get data: a G7 backfills up to 24 h, other sensors and Nightscout
+         * after a phone or sensor gap. Longer than the data the episode detector reads after the day.
+         */
+        const val SETTLE_AFTER_MS = 72L * 60L * 60L * 1000L
+    }
 }
 
 /**
