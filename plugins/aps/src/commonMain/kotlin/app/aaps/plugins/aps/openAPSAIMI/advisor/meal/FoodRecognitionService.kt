@@ -2,8 +2,9 @@ package app.aaps.plugins.aps.openAPSAIMI.advisor.meal
 
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import app.aaps.core.interfaces.logging.AAPSLogger
-import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.advisor.AiCoachingService.Provider
+import app.aaps.plugins.aps.openAPSAIMI.llm.AimiLlmSettings
 import app.aaps.plugins.aps.openAPSAIMI.llm.gemini.GeminiModelResolver
 import app.aaps.plugins.aps.openAPSAIMI.patient.PatientStateRuntimeRepository
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiHttp
@@ -22,34 +23,18 @@ class FoodRecognitionService(
 ) {
 
     /**
-     * Factory: Create appropriate provider based on preferences
+     * Factory: the vision provider for the provider picked in preferences, and its API key.
+     * The stored id is compared without case; an unknown id falls back to OpenAI.
      */
-    private fun getProvider(): AIVisionProvider {
-        val providerName = preferences.get(StringKey.AimiAdvisorProvider)
-
-        return when (providerName.uppercase()) {
-            "OPENAI" -> OpenAIVisionProvider(aimiHttp)
-            "GEMINI" -> GeminiVisionProvider(geminiModelResolver, aapsLogger, aimiHttp)
-            "DEEPSEEK" -> DeepSeekVisionProvider(aimiHttp)
-            "CLAUDE" -> ClaudeVisionProvider(aimiHttp)
-            else -> {
-                // Fallback to OpenAI if unknown provider
-                OpenAIVisionProvider(aimiHttp)
-            }
+    private fun getProvider(): Pair<AIVisionProvider, String> {
+        val selection = AimiLlmSettings.resolve(preferences)
+        val vision = when (selection.provider) {
+            Provider.OPENAI   -> OpenAIVisionProvider(aimiHttp)
+            Provider.GEMINI   -> GeminiVisionProvider(geminiModelResolver, aapsLogger, aimiHttp)
+            Provider.DEEPSEEK -> DeepSeekVisionProvider(aimiHttp)
+            Provider.CLAUDE   -> ClaudeVisionProvider(aimiHttp)
         }
-    }
-
-    /**
-     * Get API key for current provider
-     */
-    private fun getApiKey(providerId: String): String {
-        return when (providerId.uppercase()) {
-            "OPENAI" -> preferences.get(StringKey.AimiAdvisorOpenAIKey)
-            "GEMINI" -> preferences.get(StringKey.AimiAdvisorGeminiKey)
-            "DEEPSEEK" -> preferences.get(StringKey.AimiAdvisorDeepSeekKey)
-            "CLAUDE" -> preferences.get(StringKey.AimiAdvisorClaudeKey)
-            else -> ""
-        }
+        return vision to selection.apiKey
     }
 
     /**
@@ -58,8 +43,7 @@ class FoodRecognitionService(
      */
     suspend fun estimateCarbsFromImage(image: AimiImage, userDescription: String = ""): EstimationResult =
         withContext(aapsIoDispatcher) {
-            val provider = getProvider()
-            val apiKey = getApiKey(provider.providerId)
+            val (provider, apiKey) = getProvider()
 
             if (apiKey.isBlank()) {
                 return@withContext FoodAnalysisPrompt.emptyErrorResult(

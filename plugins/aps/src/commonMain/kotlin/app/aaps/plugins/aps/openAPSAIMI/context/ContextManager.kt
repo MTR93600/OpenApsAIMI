@@ -18,6 +18,7 @@ import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.StringKey
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextIntent.*
 import app.aaps.plugins.aps.openAPSAIMI.keys.AimiStringKey
+import app.aaps.plugins.aps.openAPSAIMI.llm.AimiLlmSettings
 import app.aaps.plugins.aps.openAPSAIMI.patient.PatientStateRuntimeRefresher
 import app.aaps.core.data.ue.Action
 import app.aaps.core.data.ue.Sources
@@ -407,17 +408,11 @@ class ContextManager @Inject constructor(
             return false
         }
 
-        // CHECK SHARED/ADVISOR KEYS instead of legacy Context Keys
-        val provider = preferences.get(StringKey.AimiAdvisorProvider)
-        val apiKey = when (provider) {
-            "OPENAI" -> preferences.get(StringKey.AimiAdvisorOpenAIKey)
-            "GEMINI" -> preferences.get(StringKey.AimiAdvisorGeminiKey)
-            "DEEPSEEK" -> preferences.get(StringKey.AimiAdvisorDeepSeekKey)
-            "CLAUDE" -> preferences.get(StringKey.AimiAdvisorClaudeKey)
-            else -> ""
-        }
-
-        return apiKey.isNotBlank()
+        // CHECK SHARED/ADVISOR KEYS instead of legacy Context Keys. The stored id is matched exactly,
+        // and an unknown id means "no key" here, as it always did.
+        val provider = AimiLlmSettings.providerOrNull(preferences.get(StringKey.AimiAdvisorProvider), ignoreCase = false)
+            ?: return false
+        return AimiLlmSettings.apiKey(preferences, provider).isNotBlank()
     }
 
     /**

@@ -1,6 +1,8 @@
 package app.aaps.plugins.aps.openAPSAIMI.advisor.auditor
 
+import app.aaps.plugins.aps.openAPSAIMI.advisor.AiCoachingService
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
+import app.aaps.plugins.aps.openAPSAIMI.llm.AimiLlmSettings
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiAuditor
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiHealthContext
@@ -560,14 +562,10 @@ class AuditorOrchestrator @Inject constructor(
      * Get selected AI provider from preferences
      */
     private fun getProvider(): AuditorAIService.Provider {
-        val providerName = preferences.get(StringKey.AimiAdvisorProvider)
-        return when (providerName.uppercase()) {
-            "OPENAI" -> AuditorAIService.Provider.OPENAI
-            "GEMINI" -> AuditorAIService.Provider.GEMINI
-            "DEEPSEEK" -> AuditorAIService.Provider.DEEPSEEK
-            "CLAUDE" -> AuditorAIService.Provider.CLAUDE
-            else -> AuditorAIService.Provider.GEMINI  // Default
-        }
+        // Compared without case. An unknown id means Gemini here, the auditor's own default.
+        val provider = AimiLlmSettings.providerOrNull(preferences.get(StringKey.AimiAdvisorProvider), ignoreCase = true)
+            ?: AiCoachingService.Provider.GEMINI
+        return AuditorAIService.Provider.of(provider)
     }
     
     /**
