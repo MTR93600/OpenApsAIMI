@@ -24,7 +24,9 @@ class WCycleFacade(
                 "reason" to info.reason
             )
         )
-        return if (ok) info else info.copy(basalMultiplier = 1.0, smbMultiplier = 1.0, reason = info.reason + " | CSV FAIL")
+        // A failed CSV write is a logging problem, not a reason to change the dose: the multipliers stay as they are.
+        // It used to reset basal and SMB to 1.0 (and not ISF or IC), so a full disk changed the insulin of the tick.
+        return if (ok) info else info.copy(reason = info.reason + " | CSV FAIL")
     }
     fun updateLearning(phase: CyclePhase, needScale: Double) {
         // 🔮 FCL 11.0: Active Learning Loop
