@@ -16,6 +16,7 @@ import app.aaps.pump.omnipod.dashctl.comm.toCommLogHex
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
@@ -383,6 +384,30 @@ class DashBleLink(
          */
         private var stale = 0
 
+        /**
+         * Omnipod 5: the pod refuses a write with response on DATA (ATT error 3, "write not
+         * permitted"), so every O5 write goes without response, as the iOS driver OmnipodKit (Trio)
+         * does for all O5 writes. Android picks this type by itself from the characteristic. There
+         * is no confirmation for such a write: the packet counts as sent once the platform took it.
+         * First wait, at most the usual write timeout, until the platform can take one more.
+         */
+        private fun sendWithoutResponse(payload: ByteArray): BleSendResult {
+            val start = TimeSource.Monotonic.markNow()
+            while (!central.canSendWriteWithoutResponse(peripheralId)) {
+                if (isLinkLost) return BleSendErrorSending("Could not writeCharacteristic on $type: $LINK_LOST")
+                if (start.elapsedNow().inWholeMilliseconds > BleCharacteristicIO.DEFAULT_IO_TIMEOUT_MS) {
+                    return BleSendErrorSending("Could not writeCharacteristic on $type: the link did not get ready to write without response")
+                }
+                runBlocking { delay(WRITE_READY_POLL_MS) }
+            }
+            val started = try {
+                central.write(peripheralId, type.value, payload, withResponse = false)
+            } catch (e: Exception) {
+                return BleSendErrorSending("Could not writeCharacteristic on $type (without response)", e)
+            }
+            return if (started) BleSendSuccess else BleSendErrorSending("Could not writeCharacteristic on $type (without response)")
+        }
+
         override fun receivePacket(timeoutMs: Long): ByteArray? {
             peeked?.let {
                 peeked = null
@@ -417,6 +442,7 @@ class DashBleLink(
             if (isLinkLost) {
                 return BleSendErrorSending("Could not writeCharacteristic on $type: $LINK_LOST")
             }
+            if (profile.podType.isO5) return sendWithoutResponse(payload)
             val started = try {
                 central.write(peripheralId, type.value, payload, withResponse = true)
             } catch (e: Exception) {
@@ -553,6 +579,9 @@ class DashBleLink(
         const val MIN_DISCOVERY_TIMEOUT_MS = 10_000L
 
         private const val LINK_LOST = "Link lost"
+
+        /** How often an Omnipod 5 write asks whether the platform can take one more write without response. */
+        private const val WRITE_READY_POLL_MS = 5L
 
         /** milos/o5 `BleIO.usesIndicate`: the INDICATE property decides. */
         internal fun usesIndicate(properties: Set<BleCharProperty>): Boolean = BleCharProperty.Indicate in properties

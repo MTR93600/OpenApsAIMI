@@ -26,6 +26,13 @@ object O5CertificateBridge {
     /** The only origin that may send messages. Upstream `ALLOWED_ORIGIN_RULES`. */
     const val ALLOWED_ORIGIN = "https://api.osaid-keymanager.org"
 
+    /**
+     * The page the certificate screen opens. Same address as the Android string `omnipod_5_login`
+     * (upstream milos/o5). The root of [ALLOWED_ORIGIN] alone answers "not found". The page is on
+     * [ALLOWED_ORIGIN], so its bridge messages are taken.
+     */
+    const val START_URL = "$ALLOWED_ORIGIN/o5/aaps/start"
+
     private const val ALLOWED_SCHEME = "https"
     private const val ALLOWED_HOST = "api.osaid-keymanager.org"
     private const val HTTPS_DEFAULT_PORT = 443

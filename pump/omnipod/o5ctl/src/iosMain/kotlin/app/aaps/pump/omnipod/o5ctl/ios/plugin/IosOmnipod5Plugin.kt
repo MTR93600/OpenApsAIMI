@@ -109,7 +109,7 @@ class IosOmnipod5Plugin(
     dateUtil = dateUtil,
     concentrationHelper = concentrationHelper,
     pluginName = OMNIPOD_5_IOS_PLUGIN_NAME,
-    caution = O5Strings.omnipod_5_ios_caution,
+    caution = null, // tested with a real pod on 2026-12-05: the "not tested yet" banner is gone
     source = Sources.Omnipod5,
 ), OmnipodDash {
 
@@ -126,7 +126,7 @@ class IosOmnipod5Plugin(
         var showWebPage by remember { mutableStateOf(false) }
         if (showWebPage) {
             O5CertificateImportPage(
-                url = O5CertificateBridge.ALLOWED_ORIGIN,
+                url = O5CertificateBridge.START_URL,
                 page = { url, onMessage, onError, modifier -> O5CertificateWebView(url, onMessage, onError, modifier) },
                 onImportCredential = model::importFromWebMessage,
                 onImported = { showWebPage = false },

@@ -1,15 +1,14 @@
 package app.aaps.pump.omnipod.o5ctl.store
 
+import app.aaps.pump.omnipod.dashctl.ios.store.KeychainQuery
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
-import platform.CoreFoundation.CFDictionaryRef
 import platform.CoreFoundation.CFTypeRefVar
 import platform.Foundation.CFBridgingRelease
-import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSData
 import platform.Foundation.base64EncodedStringWithOptions
 import platform.Foundation.create
@@ -52,38 +51,38 @@ class IosKeychainO5RegistrationVault(
 ) : O5RegistrationVault {
 
     override fun read(): O5VaultRead = memScoped {
-        val query = itemQuery() + (kSecReturnData to true)
-        val result = alloc<CFTypeRefVar>()
-        val status = SecItemCopyMatching(query.toCFDictionary(), result.ptr)
-        val bytes = if (status == errSecSuccess) (CFBridgingRelease(result.value) as? NSData)?.toByteArray() else null
-        readResult(status, bytes)
+        KeychainQuery.use({ item(); putBoolean(kSecReturnData, true) }) { query ->
+            val result = alloc<CFTypeRefVar>()
+            val status = SecItemCopyMatching(query, result.ptr)
+            val bytes = if (status == errSecSuccess) (CFBridgingRelease(result.value) as? NSData)?.toByteArray() else null
+            readResult(status, bytes)
+        }
     }
 
     override fun write(value: String): Boolean {
         val data = value.encodeToByteArray().toNSData()
-        val update = mapOf<Any?, Any?>(
-            kSecValueData to data,
-            kSecAttrAccessible to kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-        )
-        val updated = SecItemUpdate(itemQuery().toCFDictionary(), update.toCFDictionary())
+        val updated = KeychainQuery.use({ item() }) { query ->
+            KeychainQuery.use({
+                putBridged(kSecValueData, data)
+                put(kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+            }) { update -> SecItemUpdate(query, update) }
+        }
         if (updated == errSecSuccess) return true
         if (updated != errSecItemNotFound) return false
-        val attributes = itemQuery() + mapOf<Any?, Any?>(
-            kSecAttrAccessible to kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            kSecValueData to data,
-        )
-        return SecItemAdd(attributes.toCFDictionary(), null) == errSecSuccess
+        return KeychainQuery.use({
+            item()
+            put(kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+            putBridged(kSecValueData, data)
+        }) { attributes -> SecItemAdd(attributes, null) } == errSecSuccess
     }
 
-    private fun itemQuery(): Map<Any?, Any?> = mapOf(
-        kSecClass to kSecClassGenericPassword,
-        kSecAttrService to service,
-        kSecAttrAccount to account,
-        kSecAttrSynchronizable to false,
-    )
-
-    private fun Map<Any?, Any?>.toCFDictionary(): CFDictionaryRef? =
-        CFBridgingRetain(this) as? CFDictionaryRef
+    /** The service and account of the item, never synced to iCloud. Every query starts with these. */
+    private fun KeychainQuery.item() {
+        put(kSecClass, kSecClassGenericPassword)
+        putBridged(kSecAttrService, service)
+        putBridged(kSecAttrAccount, account)
+        putBoolean(kSecAttrSynchronizable, false)
+    }
 
     private fun ByteArray.toNSData(): NSData =
         NSData.create(base64EncodedString = Base64.encode(this), options = 0u) ?: NSData()
@@ -96,6 +95,7 @@ class IosKeychainO5RegistrationVault(
         /** What a Keychain read gave. See the class KDoc. */
         fun readResult(status: Int, bytes: ByteArray?): O5VaultRead = when {
             status == errSecItemNotFound -> O5VaultRead.Empty
+            status == KeychainQuery.STATUS_LOCKED -> O5VaultRead.Unreadable("the phone is locked, Keychain read status $status")
             status != errSecSuccess      -> O5VaultRead.Unreadable("Keychain read status $status")
             bytes == null                -> O5VaultRead.Unreadable("Keychain read gave no data")
             else                         -> try {

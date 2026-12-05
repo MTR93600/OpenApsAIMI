@@ -540,7 +540,7 @@ class IosDashPump(
         if (isPodStateKnown()) return null
         val reason = stateManager.stateUnreadableReason
         aapsLogger.error(LTag.PUMP, "$name refused: the stored pod state cannot be read ($reason). Nothing is sent.")
-        return failure("$name refused: the stored pod state cannot be read now ($reason). Nothing was sent. Unlock the phone, then try again.")
+        return failure("$name refused: the stored pod state cannot be read now ($reason). Nothing was sent. If the phone is locked, unlock it and try again.")
     }
 
     // -- Pairing & session ----------------------------------------------------

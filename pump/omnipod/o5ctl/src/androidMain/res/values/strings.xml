@@ -25,6 +25,5 @@
     <string name="omnipod_5_certificate_loading">Loading</string>
     <string name="omnipod_5_certificate_file_not_read">The file could not be read</string>
     <string name="omnipod_5_pump_description">Pump integration for Omnipod 5.</string>
-    <string name="omnipod_5_ios_caution">Omnipod 5 on iPhone is new and has not been tested with a real pod yet. Check every pod activation, bolus and temp basal on the pod screen. While no pod runs, AAPS counts no basal insulin. This is software behaviour, not medical advice. Talk to your care team before you change how your pump is driven.</string>
     <string name="omnipod_5_certificates">Certificates</string>
 </resources>

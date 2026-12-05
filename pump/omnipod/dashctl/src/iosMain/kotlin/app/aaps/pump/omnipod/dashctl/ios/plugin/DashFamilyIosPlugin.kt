@@ -79,8 +79,8 @@ abstract class DashFamilyIosPlugin(
     private val concentrationHelper: () -> ConcentrationHelper,
     /** The pump brand, not translated. */
     private val pluginName: String,
-    /** The caution in the banner of the pump screen while no command runs. */
-    private val caution: TextRef,
+    /** The caution in the banner of the pump screen while no command runs; null shows none. */
+    private val caution: TextRef?,
     /** The source of the profile and insulin switches of the wizard. */
     private val source: Sources,
 ) : PumpPluginBase(
