@@ -50,6 +50,9 @@ import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.pump.tickerFlow
 import app.aaps.core.ui.extensions.toStringFull
 import app.aaps.core.ui.extensions.toStringShort
+import app.aaps.core.utils.glucosestats.GlucoseAccumulator
+import app.aaps.core.utils.glucosestats.GlucoseBand
+import app.aaps.core.utils.glucosestats.readingMinutes
 import app.aaps.ui.UiStrings
 import app.aaps.ui.compose.dashboard.glass.adaptiveSmoothingQualityTexts
 import app.aaps.ui.compose.dashboard.glass.formatDeviceAge
@@ -213,7 +216,7 @@ class AimiDashboardViewModel(
         } else tbrRateCompactText
 
         val dayStart = dateUtil.beginOfDay(now)
-        val tir = AimiDashboardRules.tir(persistenceLayer.getBgReadingsDataFromTimeToTime(dayStart, now, true).map { it.value })
+        val tir = AimiDashboardRules.tir(persistenceLayer.getBgReadingsDataFromTimeToTime(dayStart, now, true).map { it.timestamp to it.value })
         val tirStatsLine = tir?.let {
             rh.gs(UiStrings.dashboard_tir_stats_format, profileUtil.fromMgdlToStringInUnits(it.averageMgdl), decimalFormatter.to1Decimal(it.a1c))
         } ?: rh.gs(UiStrings.dashboard_tir_stats_placeholder)
@@ -487,7 +490,7 @@ data class AimiAdjustmentDetails(
     val canRunLoop: Boolean,
 )
 
-/** Today's readings in five bands, in percent, with the average and the estimated A1C (GMI). */
+/** Today's time in five bands, in percent, with the average and the estimated A1C. */
 @Immutable
 data class AimiDashboardTir(
     val veryLow: Double,
@@ -522,20 +525,31 @@ internal object AimiDashboardRules {
 
     /**
      * Five bands as on DEV: very low < 54, low 54-70, in range 70-180, high 180-250, very high > 250
-     * mg/dL. A1C is the GMI estimate (mean + 46.7) / 28.7. Null without readings.
+     * mg/dL. A1C is the estimate (mean + 46.7) / 28.7. Null without a valid reading.
+     *
+     * Weighted by time with the same rules as the AIMI report (`GlucoseAccumulator`): a reading counts
+     * for the minutes since the reading before it, at most 5, and readings below 39 mg/dL are sensor
+     * errors and are left out. On regular 5-minute data this gives the same numbers as a plain count.
+     *
+     * @param readings time in ms and glucose in mg/dL, in any order
      */
-    fun tir(valuesMgdl: List<Double>): AimiDashboardTir? {
-        if (valuesMgdl.isEmpty()) return null
-        val count = valuesMgdl.size.toDouble()
-        val mean = valuesMgdl.average()
+    fun tir(readings: List<Pair<Long, Double>>): AimiDashboardTir? {
+        val valid = readings
+            .filter { it.second.isFinite() && it.second >= GlucoseAccumulator.MIN_VALID_MGDL }
+            .sortedBy { it.first }
+        val minutes = readingMinutes(LongArray(valid.size) { valid[it].first })
+        val accumulator = GlucoseAccumulator()
+        // The card shows whole-day numbers only, so the hour of a reading does not matter here.
+        valid.forEachIndexed { i, reading -> accumulator.add(reading.second, minutes[i], hour = 0) }
+        val summary = accumulator.summary() ?: return null
         return AimiDashboardTir(
-            veryLow = valuesMgdl.count { it < 54.0 } / count * 100.0,
-            low = valuesMgdl.count { it >= 54.0 && it < 70.0 } / count * 100.0,
-            target = valuesMgdl.count { it in 70.0..180.0 } / count * 100.0,
-            high = valuesMgdl.count { it > 180.0 && it <= 250.0 } / count * 100.0,
-            veryHigh = valuesMgdl.count { it > 250.0 } / count * 100.0,
-            averageMgdl = mean,
-            a1c = (mean + 46.7) / 28.7,
+            veryLow = summary.bandPercent[GlucoseBand.VERY_LOW] ?: 0.0,
+            low = summary.bandPercent[GlucoseBand.LOW] ?: 0.0,
+            target = summary.bandPercent[GlucoseBand.IN_RANGE] ?: 0.0,
+            high = summary.bandPercent[GlucoseBand.HIGH] ?: 0.0,
+            veryHigh = summary.bandPercent[GlucoseBand.VERY_HIGH] ?: 0.0,
+            averageMgdl = summary.meanMgdl,
+            a1c = summary.eA1cPercent,
         )
     }
 

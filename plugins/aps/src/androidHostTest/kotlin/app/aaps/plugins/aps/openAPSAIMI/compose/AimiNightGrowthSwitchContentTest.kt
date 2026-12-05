@@ -132,6 +132,7 @@ class AimiNightGrowthSwitchContentTest {
             },
             essentials = emptyScreen,
             learned = emptyScreen,
+            report = emptyScreen,
             settingsAudit = emptyScreen,
             nightGrowthState = emptyScreen,
         ).build(icon = null)

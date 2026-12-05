@@ -431,6 +431,8 @@ import app.aaps.plugins.aps.openAPSAIMI.prediction.minPredictedAcrossCurves
 import app.aaps.plugins.aps.openAPSAIMI.quality.IobSurveillanceExport
 import app.aaps.plugins.aps.openAPSAIMI.quality.ReplayQualityExportBuilder
 import app.aaps.plugins.aps.openAPSAIMI.quality.SmbBindingTrace
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealthKind
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportJournal
 import app.aaps.plugins.aps.openAPSAIMI.recursive.BasalFirstChannel
 import app.aaps.plugins.aps.openAPSAIMI.recursive.RecursiveBeliefAuthorityGate
 import app.aaps.plugins.aps.openAPSAIMI.release.HyperSeverityClassifier
@@ -860,6 +862,14 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     // The shared storage seam. Every file this tick names goes through it, so the tick holds no
     // `java.io.File` any more and the Android storage helper is reached only through this port.
     @Inject lateinit var storage: AimiStorage
+
+    /**
+     * Journals for the AIMI report: bolus intent, meal mode starts, technical problems. Observation only, written off
+     * the tick. Null when the storage is not injected (tests that build this class by hand).
+     */
+    private val reportJournal: ReportJournal? by lazy {
+        runCatching { ReportJournal(storage, startedAtMs = aimiWallClockMs()) }.getOrNull()
+    }
 
     // Keeps the decisions journal under its hard cap between retention passes. See AimiAppendCap.
     @Inject lateinit var appendCap: AimiAppendCap
@@ -1828,6 +1838,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             try {
                 val physioLog = physioAdapter.getDetailedLogString()
                 work.consoleError.add(physioLog)
+                if (physioLog.contains("NO DATA")) {
+                    runCatching { reportJournal?.count(ReportHealthKind.PHYSIO_NO_DATA, aimiWallClockMs(), TimeZone.currentSystemDefault()) }
+                }
                 physioAdapter.getLastDecisionTrace()?.let { trace ->
                     work.consoleLog.add(
                         "PHYSIO_TRACE state=${trace.physioState} conf=${aimiFmt2(trace.physioConfidence)} " +
@@ -2130,6 +2143,20 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     work.dinnerruntime = therapy.getTimeElapsedSinceLastEvent("dinner")
                     work.highCarbrunTime = therapy.getTimeElapsedSinceLastEvent("highcarb")
                     work.snackrunTime = therapy.getTimeElapsedSinceLastEvent("snack")
+                    // Observation only — meal mode starts for the AIMI report. A "stop" note deletes the mode note,
+                    // so this journal is the only trace of it.
+                    runCatching {
+                        reportJournal?.mealModes(ctx.currentTime, buildMap {
+                            if (work.mealTime) put("meal", work.mealruntime)
+                            if (this@DetermineBasalaimiSMB2.bfastTime) put("bfast", work.bfastruntime)
+                            if (this@DetermineBasalaimiSMB2.lunchTime) put("lunch", work.lunchruntime)
+                            if (this@DetermineBasalaimiSMB2.dinnerTime) put("dinner", work.dinnerruntime)
+                            if (this@DetermineBasalaimiSMB2.highCarbTime) put("highcarb", work.highCarbrunTime)
+                            if (work.snackTime) put("snack", work.snackrunTime)
+                            if (this@DetermineBasalaimiSMB2.fclTime) put("fcl", this@DetermineBasalaimiSMB2.fclruntime)
+                            if (this@DetermineBasalaimiSMB2.anticipTime) put("anticip", this@DetermineBasalaimiSMB2.anticipruntime)
+                        })
+                    }
                     // The *runtime fields above stop at 60 min; the PK/PD learning gate needs the whole meal.
                     work.lastDeclaredMeal = therapy.lastDeclaredMeal(ctx.currentTime)
                     work.coffeeNote = therapy.activeCoffee(ctx.currentTime)
@@ -3816,12 +3843,14 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val current = rT.units ?: 0.0
         if (!work.smbTerminalSealed || requested <= current + 1e-9) {
             rT.units = requested
+            stampSmbOrigin(owner, requested)
             return
         }
         if (owner in smbPostSealRaiseAllowedOwners) {
             work.smbSealAllowedRaiseCount++
             work.consoleLog.add("🔓 SMB_SEAL_EXCEPTION[$owner]: ${aimiFmt2(current)} -> ${aimiFmt2(requested)} U")
             rT.units = requested
+            stampSmbOrigin(owner, requested)
             return
         }
         work.smbSealRefusedCount++
@@ -3830,6 +3859,18 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             "🔒 SMB_SEAL_REFUSED[$owner]: tentative ${aimiFmt2(current)} -> ${aimiFmt2(requested)} U " +
                 "apres le terminal ; la dose reste a ${aimiFmt2(current)} U"
         )
+    }
+
+    /**
+     * Names the owner of a dose set through [applySmbUnits] in the binding trace, when no channel owned the tick yet.
+     * Before, a meal prebolus left the origin at "NONE" with a dose above 0. Observation only: the trace never feeds
+     * the dose. The SMB corpus filter (`AimiSmbCorpus.isDoseFromOutsideSmb`) keeps such rows out of SMB training by
+     * these owner names.
+     */
+    private fun stampSmbOrigin(owner: String, units: Double) {
+        if (units <= 0.0) return
+        val draft = work.lastSmbBindingTraceDraft
+        if (draft.originOwner == "NONE") work.lastSmbBindingTraceDraft = draft.copy(originOwner = owner)
     }
 
     /** Closes the terminal for this tick. Called once, at the end of `finalizeAndCapSMB`. */
@@ -4785,6 +4826,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     work.lastAdvancedPredictionCurves = curves
                 }
                 override fun recordSoftFloor(curves: AdvancedPredictionCurves) = recordPkpdSoftFloor(curves)
+                override fun setEventualSeries(series: List<Int>) {
+                    work.lastPkpdEventualSeries = series
+                }
                 override fun setEventualBg(value: Double) {
                     work.eventualBG = value
                 }
@@ -7686,6 +7730,20 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 insulinOriginMeter.read(decisionCtx.timestamp).toJsonObject()
         }
 
+        // Observation only — the AIMI report journals. Every exit path runs through this stage, so each tick is
+        // counted once. Nothing here can change the dose: the journal only queues lines for a background writer.
+        runCatching {
+            reportJournal?.let { journal ->
+                val zone = TimeZone.currentSystemDefault()
+                journal.count(ReportHealthKind.TICK, decisionCtx.timestamp, zone)
+                if (!AimiUamHandler.isModelPresent) journal.count(ReportHealthKind.UAM_MODEL_MISSING, decisionCtx.timestamp, zone)
+                if (work.wCycleInfoForRun?.reason?.endsWith("CSV FAIL") == true) {
+                    journal.count(ReportHealthKind.WCYCLE_CSV_FAIL, decisionCtx.timestamp, zone)
+                }
+                journal.bolusIntent(decisionCtx.timestamp, bindingExportDraft.originOwner, bindingExportDraft.finalOwner, bindingFinalU)
+            }
+        }
+
         lastAuditorLoopSnapshot?.let { snapshot ->
             decisionCtx.adjustments.auditor_tick = snapshot.toJsonObject()
         }
@@ -7756,7 +7814,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 contraceptiveType = wCyclePreferences.contraceptive().name,
                 wcycleBasalMult = wCycleInfo?.basalMultiplier,
                 wcycleSmbMult = wCycleInfo?.smbMultiplier,
-                wcycleIsfMult = if (variableSensitivity != 0.0f) (1.0 / variableSensitivity.toDouble()) else null,
+                wcycleIsfMult = causalState.lastWCycleBelief?.takeIf { it.enabled }?.let {
+                    EndocrineAmplitudeGovernor.productionAmp(it, EndocrineAmpAxis.ISF)
+                },
                 thyroidStatus = work.currentThyroidEffects.status.name,
                 inflammationStatus = wCyclePreferences.verneuil().name,
                 hrNowBpm = latestSnapshot.hrNow,
@@ -11371,6 +11431,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             pkpdEventualMgdl = work.lastDecisionPredictionAuthority?.pkpdEventualMgdl,
             scenarioBest = lastScenarioProjection?.scenarioBest,
             hybrid = work.lastAdvancedPredictionCurves?.hybrid,
+            pkpdEventualSeries = work.lastPkpdEventualSeries,
         )
         if (!live) return AimiMlTickState(predBg30Mgdl = predBg30)
         val declaredMeal = work.lastDeclaredMeal
@@ -12620,6 +12681,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     work.lastAdvancedPredictionCurves = curves
                 }
                 override fun recordSoftFloor(curves: AdvancedPredictionCurves) = recordPkpdSoftFloor(curves)
+                override fun setEventualSeries(series: List<Int>) {
+                    work.lastPkpdEventualSeries = series
+                }
             },
         )
         return PredictionResult(predicted.eventual, predicted.series, predicted.pathBounds)
@@ -13137,6 +13201,19 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             work.basalaimi *= endoFactors.basalMult.toFloat()
         }
         work.endoSmbMult = endoFactors.smbMult  // Persist for downstream SMB dampening
+        // WCycle ISF of the phase. 1.0 unless WCycle is on and applied (not shadow, not waiting for
+        // confirmation). A value below 1 (more insulin) is already braked by the hypo load in
+        // EndocrineAmplitudeGovernor. The stress floor in applyIsfBoundsAndPhysioMultipliersAfterEndoActivity
+        // runs after this, so it still wins.
+        val wCycleIsfAmp = EndocrineAmplitudeGovernor.productionAmp(causalState.lastWCycleBelief, EndocrineAmpAxis.ISF)
+        if (wCycleIsfAmp != 1.0) {
+            val before = this.variableSensitivity
+            this.variableSensitivity *= wCycleIsfAmp.toFloat()
+            work.consoleLog.add(
+                "WCycle ISF: ${causalState.lastWCycleBelief?.phase?.name} x${aimiFmt2(wCycleIsfAmp)} " +
+                    "(${aimiFmt1(before.toDouble())} -> ${aimiFmt1(this.variableSensitivity.toDouble())})"
+            )
+        }
         val activityContext = activityManager.process(
             steps5min = recentSteps5Minutes, steps10min = recentSteps10Minutes,
             avgHr = averageBeatsPerMinute, avgHrResting = averageBeatsPerMinute60
@@ -14887,6 +14964,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             },
             onTickAbort = { tickId, startedWallMs, endedWallMs, error ->
                 determineBasalInvocationCaches.abandonInvocationAfterUnhandledError()
+                runCatching { reportJournal?.count(ReportHealthKind.TICK_ABORTED, endedWallMs, TimeZone.currentSystemDefault()) }
                 try {
                     hormonitorStudyExporter?.recordLoopTickAborted(
                         tickId = tickId,

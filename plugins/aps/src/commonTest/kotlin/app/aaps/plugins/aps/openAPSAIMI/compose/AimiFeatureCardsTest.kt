@@ -199,6 +199,7 @@ class AimiFeatureCardsTest {
         val root = root()
         val reachable = AimiSettingsTreeWalk.reachableKeys(root)
         assertTrue(ApsIntentKey.AimiLearned.key in reachable)
+        assertTrue(ApsIntentKey.AimiReport.key in reachable)
         assertTrue(ApsIntentKey.AimiSettingsAudit.key in reachable)
         assertTrue(allRows(root).none { it is PreferenceKey && it.key == "aimi_control_center_compose" })
         assertTrue(AimiSettingsContentId.entries.none { it.name == "ControlCenter" })

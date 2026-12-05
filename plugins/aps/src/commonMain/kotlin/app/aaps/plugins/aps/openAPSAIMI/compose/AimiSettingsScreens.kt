@@ -101,6 +101,7 @@ internal enum class AimiSettingsSectionId {
     EssentialsDoseLimits,
     PreferencesAiAdvisorLearning,
     AiAdvisorKeys,
+    AiReportInterpretation,
     TpoEnable,
     TpoOptions,
     PatientBody,
@@ -452,6 +453,11 @@ internal object AimiSettingsScreens {
             AimiSettingsSectionId.AiAdvisorKeys, AimiSettingsContentId.PreferencesAiKeys, AimiSettingsLevel.EXPERT,
             StringKey.AimiAdvisorProvider, StringKey.AimiAdvisorOpenAIKey, StringKey.AimiAdvisorGeminiKey, StringKey.AimiAdvisorDeepSeekKey,
             StringKey.AimiAdvisorClaudeKey, AimiStringKey.AimiAdvisorClaudeModel,
+        ),
+        // SIMPLE on purpose: it decides whether report numbers ever leave the phone, so the person sees it at every level.
+        fields(
+            AimiSettingsSectionId.AiReportInterpretation, AimiSettingsContentId.PreferencesAiKeys, AimiSettingsLevel.SIMPLE,
+            BooleanKey.OApsAIMIReportAiInterpretation, BooleanKey.OApsAIMIReportAiConditions,
         ),
         fields(
             AimiSettingsSectionId.PreferencesAiAdvisorLearning, AimiSettingsContentId.PreferencesAiKeys, AimiSettingsLevel.EXPERT,

@@ -7,6 +7,8 @@ import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.plugins.aimilearning.corpus.CorpusEncoder
 import app.aaps.plugins.aimilearning.corpus.CorpusHeadMode
+import app.aaps.plugins.aimilearning.corpus.CorpusProvenance
+import app.aaps.plugins.aimilearning.corpus.CorpusRow
 import app.aaps.plugins.aimilearning.corpus.CorpusSchema
 import app.aaps.plugins.aimilearning.corpus.residual.ResidualCorpusBuilder
 import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusBuilder
@@ -29,13 +31,42 @@ internal const val CORPUS_PAGE_ROWS = 2_000
  *   reference counts ([ResidualTrainingReference.countsRow]); null for a VALUE corpus, or when no
  *   row counts
  * @property leftOut the rows of the host that are not in the corpus, by reason ([LeftOut])
+ * @property rowTimesMs the time of each row with a label, in corpus order (oldest first), for
+ *   [app.aaps.plugins.aimilearning.training.TrainingSplit]
+ * @property rowNative for each row of [rowTimesMs]: true when it was recorded live
  */
 internal class EncodedCorpus(
     val labelledRows: Int,
     val bytes: ByteArray,
     val residualReference: ResidualTrainingReference? = null,
     val leftOut: LeftOut = LeftOut(),
+    val rowTimesMs: LongArray = LongArray(0),
+    val rowNative: BooleanArray = BooleanArray(0),
 )
+
+/** The time and the origin of each labelled row, in primitive arrays (16 bytes or less per row). */
+internal class RowTimes {
+
+    private var times = LongArray(1_024)
+    private var native = BooleanArray(1_024)
+    private var size = 0
+
+    fun add(rows: List<CorpusRow>) {
+        for (row in rows) {
+            if (size == times.size) {
+                times = times.copyOf(size * 2)
+                native = native.copyOf(size * 2)
+            }
+            times[size] = row.timestampMs
+            native[size] = row.provenance == CorpusProvenance.NATIVE
+            size++
+        }
+    }
+
+    fun times(): LongArray = times.copyOf(size)
+
+    fun native(): BooleanArray = native.copyOf(size)
+}
 
 /**
  * Why rows of the host are not in the corpus, so that "0 rows with a label" is never a mystery.
@@ -72,17 +103,21 @@ internal suspend fun readValueCorpus(
     pageRows: Int = CORPUS_PAGE_ROWS,
 ): EncodedCorpus {
     val leftOut = LeftOut()
+    val rowTimes = RowTimes()
     // The AIMI host has no imported rows (live loop only), so the first native row is not needed here.
     val pages = readCorpusPages(samples, regimeEvents, hostId, fromMs, toMs, pageRows) { page, regimes, _ ->
         val corpusSamples = page.mapNotNull { row -> row.corpusSampleOrNull(regimes, leftOut) { regime -> row.toValueCorpusSample(regime) } }
         val built = ValueCorpusBuilder.build(corpusSamples)
         leftOut.addAll(built.excluded)
+        rowTimes.add(built.rows)
         PagePart(labelledRows = built.rows.size, bytes = CorpusEncoder.encodeRows(CorpusSchema.AIMI_UAM_V1, built.rows))
     }
     return EncodedCorpus(
         labelledRows = pages.labelledRows,
         bytes = CorpusEncoder.assemble(CorpusSchema.AIMI_UAM_V1, CorpusHeadMode.VALUE, hostId, pages.rowsInTable, pages.parts),
         leftOut = leftOut,
+        rowTimesMs = rowTimes.times(),
+        rowNative = rowTimes.native(),
     )
 }
 
@@ -109,6 +144,7 @@ internal suspend fun readResidualCorpus(
 ): EncodedCorpus {
     val labels = LabelList()
     val leftOut = LeftOut()
+    val rowTimes = RowTimes()
     val pages = readCorpusPages(samples, regimeEvents, hostId, fromMs, toMs, pageRows) { page, regimes, firstNativeMs ->
         val corpusSamples = page.mapNotNull { row ->
             if (row.isImportedTwin(firstNativeMs)) {
@@ -118,6 +154,7 @@ internal suspend fun readResidualCorpus(
         }
         val built = ResidualCorpusBuilder.build(corpusSamples)
         leftOut.addAll(built.excluded)
+        rowTimes.add(built.rows)
         built.rows.forEach { if (ResidualTrainingReference.countsRow(it)) labels.add(it.label) }
         PagePart(labelledRows = built.rows.size, bytes = CorpusEncoder.encodeRows(CorpusSchema.SMB_CORE_V1, built.rows))
     }
@@ -126,6 +163,8 @@ internal suspend fun readResidualCorpus(
         bytes = CorpusEncoder.assemble(CorpusSchema.SMB_CORE_V1, CorpusHeadMode.RESIDUAL, hostId, pages.rowsInTable, pages.parts),
         residualReference = ResidualTrainingReference.fromLabels(labels.values, labels.size),
         leftOut = leftOut,
+        rowTimesMs = rowTimes.times(),
+        rowNative = rowTimes.native(),
     )
 }
 

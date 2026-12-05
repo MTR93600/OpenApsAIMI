@@ -9,11 +9,12 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.utils.takeWholeChars
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.BooleanKey
-import app.aaps.core.keys.StringKey
 import app.aaps.plugins.aps.openAPSAIMI.advisor.AiCoachingService
 import app.aaps.plugins.aps.openAPSAIMI.advisor.tuning.TuningContextApplySupport
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
+import app.aaps.plugins.aps.openAPSAIMI.llm.AimiLlmSettings
+import app.aaps.plugins.aps.openAPSAIMI.llm.LlmTextResult
 import app.aaps.plugins.aps.openAPSAIMI.llm.LlmWorldConservativePreamble
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -48,8 +49,11 @@ internal class TpoLlmValidator(
                 latencyMs = aimiWallClockMs() - started,
             )
         }
-        val provider = resolveProvider()
-        val apiKey = resolveApiKey(provider)
+        // Exact match on the stored id, as this validator always did: a value that is not one of the
+        // four upper-case ids means OpenAI here, even where another screen would ignore the case.
+        val selection = AimiLlmSettings.resolve(preferences, ignoreCase = false)
+        val provider = selection.provider
+        val apiKey = selection.apiKey
         if (apiKey.isBlank()) {
             return@withContext TpoLlmResult(
                 verdict = TpoLlmVerdict.UNCERTAIN,
@@ -59,8 +63,8 @@ internal class TpoLlmValidator(
             )
         }
         val prompt = buildPrompt(proposal, plan, input, ledger)
-        val raw = runCatching {
-            aiCoachingService.fetchText(prompt, apiKey, provider)
+        val result = runCatching {
+            aiCoachingService.fetchTextResult(prompt, apiKey, provider)
         }.getOrElse { error ->
             aapsLogger.error(LTag.APS, "TPO LLM error: ${error.message}")
             return@withContext TpoLlmResult(
@@ -70,15 +74,19 @@ internal class TpoLlmValidator(
                 latencyMs = aimiWallClockMs() - started,
             )
         }
-        if (raw.startsWith("Erreur") || raw.startsWith("Clé API")) {
-            return@withContext TpoLlmResult(
+        when (result) {
+            // No answer means no confirmation. This is the verdict an error always ended in: the old
+            // check looked for French words the English error text never had, so the error text went
+            // to the JSON reader, which found no verdict and no confidence in it either.
+            is LlmTextResult.Error -> TpoLlmResult(
                 verdict = TpoLlmVerdict.UNCERTAIN,
                 confidence = 0.0,
-                rationale = raw.takeWholeChars(240),
+                rationale = "LLM error: ${result.kind.name}",
                 latencyMs = aimiWallClockMs() - started,
             )
+
+            is LlmTextResult.Ok    -> parseResponse(result.text, aimiWallClockMs() - started)
         }
-        parseResponse(raw, aimiWallClockMs() - started)
     }
 
     fun shouldApply(result: TpoLlmResult, llmConfirmEnabled: Boolean): Boolean {
@@ -171,22 +179,4 @@ Rules:
             )
         }
     }
-
-    private fun resolveProvider(): AiCoachingService.Provider {
-        val providerStr = preferences.get(StringKey.AimiAdvisorProvider)
-        return when (providerStr) {
-            "GEMINI" -> AiCoachingService.Provider.GEMINI
-            "DEEPSEEK" -> AiCoachingService.Provider.DEEPSEEK
-            "CLAUDE" -> AiCoachingService.Provider.CLAUDE
-            else -> AiCoachingService.Provider.OPENAI
-        }
-    }
-
-    private fun resolveApiKey(provider: AiCoachingService.Provider): String =
-        when (provider) {
-            AiCoachingService.Provider.OPENAI -> preferences.get(StringKey.AimiAdvisorOpenAIKey)
-            AiCoachingService.Provider.GEMINI -> preferences.get(StringKey.AimiAdvisorGeminiKey)
-            AiCoachingService.Provider.DEEPSEEK -> preferences.get(StringKey.AimiAdvisorDeepSeekKey)
-            AiCoachingService.Provider.CLAUDE -> preferences.get(StringKey.AimiAdvisorClaudeKey)
-        }
 }

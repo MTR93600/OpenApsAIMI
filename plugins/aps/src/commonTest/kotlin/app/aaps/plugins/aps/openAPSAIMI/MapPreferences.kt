@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * [Preferences] that answers each key's default, except for the values a test puts in [doubles], [ints],
- * [booleans] or [longs]. A `put` of a double is recorded in [doublePuts] and, for a preference key,
+ * [booleans], [strings] or [longs]. A `put` of a double is recorded in [doublePuts] and, for a preference key,
  * also stored so the next `get` reads it back. Longs and the booleans of keys that are not
  * preferences ([nonPreferenceBooleans]) are stored too. Everything else is ignored.
  *
@@ -38,6 +38,9 @@ internal class MapPreferences : Preferences {
 
     /** Every double written through [put], in order. */
     val doublePuts: MutableList<Pair<DoubleNonPreferenceKey, Double>> = mutableListOf()
+
+    /** String values a test sets for preference keys. */
+    val strings: MutableMap<StringPreferenceKey, String> = mutableMapOf()
 
     /** Int values a test sets for preference keys. */
     val ints: MutableMap<IntPreferenceKey, Int> = mutableMapOf()
@@ -73,7 +76,7 @@ internal class MapPreferences : Preferences {
     override fun getIfExists(key: StringNonPreferenceKey): String = key.defaultValue
     override fun put(key: StringNonPreferenceKey, value: String) {}
     override fun observe(key: StringNonPreferenceKey): StateFlow<String> = MutableStateFlow(key.defaultValue)
-    override fun get(key: StringPreferenceKey): String = key.defaultValue
+    override fun get(key: StringPreferenceKey): String = strings[key] ?: key.defaultValue
     override fun get(key: StringComposedNonPreferenceKey, vararg arguments: Any): String = key.defaultValue
     override fun getIfExists(key: StringComposedNonPreferenceKey, vararg arguments: Any): String = key.defaultValue
     override fun put(key: StringComposedNonPreferenceKey, vararg arguments: Any, value: String) {}

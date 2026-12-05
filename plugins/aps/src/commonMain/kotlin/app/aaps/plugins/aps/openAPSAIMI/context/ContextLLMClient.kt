@@ -5,13 +5,14 @@ import app.aaps.core.data.json.OrgJsonCompat.optIntCompat
 import app.aaps.core.data.json.OrgJsonCompat.optStringCompat
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
-import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPSAIMI.advisor.AiCoachingService
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextIntent.*
+import app.aaps.plugins.aps.openAPSAIMI.llm.AimiLlmSettings
+import app.aaps.plugins.aps.openAPSAIMI.llm.LlmTextResult
 import app.aaps.plugins.aps.openAPSAIMI.llm.LlmWorldConservativePreamble
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiContextLlm
 import dev.zacsweers.metro.AppScope
@@ -262,21 +263,11 @@ Output:
             // Build enriched prompt with medical context
             val prompt = buildEnrichedPrompt(userText, medicalContext)
 
-            // Get provider and API key from preferences (same as Advisor)
-            val providerStr = preferences.get(StringKey.AimiAdvisorProvider)
-            val provider = when (providerStr) {
-                "GEMINI" -> AiCoachingService.Provider.GEMINI
-                "DEEPSEEK" -> AiCoachingService.Provider.DEEPSEEK
-                "CLAUDE" -> AiCoachingService.Provider.CLAUDE
-                else -> AiCoachingService.Provider.OPENAI
-            }
-
-            val apiKey = when (provider) {
-                AiCoachingService.Provider.OPENAI -> preferences.get(StringKey.AimiAdvisorOpenAIKey)
-                AiCoachingService.Provider.GEMINI -> preferences.get(StringKey.AimiAdvisorGeminiKey)
-                AiCoachingService.Provider.DEEPSEEK -> preferences.get(StringKey.AimiAdvisorDeepSeekKey)
-                AiCoachingService.Provider.CLAUDE -> preferences.get(StringKey.AimiAdvisorClaudeKey)
-            }
+            // Get provider and API key from preferences (same as Advisor). The stored id is matched
+            // exactly, as this parser always did; anything else means OpenAI.
+            val selection = AimiLlmSettings.resolve(preferences, ignoreCase = false)
+            val provider = selection.provider
+            val apiKey = selection.apiKey
 
             if (apiKey.isBlank()) {
                 aapsLogger.error(LTag.APS, "[ContextLLM] API key not configured for $provider")
@@ -284,16 +275,17 @@ Output:
             }
 
             // Call LLM service (the ported AiCoachingService no longer takes an Android Context)
-            val llmResponse = aiCoachingService.fetchText(prompt, apiKey, provider)
+            when (val result = aiCoachingService.fetchTextResult(prompt, apiKey, provider)) {
+                // No answer means no intents - the same empty list the JSON reader gave for an
+                // error text, which held no intent either.
+                is LlmTextResult.Error -> {
+                    aapsLogger.error(LTag.APS, "[ContextLLM] Service error: ${result.kind}")
+                    emptyList()
+                }
 
-            // Check for service errors
-            if (llmResponse.startsWith("Erreur")) {
-                aapsLogger.error(LTag.APS, "[ContextLLM] Service error: $llmResponse")
-                throw Exception(llmResponse)
+                // Parse JSON response
+                is LlmTextResult.Ok    -> parseJsonResponse(result.text, userText)
             }
-
-            // Parse JSON response
-            parseJsonResponse(llmResponse, userText)
 
         } catch (e: Exception) {
             aapsLogger.error(LTag.APS, "[ContextLLM] LLM parsing failed: ${e.message}")

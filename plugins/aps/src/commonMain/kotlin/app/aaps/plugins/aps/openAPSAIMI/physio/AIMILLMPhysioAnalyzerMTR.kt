@@ -6,7 +6,9 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.utils.takeWholeChars
 import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.advisor.AiCoachingService.Provider
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
+import app.aaps.plugins.aps.openAPSAIMI.llm.AimiLlmSettings
 import app.aaps.plugins.aps.openAPSAIMI.llm.LlmHttpRetry
 import app.aaps.plugins.aps.openAPSAIMI.llm.LlmWorldConservativePreamble
 import app.aaps.plugins.aps.openAPSAIMI.llm.claude.ClaudeModelResolver
@@ -209,12 +211,12 @@ class AIMILLMPhysioAnalyzerMTR @Inject constructor(
      * the guard in [analyze] still stops the call.
      */
     internal fun physioProviderFor(advisorProvider: String): String =
-        when (advisorProvider.uppercase()) {
-            "OPENAI" -> "gpt4"
-            "GEMINI" -> "gemini"
-            "CLAUDE" -> "claude"
-            "DEEPSEEK" -> "deepseek"
-            else -> {
+        when (AimiLlmSettings.providerOrNull(advisorProvider, ignoreCase = true)) {
+            Provider.OPENAI -> "gpt4"
+            Provider.GEMINI -> "gemini"
+            Provider.CLAUDE -> "claude"
+            Provider.DEEPSEEK -> "deepseek"
+            null -> {
                 aapsLogger.warn(LTag.APS, "[$TAG] Unknown provider: $advisorProvider - using OpenAI")
                 "gpt4"
             }
@@ -480,12 +482,12 @@ class AIMILLMPhysioAnalyzerMTR @Inject constructor(
      * being sent to another provider's endpoint.
      */
     internal fun apiKeySettingFor(provider: String): StringKey? = when (provider) {
-        "gpt4" -> StringKey.AimiAdvisorOpenAIKey
-        "gemini" -> StringKey.AimiAdvisorGeminiKey
-        "claude" -> StringKey.AimiAdvisorClaudeKey
-        "deepseek" -> StringKey.AimiAdvisorDeepSeekKey
+        "gpt4" -> Provider.OPENAI
+        "gemini" -> Provider.GEMINI
+        "claude" -> Provider.CLAUDE
+        "deepseek" -> Provider.DEEPSEEK
         else -> null
-    }
+    }?.let(AimiLlmSettings::apiKeySetting)
 
     private fun getAPIKey(provider: String): String {
         // API keys stored in preferences (user-configured)

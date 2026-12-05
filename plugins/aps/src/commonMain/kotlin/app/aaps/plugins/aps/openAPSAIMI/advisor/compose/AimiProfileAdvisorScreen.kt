@@ -61,6 +61,7 @@ import app.aaps.plugins.aps.openAPSAIMI.advisor.AdvisorSeverity
 import app.aaps.plugins.aps.openAPSAIMI.advisor.AiCoachingService
 import app.aaps.plugins.aps.openAPSAIMI.advisor.AimiAdvisorService
 import app.aaps.plugins.aps.openAPSAIMI.advisor.isAimiOutOfMemoryError
+import app.aaps.plugins.aps.openAPSAIMI.llm.AimiLlmSettings
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiAssetReader
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiPath
 import app.aaps.plugins.aps.openAPSAIMI.advisor.AimiRecommendation
@@ -231,19 +232,10 @@ fun AimiProfileAdvisorScreen(
         coachError = null
         try {
             val advisorCtx = currentReport.advisorContext
-            val providerName = selectedProvider
-            val provider = when (providerName.uppercase()) {
-                "GEMINI"   -> AiCoachingService.Provider.GEMINI
-                "DEEPSEEK" -> AiCoachingService.Provider.DEEPSEEK
-                "CLAUDE"   -> AiCoachingService.Provider.CLAUDE
-                else       -> AiCoachingService.Provider.OPENAI
-            }
-            val activeKey = when (provider) {
-                AiCoachingService.Provider.GEMINI   -> preferences.get(StringKey.AimiAdvisorGeminiKey)
-                AiCoachingService.Provider.DEEPSEEK -> preferences.get(StringKey.AimiAdvisorDeepSeekKey)
-                AiCoachingService.Provider.CLAUDE   -> preferences.get(StringKey.AimiAdvisorClaudeKey)
-                else                                 -> preferences.get(StringKey.AimiAdvisorOpenAIKey)
-            }
+            // The provider picked in the header, compared without case; anything else means OpenAI.
+            val selection = AimiLlmSettings.resolve(preferences, storedProvider = selectedProvider)
+            val provider = selection.provider
+            val activeKey = selection.apiKey
             coachAdvice = if (activeKey.isBlank()) {
                 // No key configured: this is what most users see. Same deterministic summary as the
                 // report's own text, plus a note asking for a key - never a network call.

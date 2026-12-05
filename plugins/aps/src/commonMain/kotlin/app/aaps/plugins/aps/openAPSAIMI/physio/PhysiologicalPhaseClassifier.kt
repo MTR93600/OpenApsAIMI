@@ -364,8 +364,11 @@ object PhysiologicalPhaseClassifier {
         if (mode == CycleTrackingMode.MENOPAUSE || mode == CycleTrackingMode.NO_MENSES_LARC) {
             return false
         }
+        // Only the luteal phase is a resistance phase. Ovulation needs a little less insulin, the same
+        // as WCycle (ISF x1.05, basal / SMB / IC neutral), so a morning rise in ovulation is read like
+        // any other dawn rise.
         val phase = input.wCyclePhase ?: return false
-        return phase == CyclePhase.LUTEAL || phase == CyclePhase.OVULATION
+        return phase == CyclePhase.LUTEAL
     }
 
     /** Male / non-cycle-tracking: circadian hormonal morning profile. */

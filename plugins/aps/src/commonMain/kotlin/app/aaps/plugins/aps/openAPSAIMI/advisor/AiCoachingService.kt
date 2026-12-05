@@ -13,16 +13,20 @@ import app.aaps.plugins.aps.openAPSAIMI.advisor.data.AdvisorHistoryRepository
 import app.aaps.plugins.aps.openAPSAIMI.aimiDeviceLanguageName
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiBehaviorFamilyId
 import app.aaps.plugins.aps.openAPSAIMI.llm.LlmHttpRetry
+import app.aaps.plugins.aps.openAPSAIMI.llm.LlmTextResult
+import app.aaps.plugins.aps.openAPSAIMI.llm.LlmTextResult.ErrorKind
 import app.aaps.plugins.aps.openAPSAIMI.llm.LlmWorldConservativePreamble
 import app.aaps.plugins.aps.openAPSAIMI.llm.claude.ClaudeModelResolver
 import app.aaps.plugins.aps.openAPSAIMI.llm.gemini.GeminiModelResolver
 import app.aaps.plugins.aps.openAPSAIMI.model.AimiAction
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiHttp
+import app.aaps.plugins.aps.openAPSAIMI.utils.AimiHttpFailure
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiHttpRequest
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.format.char
@@ -102,7 +106,25 @@ class AiCoachingService @Inject constructor(
         private const val DEEPSEEK_URL = "https://api.deepseek.com/v1/chat/completions"
         private const val DEEPSEEK_MODEL = "deepseek-chat"
 
+        /** The Gemini model `callGemini` asks first, as a label. Kept apart so the call itself is not touched. */
+        private const val GEMINI_PREFERRED_MODEL_LABEL = "gemini-flash-latest"
+
         private const val CLAUDE_URL = "https://api.anthropic.com/v1/messages"
+
+        /** HTTP status for "too many requests": the quota or the rate limit is used up. */
+        private const val HTTP_TOO_MANY_REQUESTS = 429
+    }
+
+    /**
+     * The model a request to [provider] asks for, for a label only (the AI badge of the report). Read only: the calls
+     * below keep their own constants. For Gemini this is the model asked first; `GeminiModelResolver` can pick
+     * another one, so the label may differ from the model that answered.
+     */
+    fun requestedModelName(provider: Provider): String = when (provider) {
+        Provider.OPENAI   -> OPENAI_MODEL
+        Provider.GEMINI   -> GEMINI_PREFERRED_MODEL_LABEL
+        Provider.DEEPSEEK -> DEEPSEEK_MODEL
+        Provider.CLAUDE   -> ClaudeModelResolver.current()
     }
 
     /**
@@ -122,12 +144,7 @@ class AiCoachingService @Inject constructor(
         try {
             val prompt = buildPrompt(context, report, history, includeRichOref, causalInsights)
 
-            return@withContext when (provider) {
-                Provider.GEMINI -> callGemini(apiKey, prompt)
-                Provider.DEEPSEEK -> callDeepSeek(apiKey, prompt)
-                Provider.CLAUDE -> callClaude(apiKey, prompt)
-                else -> callOpenAI(apiKey, prompt)
-            }
+            return@withContext callProvider(provider, apiKey, prompt).legacyText()
 
         } catch (e: Exception) {
             e.printStackTrace()
@@ -142,6 +159,9 @@ class AiCoachingService @Inject constructor(
      * @param apiKey API key for the provider
      * @param provider Which LLM provider to use
      * @return Generated text or error message
+     *
+     * The answer and an error are both a plain string here, so a caller cannot tell them apart
+     * without reading the words. New code uses [fetchTextResult], which says it as data.
      */
     suspend fun fetchText(
         prompt: String,
@@ -152,22 +172,102 @@ class AiCoachingService @Inject constructor(
         if (prompt.isBlank()) return@withContext rh.gs(ApsStrings.aimi_coach_svc_empty_prompt)
 
         try {
-            return@withContext when (provider) {
-                Provider.GEMINI -> callGemini(apiKey, prompt)
-                Provider.DEEPSEEK -> callDeepSeek(apiKey, prompt)
-                Provider.CLAUDE -> callClaude(apiKey, prompt)
-                else -> callOpenAI(apiKey, prompt)
-            }
+            return@withContext callProvider(provider, apiKey, prompt).legacyText()
         } catch (e: Exception) {
             e.printStackTrace()
             return@withContext rh.gs(ApsStrings.aimi_coach_svc_generic_error, e.message)
         }
     }
 
-    // ... (keep private methods)
+    /**
+     * The same request as [fetchText] - same provider, model, body, timeouts and retries - with
+     * the answer and the error kept apart.
+     *
+     * @return [LlmTextResult.Ok] with the trimmed answer, or [LlmTextResult.Error] with the reason.
+     *   The reason comes from the HTTP status or from the transport error, never from the words of
+     *   a reply.
+     */
+    suspend fun fetchTextResult(
+        prompt: String,
+        apiKey: String,
+        provider: Provider
+    ): LlmTextResult = withContext(aapsIoDispatcher) {
+        if (apiKey.isBlank()) return@withContext LlmTextResult.Error(ErrorKind.NO_KEY)
+        if (prompt.isBlank()) return@withContext LlmTextResult.Error(ErrorKind.EMPTY)
 
+        try {
+            when (val outcome = callProvider(provider, apiKey, prompt)) {
+                is CallOutcome.Answer  ->
+                    if (outcome.text.isBlank()) LlmTextResult.Error(ErrorKind.EMPTY) else LlmTextResult.Ok(outcome.text)
 
-    private fun callOpenAI(apiKey: String, prompt: String): String = LlmHttpRetry.withTransientRetry(aapsLogger) {
+                is CallOutcome.Refused -> LlmTextResult.Error(outcome.kind)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            aapsLogger.warn(LTag.AIMI, "[AIMI_LLM] ${provider.name} request failed: ${e.message?.takeWholeChars(140)}")
+            LlmTextResult.Error(errorKindOf(e))
+        }
+    }
+
+    /**
+     * What one provider call gave back, before it is turned into the shape a caller wants.
+     *
+     * A call that could not reach the server, and a refusal that was still worth retrying, throw
+     * instead; see [errorKindOf].
+     */
+    private sealed interface CallOutcome {
+
+        /** The model's answer, trimmed. It can be blank. */
+        data class Answer(val text: String) : CallOutcome
+
+        /**
+         * The server answered, but there is no answer to give: a refused status, or a reply that
+         * could not be read. [legacyText] is the exact string [fetchText] and [fetchAdvice] have
+         * always returned for this case.
+         */
+        data class Refused(val kind: ErrorKind, val legacyText: String) : CallOutcome
+    }
+
+    /** The string [fetchText] and [fetchAdvice] return for this outcome. */
+    private fun CallOutcome.legacyText(): String = when (this) {
+        is CallOutcome.Answer  -> text
+        is CallOutcome.Refused -> legacyText
+    }
+
+    /**
+     * A refused HTTP status, thrown so that `LlmHttpRetry` can retry it or the Gemini call can switch
+     * model. The message is the same text a plain `Exception` carried before, because the retry policy
+     * and the error string a user reads are both built from it. [code] lets [errorKindOf] read the
+     * status without reading the message.
+     */
+    private class LlmHttpStatusException(val code: Int, message: String) : Exception(message)
+
+    /** The reason for a call that threw, from its status or from the platform's transport error. */
+    private fun errorKindOf(e: Exception): ErrorKind =
+        if (e is LlmHttpStatusException) {
+            statusKind(e.code)
+        } else {
+            when (aimiHttp.classify(e)) {
+                AimiHttpFailure.NO_NETWORK -> ErrorKind.NO_NETWORK
+                AimiHttpFailure.TIMEOUT    -> ErrorKind.TIMEOUT
+                AimiHttpFailure.OTHER      -> ErrorKind.HTTP
+            }
+        }
+
+    /** HTTP 429 is the quota or rate limit; any other refused status is a plain HTTP error. */
+    private fun statusKind(code: Int): ErrorKind = if (code == HTTP_TOO_MANY_REQUESTS) ErrorKind.QUOTA else ErrorKind.HTTP
+
+    /** Sends [prompt] to [provider]. One switch, shared by every public entry point. */
+    private fun callProvider(provider: Provider, apiKey: String, prompt: String): CallOutcome =
+        when (provider) {
+            Provider.GEMINI -> callGemini(apiKey, prompt)
+            Provider.DEEPSEEK -> callDeepSeek(apiKey, prompt)
+            Provider.CLAUDE -> callClaude(apiKey, prompt)
+            else -> callOpenAI(apiKey, prompt)
+        }
+
+    private fun callOpenAI(apiKey: String, prompt: String): CallOutcome = LlmHttpRetry.withTransientRetry(aapsLogger) {
         // GPT-5.x requires max_completion_tokens (it rejects the legacy max_tokens).
         val jsonBody = buildOpenAiJson(prompt, OPENAI_MODEL, "max_completion_tokens", 4096)
         val httpResponse = aimiHttp.execute(
@@ -190,12 +290,12 @@ class AiCoachingService @Inject constructor(
         } else {
             // Whatever the server said about the refusal
             val err = joinLines(httpResponse.body)
-            if (LlmHttpRetry.isTransientStatus(responseCode)) throw Exception("OpenAI Error ($responseCode): $err")
-            rh.gs(ApsStrings.aimi_coach_svc_error_openai, responseCode, err)
+            if (LlmHttpRetry.isTransientStatus(responseCode)) throw LlmHttpStatusException(responseCode, "OpenAI Error ($responseCode): $err")
+            CallOutcome.Refused(statusKind(responseCode), rh.gs(ApsStrings.aimi_coach_svc_error_openai, responseCode, err))
         }
     }
 
-    private fun callGemini(apiKey: String, prompt: String): String {
+    private fun callGemini(apiKey: String, prompt: String): CallOutcome {
         // 1. Try Preferred Model (efficient flash tier; durable *-latest alias tracks current GA)
         val primaryModel = geminiModelResolver.resolveGenerateContentModel(apiKey, "gemini-flash-latest")
 
@@ -217,7 +317,7 @@ class AiCoachingService @Inject constructor(
         apiKey: String,
         prompt: String,
         modelId: String
-    ): String {
+    ): CallOutcome {
         val urlStr = geminiModelResolver.getGenerateContentUrl(modelId, apiKey)
 
         // Same keys, same values and the same order the org.json builder wrote: the content block
@@ -259,7 +359,7 @@ class AiCoachingService @Inject constructor(
             return parseGeminiResponse(joinLines(httpResponse.body))
         } else {
              val err = joinLines(httpResponse.body)
-             throw Exception("Gemini Error ($responseCode): $err")
+             throw LlmHttpStatusException(responseCode, "Gemini Error ($responseCode): $err")
         }
     }
 
@@ -432,30 +532,33 @@ class AiCoachingService @Inject constructor(
             put(tokenLimitKey, tokenLimit)
         }
 
-    private fun parseOpenAiResponse(jsonStr: String): String {
+    private fun parseOpenAiResponse(jsonStr: String): CallOutcome {
         return try {
             val root = Json.parseToJsonElement(jsonStr).jsonObject
-            root.getValue("choices").jsonArray[0].jsonObject
-                .getValue("message").jsonObject
-                .getValue("content").jsonPrimitive.content.trim()
+            CallOutcome.Answer(
+                root.getValue("choices").jsonArray[0].jsonObject
+                    .getValue("message").jsonObject
+                    .getValue("content").jsonPrimitive.content.trim()
+            )
         } catch (e: Exception) {
-            rh.gs(ApsStrings.aimi_coach_svc_read_error_openai)
+            CallOutcome.Refused(ErrorKind.EMPTY, rh.gs(ApsStrings.aimi_coach_svc_read_error_openai))
         }
     }
 
-    private fun parseGeminiResponse(jsonStr: String): String {
+    private fun parseGeminiResponse(jsonStr: String): CallOutcome {
         return try {
             val root = Json.parseToJsonElement(jsonStr).jsonObject
             val candidate = root.getValue("candidates").jsonArray[0].jsonObject
             val parts = candidate.getValue("content").jsonObject.getValue("parts").jsonArray
-            parts[0].jsonObject.getValue("text").jsonPrimitive.content.trim()
+            CallOutcome.Answer(parts[0].jsonObject.getValue("text").jsonPrimitive.content.trim())
         } catch (e: Exception) {
-             // Fallback for safety blocked
-             if (jsonStr.contains("finishReason")) rh.gs(ApsStrings.aimi_coach_svc_gemini_blocked) else rh.gs(ApsStrings.aimi_coach_svc_read_error_gemini)
+             // Fallback for safety blocked. The kind is EMPTY either way; the words only pick the legacy text.
+             val legacy = if (jsonStr.contains("finishReason")) rh.gs(ApsStrings.aimi_coach_svc_gemini_blocked) else rh.gs(ApsStrings.aimi_coach_svc_read_error_gemini)
+             CallOutcome.Refused(ErrorKind.EMPTY, legacy)
         }
     }
 
-    private fun callDeepSeek(apiKey: String, prompt: String): String = LlmHttpRetry.withTransientRetry(aapsLogger) {
+    private fun callDeepSeek(apiKey: String, prompt: String): CallOutcome = LlmHttpRetry.withTransientRetry(aapsLogger) {
         // DeepSeek uses the OpenAI-compatible format, with the legacy max_tokens parameter.
         val jsonBody = buildOpenAiJson(prompt, DEEPSEEK_MODEL, "max_tokens", 4096)
 
@@ -478,12 +581,12 @@ class AiCoachingService @Inject constructor(
             parseOpenAiResponse(joinLines(httpResponse.body)) // Same format
         } else {
             val err = joinLines(httpResponse.body)
-            if (LlmHttpRetry.isTransientStatus(responseCode)) throw Exception("DeepSeek Error ($responseCode): $err")
-            rh.gs(ApsStrings.aimi_coach_svc_error_deepseek, responseCode, err)
+            if (LlmHttpRetry.isTransientStatus(responseCode)) throw LlmHttpStatusException(responseCode, "DeepSeek Error ($responseCode): $err")
+            CallOutcome.Refused(statusKind(responseCode), rh.gs(ApsStrings.aimi_coach_svc_error_deepseek, responseCode, err))
         }
     }
 
-    private fun callClaude(apiKey: String, prompt: String): String = LlmHttpRetry.withTransientRetry(aapsLogger) {
+    private fun callClaude(apiKey: String, prompt: String): CallOutcome = LlmHttpRetry.withTransientRetry(aapsLogger) {
         // Claude expects a messages array with role/content.
         val jsonBody = buildJsonObject {
             put("model", ClaudeModelResolver.current())
@@ -522,17 +625,17 @@ class AiCoachingService @Inject constructor(
         } else {
             val err = joinLines(httpResponse.body)
             // 503/529/500… → throw so it is retried with backoff; other errors surface as-is.
-            if (LlmHttpRetry.isTransientStatus(responseCode)) throw Exception("Claude Error ($responseCode): $err")
-            rh.gs(ApsStrings.aimi_coach_svc_error_claude, responseCode, err)
+            if (LlmHttpRetry.isTransientStatus(responseCode)) throw LlmHttpStatusException(responseCode, "Claude Error ($responseCode): $err")
+            CallOutcome.Refused(statusKind(responseCode), rh.gs(ApsStrings.aimi_coach_svc_error_claude, responseCode, err))
         }
     }
 
-    private fun parseClaudeResponse(jsonStr: String): String {
+    private fun parseClaudeResponse(jsonStr: String): CallOutcome {
         return try {
             val root = Json.parseToJsonElement(jsonStr).jsonObject
-            ClaudeModelResolver.extractText(root)
+            CallOutcome.Answer(ClaudeModelResolver.extractText(root))
         } catch (e: Exception) {
-            rh.gs(ApsStrings.aimi_coach_svc_read_error_claude)
+            CallOutcome.Refused(ErrorKind.EMPTY, rh.gs(ApsStrings.aimi_coach_svc_read_error_claude))
         }
     }
 }

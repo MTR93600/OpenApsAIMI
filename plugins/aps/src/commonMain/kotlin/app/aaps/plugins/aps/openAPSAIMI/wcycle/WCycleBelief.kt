@@ -41,6 +41,11 @@ data class WCycleBelief(
     val dosePathOwner: EndocrineDosePathOwner,
     val confidence: Double,
     val reasons: List<String>,
+    /** ISF multiplier of the phase, before the hypo brake. Below 1 = more insulin per mg/dL. */
+    val intendedIsfAmp: Double = 1.0,
+    /** ISF multiplier after the hypo brake. Only a value below 1 is braked (see `EndocrineAmplitudeGovernor`). */
+    val effectiveIsfAmp: Double = 1.0,
+    val legacyDoseIsfAmp: Double = 1.0,
 ) {
     fun toJsonObject(): JsonObject =
         buildJsonObject {
@@ -70,6 +75,9 @@ data class WCycleBelief(
             put("legacy_dose_basal_amp", legacyDoseBasalAmp)
             put("legacy_dose_smb_amp", legacyDoseSmbAmp)
             put("legacy_dose_ic_amp", legacyDoseIcAmp)
+            put("intended_isf_amp", intendedIsfAmp)
+            put("effective_isf_amp", effectiveIsfAmp)
+            put("legacy_dose_isf_amp", legacyDoseIsfAmp)
             put("dose_path_owner", dosePathOwner.name)
             put("confidence", confidence)
             put("reasons", JsonArray(reasons.map { JsonPrimitive(it) }))

@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.ml
 
+import app.aaps.plugins.aps.openAPSAIMI.safety.SmbSwitchGate
 import kotlin.math.exp
 
 /**
@@ -110,15 +111,25 @@ internal object AimiSmbCorpus {
     const val NO_SMB_OWNER = "NONE"
 
     /**
+     * Owners that set a dose directly (through `applySmbUnits`), not through an SMB decision: the meal prebolus
+     * channels and the AI auditor.
+     */
+    val OUTSIDE_SMB_OWNERS: Set<String> = SmbSwitchGate.MEAL_PREBOLUS_OWNERS + "AiAuditor"
+
+    /**
      * True when the row's dose did not come from an SMB decision, so it must not teach the SMB model.
      *
-     * A dose with no SMB owner is a prebolus (FCL, meal mode): on the 2026-10-04 → 10-15 corpus every such
-     * row is a 3.0 U shot, at bg 85-115 and often falling. Kept as a label it teaches "flat or falling bg,
-     * give 3 U". A row with no owner and no dose is a real "no SMB" answer and stays. An empty owner is an
-     * older row written before the column existed: it stays too, because nothing says it is not an SMB.
+     * A prebolus (FCL, meal mode) is such a dose: on the 2026-10-04 → 10-15 corpus every such row is a 3.0 U
+     * shot, at bg 85-115 and often falling. Kept as a label it teaches "flat or falling bg, give 3 U". Older
+     * rows carry no owner ("NONE") for a prebolus; newer rows name it (see [OUTSIDE_SMB_OWNERS]). A row with no
+     * owner and no dose is a real "no SMB" answer and stays. An empty owner is an older row written before the
+     * column existed: it stays too, because nothing says it is not an SMB.
      */
-    fun isDoseFromOutsideSmb(originOwner: String?, label: Double): Boolean =
-        label > 0.0 && originOwner?.trim() == NO_SMB_OWNER
+    fun isDoseFromOutsideSmb(originOwner: String?, label: Double): Boolean {
+        if (label <= 0.0) return false
+        val owner = originOwner?.trim() ?: return false
+        return owner == NO_SMB_OWNER || owner in OUTSIDE_SMB_OWNERS
+    }
 
     private fun computeTrendIndicator(raw: FloatArray): Float {
         // raw: [bg, iob, cob, delta, shortAvgDelta, longAvgDelta, ...]

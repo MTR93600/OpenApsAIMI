@@ -65,7 +65,11 @@ class WCycleAdjuster(
         
         val finalIc = if (apply) ic else 1.0
 
-        val reason = "♀️ ${phase0} J${day + 1} | amp=${fmt(amp)} | base=(${fmt(baseBasal)},${fmt(baseSmb)}) ic=${fmt(finalIc)} learn=(${fmt(bLearn)},${fmt(sLearn)}) dawn=gov ${guardReason}"
+        val isf0 = WCycleDefaults.isfMultiplier(phase0)
+        val isf = WCycleDefaults.clampIsf(1.0 + (isf0 - 1.0) * amp, profile.clampMin, profile.clampMax)
+        val finalIsf = if (apply) isf else 1.0
+
+        val reason = "♀️ ${phase0} J${day + 1} | amp=${fmt(amp)} | base=(${fmt(baseBasal)},${fmt(baseSmb)}) ic=${fmt(finalIc)} isf=${fmt(finalIsf)} learn=(${fmt(bLearn)},${fmt(sLearn)}) dawn=gov ${guardReason}"
         return WCycleInfo(
             enabled = true,
             dayInCycle = day,
@@ -78,7 +82,8 @@ class WCycleAdjuster(
             smbMultiplier = finalSmb,
             icMultiplier = finalIc,
             applied = apply,
-            reason = reason
+            reason = reason,
+            isfMultiplier = finalIsf,
         )
     }
     private fun fmt(x: Double) = aimiFmt2(x)

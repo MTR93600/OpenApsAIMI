@@ -9,14 +9,11 @@ import app.aaps.plugins.aps.openAPSAIMI.aimiFmt3
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiAssetReader
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiPath
-import app.aaps.plugins.aps.openAPSAIMI.utils.JsonObj
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.math.abs
-import kotlin.math.ln
-import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.time.Instant
 import app.aaps.plugins.aps.ApsStrings
@@ -1271,87 +1268,6 @@ class AimiAdvisorService {
             entry.timestamp >= threshold &&
                 entry.key == keyStr &&
                 entry.type == AdvisorHistoryRepository.ActionType.PREFERENCE_CHANGE
-        }
-    }
-
-    /**
-     * Generates a detailed clinical report (JSON) for expert analysis.
-     */
-    fun generateClinicalExport(periodDays: Int = 14): String {
-        try {
-            if (persistenceLayer == null || tddCalculator == null || tirCalculator == null) {
-                return "{ \"error\": \"Dependencies missing\" }"
-            }
-
-            // 1. Fetch Raw Data
-            val now = aimiWallClockMs()
-            val fromTime = now - (periodDays * 24 * 3600 * 1000L)
-            
-            val bgReadings = try {
-                runBlocking(aapsIoDispatcher) {
-                    persistenceLayer.getBgReadingsDataFromTimeToTime(fromTime, now, false)
-                }.map { it.value }
-                    .filter { it > 30.0 }
-            } catch (e: Exception) {
-                emptyList<Double>()
-            }
-            
-            // 2. Build Context
-            val metrics = calculateMetrics(periodDays)
-            val profile = profileFunction?.let { runBlocking(aapsIoDispatcher) { it.getProfile() } }
-            val isf = profile?.getIsfMgdlTimeFromMidnight(0) ?: 40.0 // Default or specific logic needed to get specific ISF
-            
-            // AimiClinicalReportEngine is Android-only: it reads AIMIPhysioManagerMTR. The context
-            // built here was never read - the comments below say the engine was not wired up - so
-            // the stats are assembled inline instead.
-            
-            // Create Engine (We pass null for PhysioManager as we can't access it easily here - TODO: Fix DI)
-            // Wait, we need to handle the missing PhysioManager arg in constructor or make it nullable?
-            // I'll modify ClinicalReportEngine to accept nullable manager? 
-            // Better: use empty mocks.
-            
-            // Using a hack for now: We won't use the Engine class directly if we can't inject.
-            // Actually, I can just reimplement the math logic locally or create a simplified local ReportBuilder 
-            // to avoid DI hell in this existing Service.
-            
-            // Let's implement the logic inline here to ensure it works immediately without breaking DI.
-            
-            val stats = JsonObj()
-            
-            // Metabolic
-            // No readings means these numbers were not measured: they stay null in the export.
-            val mean: Double? = if (bgReadings.isNotEmpty()) bgReadings.average() else null
-            val stdDev: Double? = if (mean != null) kotlin.math.sqrt(bgReadings.map { (it-mean)*(it-mean) }.sum() / bgReadings.size) else null
-            val cv: Double? = if (mean != null && stdDev != null && mean > 0) stdDev/mean * 100 else null
-            
-            // LBGI
-            var lbgiSum = 0.0
-            bgReadings.forEach { bg ->
-                if(bg > 10) {
-                    val f = 1.509 * (ln(bg).pow(1.084) - 5.381)
-                    if(f < 0) lbgiSum += 10 * f * f
-                }
-            }
-            val lbgi: Double? = if (bgReadings.isNotEmpty()) lbgiSum/bgReadings.size else null
-
-            stats.put("meta", JsonObj().put("generated", now))
-            stats.put("metabolic", JsonObj().apply {
-                put("gmi", mean?.let { 3.31 + 0.02392 * it })
-                put("cv", cv)
-                put("lbgi", lbgi)
-                put("tir", metrics.tir70_180)
-            })
-            
-            stats.put("advisor_metrics", JsonObj().apply {
-                put("hypos", metrics.timeBelow70)
-                put("hypers", metrics.timeAbove180)
-                put("basalRatio", metrics.basalPercent)
-            })
-
-            return stats.toString(2)
-
-        } catch (e: Exception) {
-            return "{ \"error\": \"${e.message}\" }"
         }
     }
 }
