@@ -3,6 +3,7 @@ package app.aaps.plugins.aps.openAPSAIMI.utils
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.plugins.aps.openAPSAIMI.advisor.AiCoachingService
 import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorAIService
 import app.aaps.plugins.aps.openAPSAIMI.advisor.meal.ClaudeVisionProvider
@@ -17,6 +18,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import java.lang.reflect.InvocationTargetException
@@ -217,8 +219,10 @@ class AimiLlmRequestBodyParityTest {
     @Test
     fun `the coach Claude body uses the chosen model and no temperature`() {
         val http = RecordingAimiHttp("{}")
+        // The "{}" reply has no text, so the coach builds its "could not read" message. A bare mock
+        // answers null for it, which the coach now keeps in a non-null field, so it answers a text.
         val coach = AiCoachingService(
-            rh = mock<TextResolver>(),
+            rh = mock<TextResolver> { on { gs(any<TextRef>()) } doReturn "unreadable" },
             aapsLogger = mock<AAPSLogger>(),
             geminiModelResolver = mock<GeminiModelResolver>(),
             aimiHttp = http

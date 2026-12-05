@@ -469,8 +469,26 @@ class AimiMlTick(
          * - Hybrid: the end of [hybrid] equals the PKPD eventual, and eventualBG equals it too:
          *   the 7th point of [hybrid].
          * - Anything else, or a curve shorter than 7 points: null.
+         *
+         * When these rules give null, [pkpdEventualSeries] is tried: the PKPD hybrid series of the last
+         * `computePkpdPredictions` of the tick, whose last point that call wrote to rT.eventualBG. When
+         * eventualBG still equals that last point, eventualBG is on this curve: its 7th point. This is
+         * the tick that stopped on a safety return (HardBrake, LGS) before any dose terminal was
+         * published: the prediction was made, only the snapshot is missing. A value lifted by the
+         * clamp or the plateau floor is on no curve, so it does not match and stays null.
          */
         internal fun predBg30(
+            tickEventualMgdl: Double?,
+            snapshot: DoseTerminalSnapshot?,
+            pkpdEventualMgdl: Double?,
+            scenarioBest: ScenarioProjectionCurve?,
+            hybrid: List<Double>?,
+            pkpdEventualSeries: List<Int>? = null,
+        ): Double? =
+            predBg30FromSnapshot(tickEventualMgdl, snapshot, pkpdEventualMgdl, scenarioBest, hybrid)
+                ?: predBg30FromEventualSeries(tickEventualMgdl, pkpdEventualSeries)
+
+        private fun predBg30FromSnapshot(
             tickEventualMgdl: Double?,
             snapshot: DoseTerminalSnapshot?,
             pkpdEventualMgdl: Double?,
@@ -491,6 +509,13 @@ class AimiMlTick(
             if (abs(hybridEnd - pkpd) <= SAME_TERMINAL_MGDL && abs(eventual - pkpd) <= SAME_TERMINAL_MGDL)
                 return hybrid?.getOrNull(INDEX_30_MIN).finiteOrNull()
             return null
+        }
+
+        private fun predBg30FromEventualSeries(tickEventualMgdl: Double?, series: List<Int>?): Double? {
+            val eventual = tickEventualMgdl.finiteOrNull() ?: return null
+            val end = series?.lastOrNull() ?: return null
+            if (abs(eventual - end) > SAME_TERMINAL_MGDL) return null
+            return series.getOrNull(INDEX_30_MIN)?.toDouble()
         }
 
         private fun Double?.finiteOrNull(): Double? = this?.takeIf { it.isFinite() }

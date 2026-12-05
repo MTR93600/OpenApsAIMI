@@ -45,6 +45,7 @@ internal object AimiSettingsTreeWalk {
             platformItems = platformItems,
             essentials = emptyScreen,
             learned = emptyScreen,
+            report = emptyScreen,
             settingsAudit = emptyScreen,
             nightGrowthState = emptyScreen,
         ).build(icon = null)

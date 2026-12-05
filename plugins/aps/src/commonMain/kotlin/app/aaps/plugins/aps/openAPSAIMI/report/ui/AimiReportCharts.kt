@@ -1,0 +1,210 @@
+package app.aaps.plugins.aps.openAPSAIMI.report.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.stringResource
+import app.aaps.core.utils.glucosestats.GlucoseHourSummary
+import app.aaps.plugins.aps.ApsStrings
+import app.aaps.plugins.aps.openAPSAIMI.report.EpisodeDetector
+
+/** Target range of the AGP, in mg/dL: the consensus range, the same for every user. */
+private const val TARGET_LOW_MGDL = 70.0
+private const val TARGET_HIGH_MGDL = 180.0
+
+/** Hours under the hourly charts. */
+private val HOUR_LABELS = listOf(0, 6, 12, 18)
+
+/**
+ * A horizontal bar made of one part per value, each as long as its share of the sum. The parts are rounded, with a
+ * small gap between them, as on the glass screen.
+ */
+@Composable
+internal fun ReportStackedBar(values: List<Double>, colors: List<Color>, description: String) {
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(AapsSpacing.extraLarge)
+            .semantics { contentDescription = description }
+    ) {
+        val gap = AapsSpacing.extraSmall.toPx()
+        val radius = CornerRadius(AapsSpacing.small.toPx())
+        ReportGeometry.stack(values, size.width).forEachIndexed { index, segment ->
+            if (segment.length > 0f) {
+                // A part too short for the gap keeps its length, so a small share is still seen.
+                val inset = if (segment.length > 2f * gap) gap / 2f else 0f
+                drawRoundRect(colors[index], topLeft = Offset(segment.start + inset, 0f), size = Size(segment.length - 2f * inset, size.height), cornerRadius = radius)
+            }
+        }
+    }
+}
+
+/** The AGP: median, 25th to 75th and 10th to 90th percentile per hour, with the target lines. */
+@Composable
+internal fun ReportAgpChart(hours: List<GlucoseHourSummary>, format: ReportFormat) {
+    val gridColor = ReportGlass.chartGrid
+    val axis = ReportGeometry.glucoseAxis(hours)
+    val runs = ReportGeometry.consecutiveRuns(hours)
+    val description = stringResource(ApsStrings.aimi_report_agp_title)
+    val axisWidth = AapsSpacing.xxLarge + AapsSpacing.extraLarge
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
+    ) {
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .height(AapsSpacing.chartHeight)
+                .semantics { contentDescription = description }
+        ) {
+            val stroke = AapsSpacing.chartLineStroke.toPx()
+            val guide = AapsSpacing.chartGuideStroke.toPx()
+            val dash = PathEffect.dashPathEffect(floatArrayOf(AapsSpacing.medium.toPx(), AapsSpacing.small.toPx()))
+            ReportGeometry.ticks(axis).forEach { value ->
+                val y = ReportGeometry.yOf(value, axis, size.height)
+                drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = guide)
+            }
+            for (hour in 0 until ReportGeometry.HOURS step 3) {
+                val x = ReportGeometry.xOfHourStart(hour, size.width)
+                drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = guide, pathEffect = dash)
+            }
+            // The legend under the chart names these two lines: dashed red at 70, dashed orange at 180.
+            listOf(TARGET_LOW_MGDL to ReportGlass.low, TARGET_HIGH_MGDL to ReportGlass.high).forEach { (value, color) ->
+                val y = ReportGeometry.yOf(value, axis, size.height)
+                drawLine(color, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke, pathEffect = dash)
+            }
+            fun pathOf(points: List<ChartPoint>, close: Boolean): Path = Path().apply {
+                points.forEachIndexed { index, point -> if (index == 0) moveTo(point.x, point.y) else lineTo(point.x, point.y) }
+                if (close) close()
+            }
+            runs.forEach { run ->
+                if (run.size == 1) {
+                    // One hour alone has no width: a vertical line and a dot show it.
+                    val hour = run.single()
+                    val x = ReportGeometry.xOfHour(hour.hour, size.width)
+                    drawLine(
+                        ReportGlass.agpNarrowBand,
+                        Offset(x, ReportGeometry.yOf(hour.p10Mgdl, axis, size.height)),
+                        Offset(x, ReportGeometry.yOf(hour.p90Mgdl, axis, size.height)),
+                        strokeWidth = stroke
+                    )
+                    drawCircle(ReportGlass.agpMedian, radius = stroke, center = Offset(x, ReportGeometry.yOf(hour.medianMgdl, axis, size.height)))
+                } else {
+                    drawPath(pathOf(ReportGeometry.band(run, { it.p10Mgdl }, { it.p90Mgdl }, axis, size.width, size.height), close = true), ReportGlass.agpWideBand)
+                    drawPath(pathOf(ReportGeometry.band(run, { it.p25Mgdl }, { it.p75Mgdl }, axis, size.width, size.height), close = true), ReportGlass.agpNarrowBand)
+                    drawPath(
+                        pathOf(ReportGeometry.line(run, { it.medianMgdl }, axis, size.width, size.height), close = false),
+                        ReportGlass.agpMedian,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round)
+                    )
+                }
+            }
+        }
+        Column(
+            modifier = Modifier
+                .width(axisWidth)
+                .height(AapsSpacing.chartHeight),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.End
+        ) {
+            ReportGeometry.ticks(axis).forEach { value ->
+                Text(format.glucose(value), style = MaterialTheme.typography.labelSmall, color = ReportGlass.chartAxis)
+            }
+        }
+    }
+    HourAxis(axisWidth + AapsSpacing.medium)
+}
+
+/** The share of time below 70 mg/dL per hour, with the part below 54 mg/dL in a stronger red. */
+@Composable
+internal fun ReportHypoRiskChart(hours: List<GlucoseHourSummary>, format: ReportFormat) {
+    val gridColor = ReportGlass.chartGrid
+    val noDataColor = ReportGlass.chartNoData
+    val top = ReportGeometry.riskAxisTop(hours.map { it.belowPercent })
+    val description = stringResource(ApsStrings.aimi_report_hypo_risk_description, format.glucoseWithUnit(EpisodeDetector.HYPO_MGDL))
+    val axisWidth = AapsSpacing.xxLarge + AapsSpacing.extraLarge
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
+    ) {
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .height(AapsSpacing.chartHeight)
+                .semantics { contentDescription = description }
+        ) {
+            val guide = AapsSpacing.chartGuideStroke.toPx()
+            drawLine(gridColor, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = guide)
+            drawLine(gridColor, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = guide)
+            val slot = size.width / ReportGeometry.HOURS
+            val barWidth = slot * BAR_SHARE_OF_SLOT
+            hours.forEach { hour ->
+                val left = ReportGeometry.xOfHourStart(hour.hour, size.width) + (slot - barWidth) / 2f
+                val below = ReportGeometry.barHeight(hour.belowPercent, top, size.height)
+                val veryLow = ReportGeometry.barHeight(hour.veryLowPercent, top, size.height).coerceAtMost(below)
+                drawRect(ReportGlass.hypoBar, topLeft = Offset(left, size.height - below), size = Size(barWidth, below - veryLow))
+                drawRect(ReportGlass.hypoBarVeryLow, topLeft = Offset(left, size.height - veryLow), size = Size(barWidth, veryLow))
+            }
+            // An hour without data is not 0 %: a thin grey mark shows that nothing is known there.
+            val markHeight = AapsSpacing.large.toPx()
+            ReportGeometry.hoursWithoutData(hours).forEach { hour ->
+                val x = ReportGeometry.xOfHour(hour, size.width)
+                drawLine(noDataColor, Offset(x, size.height), Offset(x, size.height - markHeight), strokeWidth = AapsSpacing.chartLineStroke.toPx())
+            }
+        }
+        Column(
+            modifier = Modifier
+                .width(axisWidth)
+                .height(AapsSpacing.chartHeight),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.End
+        ) {
+            Text(stringResource(ApsStrings.aimi_report_percent, top), style = MaterialTheme.typography.labelSmall, color = ReportGlass.chartAxis)
+            Text(stringResource(ApsStrings.aimi_report_percent, 0.0), style = MaterialTheme.typography.labelSmall, color = ReportGlass.chartAxis)
+        }
+    }
+    HourAxis(axisWidth + AapsSpacing.medium)
+}
+
+/** The hours under an hourly chart, with [endSpace] left free for the value axis. */
+@Composable
+private fun HourAxis(endSpace: Dp) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.weight(1f)) {
+            HOUR_LABELS.forEach { hour ->
+                Text(
+                    stringResource(ReportTexts.hour(hour)),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ReportGlass.chartAxis
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(endSpace))
+    }
+}
+
+/** Width of a bar as a share of its hour, so bars of hours next to each other do not touch. */
+private const val BAR_SHARE_OF_SLOT = 0.7f

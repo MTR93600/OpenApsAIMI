@@ -57,8 +57,12 @@ object AimiModelHandler {
      * installs it on start through [aimiPlatformUamPredictor], together with the iOS one. Without a
      * model file it answers 0f, the same as no predictor at all.
      */
-    val predictor: AimiUamHandler.AimiUamPredictor = AimiUamHandler.AimiUamPredictor { features, reason, rh ->
-        predictWithTflite(features, reason, rh)
+    val predictor: AimiUamHandler.AimiUamPredictor = object : AimiUamHandler.AimiUamPredictor {
+        override fun predict(features: FloatArray, reason: StringBuilder?, rh: TextResolver): Float =
+            predictWithTflite(features, reason, rh)
+
+        override fun isModelPresent(): Boolean =
+            interpreter != null || File(lastModelPath ?: modelUamFile.absolutePath).exists()
     }
 
     /** Ligne de statut prête à logguer dans rT.reason */

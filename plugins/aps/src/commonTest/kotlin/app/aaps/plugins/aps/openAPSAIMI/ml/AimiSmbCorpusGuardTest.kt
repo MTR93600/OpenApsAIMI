@@ -148,6 +148,22 @@ class AimiSmbCorpusGuardTest {
         assertEquals(0.45, corpus.targets.single().single(), 1e-9)
     }
 
+    /** Newer rows name the prebolus channel instead of "NONE": still not an SMB label. A real SMB owner stays. */
+    @Test
+    fun `a dose from a named prebolus owner is dropped as well`() {
+        val rows = listOf("LegacyMealModes", "LegacyPrebolus", "MealAdvisor", "AiAuditor").map { owner ->
+            currentShapeRow(smbGiven = "3.0000").replace(",harmonia,", ",$owner,")
+        }
+        val smb = currentShapeRow(smbGiven = "0.4500").replace(",harmonia,", ",GlobalAIMI,")
+
+        val corpus = AimiSmbCorpus.buildTrainingCorpus(currentHeader, rows + smb)
+
+        assertNotNull(corpus)
+        assertEquals(0.45, corpus.targets.single().single(), 1e-9)
+        assertFalse(AimiSmbCorpus.isDoseFromOutsideSmb("AutodriveV3", 1.0))
+        assertFalse(AimiSmbCorpus.isDoseFromOutsideSmb("LegacyMealModes", 0.0))
+    }
+
     /** No owner and no dose is a real "no SMB" answer; an empty owner is an older row. Both stay. */
     @Test
     fun `a zero dose with no owner and a row with an empty owner are kept`() {

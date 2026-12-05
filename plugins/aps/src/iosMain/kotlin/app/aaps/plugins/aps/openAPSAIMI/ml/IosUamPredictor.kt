@@ -13,6 +13,7 @@ import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.readBytes
 import platform.Foundation.NSData
+import platform.Foundation.NSFileManager
 import platform.Foundation.dataWithContentsOfFile
 import kotlin.concurrent.Volatile
 
@@ -61,6 +62,9 @@ internal object IosUamPredictor : AimiUamHandler.AimiUamPredictor {
         else reason?.appendLine(rh.gs(ApsStrings.uam_invalid, raw))
         return dose
     }
+
+    override fun isModelPresent(): Boolean =
+        model != null || modelPath()?.let { NSFileManager.defaultManager.fileExistsAtPath(it) } == true
 
     private fun loadModel(path: String?): ByteArray? {
         model?.let { return it }

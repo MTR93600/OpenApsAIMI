@@ -66,6 +66,9 @@ class MlTrainingWorkerTest {
 
     private class MemoryStore : ModelFileStore {
         val files = mutableMapOf<String, ByteArray>()
+
+        /** The files other than the training run journal, which every run writes on purpose. */
+        val modelFiles: Map<String, ByteArray> get() = files.filterKeys { !it.endsWith("/" + TrainingRunJournal.FILE_NAME) }
         var failWrites = false
 
         /** Reads and folder lists: what a check costs on the disk. */
@@ -165,6 +168,7 @@ class MlTrainingWorkerTest {
         var lastConfig: ByteArray? = null
         var lastCorpus: ByteArray? = null
         var modelVersion = 0L
+        var journalText = "{\"synthetic\":true}"
         private var polls = 0
         val runId = TrainRunId(ByteArray(KernelAbi.RUN_ID_LEN) { (it * 17).toByte() })
         val model = "synthetic-trained-model".encodeToByteArray()
@@ -187,7 +191,7 @@ class MlTrainingWorkerTest {
 
         override fun trainCollect(runId: TrainRunId): KernelResult<TrainRunOutput> {
             collects++
-            val journal = "{\"synthetic\":true}".encodeToByteArray()
+            val journal = journalText.encodeToByteArray()
             val failure = refusal
             return if (failure != null) KernelResult.Ok(TrainRunOutput(null, journal, failure, "steps gate refused the model"))
             else KernelResult.Ok(TrainRunOutput(model, journal, null, ""))
@@ -260,6 +264,12 @@ class MlTrainingWorkerTest {
         headMode = MlHeadMode.VALUE,
     )
 
+    /**
+     * Rows for a run the split check lets through (`TrainingSplit`): one every 5 minutes, 4200 rows
+     * are about 14.6 days, so more than 7 days of rows come before the 7 days kept aside.
+     */
+    private val ENOUGH_ROWS = 4_200
+
     /** [count] samples, one every 5 minutes, ending one hour before [t0]. */
     private fun rows(count: Int): List<MlSampleRow> =
         List(count) { i -> MlSampleRow(rowId = i + 1L, sample = sample(t0 - 60 * minute - (count - i) * 5 * minute)) }
@@ -272,17 +282,20 @@ class MlTrainingWorkerTest {
         val samples: FakeSamples,
         val registryChanges: () -> Int,
         val errors: MutableList<String>,
+        /** What went to the training log, as `<host> <text>`. */
+        val events: MutableList<String>,
     )
 
     private fun TestScope.setup(
         kernel: FakeKernel = FakeKernel(),
-        rows: List<MlSampleRow> = rows(2_100),
+        rows: List<MlSampleRow> = rows(ENOUGH_ROWS),
         enabled: () -> Boolean = { true },
         store: MemoryStore = MemoryStore(),
         state: MemoryState = MemoryState(),
     ): Setup {
         var changes = 0
         val errors = mutableListOf<String>()
+        val events = mutableListOf<String>()
         val samples = FakeSamples(rows)
         val worker = MlTrainingWorker(
             samples = samples,
@@ -299,8 +312,9 @@ class MlTrainingWorkerTest {
             log = {},
             logError = { errors += it },
             pollEveryMs = 1_000L,
+            events = { host, text -> events += "$host $text" },
         )
-        return Setup(worker, store, kernel, state, samples, { changes }, errors)
+        return Setup(worker, store, kernel, state, samples, { changes }, errors, events)
     }
 
     private fun MemoryStore.registry(): ModelRegistry = assertNotNull(RegistryFiles.load(this, HostModelKind.HOST_AIMI))
@@ -331,7 +345,7 @@ class MlTrainingWorkerTest {
         assertEquals(t0, s.state.lastStart)
         assertEquals(outcome, s.state.outcome)
         assertEquals(20_260_822L, s.state.seed)
-        assertEquals(2_100, outcome.corpusRows)
+        assertEquals(ENOUGH_ROWS, outcome.corpusRows)
         assertEquals(128, s.kernel.lastConfig?.size)
     }
 
@@ -345,9 +359,13 @@ class MlTrainingWorkerTest {
         assertEquals(TrainingOutcomeKind.KERNEL_FAILED, outcome.kind)
         assertEquals(KernelFailure.MODEL_REFUSED.name, outcome.failureCode)
         assertEquals(outcome, s.state.outcome)
-        assertTrue(s.store.files.isEmpty())
+        assertTrue(s.store.modelFiles.isEmpty())
         assertEquals(0, s.registryChanges())
         assertTrue(s.errors.any { it.contains("MODEL_REFUSED") })
+        // The run itself is in the run journal of the AIMI report, with its code and no model.
+        val run = TrainingRunJournal.read(s.store, host).single()
+        assertEquals(KernelFailure.MODEL_REFUSED.name, run.failureCode)
+        assertNull(run.modelId)
     }
 
     @Test
@@ -500,7 +518,7 @@ class MlTrainingWorkerTest {
         val outcome = ran(s.worker.runIfDue())
 
         assertEquals(TrainingOutcomeKind.FILE_NOT_WRITTEN, outcome.kind)
-        assertTrue(store.files.isEmpty())
+        assertTrue(store.modelFiles.isEmpty())
         assertEquals(0, s.registryChanges())
     }
 
@@ -514,7 +532,7 @@ class MlTrainingWorkerTest {
         assertEquals(1, kernel.cancels)
         assertEquals(TrainingOutcomeKind.KERNEL_FAILED, outcome.kind)
         assertEquals(KernelFailure.BUDGET_EXCEEDED.name, outcome.failureCode)
-        assertTrue(s.store.files.isEmpty())
+        assertTrue(s.store.modelFiles.isEmpty())
     }
 
     @Test
@@ -532,7 +550,7 @@ class MlTrainingWorkerTest {
         assertEquals(TrainingOutcomeKind.PLUGIN_TURNED_OFF, outcome.kind)
         assertEquals(1, kernel.cancels)
         assertEquals(0, kernel.collects)
-        assertTrue(s.store.files.isEmpty())
+        assertTrue(s.store.modelFiles.isEmpty())
         assertEquals(0, s.registryChanges())
         assertEquals(outcome, s.state.outcome)
     }
@@ -547,7 +565,7 @@ class MlTrainingWorkerTest {
 
         assertEquals(TrainingOutcomeKind.PLUGIN_TURNED_OFF, outcome.kind)
         assertEquals(1, kernel.collects)
-        assertTrue(s.store.files.isEmpty())
+        assertTrue(s.store.modelFiles.isEmpty())
         assertEquals(0, s.registryChanges())
     }
 
@@ -628,5 +646,73 @@ class MlTrainingWorkerTest {
         runCurrent()
 
         assertEquals(TrainingOutcomeKind.MODEL_ADDED, s.state.outcome?.kind)
+    }
+
+    // ---- the split check, the training log and the "Train now" button ------------------------------
+
+    @Test
+    fun rows_of_the_last_7_days_only_are_not_enough_and_the_kernel_is_not_called() = runTest {
+        // 2100 rows, one every 5 minutes: 7.3 days. Almost all of them are in the 7 days kept aside.
+        val s = setup(rows = rows(2_100))
+
+        val outcome = ran(s.worker.runIfDue())
+
+        assertEquals(TrainingOutcomeKind.NOT_ENOUGH_DATA, outcome.kind)
+        assertEquals(0, s.kernel.starts)
+        val split = assertNotNull(MlTrainingWorker.parseSplit(outcome.detail), outcome.detail)
+        assertTrue(split.trainRows < 1_500, outcome.detail)
+        assertNotNull(split.readyAtMs)
+        assertTrue(outcome.detail.contains("Left out: "), outcome.detail)
+    }
+
+    @Test
+    fun train_now_does_not_wait_24_hours_but_keeps_the_other_rules() = runTest {
+        val s = setup(rows = rows(2_100))
+        ran(s.worker.runIfDue())
+        assertEquals(MlTrainingCheck.Skipped(MlTrainingSkip.NOT_DUE), s.worker.runIfDue())
+
+        assertIs<MlTrainingCheck.Ran>(s.worker.runNow())
+
+        val off = setup(enabled = { false })
+        assertEquals(MlTrainingCheck.Skipped(MlTrainingSkip.PLUGIN_OFF), off.worker.runNow())
+        val noEngine = setup(kernel = FakeKernel(available = false))
+        assertEquals(MlTrainingCheck.Skipped(MlTrainingSkip.KERNEL_MISSING), noEngine.worker.runNow())
+    }
+
+    @Test
+    fun a_skip_goes_to_the_log_once_until_its_reason_changes() = runTest {
+        val s = setup(rows = rows(2_100))
+        ran(s.worker.runIfDue())
+        s.worker.runIfDue()
+        s.worker.runIfDue()
+        s.worker.runIfDue()
+
+        assertEquals(1, s.events.count { it.contains("No run: NOT_DUE") }, s.events.toString())
+        assertTrue(s.events.any { it.startsWith("AIMI End: NOT_ENOUGH_DATA") }, s.events.toString())
+        // A manual run always says why it did not start.
+        val off = setup(enabled = { false })
+        off.worker.runNow()
+        off.worker.runNow()
+        assertEquals(2, off.events.count { it.contains("No run: PLUGIN_OFF") }, off.events.toString())
+    }
+
+    @Test
+    fun the_numbers_of_the_kernel_journal_are_stored_with_a_kernel_failure() = runTest {
+        val kernel = FakeKernel().apply {
+            refusal = KernelFailure.INSUFFICIENT_DATA
+            journalText = """{"outcome":"DONNEES_INSUFFISANTES","outcome_detail":"train or validation set below the minimum",""" +
+                """"rows_heldout_promotion":2020,"rows_train_pre_balance":680,"rows_val":170,"seed_trainer":"123"}"""
+        }
+        val s = setup(kernel = kernel)
+
+        val outcome = ran(s.worker.runIfDue())
+
+        assertEquals(TrainingOutcomeKind.KERNEL_FAILED, outcome.kind)
+        assertTrue(
+            outcome.detail.startsWith("Kernel: DONNEES_INSUFFISANTES (train or validation set below the minimum) heldout=2020 train=680 val=170"),
+            outcome.detail
+        )
+        assertTrue(!outcome.detail.contains("seed"), outcome.detail)
+        assertTrue(s.events.any { it.startsWith("AIMI Kernel: DONNEES_INSUFFISANTES") }, s.events.toString())
     }
 }

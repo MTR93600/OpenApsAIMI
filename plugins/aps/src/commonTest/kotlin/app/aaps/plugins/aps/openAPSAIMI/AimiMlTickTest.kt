@@ -789,4 +789,42 @@ class AimiMlTickTest {
         assertNull(AimiMlTick.predBg30(198.0, snapshot(198.0), 198.0, null, shortHybrid))
         assertNull(AimiMlTick.predBg30(300.0, snapshot(300.0), 200.0, shortScenario, null))
     }
+
+    // --- The tick that stopped on a safety return before the publish ----------------------------------
+
+    /** The PKPD series of the tick: 49 points from [start], one step of [step] every 5 min. Point 6 is start + 6 x step. */
+    private fun series(start: Int, step: Int): List<Int> = List(49) { start + it * step }
+
+    @Test
+    fun aSafetyReturnBeforeThePublishUsesThePkpdSeriesOfTheTick() {
+        // HardBrake on a fall: no snapshot, no authority. eventualBG 39 is the end of the series 135 -> 39.
+        val falling = series(135, -2)
+
+        assertEquals(123.0, AimiMlTick.predBg30(39.0, null, null, null, null, pkpdEventualSeries = falling))
+        // The pipeline curve stored later is another curve: it is not read.
+        assertEquals(123.0, AimiMlTick.predBg30(39.0, null, null, null, hybrid(200.0, 1.0), pkpdEventualSeries = falling))
+    }
+
+    @Test
+    fun theSeriesIsUsedOnlyWhenEventualIsItsEnd() {
+        // eventualBG 47 is not the end 39 of the series: eventualBG was set by something else.
+        assertNull(AimiMlTick.predBg30(47.0, null, null, null, null, pkpdEventualSeries = series(135, -2)))
+        assertNull(AimiMlTick.predBg30(null, null, null, null, null, pkpdEventualSeries = series(135, -2)))
+        assertNull(AimiMlTick.predBg30(39.0, null, null, null, null, pkpdEventualSeries = emptyList()))
+        // A fallback series shorter than 7 points.
+        assertNull(AimiMlTick.predBg30(39.0, null, null, null, null, pkpdEventualSeries = listOf(60, 50, 39)))
+    }
+
+    @Test
+    fun aClampLiftIsStillOnNoCurve() {
+        // The clamp lifted eventualBG to 159: the PKPD series ends at 39, so it stays null.
+        assertNull(AimiMlTick.predBg30(159.0, snapshot(159.0, clamp = true), 39.0, null, null, pkpdEventualSeries = series(135, -2)))
+    }
+
+    @Test
+    fun theSnapshotRulesComeFirst() {
+        // Scenario wins on the snapshot: the series is not read.
+        val best = scenario(150, 4)
+        assertEquals(174.0, AimiMlTick.predBg30(342.0, snapshot(342.0), 200.0, best, null, pkpdEventualSeries = series(300, 7)))
+    }
 }

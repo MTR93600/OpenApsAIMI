@@ -183,6 +183,21 @@
     <string name="ml_training_samples" comment="Shown in small text. %1$d = number of samples. Example: Samples used: 4210">Samples used: %1$d</string>
     <string name="ml_training_samples_needed" comment="Shown in small text. %1$d = samples that were available, %2$d = samples needed. Example: Samples available: 1200 (at least 2000 are needed)">Samples available: %1$d (at least %2$d are needed)</string>
     <string name="ml_training_left_out" comment="Shown in small text under the number of samples. %1$s = technical reason codes with counts, not translated. Example: Left out: TDD_NOT_RELIABLE=2372 PENDING=9">Left out: %1$s</string>
+    <string name="ml_training_split" comment="Shown in small text after a training that had too little data. %1$d = rows to learn from, %2$d = rows needed to learn, %3$d = rows to check the model, %4$d = rows needed to check, %5$d = rows of the last 7 days. Example: Rows to learn from: 680 of 1500 needed. Rows to check the model: 170 of 400 needed. Rows of the last 7 days, kept aside to judge the model: 2020.">Rows to learn from: %1$d of %2$d needed. Rows to check the model: %3$d of %4$d needed. Rows of the last 7 days, kept aside to judge the model: %5$d.</string>
+    <string name="ml_training_split_why">The training keeps the last 7 days aside to judge the new model, and learns from the days before them. So it needs about 14 days of data, not only a number of rows.</string>
+    <string name="ml_training_ready_around" comment="%1$s = local date. Example: At the current rate, the first training is possible around 09/12/2026.">At the current rate, the first training is possible around %1$s.</string>
+    <string name="ml_train_now" comment="Button label. Starts one training of the model now.">Train now</string>
+    <string name="ml_train_now_info">Starts one training now, without the wait of 24 hours. All other checks stay. The new model is only watched and changes no dose. This run counts as the run of the day.</string>
+    <string name="ml_train_now_running">The training runs. It can take up to 10 minutes.</string>
+    <string name="ml_train_now_done">The training ended. The result is shown above.</string>
+    <string name="ml_train_now_skipped_plugin_off">No training started: the plugin is off.</string>
+    <string name="ml_train_now_skipped_no_engine">No training started: the model engine is not in this app build.</string>
+    <string name="ml_train_now_skipped_held">No training started: a model in silent evaluation keeps its place.</string>
+    <string name="ml_train_now_skipped_running">No training started: a training already runs.</string>
+    <string name="ml_training_log_title">Training log</string>
+    <string name="ml_training_log_info">The last training events of this phone, newest first. Touch and hold the text to select and copy it. The codes are for support and are not translated.</string>
+    <string name="ml_training_log_empty">No training event yet.</string>
+    <string name="ml_training_log_row" comment="One line of the training log. %1$s = local date and time, %2$s = host code (AIMI or OPENAPS_SMB, not translated), %3$s = technical text, not translated. Example: 03/12/2026 23:08 · AIMI · End: NOT_ENOUGH_DATA">%1$s · %2$s · %3$s</string>
     <string name="ml_training_result_model_added">A new model was made and added for silent evaluation. Its value is only recorded and changes no dose.</string>
     <string name="ml_training_result_not_enough_data">Not enough data yet to train a model. The plugin keeps collecting and tries again later.</string>
     <string name="ml_training_result_kernel_failed">The model engine could not finish the training. No model was added.</string>

@@ -15,6 +15,7 @@ import app.aaps.plugins.ml.MlCapture
 import app.aaps.plugins.ml.MlPlugin
 import app.aaps.plugins.ml.MlSmbAdjusterImpl
 import app.aaps.plugins.ml.serving.ModelGestureResult
+import app.aaps.plugins.ml.training.MlTrainingLogEntry
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -88,6 +89,7 @@ class MlStatusViewModel(
             val aimi = readAimi()
             val smbModel = readSmbModel()
             val smbTraining = readSmbTraining()
+            val trainingLog = readTrainingLog()
             // copy, not a new state: an open dialog, a running gesture and its message stay.
             _uiState.update {
                 it.copy(
@@ -102,6 +104,7 @@ class MlStatusViewModel(
                     smbModelLoadFailed = smbModel == null,
                     smbTraining = smbTraining,
                     captureHealth = health,
+                    trainingLog = trainingLog,
                     refreshing = false,
                 )
             }
@@ -148,6 +151,40 @@ class MlStatusViewModel(
             refresh()
         }
     }
+
+    /**
+     * The "Train now" button of [host]: one training run now, without the wait of 24 hours. It only
+     * adds a SHADOW model, which changes no dose, so it needs no confirmation dialog. Runs on the IO
+     * dispatcher and waits for the end of the run; leaving the screen does not stop the run (it runs
+     * in the scope of the plugin). Ignored while another "Train now" runs.
+     */
+    fun trainNow(host: MlModelHost) {
+        if (_uiState.value.trainNowRunning != null) return
+        _uiState.update { it.copy(trainNowRunning = host, trainNowNotice = null) }
+        viewModelScope.launch {
+            val result = try {
+                withContext(aapsIoDispatcher) { adjuster.trainNow(host) }.toTrainNowResult()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                aapsLogger.error(LTag.APS, "AIMI_ML train now failed: ${e.message}")
+                null
+            }
+            _uiState.update { it.copy(trainNowRunning = null, trainNowNotice = result?.let { r -> MlTrainNowNotice(host, r) }) }
+            refresh()
+        }
+    }
+
+    /** The training log, newest first, or an empty list when it cannot be read. */
+    private suspend fun readTrainingLog(): List<MlTrainingLogEntry> =
+        try {
+            withContext(aapsIoDispatcher) { adjuster.readTrainingLog() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            aapsLogger.error(LTag.APS, "AIMI_ML training log read failed: ${e.message}")
+            emptyList()
+        }
 
     /** The turn on gesture, sent to the holder of [host]. */
     private fun turnOn(host: MlModelHost, modelId: String): ModelGestureResult = when (host) {

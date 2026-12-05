@@ -1091,7 +1091,7 @@ pour être reportée dans le cœur Rust.
 
 | Date | Commit | Paquet | Ce qui change | Tranche concernée | Reporté |
 |---|---|---|---|---|---|
-| — | — | — | — | — | — |
+| 2026-12-05 | 4cd70376ee (fusion de kmp-aimi-PluginLM) | `wcycle`, `DetermineBasalAIMI2` | L'ISF de la phase du cycle (`EndocrineAmplitudeGovernor.productionAmp(belief, ISF)`) multiplie `variableSensitivity` quand WCycle est actif et appliqué (pas en ombre). Le plancher de stress passe après et garde le dernier mot. Le verrou de dose a été réécrit : seuls les scénarios « cycle, mode with no bleeding » et « cycle day changes at midnight » changent (`variable_sens`, `eventualBG`). | C2 (verrou de dose) | non |
 
 ## 14. Avancement
 

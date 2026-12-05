@@ -37,6 +37,7 @@ class TpoNotificationRouteTest {
         platformItems = noPlatformItems,
         essentials = other,
         learned = learned,
+        report = other,
         settingsAudit = other,
         nightGrowthState = other,
     ).build(icon = null)

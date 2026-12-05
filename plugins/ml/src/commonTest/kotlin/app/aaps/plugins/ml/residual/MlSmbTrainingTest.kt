@@ -16,6 +16,7 @@ import app.aaps.plugins.aimilearning.training.TrainingOutcome
 import app.aaps.plugins.aimilearning.training.TrainingOutcomeKind
 import app.aaps.plugins.ml.hostRegimeIds
 import app.aaps.plugins.ml.residual.ResidualFixtures.DAY
+import app.aaps.plugins.ml.residual.ResidualFixtures.ENOUGH_ROWS
 import app.aaps.plugins.ml.residual.ResidualFixtures.HOST
 import app.aaps.plugins.ml.residual.ResidualFixtures.HOUR
 import app.aaps.plugins.ml.residual.ResidualFixtures.T0
@@ -106,7 +107,7 @@ class MlSmbTrainingTest {
 
     @Test
     fun success_adds_a_residual_shadow_challenger_with_its_reference_to_the_smb_registry_only() = runTest {
-        val rows = ResidualFixtures.rows(TrainRunConstants.MIN_LABELLED_ROWS + 10, endMs = T0 - HOUR)
+        val rows = ResidualFixtures.rows(ENOUGH_ROWS, endMs = T0 - HOUR)
         val outcome = ran(worker(PagingSamples(rows)).runIfDue())
 
         assertEquals(TrainingOutcomeKind.MODEL_ADDED, outcome.kind, outcome.detail)
@@ -131,7 +132,7 @@ class MlSmbTrainingTest {
     @Test
     fun a_model_with_the_value_head_is_not_accepted_for_the_smb_host() = runTest {
         kernel.headMode = HeadMode.VALUE
-        val rows = ResidualFixtures.rows(TrainRunConstants.MIN_LABELLED_ROWS + 10, endMs = T0 - HOUR)
+        val rows = ResidualFixtures.rows(ENOUGH_ROWS, endMs = T0 - HOUR)
         val outcome = ran(worker(PagingSamples(rows)).runIfDue())
 
         assertEquals(TrainingOutcomeKind.MODEL_NOT_ACCEPTED, outcome.kind)

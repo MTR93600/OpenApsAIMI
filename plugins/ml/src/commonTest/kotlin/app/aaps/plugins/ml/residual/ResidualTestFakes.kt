@@ -38,6 +38,9 @@ internal object ResidualFixtures {
     const val HOUR = 60L * MINUTE
     const val DAY = 24L * HOUR
     const val T0 = 1_800_000_000_000L
+
+    /** Rows for a run the split check lets through: one every 5 minutes, 4200 rows are about 14.6 days. */
+    const val ENOUGH_ROWS = 4_200
     const val HOST = HostModelKind.HOST_OPENAPS_SMB
 
     /**

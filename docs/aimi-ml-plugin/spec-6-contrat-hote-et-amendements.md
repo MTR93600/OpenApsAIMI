@@ -464,6 +464,16 @@ La carte du modèle AIMI montre, entre la liste des modèles et les runs de bouc
   `predCurve = HOST_DEFINED` pour toutes les lignes AIMI. Conséquence : l'historique AIMI ne permet
   pas de reconstruire `predBg30` pour les ticks du cas (a) ; le bootstrap AIMI n'aura de label que
   sur une partie des lignes. Le taux de lignes sans label est à mesurer au premier import.
+- **H6-1, amendement du 3 déc. 2026.** Mesure sur un téléphone : environ 20 % des lignes AIMI
+  n'avaient pas de `predBg30` (`NO_PREDICTION_BG30`). Environ 80 % de ces lignes viennent d'un tick
+  arrêté par une sécurité (HardBrake, LGS T1/T2) avant tout `publishDoseTerminal` : pas de
+  snapshot, donc `null`. La prévision existait pourtant : `rT.eventualBG` est la fin de la courbe
+  hybride du `computePkpdPredictions` du début du tick, mais `work.lastAdvancedPredictionCurves` a
+  été réécrite ensuite par le pipeline de prédiction, avec d'autres entrées. Règle ajoutée, après
+  les règles ci-dessus et seulement quand elles donnent `null` : chaque `computePkpdPredictions`
+  garde sa série hybride (`work.lastPkpdEventualSeries`) ; si `eventualBG` vaut sa fin à 0,5 mg/dL
+  près ⇒ `serie[6]`. Une valeur relevée par le clamp ou le plancher plateau n'est sur aucune
+  courbe et reste `null`. Lecture seule, pour le plugin ML : aucune dose ne change.
 - **H6-2 — RÉPONDU.** `predBGs` et `eventualBG` sont stockés tels quels dans `resultJson` pour SMB et
   AIMI. SMB garde au moins 13 points (IOB, COB, UAM) et 7 points (ZT) ; COB et UAM n'existent que
   quand ils participent. AIMI stocke 49 points, sans dire si le remappage a eu lieu. Après un VACUUM

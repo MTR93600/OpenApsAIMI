@@ -700,6 +700,32 @@ enum class BooleanKey(
         summary = KeysStrings.pref_summary_aimi_auditor_profile_factors,
         dependency = AimiAuditorEnabled,
     ),
+    /**
+     * Opt-in: a button on the AIMI report asks the AI provider of the AI settings for an interpretation of the report.
+     *
+     * Nothing is sent unless the user presses the button. What is sent is the aggregated numbers of the report only
+     * (`ReportLlmInput`): no dates, no age, no weight, no names, no notes. The answer is shown only after checks of its
+     * numbers and of treatment advice. It never reaches the loop: it changes no dose and no setting.
+     */
+    OApsAIMIReportAiInterpretation(
+        key = "key_aimi_report_ai_interpretation",
+        defaultValue = false,
+        title = KeysStrings.pref_title_aimi_report_ai_interpretation,
+        summary = KeysStrings.pref_summary_aimi_report_ai_interpretation,
+    ),
+    /**
+     * Opt-in, apart from [OApsAIMIReportAiInterpretation]: the AI reading of the report also gets the numbers per
+     * menstrual cycle phase and per inflammatory or thyroid condition status. Off by default. Never a date or the start
+     * of a cycle. The screen and the PDF always show these numbers; this key is only about what is sent to the AI. Set
+     * from a check box on the AI card of the report. Read only by the report: it changes no dose and no setting.
+     */
+    OApsAIMIReportAiConditions(
+        key = "key_aimi_report_ai_conditions",
+        defaultValue = false,
+        title = KeysStrings.pref_title_aimi_report_ai_conditions,
+        summary = KeysStrings.pref_summary_aimi_report_ai_conditions,
+        dependency = OApsAIMIReportAiInterpretation,
+    ),
     OApsAIMITrajectoryGuardEnabled("key_aimi_trajectory_guard_enabled", false, title = KeysStrings.pref_title_oaps_aimi_trajectory_guard_enabled), // 🌀 Phase-Space Trajectory Control
     /** Discrete tube + straight-command regularizer on max SMB (uses PKPD min-pred curve). Off by default. */
     OApsAIMIStraightLineTubeAdvisorEnabled(

@@ -42,20 +42,57 @@ class AimiDashboardRulesTest {
     @Test
     fun timeInRangeUsesTheFiveDevBands() {
         assertNull(AimiDashboardRules.tir(emptyList()))
-        val tir = AimiDashboardRules.tir(listOf(50.0, 60.0, 100.0, 200.0, 300.0))!!
-        assertEquals(20.0, tir.veryLow)
-        assertEquals(20.0, tir.low)
-        assertEquals(20.0, tir.target)
-        assertEquals(20.0, tir.high)
-        assertEquals(20.0, tir.veryHigh)
-        assertEquals(142.0, tir.averageMgdl)
-        assertEquals((142.0 + 46.7) / 28.7, tir.a1c)
+        val tir = AimiDashboardRules.tir(everyFiveMinutes(50.0, 60.0, 100.0, 200.0, 300.0))!!
+        assertEquals(20.0, tir.veryLow, 1e-9)
+        assertEquals(20.0, tir.low, 1e-9)
+        assertEquals(20.0, tir.target, 1e-9)
+        assertEquals(20.0, tir.high, 1e-9)
+        assertEquals(20.0, tir.veryHigh, 1e-9)
+        assertEquals(142.0, tir.averageMgdl, 1e-9)
+        assertEquals((142.0 + 46.7) / 28.7, tir.a1c, 1e-9)
     }
 
     @Test
+    fun tirOnRegularFiveMinuteDataIsThePlainCount() {
+        val values = List(288) { i -> 40.0 + (i * 37 % 300) }
+        val tir = AimiDashboardRules.tir(everyFiveMinutes(*values.toDoubleArray()))!!
+        val count = values.size.toDouble()
+        assertEquals(values.count { it < 54.0 } / count * 100.0, tir.veryLow, 1e-9)
+        assertEquals(values.count { it >= 54.0 && it < 70.0 } / count * 100.0, tir.low, 1e-9)
+        assertEquals(values.count { it in 70.0..180.0 } / count * 100.0, tir.target, 1e-9)
+        assertEquals(values.count { it > 180.0 && it <= 250.0 } / count * 100.0, tir.high, 1e-9)
+        assertEquals(values.count { it > 250.0 } / count * 100.0, tir.veryHigh, 1e-9)
+        assertEquals(values.average(), tir.averageMgdl, 1e-9)
+    }
+
+    @Test
+    fun tirIsWeightedByTime() {
+        // A 1-minute burst of highs does not outweigh 5-minute readings in range: each high counts 1 minute.
+        val readings = listOf(
+            0L to 100.0, 5 * MINUTE to 100.0, 10 * MINUTE to 100.0,
+            11 * MINUTE to 300.0, 12 * MINUTE to 300.0, 13 * MINUTE to 300.0,
+        )
+        val tir = AimiDashboardRules.tir(readings.shuffled())!!
+        // 100 mg/dL: 5 + 5 + 5 minutes, 300 mg/dL: 1 + 1 + 1 minutes.
+        assertEquals(15.0 / 18.0 * 100.0, tir.target, 1e-9)
+        assertEquals(3.0 / 18.0 * 100.0, tir.veryHigh, 1e-9)
+        assertEquals((100.0 * 15 + 300.0 * 3) / 18.0, tir.averageMgdl, 1e-9)
+    }
+
+    @Test
+    fun tirSkipsSensorErrors() {
+        val tir = AimiDashboardRules.tir(listOf(0L to 38.0, 5 * MINUTE to 100.0, 10 * MINUTE to Double.NaN))!!
+        assertEquals(100.0, tir.target, 1e-9)
+        assertNull(AimiDashboardRules.tir(listOf(0L to 20.0)))
+    }
+
+    private fun everyFiveMinutes(vararg valuesMgdl: Double): List<Pair<Long, Double>> =
+        valuesMgdl.mapIndexed { i, value -> i * 5 * MINUTE to value }
+
+    @Test
     fun bandLimitsAreInRange() {
-        val tir = AimiDashboardRules.tir(listOf(70.0, 180.0))!!
-        assertEquals(100.0, tir.target)
+        val tir = AimiDashboardRules.tir(everyFiveMinutes(70.0, 180.0))!!
+        assertEquals(100.0, tir.target, 1e-9)
     }
 
     @Test
@@ -153,5 +190,10 @@ class AimiDashboardRulesTest {
         assertEquals("80%", "%1\$s%%".formatKmp("80"))
         // A placeholder with no argument is kept.
         assertEquals("Ends %1\$s", "Ends %1\$s".formatKmp())
+    }
+
+    private companion object {
+
+        const val MINUTE = 60_000L
     }
 }

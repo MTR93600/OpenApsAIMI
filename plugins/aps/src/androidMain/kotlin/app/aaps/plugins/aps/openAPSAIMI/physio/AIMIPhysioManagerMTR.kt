@@ -288,23 +288,6 @@ class AIMIPhysioManagerMTR @Inject constructor(
         }
     }
 
-    
-    // ═══════════════════════════════════════════════════════════════════════
-    // STATUS & DEBUGGING
-    // ═══════════════════════════════════════════════════════════════════════
-    
-    fun getStatus(): Map<String, String> {
-        val now = aimiWallClockMs()
-        val timeSinceUpdate = now - pipeline.lastUpdateTimeMs
-
-        return mapOf(
-            "isRunning" to isRunning.get().toString(),
-            "isEnabled" to isEnabled().toString(),
-            "lastUpdate" to "${timeSinceUpdate / (60 * 60 * 1000)}h ago",
-            "contextValid" to contextStore.isValid().toString()
-        )
-    }
-
     /** Forgets every learned baseline and stored context. See [PhysioPipeline.reset]. */
     fun reset() = pipeline.reset()
 }

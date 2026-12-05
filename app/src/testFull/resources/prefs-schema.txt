@@ -153,6 +153,7 @@ aimi_ml_smb_active_model|MlStringKey|false
 aimi_ml_smb_adjustment|MlBooleanKey|false
 aimi_ml_smb_train_last_outcome|MlStringKey|false
 aimi_ml_smb_train_last_start_ms|MlLongKey|false
+aimi_ml_training_log|MlStringKey|false
 aimi_mode_settings_compose|ApsIntentKey|false
 aimi_mpc_insulin_u_per_kg_per_5min|DoubleKey|true
 aimi_ngr_state_info|ApsIntentKey|false
@@ -185,6 +186,7 @@ aimi_red_carpet_restore_threshold|DoubleKey|true
 aimi_remote_access_password_hash|RemoteControlStringKey|false
 aimi_remote_control_pin|AimiStringKey|true
 aimi_remote_follower_pin|RemoteControlStringKey|false
+aimi_report_compose|ApsIntentKey|false
 aimi_settings_audit_compose|ApsIntentKey|false
 aimi_smb_exercise_damping|DoubleKey|true
 aimi_smb_late_fat_damping|DoubleKey|true
@@ -504,6 +506,8 @@ key_aimi_prediction_authority_shadow|BooleanKey|true
 key_aimi_recursive_belief_authority|BooleanKey|true
 key_aimi_recursive_belief_shadow|BooleanKey|true
 key_aimi_recursive_belief_wavelet|BooleanKey|true
+key_aimi_report_ai_conditions|BooleanKey|true
+key_aimi_report_ai_interpretation|BooleanKey|true
 key_aimi_rise_ceiling_guard|BooleanKey|true
 key_aimi_sensor_confidence_cgm_first|BooleanKey|true
 key_aimi_smb_comparator_enabled|BooleanKey|true

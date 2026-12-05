@@ -11,6 +11,9 @@ import app.aaps.plugins.aimilearning.progress.CoverageLevel
 import app.aaps.plugins.aimilearning.progress.HostProgress
 import app.aaps.plugins.aimilearning.progress.SlowPathProgress
 import app.aaps.plugins.ml.residual.coverageLevels
+import app.aaps.plugins.ml.training.MlTrainingCheck
+import app.aaps.plugins.ml.training.MlTrainingLogEntry
+import app.aaps.plugins.ml.training.MlTrainingSkip
 import app.aaps.plugins.ml.toContextCode
 
 /** What the status screen shows (spec 6 section 5 bis). Only real counts, no invented value. */
@@ -40,7 +43,40 @@ data class MlStatusUiState(
     val gestureNotice: MlGestureNotice? = null,
     /** The "Saving the data" card. Null while it is read, or when the host counters could not be read. */
     val captureHealth: MlCaptureHealthCard? = null,
+    /** The host whose "Train now" run is going on, or null. Both buttons are disabled meanwhile. */
+    val trainNowRunning: MlModelHost? = null,
+    /** What the last "Train now" gave, or null. Kept until the next one. */
+    val trainNowNotice: MlTrainNowNotice? = null,
+    /** The training log of both hosts, newest first ([app.aaps.plugins.ml.training.MlTrainingLog]). */
+    val trainingLog: List<MlTrainingLogEntry> = emptyList(),
 )
+
+/** What the "Train now" button of [host] gave. */
+@Immutable
+data class MlTrainNowNotice(val host: MlModelHost, val result: MlTrainNowResult)
+
+/** One text per case. A run that ended shows its result in the training part, so [RAN] says only that it ended. */
+enum class MlTrainNowResult(val isError: Boolean) {
+
+    RAN(isError = false),
+    PLUGIN_OFF(isError = true),
+    NO_ENGINE(isError = true),
+    HELD(isError = true),
+    ALREADY_RUNNING(isError = true),
+}
+
+/** The screen case of a check of the "Train now" button. */
+internal fun MlTrainingCheck.toTrainNowResult(): MlTrainNowResult = when (this) {
+    is MlTrainingCheck.Ran     -> MlTrainNowResult.RAN
+    is MlTrainingCheck.Skipped -> when (reason) {
+        MlTrainingSkip.PLUGIN_OFF               -> MlTrainNowResult.PLUGIN_OFF
+        MlTrainingSkip.KERNEL_MISSING           -> MlTrainNowResult.NO_ENGINE
+        MlTrainingSkip.CHALLENGER_IN_EVALUATION -> MlTrainNowResult.HELD
+        MlTrainingSkip.ALREADY_RUNNING          -> MlTrainNowResult.ALREADY_RUNNING
+        // A manual run never waits for the 24 hours; kept for an exhaustive mapping.
+        MlTrainingSkip.NOT_DUE                  -> MlTrainNowResult.ALREADY_RUNNING
+    }
+}
 
 /** One card per host. */
 @Immutable

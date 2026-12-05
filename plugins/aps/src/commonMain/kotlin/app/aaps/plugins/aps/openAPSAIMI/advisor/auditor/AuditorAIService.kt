@@ -4,9 +4,10 @@ import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.utils.takeWholeChars
-import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.advisor.AiCoachingService
 import app.aaps.plugins.aps.openAPSAIMI.aimiWaitMs
+import app.aaps.plugins.aps.openAPSAIMI.llm.AimiLlmSettings
 import app.aaps.plugins.aps.openAPSAIMI.llm.claude.ClaudeModelResolver
 import app.aaps.plugins.aps.openAPSAIMI.llm.LlmHttpRetry
 import app.aaps.plugins.aps.openAPSAIMI.llm.gemini.GeminiModelResolver
@@ -58,11 +59,21 @@ class AuditorAIService @Inject constructor(
         private const val HTTP_OK = 200
     }
     
-    enum class Provider(val id: String, val displayName: String) {
-        OPENAI("openai", "ChatGPT (GPT-5.2)"),
-        GEMINI("gemini", "Gemini (3.0 Flash)"),
-        DEEPSEEK("deepseek", "DeepSeek (Chat)"),
-        CLAUDE("claude", "Claude (model chosen in settings)")
+    /**
+     * @param llmProvider the same provider in the shared provider list, so the key is looked up in
+     *   one place, `AimiLlmSettings`.
+     */
+    enum class Provider(val id: String, val displayName: String, val llmProvider: AiCoachingService.Provider) {
+        OPENAI("openai", "ChatGPT (GPT-5.2)", AiCoachingService.Provider.OPENAI),
+        GEMINI("gemini", "Gemini (3.0 Flash)", AiCoachingService.Provider.GEMINI),
+        DEEPSEEK("deepseek", "DeepSeek (Chat)", AiCoachingService.Provider.DEEPSEEK),
+        CLAUDE("claude", "Claude (model chosen in settings)", AiCoachingService.Provider.CLAUDE);
+
+        companion object {
+
+            /** The auditor's provider for [llmProvider]. */
+            fun of(llmProvider: AiCoachingService.Provider): Provider = entries.first { it.llmProvider == llmProvider }
+        }
     }
     
     /**
@@ -158,14 +169,8 @@ class AuditorAIService @Inject constructor(
     /**
      * Get API key for provider from preferences
      */
-    private fun getApiKey(provider: Provider): String {
-        return when (provider) {
-            Provider.OPENAI -> preferences.get(StringKey.AimiAdvisorOpenAIKey)
-            Provider.GEMINI -> preferences.get(StringKey.AimiAdvisorGeminiKey)
-            Provider.DEEPSEEK -> preferences.get(StringKey.AimiAdvisorDeepSeekKey)
-            Provider.CLAUDE -> preferences.get(StringKey.AimiAdvisorClaudeKey)
-        }
-    }
+    private fun getApiKey(provider: Provider): String =
+        AimiLlmSettings.apiKey(preferences, provider.llmProvider)
     
     /**
      * Call OpenAI API
