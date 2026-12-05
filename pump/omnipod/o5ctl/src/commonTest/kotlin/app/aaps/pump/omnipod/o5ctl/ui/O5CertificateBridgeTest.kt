@@ -25,6 +25,12 @@ class O5CertificateBridgeTest {
     }
 
     @Test
+    fun theStartPageIsTheKeymanagerStartPageOnTheAllowedOrigin() {
+        assertEquals("https://api.osaid-keymanager.org/o5/aaps/start", O5CertificateBridge.START_URL)
+        assertTrue(O5CertificateBridge.START_URL.startsWith(O5CertificateBridge.ALLOWED_ORIGIN + "/"))
+    }
+
+    @Test
     fun aMessageFromAnotherFrameIsDropped() {
         assertNull(accept(isMainFrame = false))
     }

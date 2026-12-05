@@ -62,6 +62,32 @@ class DashBleLinkO5DataTest {
     }
 
     @Test
+    fun everyO5WriteGoesWithoutResponseAndNeedsNoConfirmation() {
+        val link = link(PodProfile.OMNIPOD_5)
+
+        assertEquals(BleSendSuccess, link.data.sendAndConfirmPacket(byteArrayOf(9)))
+        assertEquals(BleSendSuccess, link.cmd.sendAndConfirmPacket(byteArrayOf(4)))
+        assertEquals(listOf(false, false), central.writeTypes)
+    }
+
+    @Test
+    fun aDashWriteStillGoesWithResponse() {
+        val link = link(PodProfile.DASH)
+
+        assertEquals(BleSendSuccess, link.data.sendAndConfirmPacket(byteArrayOf(9)))
+        assertEquals(listOf(true), central.writeTypes)
+    }
+
+    @Test
+    fun anO5WriteFailsWhenThePlatformNeverGetsReady() {
+        val link = link(PodProfile.OMNIPOD_5)
+        central.canSend = false
+
+        assertIs<BleSendErrorSending>(link.data.sendAndConfirmPacket(byteArrayOf(9)))
+        assertTrue(central.writeTypes.isEmpty())
+    }
+
+    @Test
     fun anO5PrepareFindsTheO5DataCharacteristicSaysHelloWithTheControllerIdAndPicksNotifyByProperty() {
         central.dataProperties = setOf(BleCharProperty.Write, BleCharProperty.Notify)
         central.writeLength = 244
@@ -182,6 +208,8 @@ class DashBleLinkO5DataTest {
         var dataUuid = CharacteristicType.DATA_O5.value
         var dataProperties = setOf(BleCharProperty.Write, BleCharProperty.Indicate)
         var writeLength: Int? = 244
+        val writeTypes = mutableListOf<Boolean>()
+        var canSend = true
 
         private fun deliver(event: BleCentralEvent) {
             onAnyEvent?.invoke(event) ?: link?.onEvent(event)
@@ -214,9 +242,13 @@ class DashBleLinkO5DataTest {
 
         override fun write(id: String, characteristicUuid: String, data: ByteArray, withResponse: Boolean): Boolean {
             calls += "write $characteristicUuid ${data.toParityHex()}"
-            deliver(BleCentralEvent.Written(id, characteristicUuid, 0))
+            writeTypes += withResponse
+            // As CoreBluetooth: only a write with response is confirmed.
+            if (withResponse) deliver(BleCentralEvent.Written(id, characteristicUuid, 0))
             return true
         }
+
+        override fun canSendWriteWithoutResponse(id: String): Boolean = canSend
 
         override fun enableNotify(id: String, characteristicUuid: String, indicate: Boolean): Boolean {
             calls += "enableNotify $characteristicUuid indicate=$indicate"

@@ -68,7 +68,7 @@ sealed interface DashWizardRequest {
  * "Activate Pod" and "Deactivate Pod" open [wizard] in place of the screen.
  *
  * The pod state is plain fields, so the screen reads it again every second, as the iOS Medtrum screen.
- * While no command runs, [caution] is shown in the banner: the driver is new on the iPhone.
+ * While no command runs, [caution] is shown in the banner, when the driver has one (Dash: still new on the iPhone).
  */
 class DashOverviewContent(
     private val stateManager: DashPodStateManager,
@@ -76,7 +76,8 @@ class DashOverviewContent(
     private val rxBus: RxBus,
     private val rh: TextResolver,
     private val format: DashOverviewFormat,
-    private val caution: TextRef,
+    /** The caution shown in the banner while there is no other message; null shows none. */
+    private val caution: TextRef?,
     /** The toolbar title of the screen (the plugin name). */
     private val title: String,
     private val now: () -> Long,
@@ -180,7 +181,7 @@ class DashOverviewContent(
         }
         var confirmDiscard by remember { mutableStateOf(false) }
         var error by remember { mutableStateOf<String?>(null) }
-        val cautionText = stringResource(caution)
+        val cautionText = caution?.let { stringResource(it) }
 
         fun runCustomCommand(command: CustomCommand, failure: TextRef) {
             scope.launch {
@@ -250,7 +251,7 @@ class DashOverviewContent(
 
         PumpOverviewScreen(
             state = PumpOverviewUiState(
-                statusBanner = banner ?: StatusBanner(text = cautionText, level = StatusLevel.WARNING),
+                statusBanner = banner ?: cautionText?.let { StatusBanner(text = it, level = StatusLevel.WARNING) },
                 infoRows = rows,
                 primaryActions = actions.filter { it.first.action.isPrimary }.map { it.second } + alertButtons,
                 managementActions = actions.filterNot { it.first.action.isPrimary }.map { it.second } +

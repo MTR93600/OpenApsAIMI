@@ -11,10 +11,8 @@ import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
-import platform.CoreFoundation.CFDictionaryRef
 import platform.CoreFoundation.CFTypeRefVar
 import platform.Foundation.CFBridgingRelease
-import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSData
 import platform.Foundation.base64EncodedStringWithOptions
 import platform.Foundation.create
@@ -92,39 +90,42 @@ class DashKeychainStateStore(
 
     // -- Keychain -----------------------------------------------------------
 
-    private fun itemQuery(): Map<Any?, Any?> = mapOf(
-        kSecClass to kSecClassGenericPassword,
-        kSecAttrService to service,
-        kSecAttrAccount to account,
-    )
+    /** The service and account of the item. Every query starts with these. */
+    private fun KeychainQuery.item() {
+        put(kSecClass, kSecClassGenericPassword)
+        putBridged(kSecAttrService, service)
+        putBridged(kSecAttrAccount, account)
+    }
 
     /** The status of the read and the bytes (null unless the status is `errSecSuccess`). */
     private fun keychainLoad(): Pair<Int, ByteArray?> = memScoped {
-        val query = itemQuery() + (kSecReturnData to true)
-        val result = alloc<CFTypeRefVar>()
-        val status = SecItemCopyMatching(query.toCFDictionary(), result.ptr)
-        if (status != errSecSuccess) return@memScoped status to null
-        status to (CFBridgingRelease(result.value) as? NSData)?.toByteArray()
+        KeychainQuery.use({ item(); putBoolean(kSecReturnData, true) }) { query ->
+            val result = alloc<CFTypeRefVar>()
+            val status = SecItemCopyMatching(query, result.ptr)
+            if (status != errSecSuccess) status to null
+            else status to (CFBridgingRelease(result.value) as? NSData)?.toByteArray()
+        }
     }
 
     /** Writes [bytes] to the Keychain item. False when the Keychain refused it (logged). */
     private fun keychainStore(bytes: ByteArray): Boolean {
         val data = bytes.toNSData()
-        val update = mapOf<Any?, Any?>(
-            kSecValueData to data,
-            kSecAttrAccessible to kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-        )
-        val updated = SecItemUpdate(itemQuery().toCFDictionary(), update.toCFDictionary())
+        val updated = KeychainQuery.use({ item() }) { query ->
+            KeychainQuery.use({
+                putBridged(kSecValueData, data)
+                put(kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+            }) { update -> SecItemUpdate(query, update) }
+        }
         if (updated == errSecSuccess) return true
         if (updated != errSecItemNotFound) {
             aapsLogger?.error(LTag.PUMP, "Dash: the pod state was not saved in the Keychain (update status $updated)")
             return false
         }
-        val attributes = itemQuery() + mapOf<Any?, Any?>(
-            kSecAttrAccessible to kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            kSecValueData to data,
-        )
-        val added = SecItemAdd(attributes.toCFDictionary(), null)
+        val added = KeychainQuery.use({
+            item()
+            put(kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+            putBridged(kSecValueData, data)
+        }) { attributes -> SecItemAdd(attributes, null) }
         if (added != errSecSuccess) {
             aapsLogger?.error(LTag.PUMP, "Dash: the pod state was not saved in the Keychain (add status $added)")
             return false
@@ -133,10 +134,7 @@ class DashKeychainStateStore(
     }
 
     private fun keychainDelete(): Boolean =
-        SecItemDelete(itemQuery().toCFDictionary()) == errSecSuccess
-
-    private fun Map<Any?, Any?>.toCFDictionary(): CFDictionaryRef? =
-        CFBridgingRetain(this as Map<Any?, *>) as? CFDictionaryRef
+        KeychainQuery.use({ item() }) { query -> SecItemDelete(query) == errSecSuccess }
 
     private fun ByteArray.toNSData(): NSData =
         NSData.create(base64EncodedString = Base64.encode(this), options = 0u) ?: NSData()
@@ -158,6 +156,7 @@ class DashKeychainStateStore(
          */
         fun readResult(status: Int, bytes: ByteArray?): DashPodStateRead = when {
             status == errSecItemNotFound -> DashPodStateRead.Empty
+            status == KeychainQuery.STATUS_LOCKED -> DashPodStateRead.Unreadable("the phone is locked, Keychain read status $status")
             status != errSecSuccess      -> DashPodStateRead.Unreadable("Keychain read status $status")
             bytes == null                -> DashPodStateRead.Unreadable("Keychain read gave no data")
             else                         -> try {
