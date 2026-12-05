@@ -123,6 +123,52 @@ class DexcomOnePlusIngestTest {
         assertThat(DexcomOnePlusIngest.shouldAccept(b)).isFalse()
     }
 
+    /**
+     * A pre-soak sensor takes over and sends its last hours. The old sensor has readings for that
+     * time, a few seconds beside each of them. They must not be stored twice.
+     */
+    @Test
+    fun `after a sensor change the backfill of the new sensor is dropped where the old one has a reading`() {
+        val fiveMin = 5 * 60_000L
+        val start = 10_000_000L
+        // The old sensor: three readings, then one hole, then one more.
+        listOf(0, 1, 2, 4).forEachIndexed { i, slot ->
+            val old = OnePlusGlucoseSample(mgdl = 120.0, timestampMs = start + slot * fiveMin, sequence = 500L + i)
+            assertThat(DexcomOnePlusIngest.shouldAccept(old)).isTrue()
+        }
+
+        DexcomOnePlusIngest.onSensorChanged()
+
+        // The backfill of the new sensor: no sequence, each reading 7 s beside the slot of the old one.
+        val accepted = (0..4).filter { slot ->
+            DexcomOnePlusIngest.shouldAccept(OnePlusGlucoseSample(mgdl = 125.0, timestampMs = start + slot * fiveMin - 7_000L))
+        }
+        // Only the hole of the old sensor is filled.
+        assertThat(accepted).containsExactly(3)
+    }
+
+    @Test
+    fun `after a sensor change the low sequence numbers of the new sensor are accepted`() {
+        assertThat(DexcomOnePlusIngest.shouldAccept(OnePlusGlucoseSample(mgdl = 120.0, timestampMs = 10_000_000L, sequence = 500L))).isTrue()
+
+        DexcomOnePlusIngest.onSensorChanged()
+
+        // Five minutes later, counted from the start of the new sensor.
+        val first = OnePlusGlucoseSample(mgdl = 125.0, timestampMs = 10_000_000L + 5 * 60_000L, sequence = 12L)
+        assertThat(DexcomOnePlusIngest.shouldAccept(first)).isTrue()
+    }
+
+    @Test
+    fun `after a sensor change a reading right after the last one of the old sensor is dropped`() {
+        assertThat(DexcomOnePlusIngest.shouldAccept(OnePlusGlucoseSample(mgdl = 120.0, timestampMs = 10_000_000L, sequence = 500L))).isTrue()
+
+        DexcomOnePlusIngest.onSensorChanged()
+
+        // Two readings two minutes apart would be read as doubled values. The next one, five minutes later, is taken.
+        assertThat(DexcomOnePlusIngest.shouldAccept(OnePlusGlucoseSample(mgdl = 125.0, timestampMs = 10_000_000L + 2 * 60_000L, sequence = 12L))).isFalse()
+        assertThat(DexcomOnePlusIngest.shouldAccept(OnePlusGlucoseSample(mgdl = 126.0, timestampMs = 10_000_000L + 7 * 60_000L, sequence = 13L))).isTrue()
+    }
+
     @Test
     fun `seed sequence floor rejects re-reads after a restart`() {
         // Simulate rehydration after an app update: last accepted sequence was 100.
@@ -142,5 +188,92 @@ class DexcomOnePlusIngestTest {
         DexcomOnePlusIngest.seed(lastSequence = -1L, recentTimestampsMs = listOf(2_000_000L))
         val reRead = OnePlusGlucoseSample(mgdl = 120.0, timestampMs = 2_000_000L + 30_000L) // 30 s off, no sequence
         assertThat(DexcomOnePlusIngest.shouldAccept(reRead)).isFalse()
+    }
+
+    private val now = 1_700_000_000_000L
+    private val sensor = "AA:BB:CC:DD:EE:01"
+
+    private fun fromWatch(enabled: Boolean = true, address: String? = sensor, phoneAddress: String? = sensor, mgdl: Double = 120.0, timestampMs: Long = now) =
+        DexcomOnePlusIngest.mayFeedLoopFromWatch(enabled, address, phoneAddress, mgdl, timestampMs, now)
+
+    private fun watchSample(timestampMs: Long, sequence: Long? = null) =
+        OnePlusGlucoseSample(mgdl = 120.0, timestampMs = timestampMs, sequence = sequence, displaySlot = OnePlusDisplaySlot.WATCH)
+
+    @Test
+    fun `a watch reading of the same sensor may feed the loop when the setting is on`() {
+        assertThat(fromWatch()).isTrue()
+        assertThat(fromWatch(timestampMs = now - DexcomOnePlusIngest.WATCH_MAX_AGE_MS)).isTrue()
+    }
+
+    @Test
+    fun `a watch reading older than the sensor backfill is refused`() {
+        assertThat(fromWatch(timestampMs = now - DexcomOnePlusIngest.WATCH_MAX_AGE_MS - 1)).isFalse()
+        assertThat(fromWatch(timestampMs = now - 24 * 3_600_000L)).isFalse()
+    }
+
+    @Test
+    fun `watch readings are refused when the watch clock does not agree with the phone clock`() {
+        assertThat(DexcomOnePlusIngest.watchClockAgrees(now, now)).isTrue()
+        assertThat(DexcomOnePlusIngest.watchClockAgrees(now - DexcomOnePlusIngest.WATCH_MAX_CLOCK_SKEW_MS, now)).isTrue()
+        assertThat(DexcomOnePlusIngest.watchClockAgrees(now + DexcomOnePlusIngest.WATCH_MAX_CLOCK_SKEW_MS, now)).isTrue()
+        // A watch clock behind: its readings would look older or newer than they are.
+        assertThat(DexcomOnePlusIngest.watchClockAgrees(now - DexcomOnePlusIngest.WATCH_MAX_CLOCK_SKEW_MS - 1, now)).isFalse()
+        assertThat(DexcomOnePlusIngest.watchClockAgrees(now + DexcomOnePlusIngest.WATCH_MAX_CLOCK_SKEW_MS + 1, now)).isFalse()
+        // A watch app that does not send its clock.
+        assertThat(DexcomOnePlusIngest.watchClockAgrees(null, now)).isFalse()
+    }
+
+    @Test
+    fun `a watch reading is refused when the setting is off`() {
+        assertThat(fromWatch(enabled = false)).isFalse()
+    }
+
+    @Test
+    fun `a watch reading of another sensor, or with no sensor on the phone, is refused`() {
+        assertThat(fromWatch(address = "AA:BB:CC:DD:EE:02")).isFalse()
+        assertThat(fromWatch(address = null)).isFalse()
+        assertThat(fromWatch(phoneAddress = null)).isFalse()
+        assertThat(fromWatch(address = "", phoneAddress = "")).isFalse()
+    }
+
+    @Test
+    fun `a watch reading out of the sensor's range is refused`() {
+        assertThat(fromWatch(mgdl = 39.0)).isFalse()
+        assertThat(fromWatch(mgdl = 401.0)).isFalse()
+        assertThat(fromWatch(mgdl = 40.0)).isTrue()
+        assertThat(fromWatch(mgdl = 400.0)).isTrue()
+    }
+
+    @Test
+    fun `a watch reading in the future is refused`() {
+        assertThat(fromWatch(timestampMs = now + DexcomOnePlusIngest.WATCH_MAX_AHEAD_MS)).isTrue()
+        assertThat(fromWatch(timestampMs = now + DexcomOnePlusIngest.WATCH_MAX_AHEAD_MS + 1)).isFalse()
+        assertThat(fromWatch(timestampMs = 0L)).isFalse()
+    }
+
+    @Test
+    fun `a watch reading fills a hole behind a newer phone reading`() {
+        DexcomOnePlusIngest.seed(lastSequence = 100L, recentTimestampsMs = emptyList())
+        assertThat(DexcomOnePlusIngest.shouldAccept(OnePlusGlucoseSample(mgdl = 100.0, timestampMs = now, sequence = 101L))).isTrue()
+        // 20 minutes older than the phone's newest reading: the sequence floor does not apply to it.
+        assertThat(DexcomOnePlusIngest.shouldAcceptFromWatch(watchSample(now - 20 * 60_000L))).isTrue()
+    }
+
+    @Test
+    fun `the watch copy and the phone copy of the same reading go in once`() {
+        // The watch first, then the phone's backfill of the same reading, a few seconds apart.
+        assertThat(DexcomOnePlusIngest.shouldAcceptFromWatch(watchSample(now))).isTrue()
+        assertThat(DexcomOnePlusIngest.shouldAccept(OnePlusGlucoseSample(mgdl = 120.0, timestampMs = now + 5_000L, sequence = 200L))).isFalse()
+        // The phone first, then the watch.
+        assertThat(DexcomOnePlusIngest.shouldAccept(OnePlusGlucoseSample(mgdl = 120.0, timestampMs = now + 300_000L, sequence = 201L))).isTrue()
+        assertThat(DexcomOnePlusIngest.shouldAcceptFromWatch(watchSample(now + 303_000L))).isFalse()
+        // The same watch reading sent again.
+        assertThat(DexcomOnePlusIngest.shouldAcceptFromWatch(watchSample(now))).isFalse()
+    }
+
+    @Test
+    fun `only a watch slot reading with no sequence takes the watch path`() {
+        assertThat(DexcomOnePlusIngest.shouldAcceptFromWatch(watchSample(now).copy(displaySlot = OnePlusDisplaySlot.PHONE))).isFalse()
+        assertThat(DexcomOnePlusIngest.shouldAcceptFromWatch(watchSample(now, sequence = 5L))).isFalse()
     }
 }

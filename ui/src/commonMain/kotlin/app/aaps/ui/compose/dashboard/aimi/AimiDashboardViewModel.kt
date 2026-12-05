@@ -423,6 +423,7 @@ class AimiDashboardViewModel(
             PromotionRejectReason.STAGING_NO_VALID_GLUCOSE  -> UiStrings.dashboard_staging_promote_rejected_no_glucose
             PromotionRejectReason.STAGING_NO_RECENT_GLUCOSE -> UiStrings.dashboard_staging_promote_rejected_no_recent_glucose
             PromotionRejectReason.LOOP_BUSY                 -> UiStrings.dashboard_staging_promote_rejected_loop_busy
+            PromotionRejectReason.STAGING_SENSOR_FAILED     -> UiStrings.dashboard_staging_promote_rejected_sensor_failed
         }
     }
 

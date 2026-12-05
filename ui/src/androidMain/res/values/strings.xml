@@ -612,6 +612,7 @@
     <string name="dashboard_staging_promote_rejected_no_glucose">New sensor has no valid reading yet</string>
     <string name="dashboard_staging_promote_rejected_no_recent_glucose">New sensor has not sent a reading in the last minutes</string>
     <string name="dashboard_staging_promote_rejected_loop_busy">Loop is busy. Try again in a moment.</string>
+    <string name="dashboard_staging_promote_rejected_sensor_failed">New sensor has failed or its session is over</string>
     <string name="dashboard_quick_advisor">Advisor</string>
     <string name="dashboard_quick_advisor_a11y">Open AIMI advisor recommendations</string>
     <string name="dashboard_quick_advisor_announced">Advisor opened</string>
@@ -826,6 +827,7 @@
     <string name="overview_second_sensor_switch_refused_no_readings">The pre-soak sensor has not sent enough valid readings yet. Nothing was changed.</string>
     <string name="overview_second_sensor_switch_refused_loop_busy">The loop is busy right now. Nothing was changed. Try again in a moment.</string>
     <string name="overview_second_sensor_switch_refused_no_recent_reading">The pre-soak sensor has not sent a reading in the last minutes. Nothing was changed. Wait for its next reading and try again.</string>
+    <string name="overview_second_sensor_switch_refused_sensor_failed">The pre-soak sensor has failed or its session is over. Nothing was changed.</string>
     <string name="overview_second_sensor_switch_error">Something went wrong during the switch. Open the sensor status screen and check which sensor is in use.</string>
 
     <!-- Dashboard skin Essential -->
