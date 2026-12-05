@@ -46,6 +46,8 @@ import app.aaps.plugins.dexcomoneplus.OnePlusGlucoseSample
 import app.aaps.plugins.dexcomoneplus.OnePlusGlucoseWatcher
 import app.aaps.plugins.dexcomoneplus.OnePlusWarmupState
 import app.aaps.plugins.dexcomoneplus.identity.OnePlusSensorStore
+import app.aaps.plugins.dexcomoneplus.parse.OnePlusCalibrationState
+import app.aaps.plugins.dexcomoneplus.session.OnePlusBondRepairState
 import app.aaps.plugins.dexcomoneplus.session.OnePlusCalibrationGate
 import app.aaps.plugins.source.compose.DexcomOnePlusComposeContent
 import app.aaps.plugins.source.compose.DexcomOnePlusSensorFacts
@@ -296,7 +298,9 @@ class DexcomOnePlusPlugin @Inject constructor(
             aapsLogger = aapsLogger,
             transport = host.watchTransport(rxBus),
             productionSession = { sensorStore.load() },
+            productionRefusals = { sensorStore.loadAuthRefusals() },
             wearPluginEnabled = ::wearPluginEnabled,
+            onWatchReadings = ::onWatchReadings,
         )
     }
 
@@ -305,12 +309,48 @@ class DexcomOnePlusPlugin @Inject constructor(
     /** Runs [DexcomOnePlusWarmupBasalGuard] on every warm-up / connection change. Started in onStart, cancelled in onStop. */
     private var warmupGuardJob: Job? = null
 
+    private val _feed = MutableStateFlow(DexcomOnePlusFeedState(DexcomOnePlusFeed.NONE))
+
+    /** Where the loop's glucose comes from now, for the Status screen. See [DexcomOnePlusFeed]. */
+    internal val feed: StateFlow<DexcomOnePlusFeedState> = _feed.asStateFlow()
+
+    /** Checks [feed] every minute, so the watch-only alert comes on time and goes when nothing arrives. */
+    private var feedJob: Job? = null
+
+    /**
+     * Updates [feed] and the watch-only notice: silent, shown again at screen on at most every
+     * [DexcomOnePlusFeed.WATCH_ONLY_REMIND_MS], gone when the phone hears the sensor again or when the
+     * watch stops too (then the usual signal loss alarm takes over, with its sound).
+     */
+    private fun refreshFeed() {
+        val now = nowMs()
+        val state = sensorAlertsLock.withLock { sensorAlerts.feed(now) }
+        val previous = _feed.value
+        _feed.value = state
+        if (state.feed != previous.feed) aapsLogger.info(LTag.BGSOURCE, "DEXCOM_ONEPLUS_FEED: ${previous.feed} -> ${state.feed} since=${state.watchOnlySinceMs}")
+        val since = state.watchOnlySinceMs.takeIf { state.feed == DexcomOnePlusFeed.WATCH_ONLY }
+        host.showWatchOnly(since)
+    }
+
     /** True while the [DexcomOnePlusWarmupBasalGuard] collector runs. For tests. */
     internal fun isWarmupGuardRunning(): Boolean = warmupGuardJob?.isActive == true
 
     /** Session start already checked by [healMissingSensorChange], so a deletion is not undone twice. */
     @Volatile
     private var healedSensorChangeStartMs: Long = 0L
+
+    /**
+     * Start of a sensor just started in the app whose `SENSOR_CHANGE` is not written yet, 0 when
+     * none waits. The event waits for the start the sensor reports: written at once with the time
+     * of the tap, it was sent to Nightscout and to xDrip+ and then removed again seconds later, and
+     * the removal did not always reach them.
+     */
+    @Volatile
+    private var sensorChangeWaitsForStartMs: Long = 0L
+
+    /** The sensor in use reports its own start (the G7 / ONE+ glucose message). False until it does. */
+    @Volatile
+    private var sensorReportsStart: Boolean = false
 
     /** Last time a Bluetooth session of the sensor in use opened, in this app run. Shown on the status screen. */
     @Volatile
@@ -344,6 +384,18 @@ class DexcomOnePlusPlugin @Inject constructor(
 
     /** Latched once the staging sensor has left warm-up; survives restarts through the slot store. */
     @Volatile private var stagingWarmupDone = false
+
+    /**
+     * The pre-soak sensor has answered since its session was started: a warm-up message or a reading.
+     * In memory only, so after an app restart it is false until the sensor answers again.
+     */
+    @Volatile private var stagingAnswered = false
+
+    /**
+     * The last line of the pre-soak driver, or null before the first one. It carries the state the
+     * sensor reports, see [stagingSensor].
+     */
+    @Volatile private var stagingLastWarmup: OnePlusWarmupState? = null
 
     /** Count of valid staging EGVs collected (promotion gate). Distinct moments, not backfill replays. */
     @Volatile private var stagingValidEgvCount = 0
@@ -481,6 +533,7 @@ class DexcomOnePlusPlugin @Inject constructor(
             // Only where a watch link exists and the Wear plugin is on. An iPhone does not offer it;
             // its description says why.
             DexcomOnePlusBooleanKey.WatchDirect.takeIf { watchHandover.isOffered },
+            DexcomOnePlusBooleanKey.WatchReadingsToLoop.takeIf { watchHandover.isOffered },
         ),
         icon = pluginDescription.icon,
     )
@@ -494,6 +547,7 @@ class DexcomOnePlusPlugin @Inject constructor(
             return
         }
         sensorAlertsRunning = true
+        sensorAlertsLock.withLock { sensorAlerts.onStart(nowMs()) }
         workScopeLock.withLock { stopped = false }
         ioScope()
         syncDriverFromPrefs()
@@ -530,6 +584,13 @@ class DexcomOnePlusPlugin @Inject constructor(
                 "stagingResumeQueued=$stagingResumeQueued",
         )
         watchRadioLease()
+        feedJob?.cancel()
+        feedJob = ioScope()?.launch {
+            while (true) {
+                refreshFeed()
+                delay(FEED_CHECK_MS)
+            }
+        }
         watchStagingClock()
         watchIosPreSoakSwitch()
         startWarmupBasalGuard()
@@ -672,7 +733,11 @@ class DexcomOnePlusPlugin @Inject constructor(
         radioLeaseWatcher = null
         stopStep("warm-up guard cancel") { warmupGuardJob?.cancel() }
         warmupGuardJob = null
-        // Only drivers that exist: asking the registry for one would build a new instance just to stop it.
+        stopStep("feed check cancel") { feedJob?.cancel() }
+        feedJob = null
+        stopStep("watch-only notice") { host.showWatchOnly(null) }
+        // Only the instances that exist. Asking the registry for "the driver" would build a new
+        // one just to shut it down.
         host.existingProductionDriver()?.let { production ->
             stopStep("production removeWatcher") { production.removeWatcher(this) }
             stopStep("production shutdown") { production.shutdown() }
@@ -684,6 +749,10 @@ class DexcomOnePlusPlugin @Inject constructor(
         }
         stopStep("warm-up notification cancel") { host.cancelWarmupNotification() }
         stopStep("missed reading alarm cancel") { host.cancelMissedReadingAlarm() }
+        stopStep("bond repair notice cancel") {
+            _bondRepair.value = OnePlusBondRepairState.NONE
+            host.showBondRepair(OnePlusBondRepairState.NONE)
+        }
         stopStep("session service stop") { host.setSessionServiceWanted(false) }
         cancelWork()
         aapsLogger.info(LTag.BGSOURCE, "DEXCOM_ONEPLUS_SESSION: plugin stop")
@@ -719,7 +788,10 @@ class DexcomOnePlusPlugin @Inject constructor(
             LTag.BGSOURCE,
             "DEXCOM_ONEPLUS_WARMUP: phase=${state.phase} remainingMs=${state.remainingMs} msg=${state.message}",
         )
-        state.sensorStartEpochMs?.let(::adoptSensorReportedStart)
+        state.sensorStartEpochMs?.let {
+            sensorReportsStart = true
+            adoptSensorReportedStart(it)
+        }
     }
 
     /** One sensor start check at a time: a reading arrives every 5 minutes, two must not both write. */
@@ -749,12 +821,39 @@ class DexcomOnePlusPlugin @Inject constructor(
                     maxAgeMs = DexcomOnePlusStaging.sessionLengthMs(sensorSessionLengthMs(sensorStore)),
                 )
                 when (decision) {
-                    DexcomOnePlusSensorReportedStart.Decision.IGNORE -> Unit
-                    DexcomOnePlusSensorReportedStart.Decision.SAME   -> sensorStore.markSessionStartSettled()
-                    DexcomOnePlusSensorReportedStart.Decision.MOVE   -> moveToReportedStart(currentStartMs, reportedStartMs)
+                    // A start that cannot be right: the start from the app is the best one known.
+                    DexcomOnePlusSensorReportedStart.Decision.IGNORE -> writeWaitingSensorChange(currentStartMs)
+
+                    // A sensor just started in the app has no event yet, so nothing is moved for a few
+                    // minutes of difference: it takes the start of the sensor like any other. The
+                    // sensor counts from the moment it was applied, which is before the tap.
+                    DexcomOnePlusSensorReportedStart.Decision.SAME   ->
+                        if (sensorChangeWaitsForStartMs != 0L) {
+                            sensorChangeWaitsForStartMs = 0L
+                            moveToReportedStart(currentStartMs, reportedStartMs)
+                        } else {
+                            sensorStore.markSessionStartSettled()
+                        }
+
+                    DexcomOnePlusSensorReportedStart.Decision.MOVE   -> {
+                        // Written by the move, at the start of the sensor.
+                        sensorChangeWaitsForStartMs = 0L
+                        moveToReportedStart(currentStartMs, reportedStartMs)
+                    }
                 }
             }
         }
+    }
+
+    /**
+     * Write the `SENSOR_CHANGE` that [onSensorSessionStarted] left waiting, at [startMs]. Does nothing
+     * when none waits. Call it under [reportedStartGate].
+     */
+    private suspend fun writeWaitingSensorChange(startMs: Long) {
+        if (sensorChangeWaitsForStartMs == 0L) return
+        sensorChangeWaitsForStartMs = 0L
+        if (startMs <= 0L) return
+        if (writeSensorChangeIfNoneNear(startMs)) rxBus.send(EventRefreshOverview(from = "DexcomOnePlus sensor start"))
     }
 
     /** Internal for the tests only: they check which sensor change it removes. */
@@ -827,7 +926,42 @@ class DexcomOnePlusPlugin @Inject constructor(
         }
         if (sample.timestampMs > (lastProductionReading?.timestampMs ?: Long.MIN_VALUE)) lastProductionReading = sample
         sensorAlertsLock.withLock { sensorAlerts.onReading(sample.timestampMs) }
+        refreshFeed()
         ingestToLoop(sample, sensorStore)
+    }
+
+    /**
+     * Readings the watch took itself, already checked by [DexcomOnePlusWatchHandover] (setting on, same
+     * sensor, value in range, not in the future). They go to the loop the same way as the phone's
+     * own, minus the ones the phone already has.
+     *
+     * The phone's link state, its sensor alarms, its last reading and its sequence floor are left
+     * alone: they tell about the phone's own link to the sensor, which is still missing.
+     */
+    private fun onWatchReadings(samples: List<OnePlusGlucoseSample>) {
+        if (DexcomOnePlusIngest.isWarmupBlockingIngest(warmupPhase)) {
+            aapsLogger.debug(LTag.BGSOURCE, "DEXCOM_ONEPLUS_BG: ${samples.size} watch readings ignored during WARMING")
+            return
+        }
+        // Also the readings the phone has already: they show the watch still hears the sensor.
+        sensorAlertsLock.withLock { samples.forEach { sensorAlerts.onWatchReading(it.timestampMs) } }
+        refreshFeed()
+        val fresh = samples.filter { DexcomOnePlusIngest.shouldAcceptFromWatch(it) }
+        if (fresh.isEmpty()) return
+        val glucoseValues = fresh.map { DexcomOnePlusIngest.mapToGv(it) }
+        ioScope()?.launch {
+            val result = persistenceLayer.insertCgmSourceData(
+                Sources.DexcomOnePlus,
+                glucoseValues,
+                emptyList(),
+                sensorInsertionTime = null,
+            )
+            aapsLogger.info(
+                LTag.BGSOURCE,
+                "DEXCOM_ONEPLUS_BG: watch readings inserted: ${result.inserted.size}, updated: ${result.updated.size}, " +
+                    "newest ts=${fresh.maxOf { it.timestampMs }}",
+            )
+        }
     }
 
     /**
@@ -861,20 +995,25 @@ class DexcomOnePlusPlugin @Inject constructor(
             host.onReadingStored(sample.timestampMs)
             // Until the sensor reports its own start, the first reading stands in for it.
             store.saveSessionStartIfAbsent(sample.timestampMs)
+            // A sensor that does not report its start (the older glucose message) never answers:
+            // its first reading ends the wait, and the start from the app is used.
+            if (!sensorReportsStart) reportedStartGate.withLock { writeWaitingSensorChange(store.loadSessionStart()) }
             refreshProductionLifecycle()
         }
     }
 
     /**
      * The user explicitly started [deviceAddress] from the Start screen: anchor the sensor age on
-     * that moment and log a `SENSOR_CHANGE` therapy event.
+     * that moment. The `SENSOR_CHANGE` therapy event is not written here: it waits for the first
+     * glucose message, which says when the sensor really started (see [sensorChangeWaitsForStartMs]).
+     * That message comes during the warm-up too, so the wait is short.
      *
-     * Without it the dashboard sensor age stayed empty for this source (nothing ever wrote the event)
+     * Without it the dashboard and overview sensor age stayed empty for this source (nothing ever wrote the event)
      * and had to be entered by hand in Care. Anchoring on the user action rather than on the first
      * reading keeps the age honest — the first reading only arrives after the ~30 min warm-up.
      *
      * No-op when the same sensor is simply re-connected, so re-pairing a running sensor does not
-     * rejuvenate its age. The therapy event is always written (see [logSensorChange]).
+     * rejuvenate its age.
      *
      * @param previousMac MAC stored for the running session before this start, so a sensor anchored
      *   by an older build (session start without its owner MAC) is still seen as the same sensor.
@@ -894,11 +1033,12 @@ class DexcomOnePlusPlugin @Inject constructor(
         // on an earlier SENSOR_CHANGE any more: it picked up the previous sensor's event when a sensor
         // was replaced within a day, and moving it later removed that event.
         if (!sensorStore.startSessionForSensor(deviceAddress, startMs, previousMac)) return
-        // Written just below, so the repair that the lifecycle refresh starts must not write it a
-        // second time in parallel.
+        // The sensor change waits for the sensor, so the repair that the lifecycle refresh starts
+        // must not write it now either.
         healedSensorChangeStartMs = startMs
+        sensorReportsStart = false
+        sensorChangeWaitsForStartMs = startMs
         refreshProductionLifecycle()
-        logSensorChange(startMs)
     }
 
     /**
@@ -962,6 +1102,34 @@ class DexcomOnePlusPlugin @Inject constructor(
         }
         // A new sensor, or a new key after a re-pairing: the watch must follow. Sends only on a change.
         ioScope()?.launch { watchHandover.refresh(if (up) "session up" else "session down") }
+    }
+
+    private val _bondRepair = MutableStateFlow(OnePlusBondRepairState.NONE)
+
+    /** Where a stale Android bond of the production sensor and its repair stand, see `OnePlusBondRepair`. */
+    internal val bondRepair: StateFlow<OnePlusBondRepairState> = _bondRepair.asStateFlow()
+
+    override fun onBondRepair(state: OnePlusBondRepairState) {
+        aapsLogger.info(LTag.BGSOURCE, "DEXCOM_ONEPLUS_BOND: repair state=$state")
+        _bondRepair.value = state
+        host.showBondRepair(state)
+    }
+
+    /**
+     * The user asks to repair a stale bond. The production session removes the bond after its
+     * current link. Android then shows a pairing request at the next pairing, which the user must
+     * accept.
+     *
+     * For the user the repair starts with the tap, so the screen and the notice say REPAIRING at
+     * once, even if the bond goes only up to one sensor cycle later. If the session does not remove
+     * the bond after all, it reports its state again and the button comes back.
+     */
+    fun requestBondRepair() {
+        val driver = host.existingProductionDriver()
+        aapsLogger.info(LTag.BGSOURCE, "DEXCOM_ONEPLUS_BOND: repair asked driver=${driver != null} state=${_bondRepair.value}")
+        if (driver == null || _bondRepair.value != OnePlusBondRepairState.BROKEN) return
+        driver.requestBondRepair()
+        onBondRepair(OnePlusBondRepairState.REPAIRING)
     }
 
     /**
@@ -1194,6 +1362,8 @@ class DexcomOnePlusPlugin @Inject constructor(
         runCatching { stagingStore.clearAll() }
         stagingPresent = false
         stagingWarmupDone = false
+        stagingAnswered = false
+        stagingLastWarmup = null
         stagingValidEgvCount = 0
         stagingNewestCountedMs = 0L
         stagingLastValueMgdl = null
@@ -1264,6 +1434,8 @@ class DexcomOnePlusPlugin @Inject constructor(
         if (newSensor) {
             // Another sensor: everything the previous soak collected is void.
             stagingWarmupDone = false
+            stagingAnswered = false
+            stagingLastWarmup = null
             stagingValidEgvCount = 0
             stagingNewestCountedMs = 0L
             stagingLastValueMgdl = null
@@ -1315,6 +1487,7 @@ class DexcomOnePlusPlugin @Inject constructor(
             // the staging start from the Start screen.
             runCatching { stagingDriver.removeWatcher(stagingWatcher) }
             stagingPresent = false
+            stagingLastWarmup = null
             stagingWarming = false
             _stagingWarmup.value = null
             _stagingLifecycle.value = null
@@ -1361,6 +1534,8 @@ class DexcomOnePlusPlugin @Inject constructor(
         stagingPresent = false
         stagingWarming = false
         stagingWarmupDone = false
+        stagingAnswered = false
+        stagingLastWarmup = null
         stagingValidEgvCount = 0
         stagingNewestCountedMs = 0L
         stagingLastValueMgdl = null
@@ -1399,6 +1574,12 @@ class DexcomOnePlusPlugin @Inject constructor(
     private suspend fun promoteLocked(allowEarly: Boolean, byAuto: Boolean): PromotionResult {
         cancelStagingReconnectWatchdog()
         if (!stagingPresent) return rejectPromotion(PromotionRejectReason.STAGING_ABSENT, allowEarly)
+        // A sensor that says it has failed, or that its session is over, must never replace the one
+        // that feeds the loop: for up to thirty minutes after the failure its last reading is still
+        // fresh enough for the checks below. A problem the sensor can come back from (noise, a
+        // temporary problem) is not refused here; the reading checks below decide for it.
+        if (stagingLastWarmup?.let { OnePlusCalibrationState.of(it) }?.failed() == true)
+            return rejectPromotion(PromotionRejectReason.STAGING_SENSOR_FAILED, allowEarly)
         if (stagingValidEgvCount < DexcomOnePlusStaging.STAGING_MIN_VALID_EGV)
             return rejectPromotion(PromotionRejectReason.STAGING_NO_VALID_GLUCOSE, allowEarly)
         // Defense-in-depth: re-verify the REAL soak time from the trusted persisted start rather than
@@ -1443,8 +1624,9 @@ class DexcomOnePlusPlugin @Inject constructor(
         // gated by [stagingPresent] below), while removing first would lose one.
         promoted.addWatcher(this)
         runCatching { promoted.removeWatcher(stagingWatcher) }
-        // 2) New sensor = different EGV sequence space → reset the persistent dedup floor.
-        DexcomOnePlusIngest.reset()
+        // 2) New sensor = different EGV sequence space → reset the persistent dedup floor. The
+        //    timestamps stay, so its backfill is not stored beside the readings of the old sensor.
+        DexcomOnePlusIngest.onSensorChanged()
         // 3) Durability: migrate the staging identity into the production store so a later restart
         //    resumes the promoted sensor on the production driver.
         stagingStore.load()?.let { sensorStore.adopt(it, startMs, runCatching { stagingStore.loadSensorInfo() }.getOrNull()) }
@@ -1454,6 +1636,8 @@ class DexcomOnePlusPlugin @Inject constructor(
         stagingPresent = false
         stagingWarming = false
         stagingWarmupDone = false
+        stagingAnswered = false
+        stagingLastWarmup = null
         stagingValidEgvCount = 0
         stagingNewestCountedMs = 0L
         stagingLastValueMgdl = null
@@ -1471,6 +1655,8 @@ class DexcomOnePlusPlugin @Inject constructor(
         // It also rebinds the promoted instance onto the production file, so it must happen BEFORE
         // the staging file is cleared: its live link reads that file on every reconnect.
         val retired = host.promoteStagingInstance()
+        // A stale bond of the old sensor says nothing about the new one.
+        onBondRepair(OnePlusBondRepairState.NONE)
         runCatching { retired?.shutdown() }
         runCatching { if (outgoing !== promoted && outgoing !== retired) outgoing.shutdown() }
         // 6) Only now retire the staging store — nothing points at it any more.
@@ -1571,6 +1757,11 @@ class DexcomOnePlusPlugin @Inject constructor(
         // promoteStagingToProduction), so from that moment this is only ever called for a genuinely
         // new pre-soak.
         if (!stagingPresent) return
+        stagingLastWarmup = state
+        // Only these two phases come from the sensor itself. The others are steps of the phone.
+        if (state.phase == OnePlusWarmupState.Phase.WARMING || state.phase == OnePlusWarmupState.Phase.READY) {
+            stagingAnswered = true
+        }
         // Leaving warm-up is a latched EVENT, never re-derived from the live phase — see
         // [DexcomOnePlusStaging.applyWarmupPhase] for why.
         val decision = DexcomOnePlusStaging.applyWarmupPhase(
@@ -1582,9 +1773,32 @@ class DexcomOnePlusPlugin @Inject constructor(
         refreshStagingState()
         aapsLogger.info(
             LTag.BGSOURCE,
-            "DEXCOM_ONEPLUS_STAGING: warmup phase=${state.phase} warmupDone=$stagingWarmupDone",
+            "DEXCOM_ONEPLUS_STAGING: warmup phase=${state.phase} warmupDone=$stagingWarmupDone " +
+                "msg=${state.message} sensorState=${state.sensorStateCode}",
         )
     }
+
+    /**
+     * When the warm-up of the pre-soak sensor ends, or null: no pre-soak sensor, warm-up over, or the
+     * sensor has not said yet. Read from the pre-soak driver, which keeps it between two connections.
+     */
+    fun stagingWarmupEndsAtMs(): Long? =
+        if (stagingPresent && !stagingWarmupDone) stagingDriver.warmupState().endsAtEpochMs else null
+
+    /**
+     * True while the phone still tries to reach the pre-soak sensor: the sensor has not answered yet
+     * and its driver has not given up. The warm-up is not known before the first answer.
+     */
+    fun stagingConnecting(): Boolean =
+        stagingPresent && !stagingAnswered &&
+            stagingDriver.warmupState().phase != OnePlusWarmupState.Phase.FAILED
+
+    /**
+     * The last line of the pre-soak driver, or null: no pre-soak sensor, or it has said nothing yet.
+     * The pre-soak card reads the state of the sensor from it, as the status screen does for the
+     * sensor in use.
+     */
+    fun stagingSensor(): OnePlusWarmupState? = stagingLastWarmup.takeIf { stagingPresent }
 
     /** Latch (and persist) "this staging sensor has left warm-up" — see [handleStagingWarmup]. */
     private fun markStagingWarmupDone() {
@@ -1601,6 +1815,7 @@ class DexcomOnePlusPlugin @Inject constructor(
         // promoteStagingToProduction), so from that moment this is only ever called for a genuinely
         // new pre-soak.
         if (!stagingPresent) return
+        stagingAnswered = true
         val decision = DexcomOnePlusStaging.acceptCollectedReading(stagingNewestCountedMs, sample.timestampMs)
         if (!decision.accepted) {
             aapsLogger.debug(
@@ -1807,6 +2022,9 @@ class DexcomOnePlusPlugin @Inject constructor(
     private fun nowMs(): Long = Clock.System.now().toEpochMilliseconds()
 
     companion object {
+
+        /** How often [feed] is checked while the plugin runs. */
+        private const val FEED_CHECK_MS = 60_000L
 
         /**
          * How far before the driver's own session start a therapy event may sit and still count as

@@ -242,6 +242,7 @@ class OnePlusBleScannerIos(
             name = name,
             rssi = event.rssi ?: RSSI_UNKNOWN,
             phoneSlotHeld = OnePlusAdvSlot.phoneSlotHeldWithCompanyId(event.advertisementBytes),
+            serialCrc16 = OnePlusAdvSlot.serialCrc16WithCompanyId(event.advertisementBytes),
         ).apply { seenElapsedMs = nowMs() }
         offerToPendingWait(address, name, result)
         offerToScreen(address, name, event, result)
@@ -298,13 +299,16 @@ class OnePlusBleScannerIos(
             // The signal counts too, as on Android: the list is sorted by it, so a sensor that
             // came closer has to move up.
             previous == null || previous.name != result.name || previous.rssi != result.rssi ||
-                previous.phoneSlotHeld != result.phoneSlotHeld
+                previous.phoneSlotHeld != result.phoneSlotHeld || previous.serialCrc16 != result.serialCrc16
         }
         if (!changed) return
-        val score = OnePlusAdvCandidate.rankScore(name, address, result.rssi, currentHint, result.phoneSlotHeld)
+        val score = OnePlusAdvCandidate.rankScore(
+            name, address, result.rssi, currentHint, result.phoneSlotHeld, result.serialCrc16,
+        )
+        val crcHex = result.serialCrc16?.let { it.toString(16).padStart(4, '0') } ?: "?"
         OnePlusLog.d(
             "${OnePlusLogMarkers.SCAN}: [$slot] device name=${name ?: "?"} rssi=${result.rssi} " +
-                "slotHeld=${result.phoneSlotHeld ?: "?"} score=$score id=***${address.takeLast(5)}",
+                "slotHeld=${result.phoneSlotHeld ?: "?"} crc=$crcHex score=$score id=***${address.takeLast(5)}",
         )
         listener.onDevice(result)
     }

@@ -16,6 +16,7 @@ import app.aaps.plugins.dexcomoneplus.OnePlusWarmupState
 import app.aaps.plugins.source.SourceStrings
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -30,7 +31,11 @@ class DexcomOnePlusStatusStateTest {
     /** Answers each text with its resource name and arguments, so a test reads which text it got. */
     private object NameResolver : TextResolver {
 
-        override fun gs(ref: TextRef): String = (ref as TextRef.Named).name
+        override fun gs(ref: TextRef): String {
+            val named = ref as TextRef.Named
+            return if (named.args.isEmpty()) named.name
+            else named.name + named.args.joinToString(prefix = "(", postfix = ")", separator = "|")
+        }
 
         override fun gs(ref: TextRef, vararg args: Any?): String =
             if (args.isEmpty()) gs(ref) else gs(ref) + args.joinToString(prefix = "(", postfix = ")", separator = "|")
@@ -66,6 +71,10 @@ class DexcomOnePlusStatusStateTest {
         driverMessage: String? = null,
         sensor: DexcomOnePlusSensorFacts? = null,
         warmupEndsAtMs: Long? = null,
+        stagingWarmupEndsAtMs: Long? = null,
+        stagingConnecting: Boolean = false,
+        sensorStateCode: Int? = null,
+        stagingSensor: OnePlusWarmupState? = null,
     ) = DexcomOnePlusStatusInput(
         phase = phase,
         driverMessage = driverMessage,
@@ -81,6 +90,10 @@ class DexcomOnePlusStatusStateTest {
         nowMs = NOW,
         sensor = sensor,
         warmupEndsAtMs = warmupEndsAtMs,
+        stagingWarmupEndsAtMs = stagingWarmupEndsAtMs,
+        stagingConnecting = stagingConnecting,
+        sensorStateCode = sensorStateCode,
+        stagingSensor = stagingSensor,
     )
 
     private fun facts(
@@ -275,6 +288,96 @@ class DexcomOnePlusStatusStateTest {
         assertEquals(StatusLevel.CRITICAL, failed.level)
     }
 
+    /** xDrip "Sensor Failed 7": it had no name here, so the screen said nothing about it. */
+    @Test
+    fun aFailedSensorSaysSoWithItsNumberInTheRowAndInTheBanner() {
+        val failedSensor = input(phase = OnePlusWarmupState.Phase.FAILED, driverMessage = "SensorFailed7", sensorStateCode = 0x19)
+        val row = rows(failedSensor).single { it.label == "dexcom_oneplus_row_sensor_state" }
+        assertEquals("dexcom_oneplus_sensor_state_failed_code(25)", row.value)
+        assertEquals(StatusLevel.CRITICAL, row.level)
+        val banner = DexcomOnePlusStatusState.build(failedSensor, format, actions).overview.statusBanner
+        assertEquals("dexcom_oneplus_sensor_state_failed_code(25)", banner?.text)
+        assertEquals(StatusLevel.CRITICAL, banner?.level)
+        // "Try connecting again" on the warm-up screen does not help a sensor that has failed.
+        assertEquals(false, DexcomOnePlusStatusState.showsWarmupButton(failedSensor))
+        // A failure of the phone's own keeps the way to that button.
+        val refused = input(phase = OnePlusWarmupState.Phase.FAILED, driverMessage = "ONEPLUS_AUTH: refused")
+        assertEquals(true, DexcomOnePlusStatusState.showsWarmupButton(refused))
+    }
+
+    /** A state without a name has the phase of a warm-up, but it must not read as one. */
+    @Test
+    fun aStateWithoutANameIsShownWithItsNumberAndNotAsAWarmup() {
+        val unknown = input(phase = OnePlusWarmupState.Phase.WARMING, driverMessage = "Other", sensorStateCode = 0x1f)
+        val row = rows(unknown).single { it.label == "dexcom_oneplus_row_sensor_state" }
+        assertEquals("dexcom_oneplus_sensor_state_unknown_code(31)", row.value)
+        assertEquals(StatusLevel.WARNING, row.level)
+        val view = DexcomOnePlusStatusState.build(unknown, format, actions)
+        assertEquals("dexcom_oneplus_sensor_state_unknown_code(31)", view.overview.statusBanner?.text)
+        assertEquals(false, DexcomOnePlusStatusState.showsWarmupButton(unknown))
+        // A real warm-up keeps its banner and its button.
+        val warming = input(phase = OnePlusWarmupState.Phase.WARMING, driverMessage = "WarmingUp", sensorStateCode = 0x02)
+        assertEquals("dexcom_oneplus_phase_warming", DexcomOnePlusStatusState.build(warming, format, actions).overview.statusBanner?.text)
+        assertEquals(true, DexcomOnePlusStatusState.showsWarmupButton(warming))
+    }
+
+    /** The link is closed most of the time. The screen must not say "Sensor OK" in between. */
+    @Test
+    fun aProblemStaysOnTheScreenBetweenTwoRounds() {
+        val fresh = reading(SourceSensor.DEXCOM_ONEPLUS_NATIVE, ageMs = 2 * MINUTE)
+        val between = input(
+            phase = OnePlusWarmupState.Phase.RECONNECTING,
+            sessionUp = false,
+            driverMessage = "waiting_for_next_adv",
+            sensorStateCode = 0x12,
+            newestGlucose = fresh,
+        )
+        val view = DexcomOnePlusStatusState.build(between, format, actions)
+        assertEquals("dexcom_oneplus_sensor_state_temporary_code(18)", view.overview.statusBanner?.text)
+        assertEquals(StatusLevel.WARNING, view.overview.statusBanner?.level)
+        val row = rows(between).single { it.label == "dexcom_oneplus_row_sensor_state" }
+        assertEquals("dexcom_oneplus_sensor_state_temporary_code(18)", row.value)
+
+        val failed = DexcomOnePlusStatusState.build(between.copy(sensorStateCode = 0x19), format, actions).overview.statusBanner
+        assertEquals("dexcom_oneplus_sensor_state_failed_code(25)", failed?.text)
+        assertEquals(StatusLevel.CRITICAL, failed?.level)
+
+        // "OK" from the last round is not the state of a sensor that is silent now: the normal banner.
+        val ok = DexcomOnePlusStatusState.build(between.copy(sensorStateCode = 0x06), format, actions)
+        assertEquals("dexcom_oneplus_banner_next_reading_in(format_mins(3))", ok.overview.statusBanner?.text)
+        assertTrue(rows(between.copy(sensorStateCode = 0x06)).none { it.label == "dexcom_oneplus_row_sensor_state" })
+    }
+
+    /** A kept problem that is not final must not hide that the driver gave up for another reason. */
+    @Test
+    fun aDriverFailureIsNotHiddenByAKeptProblem() {
+        val gaveUp = input(phase = OnePlusWarmupState.Phase.FAILED, driverMessage = "ONEPLUS_RECONNECT: gave up", sensorStateCode = 0x12)
+        val view = DexcomOnePlusStatusState.build(gaveUp, format, actions)
+        assertEquals("dexcom_oneplus_phase_failed", view.overview.statusBanner?.text)
+        assertTrue(rows(gaveUp).none { it.label == "dexcom_oneplus_row_sensor_state" })
+        // A sensor that failed is still the reason.
+        val sensorFailed = DexcomOnePlusStatusState.build(gaveUp.copy(sensorStateCode = 0x19), format, actions)
+        assertEquals("dexcom_oneplus_sensor_state_failed_code(25)", sensorFailed.overview.statusBanner?.text)
+        assertEquals(StatusLevel.CRITICAL, sensorFailed.overview.statusBanner?.level)
+    }
+
+    @Test
+    fun theOtherProblemStatesHaveTheirOwnText() {
+        fun text(name: String) = DexcomOnePlusStatusState.sensorStateRef(name)?.let { NameResolver.gs(it) }
+        assertEquals("dexcom_oneplus_sensor_state_temporary_code(18)", text("Errors"))
+        assertEquals("dexcom_oneplus_sensor_state_transmitter_code(17)", text("TransmitterProblem"))
+        assertEquals("dexcom_oneplus_sensor_state_calibration_problem_code(8)", text("CalibrationConfused1"))
+        assertEquals("dexcom_oneplus_sensor_state_failed_code(30)", text("SensorFailed11"))
+        // Only state 27 is a failed transmitter. 28 and 29 are a failed sensor, like 25.
+        assertEquals("dexcom_oneplus_sensor_state_transmitter_failed_code(27)", text("SensorFailed8"))
+        assertEquals("dexcom_oneplus_sensor_state_failed_code(28)", text("SensorFailed9"))
+        assertEquals("dexcom_oneplus_sensor_state_failed_code(29)", text("SensorFailed10"))
+        assertEquals("dexcom_oneplus_sensor_state_stopped", text("SensorStopped2"))
+        assertEquals("dexcom_oneplus_calibration_state_needs", text("NeedsDifferentCalibration"))
+        // Without the number there is nothing to tell.
+        assertEquals(null, text("Other"))
+    }
+
     @Test
     fun lateReadingIsAWarningRow() {
         val first = rows(input(newestGlucose = reading(SourceSensor.DEXCOM_ONEPLUS_NATIVE, ageMs = 12 * MINUTE))).first()
@@ -462,6 +565,118 @@ class DexcomOnePlusStatusStateTest {
         val readySilent = offer(StagingState.READY, silent)
         assertEquals(DexcomOnePlusPromoteOffer.NONE, readySilent?.promote)
         assertEquals(true, readySilent?.needsReconnect)
+    }
+
+    /**
+     * A pre-soak sensor that has failed keeps a fresh reading for up to thirty minutes. The card
+     * must say that it failed, with the state number, and must not offer the switch.
+     */
+    @Test
+    fun presoakCardShowsAFailedSensorAndOffersNoSwitch() {
+        val fresh = CgmStagingEvidence(validCount = 100, lastValueMgdl = 110.0, lastValueAtEpochMs = NOW - 60_000L)
+        fun card(state: StagingState, sensor: OnePlusWarmupState?, evidence: CgmStagingEvidence = fresh) =
+            DexcomOnePlusStatusState.build(
+                input(stagingState = state, stagingEvidence = evidence, stagingSensor = sensor),
+                format,
+                actions,
+            ).staging
+
+        val failedNow = OnePlusWarmupState(phase = OnePlusWarmupState.Phase.FAILED, message = "SensorFailed7", sensorStateCode = 25)
+        val ready = card(StagingState.READY, failedNow)
+        assertEquals(DexcomOnePlusPromoteOffer.NONE, ready.promote)
+        assertTrue(ready.sensorOver)
+        assertEquals("dexcom_oneplus_sensor_state_failed_code(25)", ready.sensorProblem?.let { NameResolver.gs(it) })
+        // The early way out is closed too.
+        assertEquals(DexcomOnePlusPromoteOffer.NONE, card(StagingState.SETTLING, failedNow).promote)
+
+        // Between two radio windows the driver line is about the link; the kept state byte holds.
+        val failedBetweenRounds = OnePlusWarmupState(
+            phase = OnePlusWarmupState.Phase.RECONNECTING,
+            message = "waiting_for_next_adv",
+            sensorStateCode = 25,
+        )
+        val betweenRounds = card(StagingState.READY, failedBetweenRounds)
+        assertEquals(DexcomOnePlusPromoteOffer.NONE, betweenRounds.promote)
+        assertTrue(betweenRounds.sensorOver)
+
+        // A sensor that is over will not connect again, so the card does not ask for that.
+        val silent = fresh.copy(lastValueAtEpochMs = NOW - 2 * HOUR)
+        assertFalse(card(StagingState.READY, failedNow, silent).needsReconnect)
+
+        // A session that is over counts the same.
+        val ended = OnePlusWarmupState(phase = OnePlusWarmupState.Phase.FAILED, message = "SensorExpired", sensorStateCode = 24)
+        assertTrue(card(StagingState.READY, ended).sensorOver)
+    }
+
+    /** A problem the sensor can come back from is shown, but it does not close the switch. */
+    @Test
+    fun presoakCardShowsATemporaryProblemAndKeepsTheSwitch() {
+        val fresh = CgmStagingEvidence(validCount = 100, lastValueMgdl = 110.0, lastValueAtEpochMs = NOW - 60_000L)
+        val temporary = OnePlusWarmupState(phase = OnePlusWarmupState.Phase.WARMING, message = "Errors", sensorStateCode = 18)
+        val card = DexcomOnePlusStatusState.build(
+            input(stagingState = StagingState.READY, stagingEvidence = fresh, stagingSensor = temporary),
+            format,
+            actions,
+        ).staging
+
+        assertEquals("dexcom_oneplus_sensor_state_temporary_code(18)", card.sensorProblem?.let { NameResolver.gs(it) })
+        assertFalse(card.sensorOver)
+        assertEquals(DexcomOnePlusPromoteOffer.NORMAL, card.promote)
+    }
+
+    /** A healthy pre-soak sensor, and an empty slot, show no sensor problem. */
+    @Test
+    fun presoakCardShowsNoProblemForAHealthySensor() {
+        val ok = OnePlusWarmupState(phase = OnePlusWarmupState.Phase.READY, message = "Ok", sensorStateCode = 6)
+        val healthy = DexcomOnePlusStatusState.build(input(stagingState = StagingState.READY, stagingSensor = ok), format, actions).staging
+        assertNull(healthy.sensorProblem)
+        assertFalse(healthy.sensorOver)
+
+        val failed = OnePlusWarmupState(phase = OnePlusWarmupState.Phase.FAILED, message = "SensorFailed7", sensorStateCode = 25)
+        val empty = DexcomOnePlusStatusState.build(input(stagingState = StagingState.ABSENT, stagingSensor = failed), format, actions).staging
+        assertNull(empty.sensorProblem)
+        assertFalse(empty.sensorOver)
+    }
+
+    /** The pre-soak card says when the warm-up ends, and only while the sensor warms up. */
+    @Test
+    fun presoakCardShowsTheEndOfTheWarmupOnlyWhileWarmingUp() {
+        val end = NOW + 20 * 60_000L
+        fun card(state: StagingState, endsAt: Long? = end) =
+            DexcomOnePlusStatusState.build(input(stagingState = state, stagingWarmupEndsAtMs = endsAt), format, actions).staging
+
+        assertEquals(end, card(StagingState.WARMUP).warmupEndsAtMs)
+        // The sensor has not said how long it needs yet.
+        assertEquals(null, card(StagingState.WARMUP, endsAt = null).warmupEndsAtMs)
+        // A value left over from the warm-up must not show once the sensor has left it.
+        assertEquals(null, card(StagingState.SETTLING).warmupEndsAtMs)
+        assertEquals(null, card(StagingState.READY).warmupEndsAtMs)
+        assertEquals(null, card(StagingState.ABSENT).warmupEndsAtMs)
+    }
+
+    /** Before the first answer of the pre-soak sensor the card says it connects, not that it warms up. */
+    @Test
+    fun presoakCardSaysConnectingUntilTheSensorAnswers() {
+        val end = NOW + 20 * 60_000L
+        fun card(state: StagingState, connecting: Boolean) = DexcomOnePlusStatusState.build(
+            input(stagingState = state, stagingWarmupEndsAtMs = end, stagingConnecting = connecting),
+            format,
+            actions,
+        ).staging
+
+        val waiting = card(StagingState.WARMUP, connecting = true)
+        assertEquals(true, waiting.connecting)
+        // No end of the warm-up next to "Connecting": the sensor has not said anything yet.
+        assertEquals(null, waiting.warmupEndsAtMs)
+
+        val answered = card(StagingState.WARMUP, connecting = false)
+        assertEquals(false, answered.connecting)
+        assertEquals(end, answered.warmupEndsAtMs)
+
+        // A sensor that has left the warm-up has its own text for a lost link.
+        assertEquals(false, card(StagingState.SETTLING, connecting = true).connecting)
+        assertEquals(false, card(StagingState.READY, connecting = true).connecting)
+        assertEquals(false, card(StagingState.ABSENT, connecting = true).connecting)
     }
 
     /** A second sensor only makes sense when there is a first one. */

@@ -77,7 +77,7 @@
     <string name="dexcom_oneplus_status_title">G7 / ONE+ status</string>
     <string name="dexcom_oneplus_start_title">Start sensor</string>
     <string name="dexcom_oneplus_start_summary">Apply sensor → enter code now → connect → ~30 min warm-up</string>
-    <string name="dexcom_oneplus_start_steps">1. Apply the sensor.\n2. Type the 4-digit code or scan the code on the applicator. Do this now, do not wait for the warm-up.\n3. Press Scan, select your sensor, then press Connect.\n4. Accept the Android pairing request if it shows.\n\nWarm-up takes about 30 minutes for a new sensor.</string>
+    <string name="dexcom_oneplus_start_steps">1. Apply the sensor.\n2. Press \"Scan the applicator code\" and hold the code on the applicator in front of the camera. Do this now, do not wait for the warm-up.\n3. The app finds your sensor and connects to it. This can take up to 5 minutes.\n4. Accept the Android pairing request if it shows.\n\nWithout the camera: type the 4-digit code, press Search, select your sensor, then press Connect.\n\nWarm-up takes about 30 minutes for a new sensor.</string>
     <string name="dexcom_oneplus_start_return_warmup">After Connect the warm-up screen opens. The countdown also shows on the dashboard and in the notification, so you do not have to stay on that screen.</string>
     <string name="dexcom_oneplus_applicator_parsed" comment="%1$s=4-digit pairing code, %2$s=serial or dash. Example: Code 1234 · serial ABCD">Code %1$s · serial %2$s</string>
     <string name="dexcom_oneplus_applicator_serial_none">—</string>
@@ -86,13 +86,14 @@
     <string name="dexcom_oneplus_nav_back">Back</string>
     <string name="dexcom_oneplus_permissions_hint">Before pairing: allow nearby Bluetooth devices (and notifications if asked). Keep the phone near the sensor during start and warm-up.</string>
     <string name="dexcom_oneplus_scan_pick_hint">Every G7 / ONE+ sensor in range is listed. The 4-digit code is not sent in the Bluetooth signal, so the app cannot use it to find your sensor. Pick the one you have just applied. The code is checked when you press Connect.</string>
-    <string name="dexcom_oneplus_scan_start">Scan</string>
+    <string name="dexcom_oneplus_scan_barcode_waiting_hint">Waiting for your scanned sensor to advertise (up to 5 minutes). It will be selected and connected automatically — you do not need to pick one from the list.</string>
+    <string name="dexcom_oneplus_scan_start">Search</string>
     <string name="dexcom_oneplus_scan_stop">Stop</string>
-    <string name="dexcom_oneplus_scan_scanning">Scanning…</string>
+    <string name="dexcom_oneplus_scan_scanning">Searching…</string>
     <string name="dexcom_oneplus_scan_idle" comment="%1$d=number of devices found. Example: 2">Devices found: %1$d</string>
     <string name="dexcom_oneplus_scan_unnamed">Unnamed Dexcom device</string>
     <string name="dexcom_oneplus_scan_device_line" comment="%1$s=Bluetooth MAC, %2$d=RSSI. Example: AA:BB:CC:DD:EE:FF · −67 dBm">%1$s · %2$d dBm</string>
-    <string name="dexcom_oneplus_device_required">Select a sensor from the scan list</string>
+    <string name="dexcom_oneplus_device_required">Select a sensor from the list</string>
     <string name="dexcom_oneplus_new_sensor_code_warning">This is a different sensor from the paired one, but the pairing code has not changed. Type or scan the new code, or press Connect again to keep the current one.</string>
     <string name="dexcom_oneplus_dexcom_recovery_warning">Only one app can use the sensor over Bluetooth. Stop the Dexcom app, xDrip+ and Juggluco first, or turn off their sensor connection. AAPS joins a running sensor and does not end it. It is not certain that the Dexcom app can use the sensor again afterwards.</string>
     <string name="dexcom_oneplus_connect_follow">Connect</string>
@@ -102,7 +103,7 @@
     <string name="dexcom_oneplus_request_permissions">Allow Bluetooth</string>
     <string name="dexcom_oneplus_permissions_needed">Bluetooth permission is required before starting the sensor</string>
     <string name="dexcom_oneplus_send_calibration_to_sensor">Send calibration to the sensor</string>
-    <string name="dexcom_oneplus_send_calibration_to_sensor_summary">On: a finger prick value is sent to the sensor itself, as the Dexcom app does. The sensor keeps it, and it cannot be edited or deleted. Off: the value is used to correct readings inside the app, and can be removed later.</string>
+    <string name="dexcom_oneplus_send_calibration_to_sensor_summary">On: a value entered with the Calibration button is sent to the sensor itself, as the Dexcom app does. The sensor keeps it, and it cannot be edited or deleted. A BG check is never sent to the sensor. Off: the value goes to the calibration plugin selected in Config builder. With \"No calibration\" it is not used.</string>
     <string name="dexcom_oneplus_calibration_refused_range">The sensor accepts a finger prick value from 40 to 400 mg/dL (2.2 to 22.2 mmol/L) only.</string>
     <string name="dexcom_oneplus_calibration_refused_too_old">This finger prick value is more than one hour old. Measure again.</string>
     <string name="dexcom_oneplus_calibration_refused_not_ready">The sensor is still warming up, or has stopped. Calibrate when it shows readings again.</string>
@@ -161,7 +162,12 @@
     <string name="dexcom_oneplus_sensor_state_ok">OK</string>
     <string name="dexcom_oneplus_sensor_state_warming">Warming up</string>
     <string name="dexcom_oneplus_sensor_state_noise">Noisy signal, readings paused</string>
-    <string name="dexcom_oneplus_sensor_state_failed">Sensor failed</string>
+    <string name="dexcom_oneplus_sensor_state_failed_code" comment="%1$d=the state number the sensor sent. Example: Sensor failed (code 25). Replace the sensor.">Sensor failed (code %1$d). Replace the sensor.</string>
+    <string name="dexcom_oneplus_sensor_state_transmitter_failed_code" comment="%1$d=the state number the sensor sent. Example: Transmitter failed (code 27). Replace the sensor.">Transmitter failed (code %1$d). Replace the sensor.</string>
+    <string name="dexcom_oneplus_sensor_state_transmitter_code" comment="%1$d=the state number the sensor sent. Example: The sensor reports a transmitter problem (code 17).">The sensor reports a transmitter problem (code %1$d).</string>
+    <string name="dexcom_oneplus_sensor_state_temporary_code" comment="%1$d=the state number the sensor sent. Example: Temporary sensor problem, readings paused (code 18).">Temporary sensor problem, readings paused (code %1$d).</string>
+    <string name="dexcom_oneplus_sensor_state_calibration_problem_code" comment="%1$d=the state number the sensor sent. Example: The sensor did not accept the calibration (code 8).">The sensor did not accept the calibration (code %1$d).</string>
+    <string name="dexcom_oneplus_sensor_state_unknown_code" comment="%1$d=the state number the sensor sent. Example: The sensor reports a state the app does not know (code 31).">The sensor reports a state the app does not know (code %1$d).</string>
     <string name="dexcom_oneplus_sensor_state_ended">Sensor ended</string>
     <string name="dexcom_oneplus_sensor_state_stopped">Session stopped</string>
     <string name="dexcom_oneplus_phase_idle">Inactive</string>
@@ -174,10 +180,11 @@
     <string name="dexcom_oneplus_warmup_heading">Sensor starting</string>
     <string name="dexcom_oneplus_warmup_phase" comment="%1$s=localized phase label. Example: Warming up">Phase: %1$s</string>
     <string name="dexcom_oneplus_warmup_countdown" comment="%1$s=mm:ss remaining. Example: 29:45">Time remaining: %1$s</string>
+    <string name="dexcom_oneplus_phase_sensor_problem">Sensor problem</string>
     <string name="dexcom_oneplus_warmup_countdown_unknown">—</string>
     <string name="dexcom_oneplus_warmup_ends_at" comment="%1$s=localized time. Example: 3:45 PM">Estimated end: %1$s</string>
     <string name="dexcom_oneplus_warmup_local_fallback_note">This is the app\'s own timer of about 30 minutes, because the sensor has not sent the time left yet.</string>
-    <string name="dexcom_oneplus_warmup_connecting_note">Connecting over Bluetooth. Keep the app open and stay close to the sensor. This can take up to a minute.</string>
+    <string name="dexcom_oneplus_warmup_connecting_note">Connecting over Bluetooth. Keep the app open and stay close to the sensor. If your phone asks to pair, accept it. This can take up to a minute.</string>
     <string name="dexcom_oneplus_warmup_no_loop_bg">No loop glucose yet — wait until warm-up finishes.</string>
     <string name="dexcom_oneplus_warmup_session_up">Bluetooth session active — keep the phone near the sensor.</string>
     <string name="dexcom_oneplus_warmup_session_down">Bluetooth session not active. Use Connect / follow if needed.</string>
@@ -219,6 +226,8 @@
     <string name="dexcom_oneplus_staging_heading">Staging sensor (pre-soak)</string>
     <string name="dexcom_oneplus_staging_state" comment="%1$s=staging state label. Example: Ready to promote">Staging state: %1$s</string>
     <string name="dexcom_oneplus_staging_state_absent">None</string>
+    <string name="dexcom_oneplus_staging_state_connecting">Connecting</string>
+    <string name="dexcom_oneplus_staging_connecting">Connecting to the sensor. If your phone asks to pair, accept it.</string>
     <string name="dexcom_oneplus_staging_state_warmup">Warming up</string>
     <string name="dexcom_oneplus_staging_state_settling">Settling</string>
     <string name="dexcom_oneplus_staging_state_ready">Ready to switch</string>
@@ -244,6 +253,7 @@
     <string name="dexcom_oneplus_staging_promote_rejected_no_glucose">The pre-soak sensor has not sent enough valid readings yet.</string>
     <string name="dexcom_oneplus_staging_promote_rejected_no_recent_glucose">The pre-soak sensor has not sent a reading in the last minutes. Wait until it reads again before switching to it.</string>
     <string name="dexcom_oneplus_staging_promote_rejected_loop_busy">The loop is busy right now — try again in a moment.</string>
+    <string name="dexcom_oneplus_staging_promote_rejected_sensor_failed">The pre-soak sensor has failed or its session is over. It cannot replace the sensor in use.</string>
     <string name="cgm_nav_close">Close</string>
     <string name="cgm_help_expand">Show more</string>
     <string name="cgm_help_collapse">Show less</string>
@@ -256,13 +266,14 @@
     <string name="dexcom_oneplus_help_slot">Main sensor or pre-soak?</string>
     <string name="dexcom_oneplus_section_pairing_code">Pairing code</string>
     <string name="dexcom_oneplus_section_sensors_nearby">Sensors nearby</string>
-    <string name="dexcom_oneplus_scan_rescan">Rescan</string>
+    <string name="dexcom_oneplus_scan_rescan">Search again</string>
     <string name="dexcom_oneplus_scan_last_used">last used</string>
     <string name="dexcom_oneplus_scan_slot_held" comment="Short label under a sensor in the scan list. Another phone or app is connected to this sensor now.">in use by another phone</string>
+    <string name="dexcom_oneplus_scan_barcode_mismatch" comment="Short label under a sensor in the scan list whose Bluetooth serial checksum does not match the scanned applicator barcode.">different sensor</string>
     <string name="dexcom_oneplus_competing_apps_title">Other sensor apps on this phone</string>
     <string name="dexcom_oneplus_competing_apps_message">These apps are installed and can connect to the sensor themselves. A sensor talks to one app at a time, so the sensor may refuse AAPS while one of them uses it. Close it or turn off its sensor connection before you start. AAPS joins a running sensor and does not end it. It is not certain that the Dexcom app can use the sensor again afterwards.</string>
     <string name="dexcom_oneplus_scan_signal" comment="%1$d=signal strength in dBm, always negative. Example: Signal −67 dBm">Signal %1$d dBm</string>
-    <string name="dexcom_oneplus_scan_empty">No sensor found yet. Press Scan and keep the phone right next to the sensor.</string>
+    <string name="dexcom_oneplus_scan_empty">No sensor found yet. Press Search and keep the phone right next to the sensor.</string>
     <string name="dexcom_oneplus_connect_target" comment="%1$s=sensor name or Bluetooth address. Example: Selected sensor: DX02ABCD">Selected sensor: %1$s</string>
     <string name="cgm_warmup_remaining_label">remaining</string>
     <string name="cgm_warmup_ends_at" comment="%1$s=localized time. Example: Ends at 3:45 PM">Ends at %1$s</string>
@@ -299,6 +310,10 @@
     <string name="dexcom_oneplus_staging_last_label">Last reading</string>
     <string name="dexcom_oneplus_end_of_life_title">Sensor is near its end</string>
     <string name="dexcom_oneplus_end_of_life_text">Starting a pre-soak sensor now means the next one is already warm when this one stops.</string>
+    <string name="dexcom_oneplus_bond_title">Phone link to the sensor is broken</string>
+    <string name="dexcom_oneplus_bond_broken_text">The sensor accepts the phone, then closes the link at once. The Bluetooth pairing saved on the phone is probably out of date. When you can watch the phone for a few minutes, open the sensor screen and tap Repair.</string>
+    <string name="dexcom_oneplus_bond_repairing_text">Repair started. In the next minutes Android asks to pair with the sensor: accept it at once, it only waits a few seconds. It can take a few sensor cycles.</string>
+    <string name="dexcom_oneplus_bond_repair">Repair</string>
     <string name="dexcom_oneplus_start_presoak">Start a pre-soak sensor</string>
     <string name="dexcom_oneplus_staging_none_short">A pre-soak sensor collects readings alongside the one in use. It never feeds the loop until you switch to it here.</string>
     <string name="libre3_native">Libre 3 / Libre 3 Plus / Libre Select</string>
@@ -447,8 +462,16 @@
 
     <!-- Direct-to-watch: a Wear OS watch also reads the ONE+ / G7 sensor itself (Android only) -->
     <string name="dexcom_oneplus_watch_direct">Direct to watch</string>
-    <string name="dexcom_oneplus_watch_direct_summary">Your Wear OS watch also reads the sensor itself, next to the phone. The watch face keeps showing values when the phone is away. Watch readings stay on the watch and never reach the loop.</string>
+    <string name="dexcom_oneplus_watch_direct_summary">Your Wear OS watch also reads the sensor itself, next to the phone. The watch face keeps showing values when the phone is away. Watch readings stay on the watch, unless you let the loop use them.</string>
     <string name="dexcom_oneplus_watch_direct_battery">The watch may put AAPS to sleep in the background and miss readings. Allow unrestricted battery use for AAPS on the watch.</string>
+    <string name="dexcom_oneplus_watch_readings_to_loop">Loop uses watch readings</string>
+    <string name="dexcom_oneplus_watch_readings_to_loop_summary">When the phone misses a sensor reading but the watch has it, the watch sends it to the phone and the loop uses it. Only readings of the same sensor are used. Turn it on only if your phone often loses the sensor.</string>
+    <string name="dexcom_oneplus_feed_phone">Glucose comes from the phone.</string>
+    <string name="dexcom_oneplus_feed_watch_only" comment="%1$s = time of day the phone lost the sensor. Example: Glucose comes from the watch only. The phone lost the sensor at 16:05.">Glucose comes from the watch only. The phone lost the sensor at %1$s.</string>
+    <string name="dexcom_oneplus_feed_starting">Waiting for the first reading since the app started.</string>
+    <string name="dexcom_oneplus_feed_none">No recent glucose from the phone or the watch.</string>
+    <string name="dexcom_oneplus_notif_watch_only_title">Phone lost the sensor</string>
+    <string name="dexcom_oneplus_notif_watch_only_text" comment="%1$s = time of day the phone lost the sensor. Example: Since 16:05 the loop uses the readings of the watch.">Since %1$s the loop uses the readings of the watch. Keep the watch on you and near the phone.</string>
     <string name="dexcom_oneplus_watch_state_waiting_sensor">Waiting for a sensor</string>
     <string name="dexcom_oneplus_watch_state_unknown">No answer from the watch yet</string>
     <string name="dexcom_oneplus_watch_state_off">Off</string>
@@ -549,7 +572,8 @@
     <string name="eversense_placement_last_update" comment="%1$s = time of the last signal reading. Example: 14:05:12">Last update: %1$s</string>
     <string name="eversense_placement_reading">Reading…</string>
     <string name="eversense_transmitter_not_placed">Eversense transmitter not detecting — check placement</string>
-    <string name="dexcom_oneplus_pairing_code_hint">Type the 4-digit code, or scan the code on the applicator.</string>
+    <string name="dexcom_oneplus_pairing_code_hint">Type the 4-digit code from the applicator.</string>
+    <string name="dexcom_oneplus_pairing_code_hint_or_type">Or type the 4-digit code from the applicator.</string>
     <string name="dexcom_oneplus_session_bluetooth_off">Bluetooth is off</string>
     <string name="dexcom_oneplus_bluetooth_off">Bluetooth is off on the phone. Turn it on to read the sensor.</string>
 </resources>
