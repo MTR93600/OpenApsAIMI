@@ -889,16 +889,6 @@
     <string name="aimibr_device_pump">Bomba</string>
     <string name="aimibr_device_insulin">Insulina</string>
     <string name="aimibr_device_sensor">Sensor</string>
-
-    <string name="aimibr_loop_closed">Closed Loop</string>
-    <string name="aimibr_loop_open">Open Loop</string>
-    <string name="aimibr_loop_lgs">Closed Loop (LGS)</string>
-    <string name="aimibr_loop_super_bolus">Super Bolus</string>
-    <string name="aimibr_loop_disconnected">Bomba desconectada</string>
-    <string name="aimibr_loop_pump_suspended">Suspenso pela bomba</string>
-    <string name="aimibr_loop_suspended">Loop suspenso</string>
-    <string name="aimibr_loop_disabled">Loop desativado</string>
-
     <string name="aimibr_customize">Personalizar</string>
     <string name="aimibr_menu_title">Personalizar painel</string>
     <string name="aimibr_menu_visual_style">Estilo visual</string>
@@ -908,27 +898,23 @@
     <string name="aimibr_style_dynamic_sub">Cores dinâmicas pela zona da glicemia</string>
     <string name="aimibr_style_glass_title">Vidro Líquido</string>
     <string name="aimibr_style_glass_sub">Efeito vidro líquido translúcido</string>
-
     <string name="aimibr_menu_arrow_style">Estilo da seta</string>
     <string name="aimibr_arrow_arc_title">Arco com ponteiro</string>
     <string name="aimibr_arrow_arc_sub">Arco luminoso com bico e linhas de intensidade</string>
     <string name="aimibr_arrow_tips_title">Pontas múltiplas</string>
     <string name="aimibr_arrow_tips_sub">Anel limpo com 1, 2 ou 3 pontas direcionais</string>
-
     <string name="aimibr_menu_immersive_title">Modo imersivo (Full Screen)</string>
     <string name="aimibr_menu_immersive_sub">Remove barras pretas mantendo o alinhamento</string>
     <string name="aimibr_menu_side_buttons">Botões laterais (até 4 • escolha e ordene)</string>
     <string name="aimibr_menu_bottom_cards">Cartões inferiores (3 por linha • escolha e ordene)</string>
     <string name="aimibr_done">Concluir</string>
     <string name="aimibr_cancel">Cancelar</string>
-
     <string name="aimibr_action_meal_advisor">Sugestão AIMI</string>
     <string name="aimibr_action_context">Contexto</string>
     <string name="aimibr_action_aimi_tools">AIMI</string>
     <string name="aimibr_action_bolus">Bolus</string>
     <string name="aimibr_action_bolus_full">Bolus (Calculadora)</string>
     <string name="aimibr_action_insulin">Insulina</string>
-
     <string name="aimibr_metric_steps_hr">Passos / FC</string>
     <string name="aimibr_metric_iob">IOB</string>
     <string name="aimibr_metric_basal">Basal</string>
@@ -936,14 +922,20 @@
     <string name="aimibr_metric_sens">Sensibilidade</string>
     <string name="aimibr_metric_target">Alvo</string>
     <string name="aimibr_metric_last_bolus">Último bolus</string>
-
     <string name="aimibr_dialog_iob_title">Detalhes do IOB</string>
     <string name="aimibr_dialog_sens_title">Sensibilidade (ISF)</string>
     <string name="aimibr_profile_isf">ISF Perfil</string>
     <string name="aimibr_variable_isf">ISF Variável</string>
     <string name="aimibr_algo_autosens">Autosens Algoritmo</string>
     <string name="aimibr_average_isf">ISF Médio</string>
-
     <string name="aimibr_graph_predictions">Previsões</string>
+    <string name="aimibr_loop_closed">Loop Fechado</string>
+    <string name="aimibr_loop_open">Loop Aberto</string>
+    <string name="aimibr_loop_lgs">Loop Fechado (LGS)</string>
+    <string name="aimibr_loop_super_bolus">Super Bolus</string>
+    <string name="aimibr_loop_disconnected">Bomba desconectada</string>
+    <string name="aimibr_loop_pump_suspended">Suspenso pela bomba</string>
+    <string name="aimibr_loop_suspended">Loop suspenso</string>
+    <string name="aimibr_loop_disabled">Loop desativado</string>
 
 </resources>

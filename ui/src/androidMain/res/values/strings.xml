@@ -943,7 +943,6 @@
     <string name="aimibr_variable_isf">Variable ISF</string>
     <string name="aimibr_algo_autosens">Algorithm Autosens</string>
     <string name="aimibr_average_isf">Average ISF</string>
-
     <string name="aimibr_graph_predictions">Predictions</string>
 
 </resources>

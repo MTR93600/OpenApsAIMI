@@ -4,8 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,13 +18,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -32,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -57,7 +60,10 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-private val WINDOW_HOURS_OPTIONS = listOf(3, 6, 12, 24)
+private val WINDOW_HOURS_OPTIONS = listOf(2, 4, 6, 12, 24)
+private const val MIN_WINDOW_HOURS = 1f
+private const val MAX_WINDOW_HOURS = 36f
+private const val MAX_PAST_SCROLL_MS = 48 * 3_600_000L
 
 @Composable
 internal fun AimiBrGlucoseGraphCard(
@@ -74,9 +80,10 @@ internal fun AimiBrGlucoseGraphCard(
     val textMeasurer = rememberTextMeasurer()
     val isMmol = profileUtil.units == GlucoseUnit.MMOL
 
-    var windowHours by remember { mutableIntStateOf(6) }
-    var showPredictions by remember { mutableStateOf(true) }
-    var showSecondary by remember { mutableStateOf(true) }
+    var windowHoursFloat by remember { mutableFloatStateOf(AimiBrPrefsStore.getGraphHours().toFloat()) }
+    var panOffsetMs by remember { mutableLongStateOf(0L) }
+    var showPredictions by remember { mutableStateOf(AimiBrPrefsStore.getGraphShowPredictions()) }
+    var showSecondary by remember { mutableStateOf(AimiBrPrefsStore.getGraphShowSecondary()) }
     var inspectTimestamp by remember { mutableStateOf<Long?>(null) }
 
     val bucketedData by graphViewModel.bucketedDataFlow.collectAsStateWithLifecycle()
@@ -94,17 +101,20 @@ internal fun AimiBrGlucoseGraphCard(
     }
 
     val futureHorizonMs = if (showPredictions && predictions.isNotEmpty()) {
-        when (windowHours) {
-            3 -> 90 * 60_000L
-            6 -> 120 * 60_000L
+        when {
+            windowHoursFloat <= 3f -> 90 * 60_000L
+            windowHoursFloat <= 6f -> 120 * 60_000L
             else -> 150 * 60_000L
         }
     } else {
         15 * 60_000L
     }
 
-    val endMs = nowMs + futureHorizonMs
-    val startMs = endMs - windowHours * 3_600_000L
+    val windowSpanMs = (windowHoursFloat * 3_600_000L).toLong()
+    val liveEndMs = nowMs + futureHorizonMs
+    val endMs = (liveEndMs + panOffsetMs).coerceIn(nowMs - MAX_PAST_SCROLL_MS + windowSpanMs, liveEndMs)
+    val startMs = endMs - windowSpanMs
+    val isScrolledBack = panOffsetMs < -5 * 60_000L
 
     val visibleReadings = remember(readings, startMs, endMs) {
         readings.filter { it.timestamp in startMs..endMs }
@@ -129,10 +139,10 @@ internal fun AimiBrGlucoseGraphCard(
 
     val txtPrimary = if (isDark) Color(0xFFE2E8F0) else Color(0xFF1E293B)
     val txtMuted = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+
     val inspectedSummary = remember(
         inspectTimestamp,
         visibleReadings,
-        visiblePredictions,
         iobData.iob,
         cobData.cob,
         basalData.actualBasal,
@@ -140,15 +150,15 @@ internal fun AimiBrGlucoseGraphCard(
     ) {
         val ts = inspectTimestamp ?: return@remember null
         val nearestBg = visibleReadings.minByOrNull { abs(it.timestamp - ts) }
-            ?.takeIf { abs(it.timestamp - ts) <= 10 * 60_000L }
+            ?.takeIf { abs(it.timestamp - ts) <= 15 * 60_000L }
         val snapTs = nearestBg?.timestamp ?: ts
         val bgStr = nearestBg?.let {
             if (isMmol) decimalFormatter.to1Decimal(it.value) else decimalFormatter.to0Decimal(it.value)
         }
         val iobVal = iobData.iob.minByOrNull { abs(it.timestamp - snapTs) }
-            ?.takeIf { abs(it.timestamp - snapTs) <= 10 * 60_000L }?.value
+            ?.takeIf { abs(it.timestamp - snapTs) <= 15 * 60_000L }?.value
         val cobVal = cobData.cob.minByOrNull { abs(it.timestamp - snapTs) }
-            ?.takeIf { abs(it.timestamp - snapTs) <= 10 * 60_000L }?.value
+            ?.takeIf { abs(it.timestamp - snapTs) <= 15 * 60_000L }?.value
         val basalVal = basalData.actualBasal.lastOrNull { it.timestamp <= snapTs }?.value
 
         InspectedPointInfo(
@@ -174,33 +184,56 @@ internal fun AimiBrGlucoseGraphCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                 WINDOW_HOURS_OPTIONS.forEach { hours ->
-                    val selected = windowHours == hours
+                    val selected = abs(windowHoursFloat - hours) < 0.4f
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(
-                                if (selected) zoneAccent.copy(alpha = if (isDark) 0.30f else 0.22f)
+                                if (selected) zoneAccent.copy(alpha = if (isDark) 0.32f else 0.22f)
                                 else Color.White.copy(alpha = if (isDark) 0.06f else 0.45f)
                             )
                             .border(
                                 width = 1.dp,
-                                color = if (selected) zoneAccent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.12f),
+                                color = if (selected) zoneAccent.copy(alpha = 0.70f) else Color.White.copy(alpha = 0.12f),
                                 shape = RoundedCornerShape(8.dp)
                             )
                             .clickable {
-                                windowHours = hours
+                                windowHoursFloat = hours.toFloat()
+                                AimiBrPrefsStore.setGraphHours(hours)
                                 inspectTimestamp = null
                             }
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = "${hours}h",
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
                             color = if (selected) txtPrimary else txtMuted
+                        )
+                    }
+                }
+
+                if (isScrolledBack) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF38BDF8).copy(alpha = 0.25f))
+                            .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .clickable {
+                                panOffsetMs = 0L
+                                inspectTimestamp = null
+                            }
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "Agora ➔",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF38BDF8)
                         )
                     }
                 }
@@ -214,7 +247,10 @@ internal fun AimiBrGlucoseGraphCard(
                     isDark = isDark,
                     txtPrimary = txtPrimary,
                     txtMuted = txtMuted,
-                    onClick = { showPredictions = !showPredictions }
+                    onClick = {
+                        showPredictions = !showPredictions
+                        AimiBrPrefsStore.setGraphShowPredictions(showPredictions)
+                    }
                 )
                 GraphToggleChip(
                     label = "IOB / COB",
@@ -223,7 +259,10 @@ internal fun AimiBrGlucoseGraphCard(
                     isDark = isDark,
                     txtPrimary = txtPrimary,
                     txtMuted = txtMuted,
-                    onClick = { showSecondary = !showSecondary }
+                    onClick = {
+                        showSecondary = !showSecondary
+                        AimiBrPrefsStore.setGraphShowSecondary(showSecondary)
+                    }
                 )
             }
         }
@@ -233,8 +272,8 @@ internal fun AimiBrGlucoseGraphCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (isDark) Color(0xFF1E293B).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.90f))
-                    .border(1.dp, zoneAccent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    .background(if (isDark) Color(0xFF1E293B).copy(alpha = 0.92f) else Color.White.copy(alpha = 0.94f))
+                    .border(1.dp, zoneAccent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
                     .clickable { inspectTimestamp = null }
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -266,14 +305,15 @@ internal fun AimiBrGlucoseGraphCard(
                     Text("COB: $it", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF59E0B))
                 }
                 inspectedSummary.basalText?.let {
-                    Text(it, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = txtMuted)
+                    Text("Basal: $it", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF818CF8))
                 }
             }
         }
+
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(185.dp)
+                .height(215.dp)
                 .pointerInput(startMs, endMs) {
                     detectTapGestures(
                         onTap = { offset ->
@@ -282,7 +322,7 @@ internal fun AimiBrGlucoseGraphCard(
                             val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
                             val frac = ((offset.x - leftPad) / plotW).coerceIn(0f, 1f)
                             val tappedTs = startMs + ((endMs - startMs) * frac).toLong()
-                            inspectTimestamp = if (inspectTimestamp != null && abs(tappedTs - inspectTimestamp!!) < 5 * 60_000L) {
+                            inspectTimestamp = if (inspectTimestamp != null && abs(tappedTs - inspectTimestamp!!) < 8 * 60_000L) {
                                 null
                             } else {
                                 tappedTs
@@ -290,30 +330,25 @@ internal fun AimiBrGlucoseGraphCard(
                         }
                     )
                 }
-                .pointerInput(startMs, endMs) {
-                    detectDragGestures(
-                        onDragStart = { offset ->
-                            val leftPad = 32.dp.toPx()
-                            val rightPad = 8.dp.toPx()
-                            val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
-                            val frac = ((offset.x - leftPad) / plotW).coerceIn(0f, 1f)
-                            inspectTimestamp = startMs + ((endMs - startMs) * frac).toLong()
-                        },
-                        onDrag = { change, _ ->
-                            change.consume()
-                            val leftPad = 32.dp.toPx()
-                            val rightPad = 8.dp.toPx()
-                            val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
-                            val frac = ((change.position.x - leftPad) / plotW).coerceIn(0f, 1f)
-                            inspectTimestamp = startMs + ((endMs - startMs) * frac).toLong()
+                .pointerInput(nowMs, futureHorizonMs) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        if (zoom != 1f && zoom.isFinite()) {
+                            windowHoursFloat = (windowHoursFloat / zoom).coerceIn(MIN_WINDOW_HOURS, MAX_WINDOW_HOURS)
                         }
-                    )
+                        val leftPad = 32.dp.toPx()
+                        val rightPad = 8.dp.toPx()
+                        val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
+                        val currentSpanMs = (windowHoursFloat * 3_600_000L).toLong()
+                        val deltaMs = -((pan.x / plotW) * currentSpanMs).toLong()
+                        val minOffset = -MAX_PAST_SCROLL_MS + currentSpanMs
+                        panOffsetMs = (panOffsetMs + deltaMs).coerceIn(minOffset.coerceAtMost(0L), 0L)
+                    }
                 }
         ) {
             val leftPad = 32.dp.toPx()
             val rightPad = 8.dp.toPx()
-            val topPad = 12.dp.toPx()
-            val bottomPad = 18.dp.toPx()
+            val topPad = 14.dp.toPx()
+            val bottomPad = 20.dp.toPx()
             val plotLeft = leftPad
             val plotRight = size.width - rightPad
             val plotTop = topPad
@@ -375,16 +410,16 @@ internal fun AimiBrGlucoseGraphCard(
             }
 
             drawLine(
-                color = Color(0xFFEF4444).copy(alpha = 0.45f),
+                color = Color(0xFFEF4444).copy(alpha = 0.50f),
                 start = Offset(plotLeft, yLow),
                 end = Offset(plotRight, yLow),
-                strokeWidth = 1.dp.toPx()
+                strokeWidth = 1.1.dp.toPx()
             )
             drawLine(
-                color = Color(0xFFF59E0B).copy(alpha = 0.45f),
+                color = Color(0xFFF59E0B).copy(alpha = 0.50f),
                 start = Offset(plotLeft, yHigh),
                 end = Offset(plotRight, yHigh),
-                strokeWidth = 1.dp.toPx()
+                strokeWidth = 1.1.dp.toPx()
             )
 
             val targets = targetData.targets.filter { it.timestamp in startMs..endMs }.sortedBy { it.timestamp }
@@ -398,13 +433,15 @@ internal fun AimiBrGlucoseGraphCard(
                 drawPath(
                     path = targetPath,
                     color = txtPrimary.copy(alpha = 0.25f),
-                    style = Stroke(width = 2.5.dp.toPx())
+                    style = Stroke(width = 2.dp.toPx())
                 )
             }
 
+            // Insulina basal bem destacada na base do gráfico
             val maxBasal = basalData.maxBasal.coerceAtLeast(0.1)
-            val basalCeilingY = yOf(lowMark * 0.58)
-            val basalHeightPx = (plotBottom - basalCeilingY).coerceAtLeast(1f)
+            val basalCeilingY = yOf(lowMark * 0.85)
+            val basalHeightPx = (plotBottom - basalCeilingY).coerceAtLeast(24.dp.toPx())
+
             drawStepSeries(
                 points = basalData.actualBasal,
                 startMs = startMs,
@@ -412,8 +449,9 @@ internal fun AimiBrGlucoseGraphCard(
                 xOf = ::xOf,
                 yOfRate = { rate -> plotBottom - ((rate / maxBasal).coerceIn(0.0, 1.0).toFloat() * basalHeightPx) },
                 baseY = plotBottom,
-                strokeColor = Color(0xFF38BDF8).copy(alpha = 0.65f),
-                fillColor = Color(0xFF38BDF8).copy(alpha = 0.16f),
+                strokeColor = Color(0xFF38BDF8).copy(alpha = 0.92f),
+                fillColor = Color(0xFF38BDF8).copy(alpha = 0.28f),
+                strokeWidthPx = 2.dp.toPx(),
                 dashed = false
             )
             drawStepSeries(
@@ -423,18 +461,21 @@ internal fun AimiBrGlucoseGraphCard(
                 xOf = ::xOf,
                 yOfRate = { rate -> plotBottom - ((rate / maxBasal).coerceIn(0.0, 1.0).toFloat() * basalHeightPx) },
                 baseY = plotBottom,
-                strokeColor = Color(0xFF38BDF8).copy(alpha = 0.45f),
+                strokeColor = if (isDark) Color(0xFF93C5FD).copy(alpha = 0.80f) else Color(0xFF0284C7).copy(alpha = 0.75f),
                 fillColor = null,
+                strokeWidthPx = 1.5.dp.toPx(),
                 dashed = true
             )
+
             val timeTextStyle = TextStyle(
                 fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = txtMuted
             )
-            val hourStepMs = when (windowHours) {
-                3 -> 3_600_000L
-                6 -> 3_600_000L
-                12 -> 2 * 3_600_000L
+            val hourStepMs = when {
+                windowHoursFloat <= 2.5f -> 30 * 60_000L
+                windowHoursFloat <= 6.5f -> 3_600_000L
+                windowHoursFloat <= 14f -> 2 * 3_600_000L
                 else -> 4 * 3_600_000L
             }
             val firstHour = ((startMs / hourStepMs) + 1) * hourStepMs
@@ -443,12 +484,13 @@ internal fun AimiBrGlucoseGraphCard(
                 val tx = xOf(tickMs)
                 if (tx in plotLeft..plotRight) {
                     drawLine(
-                        color = txtMuted.copy(alpha = 0.12f),
+                        color = txtMuted.copy(alpha = 0.14f),
                         start = Offset(tx, plotTop),
                         end = Offset(tx, plotBottom),
                         strokeWidth = 1.dp.toPx()
                     )
-                    val hrLabel = dateUtil.timeString(tickMs).substringBefore(":")
+                    val fullTime = dateUtil.timeString(tickMs)
+                    val hrLabel = if (hourStepMs < 3_600_000L) fullTime else fullTime.substringBefore(":") + "h"
                     val measured = textMeasurer.measure(hrLabel, timeTextStyle)
                     drawText(
                         textLayoutResult = measured,
@@ -464,10 +506,10 @@ internal fun AimiBrGlucoseGraphCard(
             val nowX = xOf(nowMs)
             if (nowX in plotLeft..plotRight) {
                 drawLine(
-                    color = txtPrimary.copy(alpha = 0.55f),
+                    color = txtPrimary.copy(alpha = 0.65f),
                     start = Offset(nowX, plotTop),
                     end = Offset(nowX, plotBottom),
-                    strokeWidth = 1.2.dp.toPx(),
+                    strokeWidth = 1.4.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))
                 )
             }
@@ -487,8 +529,8 @@ internal fun AimiBrGlucoseGraphCard(
                         val py = yOf(pt.value).coerceIn(plotTop, plotBottom)
                         if (px in plotLeft..plotRight) {
                             drawCircle(
-                                color = color.copy(alpha = 0.78f),
-                                radius = 1.8.dp.toPx(),
+                                color = color.copy(alpha = 0.85f),
+                                radius = 2.dp.toPx(),
                                 center = Offset(px, py)
                             )
                         }
@@ -506,13 +548,13 @@ internal fun AimiBrGlucoseGraphCard(
                         BgRange.IN_RANGE -> Color(0xFF00E676)
                     }
                     drawCircle(
-                        color = dotColor.copy(alpha = 0.25f),
-                        radius = 4.2.dp.toPx(),
+                        color = dotColor.copy(alpha = 0.28f),
+                        radius = 4.6.dp.toPx(),
                         center = Offset(px, py)
                     )
                     drawCircle(
                         color = dotColor,
-                        radius = 2.4.dp.toPx(),
+                        radius = 2.7.dp.toPx(),
                         center = Offset(px, py)
                     )
                 }
@@ -524,55 +566,75 @@ internal fun AimiBrGlucoseGraphCard(
                 else (lowMark + highMark) / 2.0
             }
 
+            // SMBs na base com contorno
             treatmentData.boluses.filter { it.isValid && it.bolusType == BolusType.SMB && it.timestamp in startMs..endMs }.forEach { smb ->
                 val px = xOf(smb.timestamp)
                 if (px in plotLeft..plotRight) {
-                    val r = 3.5.dp.toPx()
+                    val r = 4.8.dp.toPx()
                     val path = Path().apply {
-                        moveTo(px, plotBottom - r * 1.6f)
+                        moveTo(px, plotBottom - r * 1.8f)
                         lineTo(px + r, plotBottom)
                         lineTo(px - r, plotBottom)
                         close()
                     }
-                    drawPath(path, Color(0xFF38BDF8).copy(alpha = 0.7f))
+                    drawPath(path, Color(0xFF38BDF8))
+                    drawPath(path, Color.Black.copy(alpha = 0.6f), style = Stroke(width = 1.dp.toPx()))
                 }
             }
 
-            val bolusLabelStyle = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF7DD3FC))
+            // Aplicações de Bolus com setas maiores e badge legível
+            val bolusLabelStyle = TextStyle(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Black,
+                color = if (isDark) Color(0xFFE0F2FE) else Color(0xFF0369A1)
+            )
             treatmentData.boluses.filter { it.isValid && it.bolusType == BolusType.NORMAL && it.timestamp in startMs..endMs }.forEach { bolus ->
                 val px = xOf(bolus.timestamp)
                 if (px in plotLeft..plotRight) {
-                    val anchorY = yOf(bgAt(bolus.timestamp)).coerceIn(plotTop + 18.dp.toPx(), plotBottom - 10.dp.toPx())
-                    val tipY = anchorY - 5.dp.toPx()
-                    val baseY = tipY - 8.dp.toPx()
-                    val halfW = 5.dp.toPx()
+                    val anchorY = yOf(bgAt(bolus.timestamp)).coerceIn(plotTop + 24.dp.toPx(), plotBottom - 12.dp.toPx())
+                    val tipY = anchorY - 6.dp.toPx()
+                    val baseY = tipY - 11.dp.toPx()
+                    val halfW = 6.5.dp.toPx()
                     val path = Path().apply {
                         moveTo(px - halfW, baseY)
                         lineTo(px + halfW, baseY)
                         lineTo(px, tipY)
                         close()
                     }
-                    drawPath(path, Color(0xFF38BDF8))
-                    val lbl = decimalFormatter.to2Decimal(bolus.amount).trimEnd('0').trimEnd('.').trimEnd(',')
+                    drawPath(path, Color(0xFF0EA5E9))
+                    drawPath(path, Color.White.copy(alpha = 0.85f), style = Stroke(width = 1.2.dp.toPx(), join = StrokeJoin.Round))
+
+                    val lbl = "${decimalFormatter.to2Decimal(bolus.amount).trimEnd('0').trimEnd('.').trimEnd(',')}U"
                     val measured = textMeasurer.measure(lbl, bolusLabelStyle)
+                    val labelX = (px - measured.size.width / 2f).coerceIn(plotLeft, (plotRight - measured.size.width).coerceAtLeast(plotLeft))
+                    val labelY = (baseY - measured.size.height - 3.dp.toPx()).coerceAtLeast(0f)
+
+                    drawRoundRect(
+                        color = if (isDark) Color(0xFF0C4A6E).copy(alpha = 0.90f) else Color(0xFFE0F2FE).copy(alpha = 0.95f),
+                        topLeft = Offset(labelX - 3.dp.toPx(), labelY - 1.dp.toPx()),
+                        size = Size(measured.size.width + 6.dp.toPx(), measured.size.height + 2.dp.toPx()),
+                        cornerRadius = CornerRadius(4.dp.toPx())
+                    )
                     drawText(
                         textLayoutResult = measured,
-                        topLeft = Offset(
-                            x = (px - measured.size.width / 2f).coerceIn(plotLeft, (plotRight - measured.size.width).coerceAtLeast(plotLeft)),
-                            y = (baseY - measured.size.height - 1.dp.toPx()).coerceAtLeast(0f)
-                        )
+                        topLeft = Offset(x = labelX, y = labelY)
                     )
                 }
             }
 
-            val carbLabelStyle = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFCD34D))
+            // Carboidratos com setas maiores e badge legível
+            val carbLabelStyle = TextStyle(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Black,
+                color = if (isDark) Color(0xFFFEF3C7) else Color(0xFF92400E)
+            )
             treatmentData.carbs.filter { it.isValid && it.timestamp in startMs..endMs }.forEach { carb ->
                 val px = xOf(carb.timestamp)
                 if (px in plotLeft..plotRight) {
-                    val anchorY = yOf(bgAt(carb.timestamp)).coerceIn(plotTop + 10.dp.toPx(), plotBottom - 20.dp.toPx())
-                    val tipY = anchorY + 5.dp.toPx()
-                    val baseY = tipY + 8.dp.toPx()
-                    val halfW = 5.dp.toPx()
+                    val anchorY = yOf(bgAt(carb.timestamp)).coerceIn(plotTop + 12.dp.toPx(), plotBottom - 26.dp.toPx())
+                    val tipY = anchorY + 6.dp.toPx()
+                    val baseY = tipY + 11.dp.toPx()
+                    val halfW = 6.5.dp.toPx()
                     val path = Path().apply {
                         moveTo(px, tipY)
                         lineTo(px + halfW, baseY)
@@ -580,14 +642,22 @@ internal fun AimiBrGlucoseGraphCard(
                         close()
                     }
                     drawPath(path, Color(0xFFF59E0B))
-                    val lbl = decimalFormatter.to0Decimal(carb.amount)
+                    drawPath(path, Color.White.copy(alpha = 0.85f), style = Stroke(width = 1.2.dp.toPx(), join = StrokeJoin.Round))
+
+                    val lbl = "${decimalFormatter.to0Decimal(carb.amount)}g"
                     val measured = textMeasurer.measure(lbl, carbLabelStyle)
+                    val labelX = (px - measured.size.width / 2f).coerceIn(plotLeft, (plotRight - measured.size.width).coerceAtLeast(plotLeft))
+                    val labelY = (baseY + 3.dp.toPx()).coerceAtMost((plotBottom - measured.size.height).coerceAtLeast(plotTop))
+
+                    drawRoundRect(
+                        color = if (isDark) Color(0xFF78350F).copy(alpha = 0.90f) else Color(0xFFFEF3C7).copy(alpha = 0.95f),
+                        topLeft = Offset(labelX - 3.dp.toPx(), labelY - 1.dp.toPx()),
+                        size = Size(measured.size.width + 6.dp.toPx(), measured.size.height + 2.dp.toPx()),
+                        cornerRadius = CornerRadius(4.dp.toPx())
+                    )
                     drawText(
                         textLayoutResult = measured,
-                        topLeft = Offset(
-                            x = (px - measured.size.width / 2f).coerceIn(plotLeft, (plotRight - measured.size.width).coerceAtLeast(plotLeft)),
-                            y = (baseY + 1.dp.toPx()).coerceAtMost((plotBottom - measured.size.height).coerceAtLeast(plotTop))
-                        )
+                        topLeft = Offset(x = labelX, y = labelY)
                     )
                 }
             }
@@ -599,7 +669,7 @@ internal fun AimiBrGlucoseGraphCard(
                         color = zoneAccent,
                         start = Offset(ix, plotTop),
                         end = Offset(ix, plotBottom),
-                        strokeWidth = 1.5.dp.toPx()
+                        strokeWidth = 1.8.dp.toPx()
                     )
                 }
             }
@@ -620,6 +690,7 @@ internal fun AimiBrGlucoseGraphCard(
         }
     }
 }
+
 @Composable
 private fun AimiBrSecondaryIobCobStrip(
     iobPoints: List<GraphDataPoint>,
@@ -834,6 +905,7 @@ private fun DrawScope.drawStepSeries(
     baseY: Float,
     strokeColor: Color,
     fillColor: Color?,
+    strokeWidthPx: Float = 1.5.dp.toPx(),
     dashed: Boolean,
 ) {
     val sorted = points.sortedBy { it.timestamp }
@@ -877,8 +949,8 @@ private fun DrawScope.drawStepSeries(
         path = linePath,
         color = strokeColor,
         style = Stroke(
-            width = 1.2.dp.toPx(),
-            pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())) else null
+            width = strokeWidthPx,
+            pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())) else null
         )
     )
 }

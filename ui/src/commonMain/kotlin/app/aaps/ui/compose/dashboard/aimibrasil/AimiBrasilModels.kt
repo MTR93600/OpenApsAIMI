@@ -21,6 +21,7 @@ private const val STALE_THRESHOLD_MS = 15 * 60_000L
 
 @Suppress("SpellCheckingInspection")
 private const val AIMI_PLUGIN_CLASS_NAME = "OpenAPSAIMIPlugin"
+private const val AIMI_PROFILE_ADVISOR_SCREEN_KEY = "aimi_profile_advisor_compose"
 private const val AIMI_MEAL_ADVISOR_SCREEN_KEY = "aimi_meal_advisor_compose"
 private const val AIMI_CONTEXT_SCREEN_KEY = "aimi_context_compose"
 
@@ -112,6 +113,7 @@ data class AimiBrUiState(
     val isGlucoseActual: Boolean = true,
     val glucoseTimestampMs: Long? = null,
 )
+
 data class AimiBrTir(
     val belowPct: Float,
     val inRangePct: Float,
@@ -185,7 +187,7 @@ internal class AimiBrNavigationCommands(
 
     private fun element(type: ElementType) = onNavigate(NavigationRequest.Element(type))
 
-    override fun openLoop() = element(ElementType.LOOP)
+    override fun openLoop() = element(ElementType.RUNNING_MODE)
     override fun openLoopDashboard() = element(ElementType.LOOP)
     override fun openTarget() = element(ElementType.TEMP_TARGET_MANAGEMENT)
     override fun openFullTempTarget() = element(ElementType.TEMP_TARGET_MANAGEMENT)
@@ -223,7 +225,11 @@ internal class AimiBrNavigationCommands(
     )
 
     override fun openAimiV4() = onNavigate(
-        NavigationRequest.PluginPreferences(pluginKey = AIMI_PLUGIN_CLASS_NAME)
+        NavigationRequest.PluginPreferences(
+            pluginKey = AIMI_PLUGIN_CLASS_NAME,
+            composeScreenKey = AIMI_PROFILE_ADVISOR_SCREEN_KEY,
+            requiredProtection = ProtectionCheck.Protection.BOLUS,
+        )
     )
 }
 
