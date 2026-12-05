@@ -8,11 +8,19 @@ import app.aaps.core.utils.glucosestats.GlucoseSummary
 import app.aaps.plugins.aps.ApsStringsValues
 import app.aaps.plugins.aps.openAPSAIMI.report.ActiveMlModel
 import app.aaps.plugins.aps.openAPSAIMI.report.AimiReport
+import app.aaps.plugins.aps.openAPSAIMI.report.BodyDayResult
+import app.aaps.plugins.aps.openAPSAIMI.report.BodyDeclaredStress
+import app.aaps.plugins.aps.openAPSAIMI.report.BodyHyposAfterSteps
+import app.aaps.plugins.aps.openAPSAIMI.report.BodyNextDay
+import app.aaps.plugins.aps.openAPSAIMI.report.BodyPossibleStress
+import app.aaps.plugins.aps.openAPSAIMI.report.BodySleep
+import app.aaps.plugins.aps.openAPSAIMI.report.BodySteps
 import app.aaps.plugins.aps.openAPSAIMI.report.DayEpisodes
 import app.aaps.plugins.aps.openAPSAIMI.report.HealthProblem
 import app.aaps.plugins.aps.openAPSAIMI.report.Highlight
 import app.aaps.plugins.aps.openAPSAIMI.report.HyperEpisode
 import app.aaps.plugins.aps.openAPSAIMI.report.HypoEpisode
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportBody
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealth
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealthKind
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportInsulin
@@ -108,7 +116,19 @@ object SampleReports {
         ml = ReportMl(
             runs = 4, runsWithoutModel = mapOf("NOT_ENOUGH_DATA" to 3), errorRuns = 0, modelsAdded = 1,
             activeModels = listOf(ActiveMlModel("smb", "m-0001", 1_000_000_000_000L)), runsKnownFromMs = null
-        )
+        ),
+        body = body
+    )
+
+    /** A body block where every fact has enough data. */
+    val body = ReportBody(
+        days = 28,
+        steps = BodySteps(daysKnown = 22, meanPerDay = 6412.4, activeDays = 10),
+        hyposAfterSteps = BodyHyposAfterSteps(hypos = 6, known = 5, afterHighSteps = 2),
+        sleep = BodySleep(nightsKnown = 20, meanMinutesAsleep = 412.3, shortNights = 6),
+        nextDay = BodyNextDay(shortNights = 6, normalNights = 14, afterShort = BodyDayResult(58.04, 0.67), afterNormal = BodyDayResult(71.0, 0.21)),
+        declaredStress = BodyDeclaredStress(stressHours = 14, stressHoursHigh = 6, otherHours = 600, otherHoursHigh = 108),
+        possibleStress = BodyPossibleStress(highHours = 45, checked = 30, possible = 7)
     )
 
     val empty = AimiReport(

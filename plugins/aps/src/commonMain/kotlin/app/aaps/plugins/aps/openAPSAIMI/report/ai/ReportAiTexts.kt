@@ -4,12 +4,14 @@ import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.keys.interfaces.TextRef.Companion.withArgs
 import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.openAPSAIMI.llm.LlmTextResult
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportBodyFacts
 import app.aaps.plugins.aps.openAPSAIMI.report.pdf.ReportPdfExtraBlock
 import app.aaps.plugins.aps.openAPSAIMI.report.pdf.ReportPdfExtraSection
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportFormat
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportRules
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportTexts
 import kotlin.math.round
+import kotlin.math.roundToInt
 
 /** The texts of the AI card and of the AI part of the PDF. Pure, so the screen and the PDF say the same. */
 object ReportAiTexts {
@@ -33,7 +35,7 @@ object ReportAiTexts {
     fun questionNumber(index: Int): TextRef = ApsStrings.aimi_report_ai_question_number.withArgs(index + 1)
 
     /** How the value of a reference is written. It is read from the suffix of the last key of the path. */
-    enum class ReferenceUnit { PERCENT, GLUCOSE, HOUR, UNITS_PER_DAY, GRAMS_PER_DAY, RATIO, NUMBER }
+    enum class ReferenceUnit { PERCENT, GLUCOSE, HOUR, UNITS_PER_DAY, GRAMS_PER_DAY, RATIO, MINUTES, NUMBER }
 
     /** The unit of the number at [path], from the suffix of its last key. */
     fun referenceUnit(path: String): ReferenceUnit {
@@ -45,6 +47,7 @@ object ReportAiTexts {
             key.endsWith("_u_per_day") -> ReferenceUnit.UNITS_PER_DAY
             key.endsWith("_g_per_day") -> ReferenceUnit.GRAMS_PER_DAY
             key.endsWith("_ratio")     -> ReferenceUnit.RATIO
+            key.endsWith("_min")       -> ReferenceUnit.MINUTES
             else                       -> ReferenceUnit.NUMBER
         }
     }
@@ -110,6 +113,19 @@ object ReportAiTexts {
             "derived.hypo_risk_peak_below_70_pct"        -> ApsStrings.aimi_report_ai_label_peak_below.withArgs(format.glucoseWithUnit(ReportRules.LOW_MGDL))
             "derived.hypo_starts_in_peak_window"         -> ApsStrings.aimi_report_ai_label_peak_window_hypos
             "derived.hypo_peak_window_end_hour"          -> ApsStrings.aimi_report_ai_label_peak_window_end
+            "body.steps.mean_steps_per_day"              -> ApsStrings.aimi_report_body_steps_per_day
+            "body.steps.active_days"                     -> ApsStrings.aimi_report_body_active_days.withArgs(ReportBodyFacts.ACTIVE_DAY_MIN_STEPS)
+            "body.hypos_after_steps.hypos_after_high_steps",
+            "body.hypos_after_steps.hypos_after_high_steps_pct" ->
+                ApsStrings.aimi_report_body_hypos_after_steps.withArgs(ReportBodyFacts.HIGH_STEPS_MIN, ReportBodyFacts.HIGH_STEPS_WINDOW_MINUTES)
+
+            "body.sleep.mean_asleep_min"                 -> ApsStrings.aimi_report_body_sleep_mean
+            "body.sleep.short_nights"                    -> ApsStrings.aimi_report_body_short_nights.withArgs(ReportBodyFacts.SHORT_NIGHT_MAX_MINUTES / MINUTES_PER_HOUR)
+            "body.declared_stress.stress_hours_above_180",
+            "body.declared_stress.stress_hours_above_180_pct" -> ApsStrings.aimi_report_body_stress_high.withArgs(format.glucoseWithUnit(ReportRules.HIGH_MGDL))
+            "body.declared_stress.other_hours_above_180_pct" -> ApsStrings.aimi_report_body_other_high.withArgs(format.glucoseWithUnit(ReportRules.HIGH_MGDL))
+            "body.possible_stress.possible_stress_hours",
+            "body.possible_stress.possible_stress_pct"   -> ApsStrings.aimi_report_body_possible_stress.withArgs(format.glucoseWithUnit(ReportRules.HIGH_MGDL))
             else                                         -> null
         }
     }
@@ -122,6 +138,7 @@ object ReportAiTexts {
         ReferenceUnit.UNITS_PER_DAY -> ApsStrings.aimi_report_ai_value_units_per_day.withArgs(value)
         ReferenceUnit.GRAMS_PER_DAY -> ApsStrings.aimi_report_ai_value_grams_per_day.withArgs(value)
         ReferenceUnit.RATIO         -> ApsStrings.aimi_report_ai_value_ratio.withArgs(value)
+        ReferenceUnit.MINUTES       -> ReportTexts.duration(value.roundToInt())
         ReferenceUnit.NUMBER        ->
             if (value == round(value) && value in INT_RANGE) ApsStrings.aimi_report_count.withArgs(value.toInt())
             else ApsStrings.aimi_report_ai_value_decimal.withArgs(value)
@@ -215,6 +232,8 @@ object ReportAiTexts {
         }
         return NormalizedPath(listOfNotNull(section) + keys.drop(1), previous)
     }
+
+    private const val MINUTES_PER_HOUR = 60
 
     private const val PREVIOUS_GLUCOSE = "previous_glucose"
     private const val PREVIOUS_INSULIN = "previous_insulin"

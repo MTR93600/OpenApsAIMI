@@ -4,6 +4,8 @@ import app.aaps.core.utils.glucosestats.GlucoseBand
 import app.aaps.core.utils.glucosestats.GlucoseSummary
 import app.aaps.plugins.aps.openAPSAIMI.report.AimiReport
 import app.aaps.plugins.aps.openAPSAIMI.report.Highlight
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportBody
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportBodyFacts
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHighlights
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealth
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealthKind
@@ -24,11 +26,12 @@ import kotlin.math.round
 import kotlin.math.roundToInt
 
 /**
- * The input the AI gets for the report, `aimi_report_llm_input_v2`: aggregated numbers only.
+ * The input the AI gets for the report, `aimi_report_llm_input_v3`: aggregated numbers only.
  *
  * What is NOT sent, on purpose: dates (not even the first and last day), age, weight, the device, names, U/kg, notes
  * or any free text, model ids of the ML plugin, the women cycle data (a later, separate option may add it) and the
- * WCycle CSV problem count, which would tell that the cycle is tracked. A block with no data is left out, never sent
+ * WCycle CSV problem count, which would tell that the cycle is tracked. The body block ([body]) holds aggregates only
+ * (steps, sleep, declared stress, possible stress), never an hour, a night or a context one by one. A block with no data is left out, never sent
  * as zero: the AI must not read a missing number as a fact.
  *
  * Numbers are rounded before they are sent: per cent to 0.1, mg/dL to 1, units to 0.1. `ReportNumberGuard` builds the
@@ -44,7 +47,7 @@ import kotlin.math.roundToInt
  */
 object ReportLlmInput {
 
-    const val SCHEMA = "aimi_report_llm_input_v2"
+    const val SCHEMA = "aimi_report_llm_input_v3"
 
     /** The input of [report]. */
     fun build(report: AimiReport): JsonObject = buildJsonObject {
@@ -60,6 +63,7 @@ object ReportLlmInput {
             put("low_mgdl", mgdl(ReportRules.LOW_MGDL))
             put("high_mgdl", mgdl(ReportRules.HIGH_MGDL))
             put("very_high_mgdl", mgdl(ReportRules.VERY_HIGH_MGDL))
+            if (report.body != null) bodyLimits()
         }
         report.glucose?.let { glucose ->
             putJsonObject("glucose") { glucose(glucose) }
@@ -77,6 +81,7 @@ object ReportLlmInput {
         }
         report.health?.let { putJsonObject("technical_health") { health(it) } }
         report.ml?.let { putJsonObject("ml") { ml(it) } }
+        report.body?.let { facts -> body(facts).takeIf { it.isNotEmpty() }?.let { put("body", it) } }
         derived(report).takeIf { it.isNotEmpty() }?.let { put("derived", it) }
         put("not_recorded", JsonArray(notRecorded(report).map { JsonPrimitive(it) }))
     }
@@ -132,6 +137,92 @@ object ReportLlmInput {
         if (report.carbsPerDay == null) add("logged_carbs")
         if (report.health == null) add("technical_health")
         if (report.ml == null) add("ml_training")
+        val body = report.body
+        if (body == null || !body.steps.enough) add("body_steps")
+        if (body == null || !body.hyposAfterSteps.enough) add("body_hypos_after_steps")
+        if (body == null || !body.sleep.enough) add("body_sleep")
+        if (body == null || !body.nextDay.enough) add("body_sleep_and_next_day")
+        if (body == null || !body.declaredStress.enough) add("body_declared_stress")
+        if (body == null || !body.possibleStress.enough) add("body_possible_stress")
+    }
+
+    /** Sub-blocks of `body`, by the factor a cause may name with them (see `ReportPlanGuard`). */
+    const val BODY_STEPS = "steps"
+    const val BODY_HYPOS_AFTER_STEPS = "hypos_after_steps"
+    const val BODY_SLEEP = "sleep"
+    const val BODY_SLEEP_AND_NEXT_DAY = "sleep_and_next_day"
+    const val BODY_DECLARED_STRESS = "declared_stress"
+    const val BODY_POSSIBLE_STRESS = "possible_stress"
+
+    /** The limits of the body facts, sent with the other thresholds when there is a body block. */
+    private fun JsonObjectBuilder.bodyLimits() {
+        put("high_steps_min_steps", ReportBodyFacts.HIGH_STEPS_MIN)
+        put("high_steps_window_min", ReportBodyFacts.HIGH_STEPS_WINDOW_MINUTES)
+        put("active_day_min_steps", ReportBodyFacts.ACTIVE_DAY_MIN_STEPS)
+        put("short_night_max_min", ReportBodyFacts.SHORT_NIGHT_MAX_MINUTES)
+        put("possible_stress_heart_rate_over_resting_bpm", ReportBodyFacts.POSSIBLE_STRESS_HR_ABOVE_RESTING_BPM)
+        put("possible_stress_max_steps", ReportBodyFacts.POSSIBLE_STRESS_MAX_STEPS)
+        put("body_min_count", ReportBodyFacts.MIN_COUNT)
+    }
+
+    /**
+     * The body facts that rest on enough data ([ReportBodyFacts.MIN_COUNT]), each in its own sub-block. A fact with too
+     * little data is left out and named in `not_recorded`, never sent as zero. Rounded like the rest: steps and
+     * minutes to 1, per cent and per day to 0.1.
+     */
+    internal fun body(body: ReportBody): JsonObject = buildJsonObject {
+        body.steps.takeIf { it.enough }?.let { steps ->
+            putJsonObject(BODY_STEPS) {
+                put("days_known", steps.daysKnown)
+                put("days_in_period", body.days)
+                steps.meanPerDay?.let { put("mean_steps_per_day", it.roundToInt()) }
+                put("active_days", steps.activeDays)
+            }
+        }
+        body.hyposAfterSteps.takeIf { it.enough }?.let { hypos ->
+            putJsonObject(BODY_HYPOS_AFTER_STEPS) {
+                put("hypos_with_steps_known", hypos.known)
+                put("hypos_after_high_steps", hypos.afterHighSteps)
+                put("hypos_after_high_steps_pct", percent(hypos.percent))
+            }
+        }
+        body.sleep.takeIf { it.enough }?.let { sleep ->
+            putJsonObject(BODY_SLEEP) {
+                put("nights_known", sleep.nightsKnown)
+                put("nights_in_period", body.days)
+                sleep.meanMinutesAsleep?.let { put("mean_asleep_min", it.roundToInt()) }
+                put("short_nights", sleep.shortNights)
+            }
+        }
+        val next = body.nextDay
+        val short = next.afterShort
+        val normal = next.afterNormal
+        if (next.enough && short != null && normal != null) {
+            putJsonObject(BODY_SLEEP_AND_NEXT_DAY) {
+                put("short_nights", next.shortNights)
+                put("normal_nights", next.normalNights)
+                put("after_short_night_time_in_range_pct", percent(short.inRangePercent))
+                put("after_short_night_hypos_per_day", tenth(short.hyposPerDay))
+                put("after_normal_night_time_in_range_pct", percent(normal.inRangePercent))
+                put("after_normal_night_hypos_per_day", tenth(normal.hyposPerDay))
+            }
+        }
+        body.declaredStress.takeIf { it.enough }?.let { stress ->
+            putJsonObject(BODY_DECLARED_STRESS) {
+                put("stress_hours", stress.stressHours)
+                put("stress_hours_above_180", stress.stressHoursHigh)
+                put("stress_hours_above_180_pct", percent(stress.stressPercent))
+                put("other_hours_above_180_pct", percent(stress.otherPercent))
+            }
+        }
+        body.possibleStress.takeIf { it.enough }?.let { possible ->
+            putJsonObject(BODY_POSSIBLE_STRESS) {
+                put("hours_above_180", possible.highHours)
+                put("hours_checked", possible.checked)
+                put("possible_stress_hours", possible.possible)
+                put("possible_stress_pct", percent(possible.percent))
+            }
+        }
     }
 
     /** The text of [input] as it is sent. The cache key uses this same text. */
@@ -251,6 +342,34 @@ object ReportLlmInput {
                 put("count", highlight.count)
                 put("total", highlight.total)
                 put("median_delay_min", highlight.medianDelayMinutes.roundToInt())
+            }
+
+            is Highlight.HyposAfterHighSteps      -> {
+                put("type", "hypos_after_high_steps")
+                put("count", highlight.count)
+                put("total", highlight.total)
+            }
+
+            is Highlight.AfterShortNights         -> {
+                put("type", "after_short_nights")
+                put("after_short_night_time_in_range_pct", percent(highlight.shortInRangePercent))
+                put("after_short_night_hypos_per_day", tenth(highlight.shortHyposPerDay))
+                put("after_normal_night_time_in_range_pct", percent(highlight.normalInRangePercent))
+                put("after_normal_night_hypos_per_day", tenth(highlight.normalHyposPerDay))
+            }
+
+            is Highlight.HighDuringDeclaredStress -> {
+                put("type", "high_during_declared_stress")
+                put("count", highlight.count)
+                put("total", highlight.total)
+                put("share_pct", percent(highlight.percent))
+                put("other_hours_pct", percent(highlight.otherPercent))
+            }
+
+            is Highlight.PossibleStress           -> {
+                put("type", "possible_stress")
+                put("count", highlight.count)
+                put("total", highlight.total)
             }
         }
     }

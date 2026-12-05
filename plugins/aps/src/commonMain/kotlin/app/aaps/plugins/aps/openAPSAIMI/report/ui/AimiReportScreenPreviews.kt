@@ -9,11 +9,19 @@ import app.aaps.core.utils.glucosestats.GlucoseSummary
 import app.aaps.plugins.aps.openAPSAIMI.llm.LlmTextResult
 import app.aaps.plugins.aps.openAPSAIMI.report.ActiveMlModel
 import app.aaps.plugins.aps.openAPSAIMI.report.AimiReport
+import app.aaps.plugins.aps.openAPSAIMI.report.BodyDayResult
+import app.aaps.plugins.aps.openAPSAIMI.report.BodyDeclaredStress
+import app.aaps.plugins.aps.openAPSAIMI.report.BodyHyposAfterSteps
+import app.aaps.plugins.aps.openAPSAIMI.report.BodyNextDay
+import app.aaps.plugins.aps.openAPSAIMI.report.BodyPossibleStress
+import app.aaps.plugins.aps.openAPSAIMI.report.BodySleep
+import app.aaps.plugins.aps.openAPSAIMI.report.BodySteps
 import app.aaps.plugins.aps.openAPSAIMI.report.DayEpisodes
 import app.aaps.plugins.aps.openAPSAIMI.report.HealthProblem
 import app.aaps.plugins.aps.openAPSAIMI.report.Highlight
 import app.aaps.plugins.aps.openAPSAIMI.report.HyperEpisode
 import app.aaps.plugins.aps.openAPSAIMI.report.HypoEpisode
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportBody
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealth
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealthKind
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportInsulin
@@ -97,6 +105,15 @@ private object PreviewReports {
         ml = ReportMl(
             runs = 4, runsWithoutModel = mapOf("NOT_ENOUGH_DATA" to 3), errorRuns = 0, modelsAdded = 1,
             activeModels = listOf(ActiveMlModel("smb", "m-0001", START_MS)), runsKnownFromMs = null
+        ),
+        body = ReportBody(
+            days = 28,
+            steps = BodySteps(daysKnown = 22, meanPerDay = 6412.0, activeDays = 10),
+            hyposAfterSteps = BodyHyposAfterSteps(hypos = 6, known = 5, afterHighSteps = 2),
+            sleep = BodySleep(nightsKnown = 3, meanMinutesAsleep = 412.0, shortNights = 1),
+            nextDay = BodyNextDay(shortNights = 1, normalNights = 2, afterShort = BodyDayResult(58.0, 0.7), afterNormal = BodyDayResult(71.0, 0.2)),
+            declaredStress = BodyDeclaredStress(stressHours = 14, stressHoursHigh = 6, otherHours = 600, otherHoursHigh = 108),
+            possibleStress = BodyPossibleStress(highHours = 45, checked = 30, possible = 7)
         )
     )
 

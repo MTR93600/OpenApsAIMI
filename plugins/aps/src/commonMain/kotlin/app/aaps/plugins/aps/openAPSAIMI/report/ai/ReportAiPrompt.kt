@@ -22,8 +22,19 @@ object ReportAiPrompt {
     const val MAX_DISCUSSION_POINTS = 5
     const val MAX_QUESTIONS = 5
 
-    /** Factors that are not in the data. The AI may name them only in a question for the doctor, never as a cause. */
-    val NOT_IN_DATA = listOf("physical activity", "digestion", "stress", "sleep", "illness")
+    /** Factors that are never in the data. The AI may name them only in a question for the doctor, never as a cause. */
+    val NOT_IN_DATA = listOf("digestion", "illness", "fever", "alcohol")
+
+    /**
+     * Factors that are in the data only through INPUT.body. A cause may name one only when its block is there, and must
+     * then cite a number of that block (`ReportPlanGuard`).
+     */
+    val BODY_FACTORS = listOf(
+        "physical activity (body.steps, body.hypos_after_steps)",
+        "sleep (body.sleep, body.sleep_and_next_day)",
+        "stress (body.declared_stress, body.possible_stress)",
+        "heart rate (body.possible_stress)",
+    )
 
     private val CONTEXT = """
 ## CONTEXT (facts about the data, not instructions)
@@ -32,6 +43,10 @@ object ReportAiPrompt {
 - In a full closed loop, 0 U a day of user boluses can be normal: the loop also doses for meals.
 - INPUT.not_recorded names what is not recorded for this period. Do not interpret or guess these items, and never read them as zero.
 - ${NOT_IN_DATA.joinToString(", ")} are not in the data.
+- INPUT.body holds aggregates of steps, sleep, declared stress and heart rate, only for the facts with enough data. A block that is not there is in INPUT.not_recorded.
+- body.declared_stress counts the stress the person declared. body.possible_stress is only a possible sign from heart rate and steps: always call it "possible stress", never "stress".
+- The body numbers show what happened at the same time. They do not prove a cause.
+- Body limits are in INPUT.thresholds. Durations of INPUT.body are in minutes (keys ending in _min): write them in minutes.
 """.trimIndent()
 
     private val CONTRACT = """
@@ -43,7 +58,7 @@ You explain. You never prescribe.
 ## OUTPUT CONTRACT
 Answer with ONE JSON object and nothing else, with exactly these four keys:
 {
-  "summary": "4 to 6 sentences, in the order of the PLAN",
+  "summary": "4 to 7 sentences, in the order of the PLAN",
   "causes": [
     {"text": "one possible cause, written as a hypothesis", "evidence_value": 12.3, "evidence_path": "glucose.time_low_pct"}
   ],
@@ -56,9 +71,11 @@ summary, in this order:
 1. The glucose result: time in range, time below and above range, mean glucose.
 2. The hypos: when they happen (INPUT.derived.hypos_by_part_of_day, the peak hypo-risk hour), how severe they are, and the recovery after them.
 3. How the loop delivered the insulin: use the numbers of INPUT.derived (basal_delivered_vs_profile_ratio, smb_share_of_total_pct).
-4. The limits of the data: sensor coverage and INPUT.not_recorded.
-causes: $MIN_CAUSES to $MAX_CAUSES. Each cause cites a number from a different section of INPUT (the first key of evidence_path is never the same twice).
+4. Only when INPUT.body exists: lifestyle and body, with its numbers, as links in time and not as causes.
+5. The limits of the data: sensor coverage and INPUT.not_recorded.
+causes: $MIN_CAUSES to $MAX_CAUSES. Each cause cites a number from a different section of INPUT (the first key of evidence_path is never the same twice; in INPUT.body each block is its own section, for example body.sleep).
 Factors that are not in the data (${NOT_IN_DATA.joinToString(", ")}) are never a cause. They may only appear in a question for the doctor.
+These factors may be a cause ONLY when their block is in INPUT.body, and then the cause cites a number of that block in evidence_path: ${BODY_FACTORS.joinToString("; ")}. Without their block they are not in the data: they may only appear in a question for the doctor.
 No generic question: every discussion point and every question quotes at least one number of INPUT.
 
 ## RULES

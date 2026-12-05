@@ -27,7 +27,14 @@ data class DayAggregate(
     /** Technical problems of the day, counted by the loop (see [ReportHealthKind]). Null when not recorded. */
     val health: Map<ReportHealthKind, Int>?,
     /** When this day was built. See [isFinal]. */
-    val computedAtMs: Long
+    val computedAtMs: Long,
+    /** Steps, heart rate, sleep and declared contexts of the day, for the report only. Null when nothing is known. */
+    val body: DayBody? = null,
+    /**
+     * True when a read of the body data failed while this day was built (timeout, health store error, phone locked).
+     * Such a day is never final: it is built again later, so a failed read does not stay in the report for good.
+     */
+    val bodyReadFailed: Boolean = false
 ) {
 
     /** Share of the day covered by valid CGM readings, 0..1. Days below a limit are not valid days in the report. */
@@ -37,12 +44,13 @@ data class DayAggregate(
     /**
      * A stored copy can be used as it is: the day was built [SETTLE_AFTER_MS] after its end, so late data (CGM
      * backfill, Nightscout sync) had time to arrive. A day with glucose or boluses but no basal at all was built while
-     * the profile was not available (app start, settings import), so it is never final.
+     * the profile was not available (app start, settings import), so it is never final. A day whose body read failed
+     * ([bodyReadFailed]) is not final either.
      */
     val isFinal: Boolean
         get() {
             val profileWasMissing = insulin.basalMinutes == 0.0 && (glucose.readingCount > 0 || insulin.smbCount + insulin.userBolusCount > 0)
-            return computedAtMs >= endMs + SETTLE_AFTER_MS && !profileWasMissing
+            return computedAtMs >= endMs + SETTLE_AFTER_MS && !profileWasMissing && !bodyReadFailed
         }
 
     companion object {
@@ -51,8 +59,10 @@ data class DayAggregate(
          * Changes when the meaning or the content of a stored day changes, so stored days are built again from the
          * database. Bump it also when the rules of `DayAggregator` or `EpisodeDetector` change: nothing else tells
          * the cache that its days were counted the old way.
+         *
+         * 3: the body block ([body]) was added. Days stored before have none, so they are built again.
          */
-        const val SCHEMA_VERSION = 2
+        const val SCHEMA_VERSION = 3
 
         /**
          * How long after its end a day can still get data: a G7 backfills up to 24 h, other sensors and Nightscout

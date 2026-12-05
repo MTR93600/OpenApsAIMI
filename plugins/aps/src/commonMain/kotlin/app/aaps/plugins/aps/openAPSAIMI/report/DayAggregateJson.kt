@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.double
@@ -65,6 +66,8 @@ object DayAggregateJson {
                 })
             }
         })
+        day.body?.let { put("body", body(it)) }
+        if (day.bodyReadFailed) put("bodyFail", true)
     }.toString()
 
     /**
@@ -106,9 +109,52 @@ object DayAggregateJson {
             announcementsComplete = o.bool("announcementsComplete"),
             mealModeStarts = o["mealModes"]?.jsonPrimitive?.intOrNull,
             health = o["health"]?.jsonObject?.entries?.associate { (k, v) -> ReportHealthKind.valueOf(k) to v.jsonPrimitive.int },
-            computedAtMs = o.long("computed")
+            computedAtMs = o.long("computed"),
+            body = o["body"]?.jsonObject?.let { bodyOf(it) },
+            bodyReadFailed = o["bodyFail"]?.jsonPrimitive?.booleanOrNull == true
         )
     }.getOrNull()
+
+    /** The body block. A value that is not known is left out, so it reads back as null, never as 0. */
+    private fun body(b: DayBody): JsonObject = buildJsonObject {
+        put("hours", buildJsonArray {
+            b.hours.forEach { h ->
+                add(buildJsonObject {
+                    put("s", h.startMs); put("e", h.endMs); put("h", h.localHour)
+                    h.steps?.let { put("st", it) }
+                    h.meanHeartRate?.let { put("hr", it) }
+                    put("gm", h.glucoseMinutes); put("hm", h.highMinutes)
+                    if (h.contextMinutes.isNotEmpty()) put("cx", contexts(h.contextMinutes))
+                })
+            }
+        })
+        b.restingHeartRate?.let { put("rhr", it) }
+        b.hrvMs?.let { put("hrv", it) }
+        b.hrvMetric?.let { put("hrvM", it.name) }
+        b.night?.let { n -> put("night", buildJsonObject { put("s", n.startMs); put("e", n.endMs); put("m", n.minutesAsleep) }) }
+        b.contextMinutes?.let { put("cx", contexts(it)) }
+    }
+
+    private fun bodyOf(o: JsonObject): DayBody = DayBody(
+        hours = o.array("hours").map { e ->
+            val h = e.jsonObject
+            DayBodyHour(
+                startMs = h.long("s"), endMs = h.long("e"), localHour = h.int("h"),
+                steps = h["st"]?.jsonPrimitive?.intOrNull, meanHeartRate = h.doubleOrNull("hr"),
+                glucoseMinutes = h.double("gm"), highMinutes = h.double("hm"),
+                contextMinutes = h["cx"]?.jsonObject?.let { contextsOf(it) } ?: emptyMap()
+            )
+        },
+        restingHeartRate = o.doubleOrNull("rhr"),
+        hrvMs = o.doubleOrNull("hrv"),
+        hrvMetric = o["hrvM"]?.jsonPrimitive?.content?.let { ReportHrvMetric.valueOf(it) },
+        night = o["night"]?.jsonObject?.let { n -> ReportNight(n.long("s"), n.long("e"), n.int("m")) },
+        contextMinutes = o["cx"]?.jsonObject?.let { contextsOf(it) }
+    )
+
+    private fun contexts(minutes: Map<ReportContextKind, Int>): JsonObject = buildJsonObject { minutes.forEach { (kind, n) -> put(kind.name, n) } }
+
+    private fun contextsOf(o: JsonObject): Map<ReportContextKind, Int> = o.entries.associate { (k, v) -> ReportContextKind.valueOf(k) to v.jsonPrimitive.int }
 
     private fun glucose(g: GlucoseAccumulatorState): JsonObject = buildJsonObject {
         put("layout", g.layoutVersion)

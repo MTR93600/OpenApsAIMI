@@ -99,7 +99,7 @@ class ReportAiInterpreter(
                     is ReportAiPrompt.Parsed.Ok  -> {
                         val ai = parsed.interpretation
                         val issues = ReportNumberGuard.check(ai, input) + ReportPrescriptionGuard.check(ai) +
-                            ReportPlanGuard.check(ai) + ReportLanguageGuard.check(ai, language)
+                            ReportPlanGuard.check(ai, input) + ReportLanguageGuard.check(ai, language)
                         if (issues.isEmpty()) Checked.Passed(withInputValues(ai, input)) else Checked.Refused(issues)
                     }
                 }

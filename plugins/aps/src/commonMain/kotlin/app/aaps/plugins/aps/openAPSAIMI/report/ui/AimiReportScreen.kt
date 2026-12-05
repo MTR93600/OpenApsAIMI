@@ -377,8 +377,9 @@ private fun LazyListScope.reportItems(report: AimiReport, generatedAtMs: Long, f
     report.health?.let { health -> item { HealthSection(health, format) } }
     report.ml?.let { ml -> item { MlSection(ml, report, format) } }
     item { MealsSection(report) }
+    item { BodySection(report, format) }
     item { aiSection() }
-    item { LegendSection() }
+    item { LegendSection(format) }
     item { FooterSection(report, generatedAtMs, format) }
 }
 
@@ -724,8 +725,8 @@ private fun MlSection(ml: ReportMl, report: AimiReport, format: ReportFormat) {
         val withoutModel = ml.runsWithoutModel.values.sum()
         ValueRow(stringResource(ApsStrings.aimi_report_ml_without_model), stringResource(ApsStrings.aimi_report_count, withoutModel))
         if (withoutModel > 0) {
-            ml.runsWithoutModel.entries.sortedByDescending { it.value }.forEach { (reason, count) ->
-                Note(stringResource(ApsStrings.aimi_report_ml_reason, reason, count))
+            ml.reasons.forEach { (reason, count) ->
+                Note(stringResource(ApsStrings.aimi_report_ml_reason, stringResource(ReportTexts.mlReason(reason)), count))
             }
             Note(stringResource(ApsStrings.aimi_report_ml_without_model_note))
         }
@@ -766,11 +767,34 @@ private fun MealsSection(report: AimiReport) {
     }
 }
 
+/** "Lifestyle and body": steps, sleep, declared stress and heart rate, each with the data it rests on. */
 @Composable
-private fun LegendSection() {
+private fun BodySection(report: AimiReport, format: ReportFormat) {
+    GlassCard {
+        CardTitle(ApsStrings.aimi_report_section_body)
+        val groups = ReportTexts.bodyGroups(report.body, format)
+        if (groups.isEmpty()) {
+            Body(stringResource(ApsStrings.aimi_report_body_none))
+            return@GlassCard
+        }
+        Note(stringResource(ApsStrings.aimi_report_body_intro))
+        groups.forEach { group ->
+            SubTitle(group.title)
+            group.lines.forEach { line ->
+                when (line) {
+                    is ReportBodyLine.Row      -> ValueRow(stringResource(line.label), stringResource(line.value))
+                    is ReportBodyLine.Coverage -> Faint(stringResource(line.text))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendSection(format: ReportFormat) {
     GlassCard {
         CardTitle(ApsStrings.aimi_report_section_legend)
-        ReportTexts.LEGEND.forEach { Note(stringResource(it)) }
+        ReportTexts.legend(format).forEach { Note(stringResource(it)) }
     }
 }
 

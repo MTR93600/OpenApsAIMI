@@ -38,6 +38,26 @@ sealed interface Highlight {
 
     /** Rises announced later than 10 minutes after they started. Same rises as [RisesWithoutAnnouncement]. */
     data class LateAnnouncements(val count: Int, val total: Int, val medianDelayMinutes: Double) : Highlight
+
+    /**
+     * [count] of the [total] hypos with known steps came after at least [ReportBodyFacts.HIGH_STEPS_MIN] steps in the
+     * [ReportBodyFacts.HIGH_STEPS_WINDOW_MINUTES] before. See [ReportBodyFacts.highlights].
+     */
+    data class HyposAfterHighSteps(val count: Int, val total: Int) : Highlight
+
+    /** The day after a short night against the day after a normal night: time in range in per cent, hypos per day. */
+    data class AfterShortNights(
+        val shortInRangePercent: Double,
+        val shortHyposPerDay: Double,
+        val normalInRangePercent: Double,
+        val normalHyposPerDay: Double
+    ) : Highlight
+
+    /** [count] of the [total] hours of declared stress were above 180 mg/dL, against [otherPercent] of the other hours. */
+    data class HighDuringDeclaredStress(val count: Int, val total: Int, val percent: Double, val otherPercent: Double) : Highlight
+
+    /** [count] of the [total] checked hours above 180 mg/dL match the rule of a "possible stress". Never "stress". */
+    data class PossibleStress(val count: Int, val total: Int) : Highlight
 }
 
 /**

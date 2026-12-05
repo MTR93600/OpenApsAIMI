@@ -92,9 +92,17 @@ class ReportAiTextsTest {
     fun `every path of the input has a readable label or shows only its value`() {
         val input = ReportLlmInput.build(SampleReports.full())
         val unlabelled = numberPaths(input).filter { ReportAiTexts.referenceLabel(it, format) == null }
-        // Only the technical blocks, the reading aids and the hours of the parts of the day have no label.
+        // Only the technical blocks, the reading aids, the hours of the parts of the day and the body counts that only
+        // say how much data a fact rests on have no label.
+        val bodyCounts = setOf(
+            "body.steps.days_known", "body.steps.days_in_period", "body.hypos_after_steps.hypos_with_steps_known", "body.sleep.nights_known",
+            "body.sleep.nights_in_period", "body.declared_stress.stress_hours", "body.possible_stress.hours_above_180", "body.possible_stress.hours_checked"
+        )
         assertTrue(
-            unlabelled.all { it.startsWith("technical_health") || it.startsWith("ml.") || it.startsWith("highlights[") || it.startsWith("thresholds.") || it.startsWith("derived.parts_of_day.") },
+            unlabelled.all {
+                it.startsWith("technical_health") || it.startsWith("ml.") || it.startsWith("highlights[") || it.startsWith("thresholds.") ||
+                    it.startsWith("derived.parts_of_day.") || it.startsWith("body.sleep_and_next_day.") || it in bodyCounts
+            },
             unlabelled.toString()
         )
         numberPaths(input).mapNotNull { ReportAiTexts.referenceLabel(it, format) }.forEach { label ->
@@ -119,6 +127,11 @@ class ReportAiTextsTest {
         assertEquals("Ref.: 7", line("no.such.path", 7.0))
         assertEquals(ReportAiTexts.ReferenceUnit.PERCENT, ReportAiTexts.referenceUnit("highlights[0].x_pct"))
         assertEquals(ReportAiTexts.ReferenceUnit.NUMBER, ReportAiTexts.referenceUnit("highlights[0].count"))
+        // Body numbers: minutes are shown as hours and minutes.
+        assertEquals("Ref.: Sleep a night – 6 h 52 min", line("body.sleep.mean_asleep_min", 412.0))
+        assertEquals("Ref.: Nights under 6 h – 6", line("body.sleep.short_nights", 6.0))
+        // Under one hour there is no "0 h".
+        assertEquals("Ref.: 25 min", line("highlights[0].median_delay_min", 25.0))
     }
 
     /** Every path of a number of [element], as the AI writes it in evidence_path. */

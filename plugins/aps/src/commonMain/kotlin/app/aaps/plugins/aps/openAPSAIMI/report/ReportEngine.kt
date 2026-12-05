@@ -40,7 +40,9 @@ data class AimiReport(
     /** Technical problems over the days the health journal covers. Null when it covers none. */
     val health: ReportHealth?,
     /** The ML plugin over the period. Null when the plugin never trained or served a model on this phone. */
-    val ml: ReportMl? = null
+    val ml: ReportMl? = null,
+    /** The "Lifestyle and body" facts. Null when no day of the period has steps, heart rate, sleep or contexts. */
+    val body: ReportBody? = null
 )
 
 /**
@@ -61,7 +63,58 @@ data class ReportMl(
     val modelsAdded: Int,
     val activeModels: List<ActiveMlModel>,
     val runsKnownFromMs: Long?
-)
+) {
+
+    /** [runsWithoutModel] by readable reason, most frequent first. Codes with the same reason are added up. */
+    val reasons: List<Pair<ReportMlReason, Int>>
+        get() = runsWithoutModel.entries
+            .groupBy({ ReportMlReason.of(it.key) }, { it.value })
+            .map { (reason, counts) -> reason to counts.sum() }
+            .sortedWith(compareByDescending<Pair<ReportMlReason, Int>> { it.second }.thenBy { it.first.ordinal })
+}
+
+/**
+ * Why a training run added no model, in words people read. The ML plugin stores a code: the name of its outcome
+ * (`TrainingOutcomeKind`), of a kernel failure (`KernelFailure`) or of a registry refusal (`RefusalReason`). A code
+ * this list does not know is [OTHER], so a new code never shows as raw text.
+ */
+enum class ReportMlReason {
+
+    NOT_ENOUGH_DATA,
+    MODEL_REFUSED,
+    ALREADY_TRAINED,
+    REGISTRY_REFUSED,
+    TURNED_OFF,
+    LIBRARY_MISSING,
+    BUSY,
+    OVER_BUDGET,
+    TECHNICAL,
+    OTHER;
+
+    companion object {
+
+        private val CODES: Map<String, ReportMlReason> = buildMap {
+            listOf("NOT_ENOUGH_DATA", "INSUFFICIENT_DATA").forEach { put(it, NOT_ENOUGH_DATA) }
+            listOf("MODEL_REFUSED", "MODEL_NOT_ACCEPTED").forEach { put(it, MODEL_REFUSED) }
+            put("DUPLICATE", ALREADY_TRAINED)
+            listOf(
+                "REGISTRY_REFUSED", "REGISTRY_NOT_VALID", "UNKNOWN_MODEL", "WRONG_KIND", "BAD_INPUT", "WRONG_STATE",
+                "INTEGRITY_MISMATCH", "BAD_EVIDENCE", "PROMOTION_BLOCKED", "NO_ROLLBACK_TARGET"
+            ).forEach { put(it, REGISTRY_REFUSED) }
+            put("PLUGIN_TURNED_OFF", TURNED_OFF)
+            listOf("LIBRARY_NOT_AVAILABLE", "ABI_MISMATCH", "NOT_IMPLEMENTED").forEach { put(it, LIBRARY_MISSING) }
+            put("BUSY", BUSY)
+            put("BUDGET_EXCEEDED", OVER_BUDGET)
+            listOf(
+                "REGISTRY_NOT_READABLE", "FILE_NOT_WRITTEN", "DATA_NOT_READ", "NO_SEED", "CONFIG_NOT_VALID", "INTERNAL_ERROR",
+                "KERNEL_FAILED", "INVALID_ARGUMENT", "IO_ERROR", "NUMERIC_FAILURE", "INTERNAL", "UNKNOWN_CODE"
+            ).forEach { put(it, TECHNICAL) }
+        }
+
+        /** The reason of a stored [code]; [OTHER] when the code is not known. */
+        fun of(code: String): ReportMlReason = CODES[code.trim().uppercase()] ?: OTHER
+    }
+}
 
 data class ActiveMlModel(val hostId: String, val modelId: String, val activeSinceMs: Long?)
 
@@ -139,6 +192,7 @@ object ReportEngine {
             hypers = inPeriod.flatMap { it.episodes.hypers },
             rises = inPeriod.flatMap { it.episodes.rises }
         )
+        val body = ReportBodyFacts.of(dates, inPeriod, previousDays)
         return AimiReport(
             period = period,
             firstDay = dates.first(),
@@ -154,9 +208,11 @@ object ReportEngine {
                 .takeIf { it.isNotEmpty() && it.count { day -> day.carbs.entries > 0 } >= it.size * CARBS_MIN_DAY_SHARE }
                 ?.let { d -> d.sumOf { it.carbs.grams } / d.size },
             episodes = episodes,
-            highlights = ReportHighlights.of(inPeriod.map { it.episodes }, announcementsComplete, ReportHighlights.hypoRiskPeak(glucoseSummary)?.hour),
+            highlights = ReportHighlights.of(inPeriod.map { it.episodes }, announcementsComplete, ReportHighlights.hypoRiskPeak(glucoseSummary)?.hour) +
+                ReportBodyFacts.highlights(body),
             announcementsComplete = announcementsComplete,
-            health = healthOf(inPeriod)
+            health = healthOf(inPeriod),
+            body = body
         )
     }
 

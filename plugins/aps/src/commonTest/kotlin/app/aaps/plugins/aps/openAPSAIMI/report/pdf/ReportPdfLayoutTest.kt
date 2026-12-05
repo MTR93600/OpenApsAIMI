@@ -356,4 +356,42 @@ class ReportPdfLayoutTest {
 
         const val EPSILON = 0.01f
     }
+
+    @Test
+    fun `the lifestyle and body section is drawn with its facts and its coverage`() {
+        val drawn = draw(fullReport())
+        assertWellFormed(drawn)
+        val texts = drawn.allTexts()
+        listOf(
+            ApsStrings.aimi_report_section_body,
+            ApsStrings.aimi_report_body_intro,
+            ApsStrings.aimi_report_body_activity,
+            ApsStrings.aimi_report_body_sleep,
+            ApsStrings.aimi_report_body_stress,
+            ApsStrings.aimi_report_body_steps_per_day,
+            ApsStrings.aimi_report_body_sleep_mean,
+        ).forEach { ref -> assertTrue(english(ref) in texts, "missing ${(ref as TextRef.Named).name}") }
+        assertTrue("Days with steps: 22 of 28" in texts, texts.toString())
+        assertTrue("6 h 52 min" in texts, texts.toString())
+        // The limits of the body facts are explained with the other words.
+        assertTrue(texts.any { it.startsWith("High steps: 1000 steps or more in the 120 minutes") }, texts.toString())
+        // Activity sits in a column next to sleep and stress: the two start at the same height.
+        val activity = drawn.textOp(english(ApsStrings.aimi_report_body_activity))
+        val sleep = drawn.textOp(english(ApsStrings.aimi_report_body_sleep))
+        assertTrue(sleep.x > activity.x, "sleep is in the right column")
+        // French title.
+        assertTrue(resolver("fr")(ApsStrings.aimi_report_section_body) in draw(fullReport(), resolver("fr")).allTexts())
+    }
+
+    @Test
+    fun `without body data the section says so and the ML reasons are words`() {
+        val drawn = draw(fullReport().copy(body = null))
+        assertWellFormed(drawn)
+        val texts = drawn.allTexts()
+        assertTrue(english(ApsStrings.aimi_report_body_none) in texts, texts.toString())
+        assertFalse(english(ApsStrings.aimi_report_body_activity) in texts)
+        // The sample has 3 runs with NOT_ENOUGH_DATA: shown in words, never as the code.
+        assertTrue("Not enough data yet: 3" in texts, texts.toString())
+        assertFalse(texts.any { "NOT_ENOUGH_DATA" in it }, texts.toString())
+    }
 }

@@ -4,13 +4,18 @@ import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.keys.interfaces.TextRef.Companion.withArgs
 import app.aaps.core.utils.glucosestats.GlucoseBand
 import app.aaps.plugins.aps.ApsStrings
+import app.aaps.plugins.aps.openAPSAIMI.report.BodyDayResult
 import app.aaps.plugins.aps.openAPSAIMI.report.EpisodeDetector
 import app.aaps.plugins.aps.openAPSAIMI.report.Highlight
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportBody
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportBodyFacts
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealthKind
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportMlReason
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportPeriod
 import kotlinx.datetime.LocalDate
 import kotlin.math.abs
 import kotlin.math.round
+import kotlin.math.roundToInt
 
 /**
  * How the report shows values that depend on the phone and the user: glucose in the user's unit, dates and times in
@@ -118,11 +123,27 @@ enum class ReportChange { SAME, MORE, LESS }
 /** Whether a change against the period before is good news, bad news, or no change. */
 enum class ReportVerdict { BETTER, WORSE, SAME }
 
+/**
+ * One group of the "Lifestyle and body" section ([ReportTexts.bodyGroups]): a subtitle and its lines. The screen and
+ * the PDF draw the same groups, so both show the same facts with the same rules.
+ */
+class ReportBodyGroup(val title: TextRef, val lines: List<ReportBodyLine>)
+
+/** One line of a [ReportBodyGroup]. */
+sealed interface ReportBodyLine {
+
+    /** A label and its value. */
+    data class Row(val label: TextRef, val value: TextRef) : ReportBodyLine
+
+    /** A small line: how much data the fact rests on. */
+    data class Coverage(val text: TextRef) : ReportBodyLine
+}
+
 /** The texts of the report that are picked by kind. Pure, so a test can check that every kind has its text. */
 object ReportTexts {
 
-    /** The words explained at the end of the report, in the order they are shown. */
-    val LEGEND: List<TextRef> = listOf(
+    /** The words explained at the end of the report, in the order they are shown, without the body words. */
+    private val LEGEND: List<TextRef> = listOf(
         ApsStrings.aimi_report_legend_tir,
         ApsStrings.aimi_report_legend_gmi,
         ApsStrings.aimi_report_legend_cv,
@@ -139,6 +160,113 @@ object ReportTexts {
         ApsStrings.aimi_report_legend_rise,
         ApsStrings.aimi_report_legend_counts,
     )
+
+    /** The words explained at the end of the report, in the order they are shown, with the limits of the body facts. */
+    fun legend(format: ReportFormat): List<TextRef> = LEGEND + listOf(
+        ApsStrings.aimi_report_legend_body_steps.withArgs(ReportBodyFacts.HIGH_STEPS_MIN, ReportBodyFacts.HIGH_STEPS_WINDOW_MINUTES, ReportBodyFacts.ACTIVE_DAY_MIN_STEPS),
+        ApsStrings.aimi_report_legend_body_sleep.withArgs(ReportBodyFacts.SHORT_NIGHT_MAX_MINUTES / MINUTES_PER_HOUR),
+        ApsStrings.aimi_report_legend_body_high_hour.withArgs(format.glucoseWithUnit(ReportRules.HIGH_MGDL), ReportBodyFacts.CONTEXT_HOUR_MIN_MINUTES),
+        ApsStrings.aimi_report_legend_body_possible_stress.withArgs(
+            format.glucoseWithUnit(ReportRules.HIGH_MGDL), ReportBodyFacts.POSSIBLE_STRESS_HR_ABOVE_RESTING_BPM, ReportBodyFacts.POSSIBLE_STRESS_MAX_STEPS
+        ),
+        ApsStrings.aimi_report_legend_body_min_count.withArgs(ReportBodyFacts.MIN_COUNT),
+    )
+
+    private const val MINUTES_PER_HOUR = 60
+
+    /**
+     * The groups of the "Lifestyle and body" section: activity, sleep, stress and heart rate. Each fact shows how much
+     * data it rests on, and "not enough data" in place of its value when that is under [ReportBodyFacts.MIN_COUNT].
+     * Empty when [body] is null: nothing about the body is known.
+     */
+    fun bodyGroups(body: ReportBody?, format: ReportFormat): List<ReportBodyGroup> {
+        if (body == null) return emptyList()
+        val notEnough: TextRef = ApsStrings.aimi_report_body_not_enough
+        val high = format.glucoseWithUnit(ReportRules.HIGH_MGDL)
+        val steps = body.steps
+        val hypos = body.hyposAfterSteps
+        val activity = ReportBodyGroup(
+            ApsStrings.aimi_report_body_activity,
+            listOf(
+                ReportBodyLine.Row(
+                    ApsStrings.aimi_report_body_steps_per_day,
+                    steps.meanPerDay?.takeIf { steps.enough }?.let { ApsStrings.aimi_report_count.withArgs(it.roundToInt()) } ?: notEnough
+                ),
+                ReportBodyLine.Row(
+                    ApsStrings.aimi_report_body_active_days.withArgs(ReportBodyFacts.ACTIVE_DAY_MIN_STEPS),
+                    if (steps.enough) ApsStrings.aimi_report_body_of.withArgs(steps.activeDays, steps.daysKnown) else notEnough
+                ),
+                ReportBodyLine.Coverage(ApsStrings.aimi_report_body_steps_known.withArgs(steps.daysKnown, body.days)),
+                ReportBodyLine.Row(
+                    ApsStrings.aimi_report_body_hypos_after_steps.withArgs(ReportBodyFacts.HIGH_STEPS_MIN, ReportBodyFacts.HIGH_STEPS_WINDOW_MINUTES),
+                    if (hypos.enough) ApsStrings.aimi_report_body_of_percent.withArgs(hypos.afterHighSteps, hypos.known, hypos.percent) else notEnough
+                ),
+                ReportBodyLine.Coverage(ApsStrings.aimi_report_body_hypos_steps_known.withArgs(hypos.known, hypos.hypos)),
+            )
+        )
+        val sleep = body.sleep
+        val next = body.nextDay
+        fun dayResult(result: BodyDayResult?): TextRef =
+            result?.takeIf { next.enough }?.let { ApsStrings.aimi_report_body_day_result.withArgs(it.inRangePercent, it.hyposPerDay) } ?: notEnough
+        val sleepGroup = ReportBodyGroup(
+            ApsStrings.aimi_report_body_sleep,
+            listOf(
+                ReportBodyLine.Row(
+                    ApsStrings.aimi_report_body_sleep_mean,
+                    sleep.meanMinutesAsleep?.takeIf { sleep.enough }?.let { duration(it.roundToInt()) } ?: notEnough
+                ),
+                ReportBodyLine.Row(
+                    ApsStrings.aimi_report_body_short_nights.withArgs(ReportBodyFacts.SHORT_NIGHT_MAX_MINUTES / MINUTES_PER_HOUR),
+                    if (sleep.enough) ApsStrings.aimi_report_body_of.withArgs(sleep.shortNights, sleep.nightsKnown) else notEnough
+                ),
+                ReportBodyLine.Coverage(ApsStrings.aimi_report_body_nights_known.withArgs(sleep.nightsKnown, body.days)),
+                ReportBodyLine.Row(ApsStrings.aimi_report_body_after_short, dayResult(next.afterShort)),
+                ReportBodyLine.Row(ApsStrings.aimi_report_body_after_normal, dayResult(next.afterNormal)),
+                ReportBodyLine.Coverage(ApsStrings.aimi_report_body_next_day_known.withArgs(next.shortNights, next.normalNights, ReportBodyFacts.MIN_COUNT)),
+            )
+        )
+        val declared = body.declaredStress
+        val possible = body.possibleStress
+        val stress = ReportBodyGroup(
+            ApsStrings.aimi_report_body_stress,
+            listOf(
+                ReportBodyLine.Row(
+                    ApsStrings.aimi_report_body_stress_high.withArgs(high),
+                    if (declared.enough) ApsStrings.aimi_report_body_of_percent.withArgs(declared.stressHoursHigh, declared.stressHours, declared.stressPercent) else notEnough
+                ),
+                ReportBodyLine.Row(
+                    ApsStrings.aimi_report_body_other_high.withArgs(high),
+                    if (declared.enough) ApsStrings.aimi_report_percent.withArgs(declared.otherPercent) else notEnough
+                ),
+                ReportBodyLine.Coverage(ApsStrings.aimi_report_body_stress_known.withArgs(declared.stressHours)),
+                ReportBodyLine.Row(
+                    ApsStrings.aimi_report_body_possible_stress.withArgs(high),
+                    if (possible.enough) ApsStrings.aimi_report_body_of_percent.withArgs(possible.possible, possible.checked, possible.percent) else notEnough
+                ),
+                ReportBodyLine.Coverage(ApsStrings.aimi_report_body_possible_known.withArgs(high, possible.checked, possible.highHours)),
+            )
+        )
+        return listOf(activity, sleepGroup, stress)
+    }
+
+    /** A time in minutes as hours and minutes: 412 is "6 h 52 min", and 25 is "25 min" (no "0 h"). */
+    fun duration(minutes: Int): TextRef =
+        if (minutes in 0 until MINUTES_PER_HOUR) ApsStrings.aimi_report_pdf_minutes.withArgs(minutes)
+        else ApsStrings.aimi_report_body_duration.withArgs(minutes / MINUTES_PER_HOUR, minutes % MINUTES_PER_HOUR)
+
+    /** The words of a reason why an ML training run added no model. */
+    fun mlReason(reason: ReportMlReason): TextRef = when (reason) {
+        ReportMlReason.NOT_ENOUGH_DATA  -> ApsStrings.aimi_report_ml_reason_not_enough_data
+        ReportMlReason.MODEL_REFUSED    -> ApsStrings.aimi_report_ml_reason_model_refused
+        ReportMlReason.ALREADY_TRAINED  -> ApsStrings.aimi_report_ml_reason_already_trained
+        ReportMlReason.REGISTRY_REFUSED -> ApsStrings.aimi_report_ml_reason_registry_refused
+        ReportMlReason.TURNED_OFF       -> ApsStrings.aimi_report_ml_reason_turned_off
+        ReportMlReason.LIBRARY_MISSING  -> ApsStrings.aimi_report_ml_reason_library_missing
+        ReportMlReason.BUSY             -> ApsStrings.aimi_report_ml_reason_busy
+        ReportMlReason.OVER_BUDGET      -> ApsStrings.aimi_report_ml_reason_over_budget
+        ReportMlReason.TECHNICAL        -> ApsStrings.aimi_report_ml_reason_technical
+        ReportMlReason.OTHER            -> ApsStrings.aimi_report_ml_reason_other
+    }
 
     /** The name of a consensus band with its limits, in the user's unit. */
     fun band(band: GlucoseBand, format: ReportFormat): TextRef = when (band) {
@@ -237,5 +365,21 @@ object ReportTexts {
         is Highlight.LateAnnouncements        ->
             (if (highlight.count == 1) ApsStrings.aimi_report_highlight_late_announcements_one else ApsStrings.aimi_report_highlight_late_announcements)
                 .withArgs(highlight.count, highlight.total, highlight.medianDelayMinutes)
+
+        is Highlight.HyposAfterHighSteps      ->
+            (if (highlight.count == 1) ApsStrings.aimi_report_highlight_hypos_after_steps_one else ApsStrings.aimi_report_highlight_hypos_after_steps)
+                .withArgs(highlight.count, highlight.total, ReportBodyFacts.HIGH_STEPS_MIN, ReportBodyFacts.HIGH_STEPS_WINDOW_MINUTES)
+
+        // Shown only with 5 short nights or more (ReportBodyFacts.MIN_COUNT) and holds no count, so no singular sentence.
+        is Highlight.AfterShortNights         -> ApsStrings.aimi_report_highlight_after_short_nights
+            .withArgs(highlight.shortInRangePercent, highlight.shortHyposPerDay, highlight.normalInRangePercent, highlight.normalHyposPerDay)
+
+        is Highlight.HighDuringDeclaredStress ->
+            (if (highlight.count == 1) ApsStrings.aimi_report_highlight_high_during_stress_one else ApsStrings.aimi_report_highlight_high_during_stress)
+                .withArgs(highlight.count, highlight.total, format.glucoseWithUnit(ReportRules.HIGH_MGDL), highlight.percent, highlight.otherPercent)
+
+        is Highlight.PossibleStress           ->
+            (if (highlight.count == 1) ApsStrings.aimi_report_highlight_possible_stress_one else ApsStrings.aimi_report_highlight_possible_stress)
+                .withArgs(highlight.count, highlight.total, format.glucoseWithUnit(ReportRules.HIGH_MGDL))
     }
 }

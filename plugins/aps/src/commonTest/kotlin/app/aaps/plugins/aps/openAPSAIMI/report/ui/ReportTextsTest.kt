@@ -2,9 +2,11 @@ package app.aaps.plugins.aps.openAPSAIMI.report.ui
 
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.utils.glucosestats.GlucoseBand
+import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.ApsStringsValues
 import app.aaps.plugins.aps.openAPSAIMI.report.Highlight
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealthKind
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportMlReason
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportPeriod
 import app.aaps.plugins.aps.openAPSAIMI.report.pdf.SampleReports
 import kotlin.test.Test
@@ -34,7 +36,11 @@ class ReportTextsTest {
         Highlight.ReboundsAfterHypo(3, 9),
         Highlight.SlowRecoveries(2, 9),
         Highlight.RisesWithoutAnnouncement(4, 30),
-        Highlight.LateAnnouncements(5, 30, 18.0)
+        Highlight.LateAnnouncements(5, 30, 18.0),
+        Highlight.HyposAfterHighSteps(4, 7),
+        Highlight.AfterShortNights(58.0, 0.7, 71.0, 0.2),
+        Highlight.HighDuringDeclaredStress(6, 14, 42.9, 18.0),
+        Highlight.PossibleStress(7, 30)
     ).also { list ->
         list.forEach { highlight ->
             when (highlight) {
@@ -45,7 +51,11 @@ class ReportTextsTest {
                 is Highlight.ReboundsAfterHypo,
                 is Highlight.SlowRecoveries,
                 is Highlight.RisesWithoutAnnouncement,
-                is Highlight.LateAnnouncements -> Unit
+                is Highlight.LateAnnouncements,
+                is Highlight.HyposAfterHighSteps,
+                is Highlight.AfterShortNights,
+                is Highlight.HighDuringDeclaredStress,
+                is Highlight.PossibleStress -> Unit
             }
         }
     }
@@ -60,7 +70,7 @@ class ReportTextsTest {
 
     @Test
     fun `every highlight kind has a sentence with one argument per placeholder`() {
-        assertEquals(8, allHighlights.map { it::class }.toSet().size)
+        assertEquals(12, allHighlights.map { it::class }.toSet().size)
         allHighlights.forEach { highlight ->
             val ref = named(ReportTexts.highlight(highlight, format) { "h$it" })
             assertEquals(placeholderCount(template(ref)), ref.args.size, ref.name)
@@ -128,7 +138,9 @@ class ReportTextsTest {
             val ref = named(ReportTexts.band(band, format))
             assertEquals(placeholderCount(template(ref)), ref.args.size, ref.name)
         }
-        ReportTexts.LEGEND.forEach { template(it) }
+        ReportTexts.legend(format).forEach { ref ->
+            if (ref is TextRef.Named && ref.args.isNotEmpty()) assertEquals(placeholderCount(template(ref)), ref.args.size, ref.name) else template(ref)
+        }
     }
 
     @Test
@@ -140,10 +152,16 @@ class ReportTextsTest {
             Highlight.ReboundsAfterHypo(1, 9),
             Highlight.SlowRecoveries(1, 9),
             Highlight.RisesWithoutAnnouncement(1, 30),
-            Highlight.LateAnnouncements(1, 30, 18.0)
+            Highlight.LateAnnouncements(1, 30, 18.0),
+            Highlight.HyposAfterHighSteps(1, 5),
+            Highlight.HighDuringDeclaredStress(1, 5, 20.0, 3.0),
+            Highlight.PossibleStress(1, 5)
         )
-        // The peak window is only shown from 2 hypos on, so it has no sentence for one.
-        assertEquals(allHighlights.filterNot { it is Highlight.HypoPeakWindow }.map { it::class }.toSet(), ones.map { it::class }.toSet())
+        // The peak window is only shown from 2 hypos on, and the short nights hold no count, so they have no sentence for one.
+        assertEquals(
+            allHighlights.filterNot { it is Highlight.HypoPeakWindow || it is Highlight.AfterShortNights }.map { it::class }.toSet(),
+            ones.map { it::class }.toSet()
+        )
         ones.forEach { highlight ->
             val ref = named(ReportTexts.highlight(highlight, format) { "h$it" })
             assertTrue(ref.name.endsWith("_one"), ref.name)
@@ -230,5 +248,63 @@ class ReportTextsTest {
         assertEquals("aimi_report_lbgi_not_low", notLow.name)
         assertEquals(listOf<Any?>(1.1), notLow.args)
         listOf(low, notLow).forEach { assertEquals(placeholderCount(template(it)), it.args.size, it.name) }
+    }
+
+    @Test
+    fun `possible stress is always worded possible in both languages`() {
+        listOf(null, "fr").forEach { locale ->
+            val text = SampleReports.resolver(locale)
+            listOf(Highlight.PossibleStress(7, 30), Highlight.PossibleStress(1, 5)).forEach { highlight ->
+                val sentence = text(ReportTexts.highlight(highlight, format) { "h$it" }).lowercase()
+                assertTrue("possible" in sentence, sentence)
+            }
+            val label = text(ReportTexts.bodyGroups(SampleReports.body, format).last().lines.filterIsInstance<ReportBodyLine.Row>()[2].label).lowercase()
+            assertTrue("possible" in label, label)
+        }
+    }
+
+    @Test
+    fun `the body section shows each fact with its coverage and not enough data under the minimum`() {
+        val english = SampleReports.resolver(null)
+        val groups = ReportTexts.bodyGroups(SampleReports.body, format)
+        assertEquals(3, groups.size)
+        val texts = groups.flatMap { group -> listOf(english(group.title)) + group.lines.flatMap { line ->
+            when (line) {
+                is ReportBodyLine.Row      -> listOf(english(line.label), english(line.value))
+                is ReportBodyLine.Coverage -> listOf(english(line.text))
+            }
+        } }
+        assertTrue("6412" in texts, texts.toString())
+        assertTrue("6 h 52 min" in texts, texts.toString())
+        assertTrue("Days with steps: 22 of 28" in texts, texts.toString())
+        assertTrue("Nights with sleep data: 20 of 28" in texts, texts.toString())
+        assertTrue(texts.any { it.startsWith("6 of 14 (42") }, texts.toString())
+        assertFalse(english(ApsStrings.aimi_report_body_not_enough) in texts, texts.toString())
+        // Four days with steps are not enough: the value is replaced, the coverage stays.
+        val few = SampleReports.body.copy(steps = SampleReports.body.steps.copy(daysKnown = 4))
+        val activity = ReportTexts.bodyGroups(few, format).first().lines
+        val rows = activity.filterIsInstance<ReportBodyLine.Row>()
+        assertEquals(ApsStrings.aimi_report_body_not_enough, rows[0].value)
+        assertEquals(ApsStrings.aimi_report_body_not_enough, rows[1].value)
+        assertTrue(activity.filterIsInstance<ReportBodyLine.Coverage>().any { english(it.text) == "Days with steps: 4 of 28" })
+        // No body block: no group, the screen and the PDF say that nothing is known.
+        assertEquals(emptyList(), ReportTexts.bodyGroups(null, format))
+        // Every text of the section has its arguments, in both languages.
+        groups.flatMap { g -> listOf(g.title) + g.lines.flatMap { line ->
+            when (line) {
+                is ReportBodyLine.Row      -> listOf(line.label, line.value)
+                is ReportBodyLine.Coverage -> listOf(line.text)
+            }
+        } }.filterIsInstance<TextRef.Named>().forEach { ref -> assertEquals(placeholderCount(template(ref)), ref.args.size, ref.name) }
+    }
+
+    @Test
+    fun `every ML reason has a readable text in both languages`() {
+        ReportMlReason.entries.forEach { reason ->
+            val ref = named(ReportTexts.mlReason(reason))
+            assertTrue(template(ref).isNotBlank(), reason.name)
+            assertNotNull(ApsStringsValues.textOf(ref.name, "fr"), reason.name)
+            assertFalse("_" in SampleReports.resolver(null)(ref), reason.name)
+        }
     }
 }

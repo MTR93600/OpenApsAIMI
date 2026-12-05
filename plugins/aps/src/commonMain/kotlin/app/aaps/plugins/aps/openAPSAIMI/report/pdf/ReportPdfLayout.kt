@@ -14,6 +14,8 @@ import app.aaps.plugins.aps.openAPSAIMI.report.ReportInsulin
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportMl
 import app.aaps.plugins.aps.openAPSAIMI.report.RiseEpisode
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ChartPoint
+import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportBodyGroup
+import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportBodyLine
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportChange
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportFormat
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportGeometry
@@ -245,9 +247,33 @@ class ReportPdfLayout(
         val health = report.health
         if (health == null) add(Section(mealsBlocks(report, FULL)))
         else addAll(pair(listOf { width: Float -> mealsBlocks(report, width) }, listOf { width: Float -> healthBlocks(health, width) }, bodyHeight))
+        addAll(bodySections(report, bodyHeight))
         extraSections.forEach { add(Section(extraBlocks(it))) }
         add(glossarySection())
     }
+
+    /**
+     * "Lifestyle and body" in two columns, like the other sections side by side: the title, the intro and activity on
+     * the left, sleep and stress on the right.
+     */
+    private fun bodySections(report: AimiReport, bodyHeight: Float): List<Section> {
+        val title = t(ApsStrings.aimi_report_section_body)
+        val groups = ReportTexts.bodyGroups(report.body, format)
+        if (groups.isEmpty()) return listOf(Section(listOf(heading(title, FULL), paragraph(t(ApsStrings.aimi_report_body_none), FULL))))
+        val first = { width: Float ->
+            listOf(heading(title, width), paragraph(t(ApsStrings.aimi_report_body_intro), width, SMALL)) + bodyGroupBlocks(groups.first(), width)
+        }
+        val right = groups.drop(1).map { group -> { width: Float -> bodyGroupBlocks(group, width) } }
+        return pair(listOf(first), right, bodyHeight)
+    }
+
+    private fun bodyGroupBlocks(group: ReportBodyGroup, width: Float): List<Block> =
+        listOf(paragraph(t(group.title), width, BODY_BOLD)) + group.lines.map { line ->
+            when (line) {
+                is ReportBodyLine.Row      -> valueRow(t(line.label), t(line.value), width)
+                is ReportBodyLine.Coverage -> paragraph(t(line.text), width, SMALL)
+            }
+        }
 
     /**
      * Two columns side by side, as one block, so they move to the next page together. Each column holds one or more
@@ -536,8 +562,8 @@ class ReportPdfLayout(
         val withoutModel = ml.runsWithoutModel.values.sum()
         blocks += valueRow(t(ApsStrings.aimi_report_ml_without_model), t(ApsStrings.aimi_report_count, withoutModel), width)
         if (withoutModel > 0) {
-            ml.runsWithoutModel.entries.sortedByDescending { it.value }.forEach { (reason, count) ->
-                blocks += paragraph(t(ApsStrings.aimi_report_ml_reason, reason, count), width, SMALL, indent = INDENT)
+            ml.reasons.forEach { (reason, count) ->
+                blocks += paragraph(t(ApsStrings.aimi_report_ml_reason, t(ReportTexts.mlReason(reason)), count), width, SMALL, indent = INDENT)
             }
             blocks += paragraph(t(ApsStrings.aimi_report_ml_without_model_note), width, SMALL)
         }
@@ -588,7 +614,7 @@ class ReportPdfLayout(
 
     /** The words explained, in two columns of small text. It flows over pages like a list. */
     private fun glossarySection(): Section =
-        Section(listOf(heading(t(ApsStrings.aimi_report_section_legend), FULL)) + ReportTexts.LEGEND.map { t(it) }.chunked(2).map { row ->
+        Section(listOf(heading(t(ApsStrings.aimi_report_section_legend), FULL)) + ReportTexts.legend(format).map { t(it) }.chunked(2).map { row ->
             textColumns(row, FULL, GLOSSARY, gapBefore = GLOSSARY_GAP, columns = 2)
         })
 

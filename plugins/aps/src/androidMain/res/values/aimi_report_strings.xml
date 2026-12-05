@@ -129,7 +129,7 @@
     <string name="aimi_report_ml_runs_known_from" comment="%1$s=date and time. Example: Runs before 12 Nov 2026 14:02 are not known.">Runs before %1$s are not known.</string>
     <string name="aimi_report_ml_without_model">Runs that added no model</string>
     <string name="aimi_report_ml_without_model_note">Most of these are normal: not enough data yet, or a model that did not pass its checks.</string>
-    <string name="aimi_report_ml_reason" comment="%1$s=technical reason code, %2$d=number of runs. Example: NOT_ENOUGH_DATA: 4">%1$s: %2$d</string>
+    <string name="aimi_report_ml_reason" comment="%1$s=reason in words, %2$d=number of runs. Example: Not enough data yet: 4">%1$s: %2$d</string>
     <string name="aimi_report_ml_errors">Runs stopped by a fault</string>
     <string name="aimi_report_ml_models_added">Models added</string>
     <string name="aimi_report_ml_active" comment="%1$s=part of AIMI that uses the model, %2$s=model name, %3$s=date and time. Example: smb: model m-0012, in use since 20 Nov 2026 03:10">%1$s: model %2$s, in use since %3$s</string>
@@ -303,4 +303,55 @@
     <string name="aimi_report_cv_not_stable" comment="%1$d=the limit in per cent. Shown under the CV when it is above the limit. Example: Not stable (stable is 36 % or less)">Not stable (stable is %1$d%% or less)</string>
     <string name="aimi_report_lbgi_low" comment="%1$.1f=the limit of the index. Shown under the LBGI when it is below the limit. Example: Low (below 1.1)">Low (below %1$.1f)</string>
     <string name="aimi_report_lbgi_not_low" comment="%1$.1f=the limit of the index. Shown under the LBGI when it is at or above the limit. Example: Not low (low is below 1.1)">Not low (low is below %1$.1f)</string>
+
+    <!-- Lifestyle and body -->
+    <string name="aimi_report_section_body">Lifestyle and body</string>
+    <string name="aimi_report_body_intro">From the phone, the watch and the contexts you declared. These numbers show what happened at the same time. They do not prove a cause.</string>
+    <string name="aimi_report_body_none">No steps, sleep, heart rate or declared context are known for this period.</string>
+    <string name="aimi_report_body_not_enough">Not enough data</string>
+    <string name="aimi_report_body_activity">Activity</string>
+    <string name="aimi_report_body_sleep">Sleep</string>
+    <string name="aimi_report_body_stress">Stress and heart rate</string>
+    <string name="aimi_report_body_of" comment="%1$d=a count, %2$d=the count it is part of. Example: 10 of 22">%1$d of %2$d</string>
+    <string name="aimi_report_body_of_percent" comment="%1$d=a count, %2$d=the count it is part of, %3$.1f=the same as a share in per cent. Example: 5 of 12 (41.7 %)">%1$d of %2$d (%3$.1f%%)</string>
+    <string name="aimi_report_body_steps_per_day">Steps a day</string>
+    <string name="aimi_report_body_steps_known" comment="%1$d=days with step data, %2$d=days of the period. Example: Days with steps: 22 of 28">Days with steps: %1$d of %2$d</string>
+    <string name="aimi_report_body_active_days" comment="%1$d=number of steps. Example: Active days (7500 steps or more)">Active days (%1$d steps or more)</string>
+    <string name="aimi_report_body_hypos_after_steps" comment="%1$d=number of steps, %2$d=minutes. Example: Hypos after 1000 steps or more in the 120 minutes before">Hypos after %1$d steps or more in the %2$d minutes before</string>
+    <string name="aimi_report_body_hypos_steps_known" comment="%1$d=hypos with known steps before them, %2$d=all hypos. Example: Hypos with steps known before them: 12 of 15">Hypos with steps known before them: %1$d of %2$d</string>
+    <string name="aimi_report_body_sleep_mean">Sleep a night</string>
+    <string name="aimi_report_body_duration" comment="%1$d=hours, %2$02d=minutes. Example: 6 h 52 min">%1$d h %2$02d min</string>
+    <string name="aimi_report_body_short_nights" comment="%1$d=hours. Example: Nights under 6 h">Nights under %1$d h</string>
+    <string name="aimi_report_body_nights_known" comment="%1$d=nights with sleep data, %2$d=days of the period. Example: Nights with sleep data: 20 of 28">Nights with sleep data: %1$d of %2$d</string>
+    <string name="aimi_report_body_after_short">Day after a short night</string>
+    <string name="aimi_report_body_after_normal">Day after a normal night</string>
+    <string name="aimi_report_body_day_result" comment="%1$.1f=time in range in per cent, %2$.1f=hypos per day. Example: 58.0 % in range, hypos a day: 0.8">%1$.1f%% in range, hypos a day: %2$.1f</string>
+    <string name="aimi_report_body_next_day_known" comment="%1$d=short nights followed by a day with sensor data, %2$d=normal nights followed by such a day, %3$d=the count each needs. Example: Short nights: 3, normal nights: 17 (each needs 5 or more)">Short nights: %1$d, normal nights: %2$d (each needs %3$d or more)</string>
+    <string name="aimi_report_body_stress_high" comment="%1$s=glucose value with unit. Example: Hours above 180 mg/dL during a declared stress">Hours above %1$s during a declared stress</string>
+    <string name="aimi_report_body_other_high" comment="%1$s=glucose value with unit. Example: Other hours above 180 mg/dL">Other hours above %1$s</string>
+    <string name="aimi_report_body_stress_known" comment="%1$d=hours of declared stress with sensor data. Example: Hours of declared stress with sensor data: 14">Hours of declared stress with sensor data: %1$d</string>
+    <string name="aimi_report_body_possible_stress" comment="%1$s=glucose value with unit. Example: Possible stress (hours above 180 mg/dL)">Possible stress (hours above %1$s)</string>
+    <string name="aimi_report_body_possible_known" comment="%1$s=glucose value with unit, %2$d=hours checked, %3$d=all such hours. Example: Hours above 180 mg/dL with heart rate, resting heart rate and steps known: 30 of 45">Hours above %1$s with heart rate, resting heart rate and steps known: %2$d of %3$d</string>
+    <string name="aimi_report_highlight_hypos_after_steps" comment="%1$d=hypos after many steps, %2$d=hypos with known steps, %3$d=number of steps, %4$d=minutes. Example: 5 of 12 hypos came after 1000 steps or more in the 120 minutes before.">%1$d of %2$d hypos came after %3$d steps or more in the %4$d minutes before.</string>
+    <string name="aimi_report_highlight_hypos_after_steps_one" comment="Used when %1$d is 1. %1$d=hypos after many steps, %2$d=hypos with known steps, %3$d=number of steps, %4$d=minutes. Example: 1 of 2 hypos came after 1000 steps or more in the 120 minutes before.">%1$d of %2$d hypos came after %3$d steps or more in the %4$d minutes before.</string>
+    <string name="aimi_report_highlight_after_short_nights" comment="%1$.1f=time in range after a short night in per cent, %2$.1f=hypos a day after a short night, %3$.1f=time in range after a normal night, %4$.1f=hypos a day after a normal night. Example: After a short night, time in range was 58.0 % and hypos a day 0.8, against 71.0 % and 0.3 after a normal night.">After a short night, time in range was %1$.1f%% and hypos a day %2$.1f, against %3$.1f%% and %4$.1f after a normal night.</string>
+    <string name="aimi_report_highlight_high_during_stress" comment="%1$d=hours above the limit during declared stress, %2$d=hours of declared stress, %3$s=glucose value with unit, %4$.1f=the same as a share in per cent, %5$.1f=share of the other hours above the limit. Example: During a declared stress, 6 of 14 hours were above 180 mg/dL (42.9 %), against 18.0 % of the other hours.">During a declared stress, %1$d of %2$d hours were above %3$s (%4$.1f%%), against %5$.1f%% of the other hours.</string>
+    <string name="aimi_report_highlight_high_during_stress_one" comment="Used when %1$d is 1. Same placeholders as aimi_report_highlight_high_during_stress. Example: During a declared stress, 1 of 5 hours was above 180 mg/dL (20.0 %), against 3.0 % of the other hours.">During a declared stress, %1$d of %2$d hours was above %3$s (%4$.1f%%), against %5$.1f%% of the other hours.</string>
+    <string name="aimi_report_highlight_possible_stress" comment="%1$d=hours that match, %2$d=hours checked, %3$s=glucose value with unit. Example: 7 of 30 hours above 180 mg/dL show a possible stress: a heart rate well over resting, with few steps.">%1$d of %2$d hours above %3$s show a possible stress: a heart rate well over resting, with few steps.</string>
+    <string name="aimi_report_highlight_possible_stress_one" comment="Used when %1$d is 1. %1$d=hours that match, %2$d=hours checked, %3$s=glucose value with unit. Example: 1 of 5 hours above 180 mg/dL shows a possible stress: a heart rate well over resting, with few steps.">%1$d of %2$d hours above %3$s shows a possible stress: a heart rate well over resting, with few steps.</string>
+    <string name="aimi_report_legend_body_steps" comment="%1$d=number of steps, %2$d=minutes, %3$d=number of steps. Example: High steps: 1000 steps or more in the 120 minutes before a hypo starts. Active day: 7500 steps or more.">High steps: %1$d steps or more in the %2$d minutes before a hypo starts. Active day: %3$d steps or more. On a day with step data, an hour with no steps written counts as 0.</string>
+    <string name="aimi_report_legend_body_sleep" comment="%1$d=hours. Example: Short night: less than 6 hours asleep.">Short night: less than %1$d hours asleep, wakings not counted. The day after a night counts only when it has enough sensor data.</string>
+    <string name="aimi_report_legend_body_high_hour" comment="%1$s=glucose value with unit, %2$d=minutes. Example: Hour above 180 mg/dL: at least half of its sensor time above 180 mg/dL. A declared stress counts for an hour when it covers 30 minutes of it.">Hour above %1$s: at least half of its sensor time above %1$s. A declared stress counts for an hour when it covers %2$d minutes of it.</string>
+    <string name="aimi_report_legend_body_possible_stress" comment="%1$s=glucose value with unit, %2$d=beats per minute, %3$d=number of steps. Example: Possible stress: an hour above 180 mg/dL with a mean heart rate at least 15 bpm over the resting heart rate of the day and fewer than 100 steps.">Possible stress: an hour above %1$s with a mean heart rate at least %2$d bpm over the resting heart rate of the day and fewer than %3$d steps. It is only a possible sign: fever, coffee or heat also raise the heart rate.</string>
+    <string name="aimi_report_legend_body_min_count" comment="%1$d=a count. Example: Lifestyle and body: a number is shown only when 5 or more days, nights, hypos or hours are behind it.">Lifestyle and body: a number is shown only when %1$d or more days, nights, hypos or hours are behind it.</string>
+    <string name="aimi_report_ml_reason_not_enough_data">Not enough data yet</string>
+    <string name="aimi_report_ml_reason_model_refused">The new model did not pass its checks</string>
+    <string name="aimi_report_ml_reason_already_trained">Already trained on the same data</string>
+    <string name="aimi_report_ml_reason_registry_refused">The list of models refused the new model</string>
+    <string name="aimi_report_ml_reason_turned_off">The plugin was turned off during the run</string>
+    <string name="aimi_report_ml_reason_library_missing">The learning library is not available on this phone</string>
+    <string name="aimi_report_ml_reason_busy">The learning engine was busy</string>
+    <string name="aimi_report_ml_reason_over_budget">The run went over its time or memory limit</string>
+    <string name="aimi_report_ml_reason_technical">A technical error</string>
+    <string name="aimi_report_ml_reason_other">Other reason</string>
 </resources>
