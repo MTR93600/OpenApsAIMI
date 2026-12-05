@@ -3,6 +3,10 @@
 
     <uses-permission android:name="com.dexcom.cgm.EXTERNAL_PERMISSION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
 
     <!-- The Dexcom ONE+ / G7 start screen reads the applicator barcode. Typing the code still works without it. -->
     <uses-feature
@@ -48,6 +52,15 @@
             android:name=".activities.DexcomOnePlusWarmupActivity"
             android:exported="false" />
         <activity
+            android:name=".anytime.AnytimeStatusActivity"
+            android:exported="false" />
+        <activity
+            android:name=".medtrum.MedtrumStatusActivity"
+            android:exported="false" />
+        <activity
+            android:name=".sibionics.SibionicsStatusActivity"
+            android:exported="false" />
+        <activity
             android:name=".activities.Libre3StatusActivity"
             android:exported="false" />
         <activity
@@ -74,6 +87,7 @@
             android:name=".Libre3SessionService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
 
     </application>
 
