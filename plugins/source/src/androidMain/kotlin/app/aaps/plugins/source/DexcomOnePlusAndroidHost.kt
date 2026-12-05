@@ -21,6 +21,7 @@ import app.aaps.plugins.dexcomoneplus.identity.OnePlusSensorStore
 import app.aaps.plugins.dexcomoneplus.scan.OnePlusBleScanner
 import app.aaps.plugins.dexcomoneplus.scan.OnePlusBleScannerAndroid
 import app.aaps.core.ui.compose.navigation.NavigationRequest
+import app.aaps.plugins.dexcomoneplus.session.OnePlusBondRepairState
 import app.aaps.plugins.source.activities.DexcomOnePlusStartActivity
 import app.aaps.plugins.source.activities.DexcomOnePlusWarmupActivity
 import app.aaps.plugins.source.logs.DriverLogFilter
@@ -107,6 +108,10 @@ class DexcomOnePlusAndroidHost(
     override fun cancelWarmupNotification() = warmupNotification.cancel()
 
     override fun alert(message: String) = warmupNotification.alert(message)
+
+    override fun showWatchOnly(sinceMs: Long?) = warmupNotification.watchOnly(sinceMs)
+
+    override fun showBondRepair(state: OnePlusBondRepairState) = warmupNotification.bondRepair(state)
 
     /**
      * The same scanner the start screen built for itself before it became shared code: its own

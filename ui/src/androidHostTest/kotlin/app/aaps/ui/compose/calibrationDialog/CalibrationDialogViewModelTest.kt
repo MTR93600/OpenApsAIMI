@@ -68,6 +68,7 @@ internal class CalibrationDialogViewModelTest {
     @Mock private lateinit var decimalFormatter: DecimalFormatter
     @Mock private lateinit var batchExecutor: BatchExecutor
     @Mock private lateinit var config: Config
+    @Mock private lateinit var bgSource: BgSource
 
     private lateinit var dispatcher: TestDispatcher
     private lateinit var sut: CalibrationDialogViewModel
@@ -82,7 +83,8 @@ internal class CalibrationDialogViewModelTest {
         whenever(profileUtil.fromMgdlToUnits(any(), any())).thenReturn(0.0)
         whenever(profileUtil.convertToMgdl(any(), any())).thenReturn(120.0)
         whenever(activePlugin.activeCalibration).thenReturn(activeCalibration)
-        whenever(activePlugin.activeBgSource).thenReturn(mock<BgSource>())
+        // A BG source that does not calibrate in the sensor, unless a test says so.
+        whenever(activePlugin.activeBgSource).thenReturn(bgSource)
         whenever(dateUtil.now()).thenReturn(1_700_000_000_000L)
         whenever(config.AAPSCLIENT).thenReturn(false)
         whenever(persistenceLayer.observeChanges(TE::class)).thenReturn(emptyFlow())
@@ -90,10 +92,13 @@ internal class CalibrationDialogViewModelTest {
         runBlocking { whenever(activeCalibration.checkPreconditions()).thenReturn(AddEntryResult.Accepted) }
         runBlocking { whenever(activeCalibration.status()).thenReturn(CalibrationStatus.Applied) }
         stubResourceStrings()
-        sut = CalibrationDialogViewModel(
-            profileUtil, glucoseStatusProvider, activePlugin, persistenceLayer, dateUtil, rh, decimalFormatter, batchExecutor, config
-        )
+        sut = newViewModel()
     }
+
+    /** The conditions are read when the view model is made, so a test that changes them makes a new one. */
+    private fun newViewModel() = CalibrationDialogViewModel(
+        profileUtil, glucoseStatusProvider, activePlugin, persistenceLayer, dateUtil, rh, decimalFormatter, batchExecutor, config
+    )
 
     @AfterEach
     fun tearDown() = Dispatchers.resetMain()
@@ -170,6 +175,31 @@ internal class CalibrationDialogViewModelTest {
 
         val effect = sut.sideEffect.replayCache.last() as CalibrationDialogViewModel.SideEffect.EntryAccepted
         assertThat(effect.message).isEqualTo("unsafe fit")
+    }
+
+    @Test
+    fun `the calibration plugin's refusal blocks the dialog when the value stays in the app`() = runTest(dispatcher) {
+        whenever(activeCalibration.checkPreconditions()).thenReturn(AddEntryResult.Rejected.NoSession)
+        sut = newViewModel()
+        sut.updateBg(120.0)
+
+        advanceUntilIdle()
+
+        assertThat(sut.uiState.value.goesToSensor).isFalse()
+        assertThat(sut.uiState.value.canSubmit).isFalse()
+    }
+
+    @Test
+    fun `the calibration plugin's refusal does not block a value that goes to the sensor`() = runTest(dispatcher) {
+        whenever(bgSource.calibratesInSensor()).thenReturn(true)
+        whenever(activeCalibration.checkPreconditions()).thenReturn(AddEntryResult.Rejected.NoSession)
+        sut = newViewModel()
+        sut.updateBg(120.0)
+
+        advanceUntilIdle()
+
+        assertThat(sut.uiState.value.goesToSensor).isTrue()
+        assertThat(sut.uiState.value.canSubmit).isTrue()
     }
 
     @Test
