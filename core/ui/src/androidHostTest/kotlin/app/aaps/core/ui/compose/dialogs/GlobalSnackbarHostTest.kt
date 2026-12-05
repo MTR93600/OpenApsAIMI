@@ -49,6 +49,7 @@ class GlobalSnackbarHostTest {
 
     private val preferences = mock<Preferences> {
         on { observe(StringKey.GeneralDarkMode) } doReturn MutableStateFlow("light")
+        on { observe(StringKey.GeneralUiStyle) } doReturn MutableStateFlow("glass")
     }
 
     private val presence = FakeSnackbarHostPresence()

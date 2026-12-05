@@ -3,6 +3,7 @@ package app.aaps.ui.compose
 import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -27,6 +28,7 @@ import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.compose.LocalDateUtil
 import app.aaps.core.ui.compose.LocalPreferences
 import app.aaps.core.ui.compose.glass.GlassColors
+import app.aaps.core.ui.compose.glass.isGlassDarkMode
 import app.aaps.ui.UiStringIds
 import app.aaps.ui.compose.stats.StatsScreen
 import app.aaps.ui.compose.stats.viewmodels.StatsViewModel
@@ -79,6 +81,9 @@ class GlassRestyledScreensTest {
     private val rh: ResourceHelper = mock()
     private lateinit var ctx: Context
 
+    /** The top colour of the Glass background, read inside the composition by showStats and showTreatments. */
+    private var expectedTop = Color.Unspecified
+
     @Before
     fun setUp() {
         // MainApp does this in production; without it a UiStrings ref renders as its raw name.
@@ -98,6 +103,7 @@ class GlassRestyledScreensTest {
 
     private fun darkMode(isDark: Boolean) {
         whenever(preferences.observe(StringKey.GeneralDarkMode)).thenReturn(MutableStateFlow(if (isDark) "dark" else "light"))
+        whenever(preferences.observe(StringKey.GeneralUiStyle)).thenReturn(MutableStateFlow("glass"))
     }
 
     private fun statsViewModel() = StatsViewModel(
@@ -120,6 +126,7 @@ class GlassRestyledScreensTest {
         val viewModel = statsViewModel()
         compose.setContent {
             CompositionLocalProvider(LocalPreferences provides preferences, LocalDateUtil provides dateUtil) {
+                expectedTop = GlassColors.screenBgTop(isGlassDarkMode())
                 StatsScreen(viewModel = viewModel, onNavigateBack = {})
             }
         }
@@ -129,15 +136,21 @@ class GlassRestyledScreensTest {
         val viewModel = treatmentsViewModel()
         compose.setContent {
             CompositionLocalProvider(LocalPreferences provides preferences, LocalDateUtil provides dateUtil) {
+                expectedTop = GlassColors.screenBgTop(isGlassDarkMode())
                 TreatmentsScreen(viewModel = viewModel, onNavigateBack = {})
             }
         }
     }
 
-    /** The gradient starts at the top of the screen, so the first pixel row has its start colour. */
+    /**
+     * The gradient starts at the top of the screen, so the first pixel row has its start colour. The
+     * expected colour is read inside the composition, because it follows the style. [isDark] checks
+     * that the screen really took the dark or the light colour.
+     */
     private fun assertGlassBackground(isDark: Boolean) {
         val pixel = compose.onRoot().captureToImage().toPixelMap()[1, 1]
-        assertSameColor(pixel, GlassColors.screenBgTop(isDark))
+        assertThat(expectedTop.luminance() < 0.5f).isEqualTo(isDark)
+        assertSameColor(pixel, expectedTop)
     }
 
     private fun assertSameColor(actual: Color, expected: Color) {

@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DrawerDefaults
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -20,10 +22,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.dp
 import app.aaps.core.interfaces.navigation.ElementType
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.LocalAppIcon
+import app.aaps.core.ui.compose.glass.AapsGlass
 import app.aaps.core.ui.compose.navigation.NavigationRequest
 import app.aaps.core.ui.compose.navigation.description
 import app.aaps.core.ui.compose.navigation.icon
@@ -44,9 +49,13 @@ fun MainDrawer(
     showExit: Boolean,
     modifier: Modifier = Modifier
 ) {
+    // Glass: the opaque glass sheet color and the corners of a card. Classic: the Material defaults.
+    val glass = AapsTheme.glass
     ModalDrawerSheet(
         drawerState = drawerState,
-        modifier = modifier.width(320.dp)
+        modifier = modifier.width(320.dp),
+        drawerShape = if (glass != null) RoundedCornerShape(topEnd = AapsGlass.CardRadius, bottomEnd = AapsGlass.CardRadius) else DrawerDefaults.shape,
+        drawerContainerColor = glass?.sheet ?: DrawerDefaults.modalContainerColor
     ) {
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -114,7 +123,7 @@ private fun DrawerMenuItem(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    icon: ImageVector? = null,
     description: String? = null,
     enabled: Boolean = true,
 ) {

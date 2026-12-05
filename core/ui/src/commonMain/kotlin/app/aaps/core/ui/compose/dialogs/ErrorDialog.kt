@@ -3,17 +3,16 @@ package app.aaps.core.ui.compose.dialogs
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.DialogProperties
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.glass.GlassButtonKind
 import app.aaps.core.ui.compose.htmlToAnnotatedString
 import app.aaps.core.ui.compose.stringResource
 
@@ -36,7 +35,7 @@ fun ErrorDialog(
     onPositive: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    AapsAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
@@ -61,15 +60,11 @@ fun ErrorDialog(
         },
         confirmButton = {
             positiveButton?.let {
-                TextButton(onClick = onPositive) {
-                    Text(positiveButton)
-                }
+                AapsDialogButton(text = positiveButton, onClick = onPositive, kind = GlassButtonKind.PRIMARY)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(CoreUiStrings.dismiss))
-            }
+            AapsDialogButton(text = stringResource(CoreUiStrings.dismiss), onClick = onDismiss)
         },
         properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true)
     )
@@ -86,7 +81,7 @@ fun ErrorDialog(
     onPositive: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    AapsAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
@@ -111,15 +106,11 @@ fun ErrorDialog(
         },
         confirmButton = {
             positiveButton?.let {
-                TextButton(onClick = onPositive) {
-                    Text(positiveButton)
-                }
+                AapsDialogButton(text = positiveButton, onClick = onPositive, kind = GlassButtonKind.PRIMARY)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(CoreUiStrings.dismiss))
-            }
+            AapsDialogButton(text = stringResource(CoreUiStrings.dismiss), onClick = onDismiss)
         },
         properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true)
     )

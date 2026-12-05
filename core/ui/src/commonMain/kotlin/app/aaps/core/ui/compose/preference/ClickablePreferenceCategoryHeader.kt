@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
@@ -47,6 +48,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsTheme
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.GlassIconTile
 import app.aaps.core.ui.compose.stringResource
 
 /**
@@ -87,11 +91,13 @@ internal fun ClickablePreferenceCategoryHeader(
         theme.categoryPadding
     }
 
-    // Use subtle background color when expanded (Material 3 pattern)
-    val backgroundColor = if (expanded && insideCard) {
+    // Use subtle background color when expanded (Material 3 pattern). Not in Glass: the glass card
+    // is the background there, as in the mockup.
+    val glass = AapsTheme.glass
+    val backgroundColor = if (expanded && insideCard && glass == null) {
         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
     } else {
-        androidx.compose.ui.graphics.Color.Transparent
+        Color.Transparent
     }
 
     Row(
@@ -117,7 +123,17 @@ internal fun ClickablePreferenceCategoryHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         CompositionLocalProvider(LocalContentColor provides theme.categoryColor) {
-            if (icon != null) {
+            if (icon != null && glass != null) {
+                // Glass: the icon on a tinted rounded square, as the rows of the mockup.
+                GlassIconTile(glass) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(AapsGlass.IconTileIconSize)
+                    )
+                }
+                Spacer(modifier = Modifier.width(AapsGlass.IconTileGap))
+            } else if (icon != null) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,

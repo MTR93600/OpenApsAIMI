@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.LocalPreferences
 
 @Stable
@@ -79,7 +80,8 @@ class PreferenceTheme(
 fun preferenceTheme(
     categoryPadding: PaddingValues =
         PaddingValues(start = 16.dp, top = 24.dp, end = 16.dp, bottom = 8.dp),
-    categoryColor: Color = MaterialTheme.colorScheme.secondary,
+    // Glass: the card titles in the main glass text color, as the row titles of the mockup.
+    categoryColor: Color = AapsTheme.glass?.text1 ?: MaterialTheme.colorScheme.secondary,
     categoryTextStyle: TextStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp),
     summaryCategoryColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     summaryCategoryTextStyle: TextStyle = MaterialTheme.typography.bodySmall,

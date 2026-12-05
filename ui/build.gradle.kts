@@ -73,6 +73,14 @@ kotlin {
             }
         }
 
+        // The Skia runtime of this machine, for GlassSnapshotTest: it draws shared screens into PNG
+        // files on the JVM. The same artifact the desktop shell ships, so nothing new is downloaded.
+        getByName("jvmTest") {
+            dependencies {
+                implementation(compose.desktop.currentOs)
+            }
+        }
+
         iosMain {
             dependencies {
                 implementation(libs.io.ktor.client.darwin)

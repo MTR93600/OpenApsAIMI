@@ -3,19 +3,24 @@ package app.aaps.core.ui.compose.pump
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -24,6 +29,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.unit.dp
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.AapsTheme
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.AapsGlassTokens
 import app.aaps.core.ui.compose.stringResource
 
 @Composable
@@ -38,6 +46,12 @@ fun StepProgressIndicator(
     // "Step 3 of 7", and as a live region it is said again on every new step - the wizard swaps
     // the whole page, including the button the user just pressed, and nothing else announces it.
     val spoken = stringResource(CoreUiStrings.a11y_wizard_step, currentStep + 1, totalSteps)
+
+    val glass = AapsTheme.glass
+    if (glass != null) {
+        GlassStepBar(totalSteps, currentStep, spoken, glass, modifier)
+        return
+    }
 
     Row(
         modifier = modifier
@@ -106,6 +120,41 @@ fun StepProgressIndicator(
                     style = if (isCurrent) Stroke(width = 3.dp.toPx()) else Stroke(width = 2.dp.toPx())
                 )
             }
+        }
+    }
+}
+
+/**
+ * The Glass look of [StepProgressIndicator]: one short bar per step. A done step is violet, the current
+ * step fades from violet to the track, a step to come is the track. Same place, same height and the same
+ * spoken text as the Classic dots.
+ */
+@Composable
+private fun GlassStepBar(totalSteps: Int, currentStep: Int, spoken: String, glass: AapsGlassTokens, modifier: Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = AapsSpacing.extraLarge)
+            .height(40.dp)
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                liveRegion = LiveRegionMode.Polite
+            },
+        horizontalArrangement = Arrangement.spacedBy(AapsGlass.StepBarGap),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for (i in 0 until totalSteps) {
+            val fill = when {
+                i < currentStep  -> SolidColor(AapsGlass.accentStart)
+                i == currentStep -> Brush.horizontalGradient(listOf(AapsGlass.accentStart, glass.track))
+                else             -> SolidColor(glass.track)
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(AapsGlass.StepBarHeight)
+                    .background(fill, RoundedCornerShape(AapsGlass.PillRadius))
+            )
         }
     }
 }

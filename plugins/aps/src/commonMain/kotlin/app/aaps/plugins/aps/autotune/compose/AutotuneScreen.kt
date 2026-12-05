@@ -69,6 +69,7 @@ import app.aaps.core.ui.compose.AapsCard
 import app.aaps.core.ui.compose.NumberInputRow
 import app.aaps.core.ui.compose.dialogs.OkCancelDialog
 import app.aaps.core.ui.compose.dialogs.OkDialog
+import app.aaps.core.ui.compose.glass.AapsAmbientBackground
 import app.aaps.core.ui.compose.pickers.WeekDaySelector
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.core.ui.elements.WeekDay
@@ -302,37 +303,42 @@ fun AutotuneScreen(
                 onDismissRequest = onDialogDismiss,
                 properties = DialogProperties(usePlatformDefaultWidth = false)
             ) {
-                ProfileViewerScreen(
-                    data = dialog.data,
-                    onClose = onDialogDismiss,
-                    profileSingleContent = { profile ->
-                        ProfileSingleContent(
-                            profile = profile,
-                            getIcList = { it.getIcList(rh, dateUtil) },
-                            getIsfList = { it.getIsfList(rh, dateUtil) },
-                            getBasalList = { it.getBasalList(rh, dateUtil) },
-                            getTargetList = { it.getTargetList(rh, dateUtil) },
-                            formatBasalSum = { rh.gs(InterfacesStrings.format_insulin_units, it) }
-                        )
-                    },
-                    profileCompareContent = { profile1, profile2 ->
-                        ProfileCompareContent(
-                            profile1 = profile1,
-                            profile2 = profile2,
-                            icsRows = buildIcRows(profile1, profile2, dateUtil),
-                            icUnits = stringResource(InterfacesStrings.profile_carbs_per_unit),
-                            isfsRows = buildIsfRows(profile1, profile2, profileUtil, dateUtil),
-                            isfUnits = stringResource(if (profileFunction.getUnits() == GlucoseUnit.MGDL) InterfacesStrings.profile_isf_units_mgdl else InterfacesStrings.profile_isf_units_mmol),
-                            basalsRows = buildBasalRows(profile1, profile2, dateUtil),
-                            basalUnits = stringResource(InterfacesStrings.profile_ins_units_per_hour),
-                            targetsRows = buildTargetRows(profile1, profile2, dateUtil, profileUtil),
-                            targetUnits = profileFunction.getUnits().displayLabel,
-                            profileName1 = dialog.data.profileName ?: "",
-                            profileName2 = dialog.data.profileName2 ?: ""
-                        )
-                    },
-                    profileRow = { _, _ -> }
-                )
+                // A dialog is a window of its own, without the colored background of the app root. In
+                // the Glass style the viewer's background is see-through, so draw that background here
+                // too; in the Classic style this draws nothing.
+                AapsAmbientBackground(modifier = Modifier.fillMaxSize()) {
+                    ProfileViewerScreen(
+                        data = dialog.data,
+                        onClose = onDialogDismiss,
+                        profileSingleContent = { profile ->
+                            ProfileSingleContent(
+                                profile = profile,
+                                getIcList = { it.getIcList(rh, dateUtil) },
+                                getIsfList = { it.getIsfList(rh, dateUtil) },
+                                getBasalList = { it.getBasalList(rh, dateUtil) },
+                                getTargetList = { it.getTargetList(rh, dateUtil) },
+                                formatBasalSum = { rh.gs(InterfacesStrings.format_insulin_units, it) }
+                            )
+                        },
+                        profileCompareContent = { profile1, profile2 ->
+                            ProfileCompareContent(
+                                profile1 = profile1,
+                                profile2 = profile2,
+                                icsRows = buildIcRows(profile1, profile2, dateUtil),
+                                icUnits = stringResource(InterfacesStrings.profile_carbs_per_unit),
+                                isfsRows = buildIsfRows(profile1, profile2, profileUtil, dateUtil),
+                                isfUnits = stringResource(if (profileFunction.getUnits() == GlucoseUnit.MGDL) InterfacesStrings.profile_isf_units_mgdl else InterfacesStrings.profile_isf_units_mmol),
+                                basalsRows = buildBasalRows(profile1, profile2, dateUtil),
+                                basalUnits = stringResource(InterfacesStrings.profile_ins_units_per_hour),
+                                targetsRows = buildTargetRows(profile1, profile2, dateUtil, profileUtil),
+                                targetUnits = profileFunction.getUnits().displayLabel,
+                                profileName1 = dialog.data.profileName ?: "",
+                                profileName2 = dialog.data.profileName2 ?: ""
+                            )
+                        },
+                        profileRow = { _, _ -> }
+                    )
+                }
             }
         }
 

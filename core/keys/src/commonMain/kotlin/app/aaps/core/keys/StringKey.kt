@@ -110,6 +110,20 @@ enum class StringKey(
         ),
         defaultedBySM = true
     ),
+    // The look of the whole app: "glass" (see-through cards on a colored background) or "classic"
+    // (the plain Material look of earlier versions). Only the look changes, never what a screen does.
+    // Device-local like GeneralDarkMode: each phone keeps its own look.
+    GeneralUiStyle(
+        key = "ui_style",
+        defaultValue = "glass",
+        title = KeysStrings.pref_title_ui_style,
+        summary = KeysStrings.pref_summary_ui_style,
+        preferenceType = PreferenceType.LIST,
+        entriesRefs = mapOf(
+            "glass" to KeysStrings.pref_ui_style_glass,
+            "classic" to KeysStrings.pref_ui_style_classic
+        )
+    ),
     GeneralDashboardSkin(
         key = "dashboard_home_skin",
         // The AIMI dashboard is the home screen of a new install, as on dev_OAPSAIMI (SkinMinimal).

@@ -875,6 +875,7 @@ tidepool_wifi|TidepoolBooleanKey|true
 treatmentssafety_maxbolus|DoubleKey|true
 treatmentssafety_maxcarbs|IntKey|true
 uamsmbmaxminutes|IntKey|true
+ui_style|StringKey|true
 ukf_last_processed_timestamp|UkfLongNonKey|false
 ukf_last_saved_timestamp|UkfLongNonKey|true
 ukf_learned_r|UkfDoubleNonKey|true

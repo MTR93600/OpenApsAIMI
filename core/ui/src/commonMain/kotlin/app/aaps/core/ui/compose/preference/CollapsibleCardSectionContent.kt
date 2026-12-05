@@ -23,16 +23,45 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import app.aaps.core.keys.interfaces.TextRef
+import app.aaps.core.ui.compose.AapsTheme
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.aapsGlass
+import app.aaps.core.ui.compose.glass.aapsGlassRowDivider
+import app.aaps.core.ui.compose.glassCardElevation
+
+/**
+ * True inside a glass section card: [glassRowDivider] then draws a thin line above each settings row.
+ * False everywhere else, so rows outside a card, and every row in the Classic style, are unchanged.
+ */
+internal val LocalGlassRowDividers = staticCompositionLocalOf { false }
+
+/**
+ * The thin line above a settings row inside a glass section card, nothing elsewhere. A hidden row has
+ * no height and gets no line.
+ */
+@Composable
+internal fun Modifier.glassRowDivider(): Modifier {
+    val glass = AapsTheme.glass
+    if (glass == null || !LocalGlassRowDividers.current) return this
+    return aapsGlassRowDivider(glass, LocalPreferenceTheme.current.horizontalSpacing)
+}
 
 /**
  * Composable for a collapsible card section.
+ *
+ * In the Glass style ([AapsTheme.glass]) the card is a glass card with [AapsGlass.CardRadius] corners,
+ * and its rows are split by thin lines. Click, expand and collapse do not change.
  * This is separated from the LazyListScope extension to avoid cross-module compilation issues
  * with @Composable lambda parameters.
  *
@@ -49,14 +78,19 @@ fun CollapsibleCardSectionContent(
     content: @Composable () -> Unit
 ) {
     val theme = LocalPreferenceTheme.current
+    val glass = AapsTheme.glass
+    val cardModifier = Modifier
+        .fillMaxWidth()
+        .padding(theme.cardPadding)
     ElevatedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(theme.cardPadding),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = theme.cardElevation),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        )
+        modifier = if (glass != null) cardModifier.aapsGlass(glass, AapsGlass.CardRadius) else cardModifier,
+        shape = if (glass != null) RoundedCornerShape(AapsGlass.CardRadius) else CardDefaults.elevatedShape,
+        elevation = if (glass != null) glassCardElevation() else CardDefaults.elevatedCardElevation(defaultElevation = theme.cardElevation),
+        colors = if (glass != null) {
+            CardDefaults.elevatedCardColors(containerColor = Color.Transparent, contentColor = glass.text1)
+        } else {
+            CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        }
     ) {
         Column {
             ClickablePreferenceCategoryHeader(
@@ -75,7 +109,10 @@ fun CollapsibleCardSectionContent(
                 exit = shrinkVertically()
             ) {
                 Column(modifier = Modifier.padding(bottom = theme.cardContentBottomPadding)) {
-                    content()
+                    // Glass: the rows of the card are split by thin lines, as in the mockup.
+                    CompositionLocalProvider(LocalGlassRowDividers provides (glass != null)) {
+                        content()
+                    }
                 }
             }
         }
