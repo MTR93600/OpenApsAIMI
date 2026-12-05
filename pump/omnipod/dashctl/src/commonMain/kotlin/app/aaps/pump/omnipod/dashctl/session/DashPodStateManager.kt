@@ -3,6 +3,7 @@ package app.aaps.pump.omnipod.dashctl.session
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.core.interfaces.utils.Round
+import app.aaps.pump.omnipod.dashctl.comm.O5IdRotation
 import app.aaps.pump.omnipod.dashctl.comm.session.EapSqn
 import app.aaps.pump.omnipod.dashctl.pod.definition.ActivationProgress
 import app.aaps.pump.omnipod.dashctl.pod.definition.AlarmType
@@ -11,6 +12,7 @@ import app.aaps.pump.omnipod.dashctl.pod.definition.BasalProgram
 import app.aaps.pump.omnipod.dashctl.pod.definition.DeliveryStatus
 import app.aaps.pump.omnipod.dashctl.pod.definition.PodConstants
 import app.aaps.pump.omnipod.dashctl.pod.definition.PodStatus
+import app.aaps.pump.omnipod.dashctl.pod.definition.PodType
 import app.aaps.pump.omnipod.dashctl.pod.definition.SoftwareVersion
 import app.aaps.pump.omnipod.dashctl.pod.response.AlarmStatusResponse
 import app.aaps.pump.omnipod.dashctl.pod.response.DefaultStatusResponse
@@ -582,6 +584,24 @@ class DashPodStateManager(
     }
 
     /**
+     * Omnipod 5 (milos/o5 `O5BleManagerImpl.pairNewPod`): before a new pairing, the stored address of
+     * a pod that never got paired is forgotten, so the scan may find the pod again under any address.
+     * Does nothing when a pod is paired (an LTK is stored) or no address is stored. Persists when it
+     * changes something. Returns the address that was forgotten, or null.
+     *
+     * Dash keeps its rule ([updateBluetoothAddress] refuses another address).
+     */
+    fun forgetUnpairedBluetoothAddress(): String? {
+        lock.withLock {
+            if (state.ltk != null) return null
+            val stored = state.bluetoothAddress ?: return null
+            state = state.copy(bluetoothAddress = null)
+            persist()
+            return stored
+        }
+    }
+
+    /**
      * Records a completed pairing: stores the LTK (defensively copied), the pod
      * unique id and resets the EAP-AKA sequence number to 1. Persists immediately.
      */
@@ -595,6 +615,77 @@ class DashPodStateManager(
                 ltk = ltk.copyOf(),
                 eapAkaSequenceNumber = 1L
             )
+            persist()
+        }
+    }
+
+    /** The Omnipod 5 part of the state, null for a Dash pod. See [DashO5State]. */
+    val o5: DashO5State? get() = state.o5
+
+    /** [DashPodState.podType]: Omnipod 5 once an O5 pod was paired on this phone, else Dash. */
+    val podType: PodType get() = state.podType
+
+    /**
+     * The pod id an Omnipod 5 pairing with [controllerId] uses, as milos/o5 `O5BleManagerImpl.pairNewPod`:
+     * the id this pod already got when its pairing started before (same controller), else the next pod
+     * id the last reset gave (same controller), else the first pod id of the controller.
+     */
+    fun o5PodIdForPairing(controllerId: Long): Long {
+        val o5 = state.o5
+        return o5?.podId?.takeIf { o5.controllerId == controllerId }
+            ?: o5?.nextPodId?.takeIf { O5IdRotation.controllerIdForPodId(it) == O5IdRotation.controllerIdForPodId(controllerId) }
+            ?: O5IdRotation.firstPodId(controllerId)
+    }
+
+    /**
+     * An Omnipod 5 pairing starts with [podId] (milos/o5 `pairNewPod`, before the key exchange): the
+     * controller id and the pod id are stored and the next pod id is cleared, so a pairing that fails
+     * and is tried again uses the same id, and a reset after it moves on to the next one. Persists
+     * immediately. Not for a pod that is paired already.
+     */
+    fun startO5Pairing(controllerId: Long, podId: Long) {
+        lock.withLock {
+            check(state.ltk == null) { "The pod is paired already" }
+            state = state.copy(o5 = DashO5State(controllerId = controllerId, podId = podId, nextPodId = null, aidSetupDone = false))
+            persist()
+        }
+    }
+
+    /**
+     * Records a completed Omnipod 5 pairing (milos/o5 `O5PodStateManager.updateFromPairing`): as
+     * [updateFromPairing] with [podId] as the unique id, plus the controller id and the pod id in the O5
+     * part. The AID setup is not done yet. Persists immediately.
+     *
+     * [messageSequence] is the message counter at the end of the pairing (`PairResult.msgSeq`). milos/o5
+     * keeps it as the command sequence (`msgSequenceNumber = pairResult.msgSeq`), so the first command
+     * after the pairing (GetVersion) carries it; the same here, in 4 bits as every command sequence. Dash
+     * leaves the command sequence where it was (Android Dash `updateFromPairing`).
+     */
+    fun updateFromO5Pairing(controllerId: Long, podId: Long, ltk: ByteArray, messageSequence: Int) {
+        lock.withLock {
+            require(ltk.size == DashPodState.LTK_SIZE) {
+                "LTK has to be ${DashPodState.LTK_SIZE} bytes long"
+            }
+            state = state.copy(
+                uniqueId = podId,
+                ltk = ltk.copyOf(),
+                eapAkaSequenceNumber = 1L,
+                messageSequenceNumber = messageSequence and DashPodState.MESSAGE_SEQ_MAX,
+                o5 = DashO5State(controllerId = controllerId, podId = podId, nextPodId = null, aidSetupDone = false),
+            )
+            persist()
+        }
+    }
+
+    /**
+     * The O5 pod took the whole AID setup batch (milos/o5 `activationProgress = AID_SETUP`). Throws
+     * [IllegalStateException] on a Dash state: a Dash pod has no AID setup.
+     */
+    fun markO5AidSetupDone() {
+        lock.withLock {
+            val o5 = checkNotNull(state.o5) { "AID setup on a pod that is not an Omnipod 5" }
+            if (o5.aidSetupDone) return
+            state = state.copy(o5 = o5.copy(aidSetupDone = true))
             persist()
         }
     }
@@ -986,7 +1077,15 @@ class DashPodStateManager(
      * - BASAL_PROGRAM, SUCCESS: the program of the command becomes the running [basalProgram] (Android
      *   SET_BASAL_PROFILE, `podStateManager.basalProgram = command.basalProgram`). Any other outcome
      *   keeps the program before.
-     * - RESUME_DELIVERY, SUCCESS: the same. Deliberate difference from Android, which does not change
+     * - BASAL_PROGRAM and RESUME_DELIVERY, SUCCESS: the time zone of the pod becomes the one of the
+     *   phone at the command time ([DashActiveCommand.createdAtMs]): the program set the pod clock when
+     *   it was sent. Deliberate difference from Android, which sets it only when the answer to the
+     *   program was read (`updateTimeZone` on the command completion), so a program decided late by a
+     *   status left the old time zone, and the scheduled rate and the basal drift were read at the wrong
+     *   hours. As milos/o5 `reconcilePendingDose` (`confirmTimeZone(basalTimeZone)`), Q3 of the O5 port.
+     *   milos/o5 keeps the time zone of the send; here the zone of the phone now at the send time is
+     *   used, the same unless the phone changed its time zone in between.
+     * - RESUME_DELIVERY, SUCCESS: the program of the command too, as BASAL_PROGRAM. Deliberate difference from Android, which does not change
      *   `basalProgram` on a resume: when the resumed profile is not the program stored before, a
      *   later profile equal to the old program would count as set ("isThisProfileSet") while the pod
      *   runs another one, so the basal would be wrong.
@@ -1025,6 +1124,7 @@ class DashPodStateManager(
             var endedBolus: DashLastBolus? = null
             var basalProgram = state.basalProgram
             var tempBasal = state.tempBasal
+            var timeZoneSet = false
             if (command != null && confirmation == DashCommandConfirmation.SUCCESS) {
                 when (command.kind) {
                     DashCommandKind.BOLUS      -> command.requestedBolusUnits?.let {
@@ -1058,17 +1158,26 @@ class DashPodStateManager(
                         tempBasal = null
                     }
 
-                    DashCommandKind.BASAL_PROGRAM -> basalProgram = command.basalProgram
+                    DashCommandKind.BASAL_PROGRAM -> {
+                        basalProgram = command.basalProgram
+                        timeZoneSet = true
+                    }
 
                     DashCommandKind.RESUME_DELIVERY -> {
                         basalProgram = command.basalProgram
                         tempBasal = null
+                        timeZoneSet = true
                     }
 
                     else                       -> Unit
                 }
             }
             state = state.copy(activeCommand = null, lastBolus = lastBolus, basalProgram = basalProgram, tempBasal = tempBasal)
+            if (timeZoneSet) {
+                // The program set the pod clock to the phone time when it was sent.
+                val at = command?.createdAtMs ?: nowMs
+                state = state.copy(timeZoneOffsetMs = deviceOffsetMs(at), timeZoneId = deviceTimeZone().id, timeZoneUpdatedMs = at)
+            }
             persist()
             return DashResolvedCommand(confirmation, command, endedBolus)
         }
@@ -1222,11 +1331,16 @@ class DashPodStateManager(
      * Android `reset()`: clears all state back to defaults and persists, as after a deactivation or
      * when the user discards the pod. Nothing is kept: the key, the unique id, both sequence counters,
      * an open command, the last bolus, the basal program and the alert settings are all gone, so the
-     * next pod starts from a fresh state.
+     * next pod starts from a fresh state. Only for an Omnipod 5 the controller id and the next pod id
+     * stay ([DashO5State]), as milos/o5 `reset` keeps them.
      */
     fun reset() {
         lock.withLock {
-            state = DashPodState()
+            // Omnipod 5 (milos/o5 `reset`): the controller id stays, and the next pod gets the id after
+            // this one, also when its pairing never ended. The AID setup belongs to the old pod.
+            state = DashPodState(
+                o5 = state.o5?.let { DashO5State(controllerId = it.controllerId, nextPodId = it.podId?.let(O5IdRotation::nextPodId) ?: it.nextPodId) }
+            )
             persist()
         }
     }

@@ -21,6 +21,7 @@ import app.aaps.pump.omnipod.dashctl.pod.definition.PodConstants
 import app.aaps.pump.omnipod.dashctl.pod.definition.PodStatus
 import app.aaps.pump.omnipod.dashctl.pod.definition.ProgramReminder
 import app.aaps.pump.omnipod.dashctl.pod.response.ResponseType
+import app.aaps.pump.omnipod.dashctl.session.DashO5State
 import app.aaps.pump.omnipod.dashctl.session.DashPodStateManager
 
 /** An activation step that could not be done. The activation stops; the stored progress says where. */
@@ -56,6 +57,28 @@ interface DashActivationPod {
      * (the tests that connect by hand).
      */
     fun connectAfterWait() {}
+}
+
+/**
+ * The Omnipod 5 parts of the activation that `dashctl` does not own, given by `o5ctl`. Null in
+ * [DashActivation] means a Dash pod.
+ */
+interface DashO5ActivationSteps {
+
+    /**
+     * Sends the whole AID setup batch (milos/o5 `O5AidSetupCommands.send`). Throws on any failure: the
+     * step is then not stored and is sent again on the next try, as milos/o5.
+     */
+    fun sendAidSetup()
+
+    /**
+     * The expiration alerts of part 2 (milos/o5 `buildO5ExpirationAlerts`).
+     *
+     * @param expiryMs the end of the pod ([DashPodStateManager.expiryMs]).
+     * @param reminderHours hours before the end for the reminder, null when the user turned it off.
+     * @param alarmHours hours before the end for the expiration alarm, null when the user turned it off.
+     */
+    fun expirationAlerts(expiryMs: Long, nowMs: Long, reminderHours: Long?, alarmHours: Long?): List<AlertConfiguration>
 }
 
 /**
@@ -101,6 +124,24 @@ interface DashActivationPod {
  * program the pod does not run, and `isThisProfileSet` would never send the right one.
  *
  * The timer is [sleep], so a test runs the waits on virtual time.
+ *
+ * Omnipod 5 ([o5] not null), the order of milos/o5 `O5PodActivation`, on the steps above:
+ * - after GetVersion and before SetUniqueId, the AID setup batch ([DashO5ActivationSteps.sendAidSetup]),
+ *   stored as [DashO5State.aidSetupDone] (milos/o5 `ActivationProgress.AID_SETUP`, see there why it is
+ *   a flag here);
+ * - the prime and the cannula bolus carry the O5 bolus info, meal 0 and correction 0
+ *   (`ProgramBolusCommand.Builder.setO5BolusInfo`);
+ * - the wait after them is pulses x prime pulse rate / 8 seconds, as milos/o5 (Dash: 1 second a pulse);
+ * - the expiration alerts of part 2 come from [DashO5ActivationSteps.expirationAlerts];
+ * - the basal program beeps at its start when [activatePart2] gets `basalBeeps` (milos/o5 reads the
+ *   basal beep setting there; Dash keeps the beeps off, as Android Dash);
+ * - after each answer, a pod status LUMP_OF_COAL (activation time over) stops the activation
+ *   (milos/o5 `ensureActivationTimeNotExceeded`).
+ * Deliberate differences from milos/o5, the same as for Dash above: a NAK never counts as a done step,
+ * the prime and the cannula bolus are marked before they go and a lost answer is decided by a status.
+ * One more, fail closed: when SetUniqueId gave no prime values, the fixed Dash values are NOT used for an
+ * O5 pod (nobody checked that they hold for O5); the activation stops. milos/o5 stores the step and then
+ * fails on the missing values at every try, so the end is the same: the pod cannot be activated.
  */
 class DashActivation(
     private val state: DashPodStateManager,
@@ -108,6 +149,7 @@ class DashActivation(
     private val logger: AAPSLogger,
     private val now: () -> Long,
     private val sleep: suspend (Long) -> Unit,
+    private val o5: DashO5ActivationSteps? = null,
 ) {
 
     /**
@@ -130,6 +172,7 @@ class DashActivation(
                     .build()
             }
         }
+        if (o5 != null && isBefore(ActivationProgress.SET_UNIQUE_ID)) aidSetupStep(o5)
         if (isBefore(ActivationProgress.SET_UNIQUE_ID)) {
             val lotNumber = state.lotNumber ?: throw DashActivationException("Lot number of the pod not known")
             val podSequenceNumber = state.podSequenceNumber ?: throw DashActivationException("Sequence number of the pod not known")
@@ -143,6 +186,7 @@ class DashActivation(
                     .build()
             })
             exchange.error?.let { throw DashActivationException("SetUniqueId: $it") }
+            checkActivationTimeO5()
             if (state.firstPrimeBolusVolume == null) takeSetUniqueIdFromStatus()
             state.updateActivationProgress(ActivationProgress.SET_UNIQUE_ID)
         }
@@ -178,6 +222,7 @@ class DashActivation(
             // A pod whose SetUniqueId was stored as done without its answer (by an older version, or
             // by recoverActivationFromPodStatus after a crash): the pod took it, so the fixed values hold.
             if (state.firstPrimeBolusVolume == null || state.primePulseRate == null || state.podLifeInHours == null) {
+                if (o5 != null) throw DashActivationException("Prime values of the Omnipod 5 pod not known")
                 logger.warn(LTag.PUMP, "Activation: prime values of the pod not known, the fixed Dash values are used")
                 state.useDefaultPrimeValues()
             }
@@ -185,7 +230,7 @@ class DashActivation(
             val pulseRate = state.primePulseRate ?: throw DashActivationException("Prime pulse rate of the pod not known")
             bolusStep(ActivationProgress.PRIMING, "prime", pulses, pulseRate)
             // Android: the connection can time out while the pod primes; it connects again after it.
-            sleep(pulses * ONE_SECOND_MS)
+            sleep(primeWaitMs(pulses, pulseRate))
             pod.connectAfterWait()
         }
         if (isBefore(ActivationProgress.PRIME_COMPLETED)) {
@@ -204,11 +249,14 @@ class DashActivation(
      *   null when the user turned it off.
      * @param userConfiguredExpirationAlarmHours hours before the end of the pod for the expiration
      *   alarm, null when the user turned it off.
+     * @param basalBeeps Omnipod 5 only (milos/o5): the basal program beeps at its start. A Dash pod
+     *   never beeps here, as Android Dash.
      */
     suspend fun activatePart2(
         basalProgram: BasalProgram,
         userConfiguredExpirationReminderHours: Long?,
         userConfiguredExpirationAlarmHours: Long?,
+        basalBeeps: Boolean = false,
     ) {
         val progress = state.activationProgress
         if (!progress.isAtLeast(ActivationProgress.PHASE_1_COMPLETED) || !progress.isBefore(ActivationProgress.COMPLETED)) {
@@ -217,8 +265,10 @@ class DashActivation(
         resolveStepInFlight()
         if (isBefore(ActivationProgress.PROGRAMMED_BASAL)) {
             val sent = BasalProgram(basalProgram.segments)
-            val exchange = pod.send({ uid, seq -> basalProgramCommand(sent, uid, seq) })
+            val beep = o5 != null && basalBeeps
+            val exchange = pod.send({ uid, seq -> basalProgramCommand(sent, uid, seq, beep) })
             exchange.error?.let { throw DashActivationException("Basal program: $it") }
+            checkActivationTimeO5()
             if (exchange.nak && !basalProgramTakenDespiteNak()) {
                 throw DashActivationException("Basal program: the pod refused the command (NAK), it is sent again on the next try")
             }
@@ -228,7 +278,12 @@ class DashActivation(
             state.updateActivationProgress(ActivationProgress.PROGRAMMED_BASAL, basalProgram = sent)
         }
         if (isBefore(ActivationProgress.UPDATED_EXPIRATION_ALERTS)) {
-            val alerts = expirationAlerts(userConfiguredExpirationReminderHours, userConfiguredExpirationAlarmHours)
+            val alerts = if (o5 != null) {
+                val expiry = state.expiryMs ?: throw DashActivationException("Pod expiry not known")
+                o5.expirationAlerts(expiry, now(), userConfiguredExpirationReminderHours, userConfiguredExpirationAlarmHours)
+            } else {
+                expirationAlerts(userConfiguredExpirationReminderHours, userConfiguredExpirationAlarmHours)
+            }
             step(ActivationProgress.UPDATED_EXPIRATION_ALERTS, "expiration alerts") { uid, seq ->
                 alertsCommand(alerts, multiCommandFlag = true, uid, seq)
             }
@@ -237,7 +292,7 @@ class DashActivation(
             val pulses = state.secondPrimeBolusVolume ?: throw DashActivationException("Cannula volume of the pod not known")
             val pulseRate = state.primePulseRate ?: throw DashActivationException("Prime pulse rate of the pod not known")
             bolusStep(ActivationProgress.INSERTING_CANNULA, "cannula insertion", pulses, pulseRate)
-            sleep(pulses * ONE_SECOND_MS)
+            sleep(primeWaitMs(pulses, pulseRate))
             // Android `observeConnectToPod` after the wait, as after the prime.
             pod.connectAfterWait()
         }
@@ -298,8 +353,35 @@ class DashActivation(
         val exchange = pod.send(build)
         exchange.error?.let { throw DashActivationException("$name: $it") }
         if (exchange.nak) throw DashActivationException("$name: the pod refused the command (NAK), it is sent again on the next try")
+        checkActivationTimeO5()
         state.updateActivationProgress(progress)
     }
+
+    /**
+     * Omnipod 5: the AID setup batch, after GetVersion (milos/o5 `sendAidSetupCommands`, then
+     * `AID_SETUP`). A failure stops the activation and the batch is sent again, whole, on the next try.
+     */
+    private fun aidSetupStep(steps: DashO5ActivationSteps) {
+        val o5State = state.o5 ?: throw DashActivationException("AID setup: the pod was not paired as an Omnipod 5")
+        if (o5State.aidSetupDone) return
+        try {
+            steps.sendAidSetup()
+        } catch (e: Exception) {
+            throw DashActivationException("AID setup: ${e.message}")
+        }
+        state.markO5AidSetupDone()
+    }
+
+    /** Omnipod 5 (milos/o5 `ensureActivationTimeNotExceeded`): a pod whose activation time is over is lost. */
+    private fun checkActivationTimeO5() {
+        if (o5 != null && state.reportedPodStatus == PodStatus.LUMP_OF_COAL) {
+            throw DashActivationException("Pod activation time exceeded")
+        }
+    }
+
+    /** The wait after the prime and the cannula bolus: 1 second a pulse for Dash, pulses x rate / 8 seconds for O5 (milos/o5). */
+    private fun primeWaitMs(pulses: Short, pulseRate: Short): Long =
+        if (o5 != null) pulses.toLong() * pulseRate.toLong() * ONE_SECOND_MS / 8 else pulses * ONE_SECOND_MS
 
     /**
      * The answer to SetUniqueId had no prime values. A status decides:
@@ -313,6 +395,9 @@ class DashActivation(
      *   sends SetUniqueId again.
      */
     private fun takeSetUniqueIdFromStatus() {
+        if (o5 != null) {
+            throw DashActivationException("SetUniqueId: the answer had no prime values, and the fixed Dash values are not used for an Omnipod 5")
+        }
         logger.warn(LTag.PUMP, "Activation: the answer to SetUniqueId had no prime values, reading the pod status")
         if (!readStatus()) throw DashActivationException("SetUniqueId: no answer from the pod and no pod status, it is sent again on the next try")
         when (val podStatus = state.reportedPodStatus) {
@@ -356,12 +441,14 @@ class DashActivation(
                     .setNumberOfUnits(units)
                     .setDelayBetweenPulsesInEighthSeconds(pulseRate.toByte())
                     .setProgramReminder(ProgramReminder(atStart = false, atEnd = false, atInterval = 0))
+                    .also { if (o5 != null) it.setO5BolusInfo(mealUnits = 0.0, correctionUnits = 0.0) }
                     .build()
             },
             beforeSend = { state.markActivationStepSent(progress) }
         )
         if (!exchange.reachedRadio) state.clearActivationStepInFlight()
         exchange.error?.let { throw DashActivationException("$name: $it") }
+        checkActivationTimeO5()
         state.updateActivationProgress(progress)
     }
 
@@ -450,12 +537,12 @@ class DashActivation(
      * Android `observeSendProgramBasalCommand` with `hasBasalBeepEnabled` false. The current time is
      * read when the command is built, as Android reads `Date()` there.
      */
-    private fun basalProgramCommand(basalProgram: BasalProgram, uid: Int, seq: Short): Command =
+    private fun basalProgramCommand(basalProgram: BasalProgram, uid: Int, seq: Short, beep: Boolean): Command =
         ProgramBasalCommand.Builder()
             .setUniqueId(uid)
             .setSequenceNumber(seq)
             .setNonce(NONCE)
-            .setProgramReminder(ProgramReminder(atStart = false, atEnd = false, atInterval = 0))
+            .setProgramReminder(ProgramReminder(atStart = beep, atEnd = false, atInterval = 0))
             .setBasalProgram(basalProgram)
             .setCurrentTime(now())
             .build()

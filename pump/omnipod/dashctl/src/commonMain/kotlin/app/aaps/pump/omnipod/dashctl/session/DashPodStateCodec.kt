@@ -85,7 +85,9 @@ import app.aaps.pump.omnipod.dashctl.pod.util.byValue
  *   [DashPodState.untrackedBolusToRecordAt]; 0 or any other bit is an error. Then the present ones,
  *   in that order, each a u64. Bit2 [DashPodState.acknowledgedAlerts] (added later at the end, same
  *   rule): after the u64 fields, u8 the alert set (`AlertUtil.encodeAlertSet`, never 0 when the bit
- *   is set).
+ *   is set). Bit3 [DashPodState.o5] (Omnipod 5, added later at the end, same rule, so a Dash state
+ *   has the same bytes as before): after the alert set, u64 controllerId, u8 podId present (0 or 1)
+ *   and, if so, u64 podId, u8 nextPodId present (0 or 1) and, if so, u64 nextPodId, then u8 aidSetupDone (0 or 1).
  *
  * Versions 1 to 3 are still read, so a pod paired before keeps its key and its open command. They
  * have none of the version 4 fields: the temp basal, the alarm type and the reservoir reading stay null, the alert settings stay null and
@@ -130,7 +132,8 @@ object DashPodStateCodec {
     private const val FLAG_FAULT_TIME = 0x01
     private const val FLAG_UNTRACKED_BOLUS = 0x02
     private const val FLAG_ACKNOWLEDGED_ALERTS = 0x04
-    private const val DOSE_FLAGS_KNOWN = 0x07
+    private const val FLAG_O5 = 0x08
+    private const val DOSE_FLAGS_KNOWN = 0x0f
 
     fun encode(state: DashPodState): ByteArray {
         val out = Writer()
@@ -282,11 +285,19 @@ object DashPodStateCodec {
         if (state.untrackedBolusToRecordAt != null) dose = dose or FLAG_UNTRACKED_BOLUS
         val acknowledged = AlertUtil.encodeAlertSet(state.acknowledgedAlerts).toInt() and 0xff
         if (acknowledged != 0) dose = dose or FLAG_ACKNOWLEDGED_ALERTS
+        val o5 = state.o5
+        if (o5 != null) dose = dose or FLAG_O5
         if (dose != 0) {
             out.u8(dose)
             state.faultTimeMs?.let { out.u64(it) }
             state.untrackedBolusToRecordAt?.let { out.u64(it) }
             if (acknowledged != 0) out.u8(acknowledged)
+            if (o5 != null) {
+                out.u64(o5.controllerId)
+                out.optional(o5.podId) { out.u64(it) }
+                out.optional(o5.nextPodId) { out.u64(it) }
+                out.u8(if (o5.aidSetupDone) 1 else 0)
+            }
         }
         return out.toByteArray()
     }
@@ -441,6 +452,7 @@ object DashPodStateCodec {
         var faultTimeMs: Long? = null
         var untrackedBolusToRecordAt: Long? = null
         var acknowledgedAlerts: Set<AlertType> = emptySet()
+        var o5: DashO5State? = null
         if (version >= VERSION_4 && !inp.atEnd()) {
             val dose = inp.u8()
             require(dose != 0 && dose and DOSE_FLAGS_KNOWN.inv() == 0) { "bad dose accounting flags $dose" }
@@ -450,6 +462,12 @@ object DashPodStateCodec {
                 val alerts = inp.u8()
                 require(alerts != 0) { "acknowledged alerts flag with no alert" }
                 acknowledgedAlerts = AlertUtil.decodeAlertSet(alerts.toByte())
+            }
+            if (dose and FLAG_O5 != 0) {
+                val controllerId = inp.u64()
+                val podId = if (inp.flag("pod id")) inp.u64() else null
+                val nextPodId = if (inp.flag("next pod id")) inp.u64() else null
+                o5 = DashO5State(controllerId = controllerId, podId = podId, nextPodId = nextPodId, aidSetupDone = inp.flag("aid setup done"))
             }
         }
         require(inp.atEnd()) { "trailing bytes" }
@@ -497,6 +515,7 @@ object DashPodStateCodec {
             faultTimeMs = faultTimeMs,
             untrackedBolusToRecordAt = untrackedBolusToRecordAt,
             acknowledgedAlerts = acknowledgedAlerts,
+            o5 = o5,
         )
     }
 

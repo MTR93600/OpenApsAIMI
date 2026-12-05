@@ -4,6 +4,7 @@ import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.pump.ble.session.BleCentral
 import app.aaps.core.interfaces.pump.ble.session.BleCentralEvent
+import app.aaps.pump.omnipod.dashctl.comm.PodProfile
 import app.aaps.pump.omnipod.dashctl.comm.io.DashBleLink
 import app.aaps.pump.omnipod.dashctl.comm.io.DashLinkSetupResult
 import app.aaps.pump.omnipod.dashctl.comm.io.DashLinkSetupStep
@@ -170,6 +171,9 @@ sealed class DashConnectResult {
  * the commands, never from the thread that delivers the events. As on Android, connect before a
  * command and then send the command, one after the other; never connect from inside a command (it
  * returns [DashConnectResult.Busy]).
+ *
+ * Omnipod 5: [profile] and [helloControllerId] go to each new [DashBleLink] and [MessageIO] (see
+ * there). [PodProfile.DASH] and no hello id by default, so Dash is as before.
  */
 class DashPodConnection(
     private val central: BleCentral,
@@ -177,6 +181,8 @@ class DashPodConnection(
     private val aapsLogger: AAPSLogger,
     private val client: DashLinkClient,
     private val discoveryTimeoutMs: Long = DashBleLink.MIN_DISCOVERY_TIMEOUT_MS,
+    private val profile: PodProfile = PodProfile.DASH,
+    private val helloControllerId: () -> Int? = { null },
 ) {
 
     @Volatile
@@ -223,7 +229,7 @@ class DashPodConnection(
         }
         old?.retire()
 
-        val newBleLink = DashBleLink(central, peripheralId, aapsLogger)
+        val newBleLink = DashBleLink(central, peripheralId, aapsLogger, profile, helloControllerId)
         bleLink = newBleLink
         val setup = newBleLink.prepare(discoveryTimeoutMs)
         if (setup is DashLinkSetupResult.Failed) {
@@ -235,7 +241,7 @@ class DashPodConnection(
 
         connections++
         val newLink = DashPodLink(
-            messageIO = MessageIO(aapsLogger, newBleLink.cmd, newBleLink.data),
+            messageIO = MessageIO(aapsLogger, newBleLink.cmd, newBleLink.data, profile),
             bleLink = newBleLink,
             number = connections,
             onClose = ::onLinkClosed,

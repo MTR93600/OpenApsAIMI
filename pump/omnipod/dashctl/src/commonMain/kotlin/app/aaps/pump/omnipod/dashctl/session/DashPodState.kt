@@ -5,6 +5,7 @@ import app.aaps.pump.omnipod.dashctl.pod.definition.AlarmType
 import app.aaps.pump.omnipod.dashctl.pod.definition.AlertType
 import app.aaps.pump.omnipod.dashctl.pod.definition.BasalProgram
 import app.aaps.pump.omnipod.dashctl.pod.definition.PodStatus
+import app.aaps.pump.omnipod.dashctl.pod.definition.PodType
 import app.aaps.pump.omnipod.dashctl.pod.definition.SoftwareVersion
 
 /**
@@ -207,7 +208,16 @@ data class DashPodState(
      * after every restart while the pod keeps beeping.
      */
     val acknowledgedAlerts: Set<AlertType> = emptySet(),
+    /**
+     * The Omnipod 5 part of the state, null for a Dash pod. See [DashO5State]. Set when an O5 pairing
+     * starts (`DashPodStateManager.startO5Pairing`); kept by `DashPodStateManager.reset`, so the next pod of
+     * the same phone gets the next pod id.
+     */
+    val o5: DashO5State? = null,
 ) {
+
+    /** The pod type of this state: [PodType.OMNIPOD_5] once an O5 pod was paired, else [PodType.DASH]. */
+    val podType: PodType get() = if (o5 != null) PodType.OMNIPOD_5 else PodType.DASH
 
     init {
         require(messageSequenceNumber in 0..MESSAGE_SEQ_MAX) {
@@ -266,7 +276,8 @@ data class DashPodState(
             failedConnectionsAfterRetries == other.failedConnectionsAfterRetries &&
             faultTimeMs == other.faultTimeMs &&
             untrackedBolusToRecordAt == other.untrackedBolusToRecordAt &&
-            acknowledgedAlerts == other.acknowledgedAlerts
+            acknowledgedAlerts == other.acknowledgedAlerts &&
+            o5 == other.o5
     }
 
     override fun hashCode(): Int {
@@ -313,6 +324,7 @@ data class DashPodState(
         result = 31 * result + (faultTimeMs?.hashCode() ?: 0)
         result = 31 * result + (untrackedBolusToRecordAt?.hashCode() ?: 0)
         result = 31 * result + acknowledgedAlerts.hashCode()
+        result = 31 * result + (o5?.hashCode() ?: 0)
         return result
     }
 
@@ -327,3 +339,32 @@ data class DashPodState(
         val STEPS_WITH_A_BOLUS: Set<ActivationProgress> = setOf(ActivationProgress.PRIMING, ActivationProgress.INSERTING_CANNULA)
     }
 }
+
+/**
+ * What an Omnipod 5 pod adds to the Dash state. Ported from the O5 fields of milos/o5
+ * `O5PodStateManager` (`controllerId`, `podId`, `nextPodId`, and the AID setup step), with the same
+ * rules as there:
+ * - a pairing picks its pod id first ([DashPodStateManager.o5PodIdForPairing]) and stores it before the
+ *   key exchange ([DashPodStateManager.startO5Pairing]), so a pairing that failed and is tried again uses
+ *   the same id; [nextPodId] is cleared then;
+ * - a reset keeps [controllerId] and sets [nextPodId] to the id after [podId] ([app.aaps.pump.omnipod.dashctl.comm.O5IdRotation.nextPodId]),
+ *   so the next pod of this phone gets the next id, also after a pairing that never ended.
+ *
+ * @property controllerId the controller id the O5 registration gave this phone (the low 2 bits are
+ *   free). Kept when the pod is reset.
+ * @property podId the id of this pod (milos/o5 `podId`), set when its pairing starts. Once the pairing
+ *   ended it is also [DashPodState.uniqueId], the id the commands carry. Null after a reset.
+ * @property nextPodId the id the next pod gets (milos/o5 `nextPodId`), set by a reset, cleared when a
+ *   pairing starts. Null before the first reset.
+ * @property aidSetupDone true once the pod took the AID setup batch (milos/o5
+ *   `ActivationProgress.AID_SETUP`). Deliberate difference from milos/o5, which adds `AID_SETUP` to
+ *   `ActivationProgress`: here the activation progress is stored by its ordinal, so a new value in the
+ *   middle would read every stored Dash state one step wrong. A flag in the O5 part gives the same order
+ *   (after GOT_POD_VERSION, before SET_UNIQUE_ID) and leaves Dash as it is. Cleared by a reset.
+ */
+data class DashO5State(
+    val controllerId: Long,
+    val podId: Long? = null,
+    val nextPodId: Long? = null,
+    val aidSetupDone: Boolean = false,
+)

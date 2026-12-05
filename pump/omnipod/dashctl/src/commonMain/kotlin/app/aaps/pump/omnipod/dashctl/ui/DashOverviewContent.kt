@@ -43,6 +43,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
+/**
+ * A screen of another pod type that the Dash pump screen does not have (Omnipod 5: the certificates).
+ * A management button with [label] opens it in place of the pod screen, with [label] as the toolbar
+ * title and a back arrow to the pod screen, as "Pod History".
+ */
+class DashExtraScreen(
+    val label: TextRef,
+    val content: @Composable () -> Unit,
+)
+
 /** Which wizard the pod screen opens. */
 sealed interface DashWizardRequest {
 
@@ -58,7 +68,7 @@ sealed interface DashWizardRequest {
  * "Activate Pod" and "Deactivate Pod" open [wizard] in place of the screen.
  *
  * The pod state is plain fields, so the screen reads it again every second, as the iOS Medtrum screen.
- * While no command runs, [caution] is shown in the banner: the driver is new on the iPhone.
+ * While no command runs, [caution] is shown in the banner, when the driver has one (Dash: still new on the iPhone).
  */
 class DashOverviewContent(
     private val stateManager: DashPodStateManager,
@@ -66,7 +76,8 @@ class DashOverviewContent(
     private val rxBus: RxBus,
     private val rh: TextResolver,
     private val format: DashOverviewFormat,
-    private val caution: TextRef,
+    /** The caution shown in the banner while there is no other message; null shows none. */
+    private val caution: TextRef?,
     /** The toolbar title of the screen (the plugin name). */
     private val title: String,
     private val now: () -> Long,
@@ -84,18 +95,34 @@ class DashOverviewContent(
     private val discardPod: suspend () -> Unit,
     /** The pod history of the last 5 days, newest first, for "Pod History" (Android `DashPodHistoryViewModel`). */
     private val history: () -> List<DashHistoryRecord> = { emptyList() },
+    /** More management buttons of another pod type, each opening its screen. None for Dash. */
+    private val extraScreens: List<DashExtraScreen> = emptyList(),
 ) : ComposablePluginContent {
 
     @Composable
     override fun Render(setToolbarConfig: (ToolbarConfig) -> Unit, onNavigateBack: () -> Unit, onSettings: (() -> Unit)?) {
         var request by remember { mutableStateOf<DashWizardRequest?>(null) }
         var showHistory by remember { mutableStateOf(false) }
+        var extraOpen by remember { mutableStateOf<DashExtraScreen?>(null) }
         // Android `OmnipodComposeHost`: the screen sets its toolbar each time no wizard shows. The
         // wizard takes the toolbar while it runs and clears it when it closes, so it must be set again.
         val showingWizard = request != null
         val historyTitle = stringResource(DashStrings.dash_button_pod_history)
-        LaunchedEffect(showingWizard, showHistory) {
-            if (showHistory) {
+        val extraTitle = extraOpen?.let { stringResource(it.label) }
+        LaunchedEffect(showingWizard, showHistory, extraTitle) {
+            if (extraTitle != null) {
+                setToolbarConfig(
+                    ToolbarConfig(
+                        title = extraTitle,
+                        navigationIcon = {
+                            IconButton(onClick = { extraOpen = null }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(CoreUiStrings.back))
+                            }
+                        },
+                        actions = {}
+                    )
+                )
+            } else if (showHistory) {
                 // Android: the history screen has its own title and a back arrow to the pod screen.
                 setToolbarConfig(
                     ToolbarConfig(
@@ -132,6 +159,10 @@ class DashOverviewContent(
             wizard(open, setToolbarConfig) { request = null }
             return
         }
+        extraOpen?.let { open ->
+            open.content()
+            return
+        }
         if (showHistory) {
             val records = remember { history() }
             DashPodHistoryScreen(records, rh, format)
@@ -150,7 +181,7 @@ class DashOverviewContent(
         }
         var confirmDiscard by remember { mutableStateOf(false) }
         var error by remember { mutableStateOf<String?>(null) }
-        val cautionText = stringResource(caution)
+        val cautionText = caution?.let { stringResource(it) }
 
         fun runCustomCommand(command: CustomCommand, failure: TextRef) {
             scope.launch {
@@ -220,10 +251,11 @@ class DashOverviewContent(
 
         PumpOverviewScreen(
             state = PumpOverviewUiState(
-                statusBanner = banner ?: StatusBanner(text = cautionText, level = StatusLevel.WARNING),
+                statusBanner = banner ?: cautionText?.let { StatusBanner(text = it, level = StatusLevel.WARNING) },
                 infoRows = rows,
                 primaryActions = actions.filter { it.first.action.isPrimary }.map { it.second } + alertButtons,
-                managementActions = actions.filterNot { it.first.action.isPrimary }.map { it.second },
+                managementActions = actions.filterNot { it.first.action.isPrimary }.map { it.second } +
+                    extraScreens.map { extra -> ScreenAction(label = rh.gs(extra.label), enabled = true, visible = true, onClick = { extraOpen = extra }) },
                 queueStatus = queueStatus
             )
         )

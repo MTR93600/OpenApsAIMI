@@ -7,6 +7,8 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.pump.ble.session.BleAdapterState
 import app.aaps.core.interfaces.pump.ble.session.BleCentral
 import app.aaps.core.interfaces.pump.ble.session.BleCentralEvent
+import app.aaps.pump.omnipod.dashctl.comm.PodProfile
+import app.aaps.pump.omnipod.dashctl.pod.definition.PodType
 
 /** What one advertisement says, by the rules of Android `BleDiscoveredDevice`. */
 sealed class DashAdvertisement {
@@ -89,6 +91,12 @@ sealed class DashScanResult {
     /** Exactly one pod with the asked pod id. [id] is the peripheral id to connect to. */
     data class Found(val id: String, val pod: DashAdvertisement.Pod) : DashScanResult()
 
+    /**
+     * Exactly one Omnipod 5 pod that can be paired ([DashPodScanner.scanForNewPod] with the O5
+     * profile). [id] is the peripheral id to connect to.
+     */
+    data class FoundO5(val id: String, val advertisement: PodAdvertisement) : DashScanResult()
+
     /** No pod with the asked pod id (Android `ScanException("Not found")`). */
     object NotFound : DashScanResult()
 
@@ -158,6 +166,56 @@ class DashPodScanner(
             all
         }
         return collect(seen, podId)
+    }
+
+    /**
+     * A scan for a pod that can be paired, for the pod type of [profile].
+     *
+     * Dash: [scanForPod] with [DashPodAdvertisement.POD_ID_NOT_ACTIVATED], as before.
+     *
+     * Omnipod 5, ported from milos/o5 `PodTypeAwarePodScanner.scanForPod(OMNIPOD_5)`: a scan filtered
+     * on [PodProfile.scanFilterUuid] (the advertisement of an unpaired O5 pod), for [scanDurationMs];
+     * each advertisement is read with [PodAdvertisement.parse]; only a pairable one is kept (the pod
+     * id is not known before pairing, so none is asked). Exactly one: [DashScanResult.FoundO5]; none:
+     * [DashScanResult.NotFound]; more: [DashScanResult.TooMany]. Differences from upstream, the same
+     * as the Dash scan here: Bluetooth not on gives [DashScanResult.Failed] instead of an exception,
+     * and a scan failure from the platform is only logged (upstream throws `ScanException` with its
+     * code; CoreBluetooth gives no such code).
+     */
+    fun scanForNewPod(profile: PodProfile): DashScanResult {
+        if (!profile.podType.isO5) return scanForPod(DashPodAdvertisement.POD_ID_NOT_ACTIVATED)
+        val adapter = central.adapterState()
+        if (adapter != BleAdapterState.PoweredOn) {
+            return DashScanResult.Failed("Bluetooth not available ($adapter)")
+        }
+        lock.withLock { collecting = LinkedHashMap() }
+        aapsLogger.debug(LTag.PUMPBTCOMM, "Scanning for ${profile.podType} with filter ${profile.scanFilterUuid}")
+        try {
+            central.startScan(listOf(profile.scanFilterUuid))
+            sleep(scanDurationMs)
+        } finally {
+            central.stopScan()
+        }
+        val seen = lock.withLock {
+            val all = collecting?.values?.toList().orEmpty()
+            collecting = null
+            all
+        }
+        val found = seen.mapNotNull { result ->
+            val advertisement = PodAdvertisement.parse(result.serviceUuids, PodType.OMNIPOD_5)
+            if (advertisement == null || !advertisement.pairable) {
+                null
+            } else {
+                aapsLogger.debug(LTag.PUMPBTCOMM, "Accepted pairable ${profile.podType} pod: address=${result.id}")
+                result.id to advertisement
+            }
+        }
+        aapsLogger.debug(LTag.PUMPBTCOMM, "Scan for ${profile.podType} complete: ${found.size} pairable pod(s) found")
+        return when (found.size) {
+            0    -> DashScanResult.NotFound
+            1    -> DashScanResult.FoundO5(found[0].first, found[0].second)
+            else -> DashScanResult.TooMany(found.map { it.first })
+        }
     }
 
     /** Android `ScanCollector.collect` and the end of `scanForPod`. */

@@ -92,7 +92,7 @@ class DashKeychainCodecTest {
         val read = DashKeychainStateStore.readResult(errSecInteractionNotAllowed, null)
 
         assertIs<DashPodStateRead.Unreadable>(read)
-        assertEquals("Keychain read status $errSecInteractionNotAllowed", read.reason)
+        assertEquals("the phone is locked, Keychain read status $errSecInteractionNotAllowed", read.reason)
     }
 
     @Test

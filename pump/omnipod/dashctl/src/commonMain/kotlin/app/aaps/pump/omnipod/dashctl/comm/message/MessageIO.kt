@@ -2,6 +2,7 @@ package app.aaps.pump.omnipod.dashctl.comm.message
 
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
+import app.aaps.pump.omnipod.dashctl.comm.PodProfile
 import app.aaps.pump.omnipod.dashctl.comm.command.BleCommand
 import app.aaps.pump.omnipod.dashctl.comm.command.BleCommandAbort
 import app.aaps.pump.omnipod.dashctl.comm.command.BleCommandCTS
@@ -65,19 +66,28 @@ data class PacketReceiveError(val msg: String) : PacketReceiveResult()
  *
  * Every call blocks the calling thread (see `BleCharacteristicIO`). Not thread safe: one
  * message at a time, like on Android.
+ *
+ * Omnipod 5 (milos/o5 `pump/omnipod/common/.../comm/message/MessageIO.kt`): [profile] says how the
+ * link differs (see [PodProfile]). With [PodProfile.OMNIPOD_5] there is no RTS/CTS in either
+ * direction, the packets use the O5 layout, and the wait for a DATA packet and for the final SUCCESS
+ * is 5 s. With the default [PodProfile.DASH] every step, wait and byte is the same as before.
  */
 class MessageIO(
     private val aapsLogger: AAPSLogger,
     private val cmdBleIO: CmdBleIO,
     private val dataBleIO: DataBleIO,
-) {
+    private val profile: PodProfile = PodProfile.DASH,
+) : MessageChannel {
+
+    private val packetLayout = profile.packetLayout
+    private val readTimeoutMs = profile.messageReadTimeoutMs
 
     private val receivedOutOfOrder = LinkedHashMap<Byte, ByteArray>()
     var maxMessageReadTries = 3
     var messageReadTries = 0
 
     @Suppress("ReturnCount")
-    fun sendMessage(msg: MessagePacket): MessageSendResult {
+    override fun sendMessage(msg: MessagePacket): MessageSendResult {
         val foundRTS = cmdBleIO.flushIncomingQueue()
         if (foundRTS) {
             val receivedMessage = receiveMessage(false)
@@ -86,23 +96,25 @@ class MessageIO(
         }
         dataBleIO.flushIncomingQueue()
 
-        val rtsSendResult = cmdBleIO.sendAndConfirmPacket(BleCommandRTS.data)
-        if (rtsSendResult is BleSendErrorSending) {
-            return MessageSendErrorSending(rtsSendResult)
-        }
-        val expectCTS = cmdBleIO.expectCommandType(BleCommandCTS)
-        if (expectCTS !is BleConfirmSuccess) {
-            return MessageSendErrorSending(expectCTS.toString())
+        if (profile.usesRtsCts) {
+            val rtsSendResult = cmdBleIO.sendAndConfirmPacket(BleCommandRTS.data)
+            if (rtsSendResult is BleSendErrorSending) {
+                return MessageSendErrorSending(rtsSendResult)
+            }
+            val expectCTS = cmdBleIO.expectCommandType(BleCommandCTS)
+            if (expectCTS !is BleConfirmSuccess) {
+                return MessageSendErrorSending(expectCTS.toString())
+            }
         }
 
         val payload = msg.asByteArray()
         aapsLogger.debug(LTag.PUMPBTCOMM, "Sending message: ${payload.toCommLogHex()}")
-        val splitter = PayloadSplitter(payload)
+        val splitter = PayloadSplitter(payload, packetLayout)
         val packets = splitter.splitInPackets()
 
         for ((index, packet) in packets.withIndex()) {
-            aapsLogger.debug(LTag.PUMPBTCOMM, "Sending DATA: ${packet.toByteArray().toCommLogHex()}")
-            val sendResult = dataBleIO.sendAndConfirmPacket(packet.toByteArray())
+            aapsLogger.debug(LTag.PUMPBTCOMM, "Sending DATA: ${packet.toByteArray(packetLayout).toCommLogHex()}")
+            val sendResult = dataBleIO.sendAndConfirmPacket(packet.toByteArray(packetLayout))
             val ret = handleSendResult(sendResult, index, packets)
             if (ret !is MessageSendSuccess) {
                 return ret
@@ -116,7 +128,7 @@ class MessageIO(
             }
         }
 
-        return when (val expectSuccess = cmdBleIO.expectCommandType(BleCommandSuccess)) {
+        return when (val expectSuccess = cmdBleIO.expectCommandType(BleCommandSuccess, readTimeoutMs)) {
             is BleConfirmSuccess       ->
                 MessageSendSuccess
 
@@ -136,19 +148,21 @@ class MessageIO(
     }
 
     @Suppress("ReturnCount")
-    fun receiveMessage(readRTS: Boolean = true): MessagePacket? {
-        if (readRTS) {
-            val expectRTS = cmdBleIO.expectCommandType(BleCommandRTS, MESSAGE_READ_TIMEOUT_MS)
-            if (expectRTS !is BleConfirmSuccess) {
-                aapsLogger.warn(LTag.PUMPBTCOMM, "Error reading RTS: $expectRTS")
+    override fun receiveMessage(readRTS: Boolean): MessagePacket? {
+        if (profile.usesRtsCts) {
+            if (readRTS) {
+                val expectRTS = cmdBleIO.expectCommandType(BleCommandRTS, MESSAGE_READ_TIMEOUT_MS)
+                if (expectRTS !is BleConfirmSuccess) {
+                    aapsLogger.warn(LTag.PUMPBTCOMM, "Error reading RTS: $expectRTS")
+                    return null
+                }
+            }
+
+            val sendResult = cmdBleIO.sendAndConfirmPacket(BleCommandCTS.data)
+            if (sendResult !is BleSendSuccess) {
+                aapsLogger.warn(LTag.PUMPBTCOMM, "Error sending CTS: $sendResult")
                 return null
             }
-        }
-
-        val sendResult = cmdBleIO.sendAndConfirmPacket(BleCommandCTS.data)
-        if (sendResult !is BleSendSuccess) {
-            aapsLogger.warn(LTag.PUMPBTCOMM, "Error sending CTS: $sendResult")
-            return null
         }
         readReset()
         var expected: Byte = 0
@@ -158,7 +172,7 @@ class MessageIO(
                 aapsLogger.warn(LTag.PUMPBTCOMM, "Error reading first packet:$firstPacket")
                 return null
             }
-            val joiner = PayloadJoiner(firstPacket.payload)
+            val joiner = PayloadJoiner(firstPacket.payload, packetLayout)
             maxMessageReadTries = joiner.fullFragments * 2 + 2
             for (i in 1 until joiner.fullFragments + 1) {
                 expected++
@@ -219,7 +233,7 @@ class MessageIO(
                 if (received == null) {
                     MessageSendErrorSending(received.toString())
                 } else {
-                    val sendResult = dataBleIO.sendAndConfirmPacket(packets[receivedCmd.idx.toInt()].toByteArray())
+                    val sendResult = dataBleIO.sendAndConfirmPacket(packets[receivedCmd.idx.toInt()].toByteArray(packetLayout))
                     handleSendResult(sendResult, index, packets)
                 }
             }
@@ -245,7 +259,7 @@ class MessageIO(
         while (messageReadTries < maxMessageReadTries && packetTries < MAX_PACKET_READ_TRIES) {
             messageReadTries++
             packetTries++
-            val received = dataBleIO.receivePacket()
+            val received = dataBleIO.receivePacket(readTimeoutMs)
             if (received == null || received.isEmpty()) {
                 if (nackOnTimeout)
                     cmdBleIO.sendAndConfirmPacket(BleCommandNack(index).data)

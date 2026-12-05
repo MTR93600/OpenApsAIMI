@@ -10,9 +10,13 @@ import app.aaps.pump.omnipod.dashctl.pod.util.PodByteBuffer
  * Port of the Android `StringLengthPrefixEncoding`. Only change: `java.nio.ByteBuffer` is replaced
  * by [PodByteBuffer], and `String.toByteArray()` by `encodeToByteArray()` (both UTF-8).
  *
- * Known Android behaviour kept as is in [parseKeys]:
- * - the length is decoded as `(b0 shl 1) or b1`, not `(b0 shl 8) or b1`. It only matters when a
- *   value is 256 bytes or longer;
+ * Change from milos/o5 (owner decision Q4, 2026-12-02, for every pod type): [parseKeys] reads the
+ * 2-byte length as `(b0 shl 8) or b1`, big endian, the way [formatKeys] writes it. Android Dash
+ * read `(b0 shl 1) or b1`, which misreads a value of 256 bytes or more. Below 256 bytes b0 is 0, so
+ * every Dash message reads the same as before. The O5 pairing answers (with the pod certificate)
+ * are often longer.
+ *
+ * Known Android behaviour kept as is in [parseKeys] (upstream O5 keeps it too):
  * - the check before reading the value is `size >= length`, not `size >= 2 + length`, so a short
  *   payload ends in an `IndexOutOfBoundsException` from `copyOfRange`, not a [MessageIOException].
  */
@@ -37,7 +41,7 @@ class StringLengthPrefixEncoding private constructor() {
                 remaining.assertSizeAtLeast(key.length + LENGTH_BYTES)
 
                 remaining = remaining.copyOfRange(key.length, remaining.size)
-                val length = (remaining[0].toUnsignedInt() shl 1) or remaining[1].toUnsignedInt()
+                val length = (remaining[0].toUnsignedInt() shl 8) or remaining[1].toUnsignedInt()
                 remaining.assertSizeAtLeast(length)
                 ret[index] = remaining.copyOfRange(LENGTH_BYTES, LENGTH_BYTES + length)
                 remaining = remaining.copyOfRange(LENGTH_BYTES + length, remaining.size)

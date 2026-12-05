@@ -1,6 +1,7 @@
 package app.aaps.pump.omnipod.dashctl.comm.io
 
 import app.aaps.pump.omnipod.dashctl.comm.command.BleCommand
+import app.aaps.pump.omnipod.dashctl.comm.command.BleCommandHello
 
 /**
  * The CMD characteristic ([CharacteristicType.CMD]): the flow-control channel (RTS, CTS, NACK,
@@ -31,6 +32,16 @@ interface CmdBleIO : BleCharacteristicIO {
      * @return the result of [sendAndConfirmPacket].
      */
     fun hello(): BleSendResult
+
+    /**
+     * Send the HELLO command with [controllerId] instead of the Dash id.
+     *
+     * Omnipod 5 sends its own controller id, taken from its certificate. The id in this handshake
+     * must be the source id of the pairing messages that follow (SP1/SP2), or the pod stops the
+     * pairing. Ported from milos/o5 `CmdBleIO.hello(controllerId)`; same bytes as [hello] with
+     * another id.
+     */
+    fun hello(controllerId: Int): BleSendResult = sendAndConfirmPacket(BleCommandHello(controllerId).data)
 
     /**
      * Take the next CMD packet ([receivePacket] with [timeoutMs]) and check that its first byte is

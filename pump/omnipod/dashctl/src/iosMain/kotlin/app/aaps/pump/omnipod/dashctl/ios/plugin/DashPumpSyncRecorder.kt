@@ -101,6 +101,17 @@ import kotlinx.coroutines.runBlocking
  * late outcome must still write (see above). A correction passes no type (`PumpSync` keeps the stored
  * one), and a record written after an app restart passes none either (NORMAL when new).
  *
+ * ## A write that throws
+ *
+ * Deliberate difference from Android, which logs a `PumpSync` error and loses the record: an outcome
+ * whose write threw is kept and written again by [retryFailedWrites], before the next sent command, the
+ * next outcome, and after each status read (`IosDashPluginPump.getPumpStatus`), until `PumpSync` takes
+ * it. Every write goes by pump id, so a second write of a part that went through updates the same
+ * record. As milos/o5 `reconcilePendingDose`, which keeps the pending dose until its record is saved
+ * (`O5DoseRecoveryTest` "failed accounting leaves accepted temp pending until it can be saved"). Kept in
+ * memory only: after an app restart the outcome is gone, as before. A [DashUntrackedBolus] is not kept
+ * here: its mark in the pod state already brings it back with the next status.
+ *
  * Calls come from inside the command lock of the driver, on the queue thread. `PumpSync` is suspend,
  * so [onCommandSent] and [onOutcome] block that thread until the record is written, as Android writes
  * inside its command chain.
@@ -113,6 +124,8 @@ class DashPumpSyncRecorder(
      * `DashPodStateManager.countAsTakenWhileUnknown`. See the second deliberate difference above.
      */
     private val countAsTakenWhileUnknown: (DashActiveCommand) -> Boolean,
+    /** The pump type of every record: Omnipod Dash, or Omnipod 5 for the O5 plugin. */
+    private val pumpType: PumpType = PumpType.OMNIPOD_DASH,
     /** Android `serialNumber()`: the unique id of the pod, "4241" without one. Read when a record is written. */
     private val serialNumber: () -> String,
 ) {
@@ -133,6 +146,9 @@ class DashPumpSyncRecorder(
 
     /** The command times whose record of the send was written in this run and not decided yet. */
     private val writtenAtSend = mutableSetOf<Long>()
+
+    /** Outcomes whose write threw, in order, written again by [retryFailedWrites]. In memory only. */
+    private val failedOutcomes = mutableListOf<DashPumpOutcome>()
 
     /** `deliverTreatment` starts: a bolus of [type] may be sent. */
     fun beginBolus(type: BS.Type) {
@@ -165,6 +181,7 @@ class DashPumpSyncRecorder(
 
     /** The receiver of `IosDashPump.onCommandSent`. Blocks until the record is written. */
     fun onCommandSent(command: DashActiveCommand) {
+        retryFailedWrites()
         try {
             runBlocking { recordSent(command) }
         } catch (e: Exception) {
@@ -175,11 +192,48 @@ class DashPumpSyncRecorder(
 
     /** The receiver of `IosDashPump.onCommandDecided`. Blocks until the record is written. */
     fun onOutcome(outcome: DashPumpOutcome) {
+        retryFailedWrites()
+        writeOrKeep(outcome)
+    }
+
+    /**
+     * Writes again each outcome whose write threw before (see the class comment), in order. One that
+     * throws again is kept for the next try.
+     */
+    fun retryFailedWrites() {
+        if (failedOutcomes.isEmpty()) return
+        val again = failedOutcomes.toList()
+        failedOutcomes.clear()
+        aapsLogger.info(LTag.PUMP, "Dash: writing ${again.size} outcome(s) to PumpSync again")
+        again.forEach(::writeOrKeep)
+    }
+
+    /**
+     * An outcome decided inside its own call takes the bolus or temp basal type of that call, which
+     * [endCommand] clears. When its write threw, the type is kept by command time, so the write again
+     * uses it too.
+     */
+    private fun keepTypeOfThisCall(outcome: DashPumpOutcome) {
+        if (outcome !is DashCommandOutcome || outcome.decidedLate) return
+        val at = outcome.command.createdAtMs ?: return
+        when (outcome.command.kind) {
+            DashCommandKind.BOLUS      -> currentBolusType?.let { if (at !in openBolusTypes) openBolusTypes[at] = it }
+            DashCommandKind.TEMP_BASAL -> currentTempBasalType?.let { if (at !in openTempBasalTypes) openTempBasalTypes[at] = it }
+            else                       -> Unit
+        }
+    }
+
+    /** Writes [outcome]; when the write throws it is kept for [retryFailedWrites]. Never throws. */
+    private fun writeOrKeep(outcome: DashPumpOutcome) {
         try {
             runBlocking { record(outcome) }
         } catch (e: Exception) {
             // Never break the command that decided it: the pod state is already written.
-            aapsLogger.error(LTag.PUMP, "Dash: could not write $outcome to PumpSync", e)
+            aapsLogger.error(LTag.PUMP, "Dash: could not write $outcome to PumpSync, kept to write again", e)
+            if (outcome !is DashUntrackedBolus) {
+                keepTypeOfThisCall(outcome)
+                failedOutcomes += outcome
+            }
         }
     }
 
@@ -307,7 +361,7 @@ class DashPumpSyncRecorder(
             amount = PumpInsulin(units),
             type = type,
             pumpId = at,
-            pumpType = PumpType.OMNIPOD_DASH,
+            pumpType = pumpType,
             pumpSerial = serialNumber()
         )
         aapsLogger.info(LTag.PUMP, "Dash PumpSync bolus $units U $type at $at: $created")
@@ -329,7 +383,7 @@ class DashPumpSyncRecorder(
             isAbsolute = true,
             type = type,
             pumpId = at,
-            pumpType = PumpType.OMNIPOD_DASH,
+            pumpType = pumpType,
             pumpSerial = serialNumber()
         )
         aapsLogger.info(LTag.PUMP, "Dash PumpSync temp basal $rate U/h $minutes min $type at $at: $created")
@@ -361,7 +415,7 @@ class DashPumpSyncRecorder(
             amount = PumpInsulin(units),
             type = BS.Type.NORMAL,
             pumpId = at,
-            pumpType = PumpType.OMNIPOD_DASH,
+            pumpType = pumpType,
             pumpSerial = serialNumber()
         )
         aapsLogger.info(LTag.PUMP, "Dash PumpSync untracked bolus $units U at $at: $created")
@@ -377,7 +431,7 @@ class DashPumpSyncRecorder(
             isAbsolute = true,
             type = PumpSync.TemporaryBasalType.PUMP_SUSPEND,
             pumpId = at,
-            pumpType = PumpType.OMNIPOD_DASH,
+            pumpType = pumpType,
             pumpSerial = serialNumber()
         )
         aapsLogger.info(LTag.PUMP, "Dash PumpSync suspend (PUMP_SUSPEND temp basal) at $at: $created")
@@ -391,7 +445,7 @@ class DashPumpSyncRecorder(
             amount = PumpInsulin(0.0),
             type = null,
             pumpId = at,
-            pumpType = PumpType.OMNIPOD_DASH,
+            pumpType = pumpType,
             pumpSerial = serialNumber()
         )
         aapsLogger.info(LTag.PUMP, "Dash PumpSync bolus at $at denied by the pod, set to 0 U: $result")
@@ -399,7 +453,7 @@ class DashPumpSyncRecorder(
 
     /** Android `handleCommandConfirmation` SET_TEMPORARY_BASAL and SUSPEND_DELIVERY denied. */
     private suspend fun invalidateTempBasal(at: Long, kind: DashCommandKind) {
-        val result = pumpSync.invalidateTemporaryBasalWithPumpId(at, PumpType.OMNIPOD_DASH, serialNumber())
+        val result = pumpSync.invalidateTemporaryBasalWithPumpId(at, pumpType, serialNumber())
         aapsLogger.info(LTag.PUMP, "Dash PumpSync temp basal at $at invalidated ($kind denied by the pod): $result")
     }
 
@@ -411,7 +465,7 @@ class DashPumpSyncRecorder(
         val done = pumpSync.syncStopTemporaryBasalWithPumpId(
             timestamp = at,
             endPumpId = at,
-            pumpType = PumpType.OMNIPOD_DASH,
+            pumpType = pumpType,
             pumpSerial = serialNumber()
         )
         aapsLogger.info(LTag.PUMP, "Dash PumpSync stop temp basal ($kind) at $at: $done")
@@ -447,7 +501,7 @@ class DashPumpSyncRecorder(
             amount = PumpInsulin(delivered),
             type = null,
             pumpId = pumpId,
-            pumpType = PumpType.OMNIPOD_DASH,
+            pumpType = pumpType,
             pumpSerial = serialNumber()
         )
         aapsLogger.info(LTag.PUMP, "Dash PumpSync bolus corrected to $delivered U of ${bolus.requestedUnits} U ($reason): $result")
