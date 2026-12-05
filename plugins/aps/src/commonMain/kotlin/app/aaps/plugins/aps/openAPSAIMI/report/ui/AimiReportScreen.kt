@@ -1,34 +1,46 @@
 package app.aaps.plugins.aps.openAPSAIMI.report.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,14 +51,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
-import app.aaps.core.ui.compose.AapsCard
 import app.aaps.core.ui.compose.AapsSpacing
-import app.aaps.core.ui.compose.AapsTheme
-import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.preference.ProvidePreferenceTheme
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.core.utils.glucosestats.GlucoseBand
@@ -56,10 +73,12 @@ import app.aaps.plugins.aps.openAPSAIMI.report.AimiReport
 import app.aaps.plugins.aps.openAPSAIMI.report.DayEpisodes
 import app.aaps.plugins.aps.openAPSAIMI.report.EpisodeDetector
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealth
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportHighlights
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportInsulin
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportMl
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportPeriod
 import app.aaps.plugins.aps.openAPSAIMI.report.RiseEpisode
+import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiCause
 import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiResult
 import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiTexts
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportRules.DAYS_PER_WEEK
@@ -72,7 +91,8 @@ import kotlin.math.abs
  * The AIMI report of a period, for the discussion with the doctor. Read only.
  *
  * The numbers come from `ReportRepository` through [load]; this file only shows them. Glucose is shown in the user's
- * unit and dates in the phone's format through [format]. Shared code: the same screen runs on Android and iOS.
+ * unit and dates in the phone's format through [format]. Shared code: the same screen runs on Android and iOS. The
+ * screen has its own fixed "glass" look, see [ReportGlass].
  *
  * @param now the clock, for the time the report was made
  * @param pdf writes and shares the PDF of the report. Null where this platform cannot make a PDF: the button is then
@@ -131,52 +151,48 @@ internal fun AimiReportContent(
     onRetry: () -> Unit,
     onRequestAi: () -> Unit,
 ) {
+    val ready = state.content is ReportContent.Ready
+    // The choice exists only when there is a validated AI text to put in the PDF.
+    val includeAiChoice = if (aiState is ReportAiState.Ready) includeAi else null
     ProvidePreferenceTheme {
-        Scaffold(
-            topBar = {
-                AapsTopAppBar(
-                    title = { Text(stringResource(ApsStrings.aimi_report_title)) },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(CoreUiStrings.back),
-                            )
-                        }
-                    },
-                )
-            },
-        ) { padding ->
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentPadding = PaddingValues(
-                    start = AapsSpacing.extraLarge,
-                    end = AapsSpacing.extraLarge,
-                    top = AapsSpacing.medium,
-                    bottom = AapsSpacing.medium,
-                ),
-                verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium),
-            ) {
-                item { PeriodChips(selected = state.period, onSelect = onSelect) }
-                if (pdfState != null) {
-                    item {
-                        PdfExportRow(
-                            ready = state.content is ReportContent.Ready,
+        // The fixed palette of this screen, so the material parts (progress, check box, text buttons) read on the glass.
+        MaterialTheme(colorScheme = ReportGlass.colorScheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+            GlassBackground {
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    contentColor = ReportGlass.text,
+                    topBar = {
+                        GlassTopBar(
+                            onBack = onBack,
                             pdfState = pdfState,
-                            onExport = onExportPdf,
-                            // The choice exists only when there is a validated AI text to put in the PDF.
-                            includeAi = if (aiState is ReportAiState.Ready) includeAi else null,
-                            onIncludeAi = onIncludeAi,
+                            pdfEnabled = ready && pdfState != PdfExportState.Writing,
+                            onExportPdf = onExportPdf,
                         )
-                    }
-                }
-                when (val content = state.content) {
-                    is ReportContent.Loading -> item { LoadingCard(content) }
-                    ReportContent.Failed     -> item { ErrorCard(onRetry = onRetry) }
-                    is ReportContent.Ready   -> reportItems(content.report, content.generatedAtMs, format) {
-                        AiSection(aiState, format, onRequest = onRequestAi)
+                    },
+                ) { padding ->
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding),
+                        contentPadding = PaddingValues(
+                            start = AapsSpacing.extraLarge,
+                            end = AapsSpacing.extraLarge,
+                            top = AapsSpacing.small,
+                            bottom = AapsSpacing.xxLarge,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(AapsSpacing.large),
+                    ) {
+                        item { PeriodSelector(selected = state.period, onSelect = onSelect) }
+                        if (pdfState != null && (pdfState != PdfExportState.Idle || includeAiChoice != null)) {
+                            item { PdfOptions(pdfState = pdfState, includeAi = includeAiChoice, onIncludeAi = onIncludeAi) }
+                        }
+                        when (val content = state.content) {
+                            is ReportContent.Loading -> item { LoadingCard(content) }
+                            ReportContent.Failed     -> item { ErrorCard(onRetry = onRetry) }
+                            is ReportContent.Ready   -> reportItems(content.report, content.generatedAtMs, format) {
+                                AiSection(aiState, format, onRequest = onRequestAi)
+                            }
+                        }
                     }
                 }
             }
@@ -184,68 +200,152 @@ internal fun AimiReportContent(
     }
 }
 
+/** The back button in a glass circle, the title, and the "PDF" pill on the right when this platform can make a PDF. */
 @Composable
-private fun PeriodChips(selected: ReportPeriod, onSelect: (ReportPeriod) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium)) {
-        ReportPeriod.entries.forEach { period ->
-            FilterChip(
-                selected = period == selected,
-                onClick = { onSelect(period) },
-                label = { Text(stringResource(ReportTexts.period(period))) },
+private fun GlassTopBar(onBack: () -> Unit, pdfState: PdfExportState?, pdfEnabled: Boolean, onExportPdf: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(horizontal = AapsSpacing.extraLarge, vertical = AapsSpacing.medium),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium + AapsSpacing.small),
+    ) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier
+                .size(ReportGlass.buttonSize)
+                .glass(ReportGlass.pillRadius, fill = SolidColor(ReportGlass.buttonFill), borderColor = ReportGlass.buttonBorder, shadow = false),
+        ) {
+            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(CoreUiStrings.back), tint = ReportGlass.text)
+        }
+        Text(
+            text = stringResource(ApsStrings.aimi_report_title),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = ReportGlass.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (pdfState != null) PdfButton(writing = pdfState == PdfExportState.Writing, enabled = pdfEnabled, onClick = onExportPdf)
+    }
+}
+
+/** The "PDF" pill. While the file is written it shows a small progress circle in place of its icon. */
+@Composable
+private fun PdfButton(writing: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .heightIn(min = ReportGlass.buttonSize)
+            .alpha(if (enabled || writing) 1f else DISABLED_ALPHA)
+            .glass(ReportGlass.pillRadius, fill = SolidColor(ReportGlass.pdfFill), borderColor = ReportGlass.pdfBorder)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = AapsSpacing.large + AapsSpacing.extraSmall),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AapsSpacing.small),
+    ) {
+        if (writing) {
+            CircularProgressIndicator(modifier = Modifier.size(AapsSpacing.extraLarge), color = ReportGlass.text, strokeWidth = AapsSpacing.extraSmall)
+        } else {
+            // The icon names the action for a screen reader; the short "PDF" is what people see.
+            Icon(
+                imageVector = Icons.Filled.PictureAsPdf,
+                contentDescription = stringResource(ApsStrings.aimi_report_pdf_export),
+                tint = ReportGlass.text,
+                modifier = Modifier.size(AapsSpacing.extraLarge + AapsSpacing.extraSmall),
             )
         }
+        Text(stringResource(ApsStrings.aimi_report_pdf_button), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = ReportGlass.text)
     }
 }
 
 /**
- * The "Export PDF" button, with the progress while the file is written and a visible message when it failed.
+ * The PDF feedback and choice, in a small glass row under the period: the progress while the file is written, a
+ * visible message when it failed, and the "Include the AI interpretation" box.
  *
- * @param includeAi the state of the "Include the AI interpretation" box, or null to show no box
+ * @param includeAi the state of the box, or null to show no box
  */
 @Composable
-private fun PdfExportRow(ready: Boolean, pdfState: PdfExportState, onExport: () -> Unit, includeAi: Boolean?, onIncludeAi: (Boolean) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(AapsSpacing.small)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = onExport, enabled = ready && pdfState != PdfExportState.Writing) {
-                Icon(imageVector = Icons.Filled.PictureAsPdf, contentDescription = null)
+private fun PdfOptions(pdfState: PdfExportState, includeAi: Boolean?, onIncludeAi: (Boolean) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(ReportGlass.tileRadius, fill = ReportGlass.tileFill, borderColor = ReportGlass.tileBorder)
+            .padding(horizontal = AapsSpacing.large, vertical = AapsSpacing.small),
+        verticalArrangement = Arrangement.spacedBy(AapsSpacing.extraSmall),
+    ) {
+        if (pdfState == PdfExportState.Writing) {
+            Row(modifier = Modifier.padding(vertical = AapsSpacing.small), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(modifier = Modifier.size(AapsSpacing.extraLarge), color = ReportGlass.text, strokeWidth = AapsSpacing.extraSmall)
                 Spacer(modifier = Modifier.width(AapsSpacing.medium))
-                Text(stringResource(ApsStrings.aimi_report_pdf_export))
-            }
-            if (pdfState == PdfExportState.Writing) {
-                Spacer(modifier = Modifier.width(AapsSpacing.extraLarge))
-                CircularProgressIndicator(modifier = Modifier.size(AapsSpacing.xxLarge))
-                Spacer(modifier = Modifier.width(AapsSpacing.medium))
-                Text(stringResource(ApsStrings.aimi_report_pdf_writing), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(ApsStrings.aimi_report_pdf_writing), style = MaterialTheme.typography.bodyMedium, color = ReportGlass.textBody)
             }
         }
         if (includeAi != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = includeAi, onCheckedChange = onIncludeAi)
-                Text(stringResource(ApsStrings.aimi_report_pdf_include_ai), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(ApsStrings.aimi_report_pdf_include_ai), style = MaterialTheme.typography.bodyMedium, color = ReportGlass.textBody)
             }
         }
         if (pdfState == PdfExportState.Failed) {
             Text(
                 text = stringResource(ApsStrings.aimi_report_pdf_failed),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
+                color = ReportGlass.alertText,
+                modifier = Modifier.padding(vertical = AapsSpacing.small),
             )
+        }
+    }
+}
+
+/** One floating glass pill, one segment per period; the chosen one is white with dark text. */
+@Composable
+private fun PeriodSelector(selected: ReportPeriod, onSelect: (ReportPeriod) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(ReportGlass.pillRadius, fill = SolidColor(ReportGlass.selectorFill), borderColor = ReportGlass.selectorBorder)
+            .padding(AapsSpacing.extraSmall + AapsSpacing.extraSmall / 2)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(AapsSpacing.extraSmall),
+    ) {
+        ReportPeriod.entries.forEach { period ->
+            val chosen = period == selected
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = ReportGlass.segmentHeight)
+                    .clip(CircleShape)
+                    .background(if (chosen) ReportGlass.selectedFill else Color.Transparent)
+                    .selectable(selected = chosen, role = Role.Tab, onClick = { onSelect(period) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(ReportTexts.period(period)),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (chosen) ReportGlass.selectedText else ReportGlass.textNote,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    modifier = Modifier.padding(horizontal = AapsSpacing.extraSmall),
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun LoadingCard(loading: ReportContent.Loading) {
-    ReportCard(title = ApsStrings.aimi_report_loading) {
+    GlassCard {
+        CardTitle(ApsStrings.aimi_report_loading)
         if (loading.total > 0) {
             LinearProgressIndicator(
                 progress = { loading.done.toFloat() / loading.total },
                 modifier = Modifier.fillMaxWidth(),
             )
-            Text(
-                text = stringResource(ApsStrings.aimi_report_loading_progress, (loading.done + 1).coerceAtMost(loading.total), loading.total),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Body(stringResource(ApsStrings.aimi_report_loading_progress, (loading.done + 1).coerceAtMost(loading.total), loading.total))
         } else {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
@@ -255,26 +355,25 @@ private fun LoadingCard(loading: ReportContent.Loading) {
 
 @Composable
 private fun ErrorCard(onRetry: () -> Unit) {
-    ReportCard(title = ApsStrings.aimi_report_error, warning = true) {
+    GlassCard {
+        CardTitle(ApsStrings.aimi_report_error, warning = true)
         TextButton(onClick = onRetry) { Text(stringResource(ApsStrings.aimi_report_retry)) }
     }
 }
 
 /** @param aiSection the AI card, put after the facts and before the words explained, apart from the facts. */
 private fun LazyListScope.reportItems(report: AimiReport, generatedAtMs: Long, format: ReportFormat, aiSection: @Composable () -> Unit) {
-    item { HeaderSection(report, format) }
     if (report.cgmCoverage < LOW_COVERAGE) item { LowCoverageWarning() }
     val glucose = report.glucose
-    if (glucose == null) {
-        item { ReportCard(title = ApsStrings.aimi_report_section_glucose) { Text(stringResource(ApsStrings.aimi_report_no_glucose)) } }
-    } else {
-        item { GlucoseSection(glucose, report.previousGlucose, format) }
+    item { GlucoseSection(report, glucose, format) }
+    if (glucose != null) {
+        item { KpiTiles(glucose, report.previousGlucose, format) }
         item { AgpSection(glucose, format) }
+        item { HypoRiskSection(glucose, format) }
     }
-    item { HighlightsSection(report, format) }
-    item { EventsSection(report.episodes, report.daysWithCgm) }
     item { InsulinSection(report.insulin) }
-    if (glucose != null) item { HypoRiskSection(glucose, format) }
+    item { EventsSection(report.episodes, report.daysWithCgm) }
+    item { HighlightsSection(report, format) }
     report.health?.let { health -> item { HealthSection(health, format) } }
     report.ml?.let { ml -> item { MlSection(ml, report, format) } }
     item { MealsSection(report) }
@@ -284,66 +383,77 @@ private fun LazyListScope.reportItems(report: AimiReport, generatedAtMs: Long, f
 }
 
 @Composable
-private fun HeaderSection(report: AimiReport, format: ReportFormat) {
-    ReportCard(title = ApsStrings.aimi_report_section_period) {
-        Text(
-            text = stringResource(ApsStrings.aimi_report_dates, format.date(report.firstDay), format.date(report.lastDay)),
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        Text(stringResource(ApsStrings.aimi_report_cgm_coverage, report.cgmCoverage * 100.0), style = MaterialTheme.typography.bodyMedium)
-        Text(stringResource(ApsStrings.aimi_report_valid_days, report.validDays, report.period.days), style = MaterialTheme.typography.bodyMedium)
-        Note(stringResource(ApsStrings.aimi_report_units_note, format.glucoseUnit))
-    }
-}
-
-@Composable
 private fun LowCoverageWarning() {
-    ReportCard(title = ApsStrings.aimi_report_low_coverage_title, warning = true) {
-        Text(stringResource(ApsStrings.aimi_report_low_coverage_warning), style = MaterialTheme.typography.bodyMedium)
+    GlassCard {
+        CardTitle(ApsStrings.aimi_report_low_coverage_title, warning = true)
+        Body(stringResource(ApsStrings.aimi_report_low_coverage_warning))
     }
 }
 
-/** The five consensus bands, from the highest to the lowest as the consensus shows them. */
-private class BandRow(val band: GlucoseBand, val color: Color, val label: String)
-
+/**
+ * The glucose result: the period under the title, ONE large number (the time in range) with its consensus target in a
+ * pill, the bar of the five ranges, and one row per range with its consensus target next to it.
+ */
 @Composable
-private fun bandRows(format: ReportFormat): List<BandRow> {
-    val colors = AapsTheme.generalColors
-    return ReportRules.BANDS_HIGH_TO_LOW.map { band ->
-        val color = when (band) {
-            GlucoseBand.VERY_HIGH -> colors.bgVeryHigh
-            GlucoseBand.HIGH      -> colors.bgHigh
-            GlucoseBand.IN_RANGE  -> colors.bgInRange
-            GlucoseBand.LOW       -> colors.bgLow
-            GlucoseBand.VERY_LOW  -> colors.bgVeryLow
+private fun GlucoseSection(report: AimiReport, glucose: GlucoseSummary?, format: ReportFormat) {
+    GlassCard {
+        CardTitle(ApsStrings.aimi_report_section_glucose)
+        Note(stringResource(ApsStrings.aimi_report_dates, format.date(report.firstDay), format.date(report.lastDay)))
+        Note(stringResource(ApsStrings.aimi_report_cgm_coverage, report.cgmCoverage * 100.0))
+        Note(stringResource(ApsStrings.aimi_report_valid_days, report.validDays, report.period.days))
+        Note(stringResource(ApsStrings.aimi_report_units_note, format.glucoseUnit))
+        if (glucose == null) {
+            Body(stringResource(ApsStrings.aimi_report_no_glucose))
+            return@GlassCard
         }
-        BandRow(band, color, stringResource(ReportTexts.band(band, format)))
-    }
-}
-
-@Composable
-private fun GlucoseSection(glucose: GlucoseSummary, previous: GlucoseSummary?, format: ReportFormat) {
-    val rows = bandRows(format)
-    val lowToHigh = rows.asReversed()
-    ReportCard(title = ApsStrings.aimi_report_section_glucose) {
-        Text(stringResource(ApsStrings.aimi_report_tir_title), style = MaterialTheme.typography.titleSmall)
+        val previous = report.previousGlucose
+        val inRange = glucose.bandPercent[GlucoseBand.IN_RANGE] ?: 0.0
+        Spacer(modifier = Modifier.height(AapsSpacing.small))
+        Row(horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium + AapsSpacing.small)) {
+            Text(
+                text = stringResource(ApsStrings.aimi_report_percent, inRange),
+                style = MaterialTheme.typography.displayLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = ReportGlass.text,
+                maxLines = 1,
+                modifier = Modifier.alignByBaseline(),
+            )
+            Text(
+                text = stringResource(ApsStrings.aimi_report_hero_tir_caption),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = ReportGlass.textNote,
+                modifier = Modifier
+                    .alignByBaseline()
+                    .weight(1f),
+            )
+        }
+        // Time in range is the main figure: it carries the change against the period before.
+        changeText(inRange, previous?.bandPercent?.get(GlucoseBand.IN_RANGE), SAME_POINTS) { stringResource(ApsStrings.aimi_report_points, it) }
+            ?.let { Faint(it) }
+        val met = ReportRules.meetsInRangeTarget(inRange)
+        GlassPill(
+            text = stringResource(ApsStrings.aimi_report_consensus_tir, ReportRules.TARGET_IN_RANGE_MIN_PERCENT),
+            fill = if (met) ReportGlass.goodFill else ReportGlass.warnFill,
+            borderColor = if (met) ReportGlass.goodBorder else ReportGlass.warnBorder,
+            textColor = if (met) ReportGlass.goodText else ReportGlass.warnText,
+            icon = if (met) Icons.Filled.Check else null,
+        )
+        Spacer(modifier = Modifier.height(AapsSpacing.small))
+        val lowToHigh = ReportRules.BANDS_HIGH_TO_LOW.asReversed()
         ReportStackedBar(
-            values = lowToHigh.map { glucose.bandPercent[it.band] ?: 0.0 },
-            colors = lowToHigh.map { it.color },
+            values = lowToHigh.map { glucose.bandPercent[it] ?: 0.0 },
+            colors = lowToHigh.map { ReportGlass.band(it) },
             description = stringResource(ApsStrings.aimi_report_tir_title),
         )
-        rows.forEach { row ->
-            val percent = glucose.bandPercent[row.band] ?: 0.0
-            ValueRow(
-                label = row.label,
-                value = stringResource(ApsStrings.aimi_report_percent, percent),
-                dot = row.color,
-                // Time in range is the main figure: its row carries the change against the period before.
-                detail = if (row.band == GlucoseBand.IN_RANGE) {
-                    changeText(percent, previous?.bandPercent?.get(GlucoseBand.IN_RANGE), SAME_POINTS) { stringResource(ApsStrings.aimi_report_points, it) }
-                } else {
-                    null
-                },
+        Spacer(modifier = Modifier.height(AapsSpacing.extraSmall))
+        ReportRules.BANDS_HIGH_TO_LOW.forEach { band ->
+            ZoneRow(
+                label = stringResource(ReportTexts.band(band, format)),
+                // The target of the time in range is in the pill above.
+                target = if (band == GlucoseBand.IN_RANGE) null else stringResource(ReportTexts.consensusTarget(band)),
+                value = stringResource(ApsStrings.aimi_report_percent, glucose.bandPercent[band] ?: 0.0),
+                dot = ReportGlass.band(band),
             )
         }
         ValueRow(
@@ -351,22 +461,102 @@ private fun GlucoseSection(glucose: GlucoseSummary, previous: GlucoseSummary?, f
             value = stringResource(ApsStrings.aimi_report_percent, glucose.belowPercent),
             detail = changeText(glucose.belowPercent, previous?.belowPercent, SAME_POINTS) { stringResource(ApsStrings.aimi_report_points, it) },
         )
-        ValueRow(
-            label = stringResource(ApsStrings.aimi_report_mean),
-            value = format.glucoseWithUnit(glucose.meanMgdl),
-            detail = changeText(glucose.meanMgdl, previous?.meanMgdl, SAME_MGDL) { format.glucoseWithUnit(it) },
+    }
+}
+
+/** One range: its color, its name, its consensus target in small text, and its share of the time. */
+@Composable
+private fun ZoneRow(label: String, target: String?, value: String, dot: Color) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Dot(dot)
+        Spacer(modifier = Modifier.width(AapsSpacing.medium))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = ReportGlass.textBody)
+            target?.let { Faint(it) }
+        }
+        Spacer(modifier = Modifier.width(AapsSpacing.medium))
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = ReportGlass.text)
+    }
+}
+
+/** The mean, the GMI, the CV and the LBGI, each in a tile with what it means and the change against the period before. */
+@Composable
+private fun KpiTiles(glucose: GlucoseSummary, previous: GlucoseSummary?, format: ReportFormat) {
+    @Composable
+    fun points(value: Double, before: Double?): String? = changeText(value, before, SAME_POINTS) { stringResource(ApsStrings.aimi_report_points, it) }
+    Column(verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium)) {
+        TileRow(
+            first = {
+                KpiTile(
+                    label = stringResource(ApsStrings.aimi_report_mean),
+                    value = format.glucoseWithUnit(glucose.meanMgdl),
+                    note = format.otherGlucose?.let { other -> stringResource(ApsStrings.aimi_report_mean_other_unit, other(glucose.meanMgdl), format.otherGlucoseUnit) },
+                    change = changeText(glucose.meanMgdl, previous?.meanMgdl, SAME_MGDL) { format.glucoseWithUnit(it) },
+                    modifier = it,
+                )
+            },
+            second = {
+                KpiTile(
+                    label = stringResource(ApsStrings.aimi_report_gmi),
+                    value = stringResource(ApsStrings.aimi_report_percent, glucose.gmiPercent),
+                    note = stringResource(ApsStrings.aimi_report_gmi_note),
+                    change = points(glucose.gmiPercent, previous?.gmiPercent),
+                    modifier = it,
+                )
+            },
         )
-        ValueRow(
-            label = stringResource(ApsStrings.aimi_report_gmi),
-            value = stringResource(ApsStrings.aimi_report_percent, glucose.gmiPercent),
-            detail = changeText(glucose.gmiPercent, previous?.gmiPercent, SAME_POINTS) { stringResource(ApsStrings.aimi_report_points, it) },
+        TileRow(
+            first = {
+                KpiTile(
+                    label = stringResource(ApsStrings.aimi_report_cv),
+                    value = stringResource(ApsStrings.aimi_report_percent, glucose.coefficientOfVariation),
+                    note = stringResource(ReportTexts.cvNote(glucose.coefficientOfVariation)),
+                    change = points(glucose.coefficientOfVariation, previous?.coefficientOfVariation),
+                    modifier = it,
+                )
+            },
+            second = {
+                KpiTile(
+                    label = stringResource(ApsStrings.aimi_report_lbgi),
+                    value = stringResource(ApsStrings.aimi_report_decimal, glucose.lbgi),
+                    note = stringResource(ReportTexts.lbgiNote(glucose.lbgi)),
+                    change = null,
+                    modifier = it,
+                )
+            },
         )
-        ValueRow(
-            label = stringResource(ApsStrings.aimi_report_cv),
-            value = stringResource(ApsStrings.aimi_report_percent, glucose.coefficientOfVariation),
-            detail = changeText(glucose.coefficientOfVariation, previous?.coefficientOfVariation, SAME_POINTS) { stringResource(ApsStrings.aimi_report_points, it) },
+    }
+}
+
+/** Two tiles side by side, as high as the higher one. */
+@Composable
+private fun TileRow(first: @Composable (Modifier) -> Unit, second: @Composable (Modifier) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium),
+    ) {
+        first(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
         )
-        ValueRow(label = stringResource(ApsStrings.aimi_report_lbgi), value = stringResource(ApsStrings.aimi_report_decimal, glucose.lbgi))
+        second(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+        )
+    }
+}
+
+@Composable
+private fun KpiTile(label: String, value: String, note: String?, change: String?, modifier: Modifier) {
+    GlassTile(modifier = modifier) {
+        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = ReportGlass.textLabel)
+        Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = ReportGlass.text)
+        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = ReportGlass.textNote) }
+        change?.let { Faint(it) }
     }
 }
 
@@ -382,31 +572,67 @@ private fun changeText(current: Double, previous: Double?, same: Double, size: @
     }
 }
 
+/** The AGP, with a legend that matches the drawing: the bands, the median and the two dashed target lines. */
 @Composable
 private fun AgpSection(glucose: GlucoseSummary, format: ReportFormat) {
-    val colors = agpColors()
-    val glucoseColors = AapsTheme.generalColors
-    ReportCard(title = ApsStrings.aimi_report_agp_title) {
+    GlassCard {
+        CardTitle(ApsStrings.aimi_report_agp_title)
         Note(stringResource(ApsStrings.aimi_report_agp_description))
         ReportAgpChart(glucose.hourly, format)
-        LegendDot(stringResource(ApsStrings.aimi_report_agp_median), colors.median)
-        LegendDot(stringResource(ApsStrings.aimi_report_agp_p25_p75), colors.narrowBand)
-        LegendDot(stringResource(ApsStrings.aimi_report_agp_p10_p90), colors.wideBand)
-        LegendDot(stringResource(ApsStrings.aimi_report_agp_target, format.glucoseWithUnit(70.0), format.glucoseWithUnit(180.0)), glucoseColors.bgInRange)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(AapsSpacing.large),
+            verticalArrangement = Arrangement.spacedBy(AapsSpacing.extraSmall),
+        ) {
+            LegendSwatch(stringResource(ApsStrings.aimi_report_agp_median), ReportGlass.agpMedian)
+            LegendSwatch(stringResource(ApsStrings.aimi_report_agp_p25_p75), ReportGlass.agpNarrowBand)
+            LegendSwatch(stringResource(ApsStrings.aimi_report_agp_p10_p90), ReportGlass.agpWideBand)
+        }
+        LegendDash(stringResource(ApsStrings.aimi_report_pdf_agp_target_high, format.glucoseWithUnit(ReportRules.HIGH_MGDL)), ReportGlass.high)
+        LegendDash(stringResource(ApsStrings.aimi_report_pdf_agp_target_low, format.glucoseWithUnit(ReportRules.LOW_MGDL)), ReportGlass.low)
+    }
+}
+
+/** The hourly hypo risk, with its highest hour as a red alert pill. */
+@Composable
+private fun HypoRiskSection(glucose: GlucoseSummary, format: ReportFormat) {
+    GlassCard {
+        CardTitle(ApsStrings.aimi_report_section_hypo_risk)
+        Note(stringResource(ApsStrings.aimi_report_hypo_risk_description, format.glucoseWithUnit(EpisodeDetector.HYPO_MGDL)))
+        val highest = ReportHighlights.hypoRiskPeak(glucose)
+        if (highest == null) {
+            Body(stringResource(ApsStrings.aimi_report_hypo_risk_none))
+        } else {
+            ReportHypoRiskChart(glucose.hourly, format)
+            if (ReportGeometry.hoursWithoutData(glucose.hourly).isNotEmpty()) {
+                Note(stringResource(ApsStrings.aimi_report_hypo_risk_no_data))
+            }
+            Spacer(modifier = Modifier.height(AapsSpacing.extraSmall))
+            GlassPill(
+                text = stringResource(
+                    ApsStrings.aimi_report_hypo_risk_highest,
+                    stringResource(ApsStrings.aimi_report_percent, highest.belowPercent),
+                    stringResource(ReportTexts.hour(highest.hour)),
+                ),
+                fill = ReportGlass.alertFill,
+                borderColor = ReportGlass.alertBorder,
+                textColor = ReportGlass.alertText,
+                icon = Icons.Filled.Warning,
+            )
+        }
     }
 }
 
 @Composable
 private fun HighlightsSection(report: AimiReport, format: ReportFormat) {
-    ReportCard(title = ApsStrings.aimi_report_section_highlights) {
+    GlassCard {
+        CardTitle(ApsStrings.aimi_report_section_highlights)
         Note(stringResource(ApsStrings.aimi_report_highlights_intro))
         if (report.highlights.isEmpty()) {
-            Text(stringResource(ApsStrings.aimi_report_highlights_none), style = MaterialTheme.typography.bodyMedium)
+            Body(stringResource(ApsStrings.aimi_report_highlights_none))
         } else {
             val hours = (0 until ReportGeometry.HOURS).map { stringResource(ReportTexts.hour(it)) }
             report.highlights.forEach { highlight ->
-                val ref = ReportTexts.highlight(highlight, format) { hours[it] }
-                Text(stringResource(ref), style = MaterialTheme.typography.bodyMedium)
+                Body(stringResource(ReportTexts.highlight(highlight, format) { hours[it] }))
             }
         }
     }
@@ -419,7 +645,8 @@ private fun EventsSection(episodes: DayEpisodes, daysWithCgm: Int) {
     fun countText(count: Int): String =
         if (daysWithCgm > 0) stringResource(ApsStrings.aimi_report_count_per_week, count, count * DAYS_PER_WEEK / daysWithCgm)
         else stringResource(ApsStrings.aimi_report_count, count)
-    ReportCard(title = ApsStrings.aimi_report_section_events) {
+    GlassCard {
+        CardTitle(ApsStrings.aimi_report_section_events)
         ValueRow(stringResource(ApsStrings.aimi_report_events_hypos), countText(episodes.hypos.size))
         ValueRow(stringResource(ApsStrings.aimi_report_events_severe_hypos), countText(episodes.hypos.count { it.severe }))
         ValueRow(stringResource(ApsStrings.aimi_report_events_hypers), countText(episodes.hypers.size))
@@ -431,27 +658,27 @@ private fun EventsSection(episodes: DayEpisodes, daysWithCgm: Int) {
 
 @Composable
 private fun InsulinSection(insulin: ReportInsulin?) {
-    ReportCard(title = ApsStrings.aimi_report_section_insulin) {
+    GlassCard {
+        CardTitle(ApsStrings.aimi_report_section_insulin)
         if (insulin == null) {
-            Text(stringResource(ApsStrings.aimi_report_insulin_none), style = MaterialTheme.typography.bodyMedium)
-            return@ReportCard
+            Body(stringResource(ApsStrings.aimi_report_insulin_none))
+            return@GlassCard
         }
-        val colors = AapsTheme.elementColors
         Note(stringResource(ApsStrings.aimi_report_insulin_days, insulin.days))
         ReportStackedBar(
             values = listOf(insulin.basalPerDay, insulin.smbPerDay, insulin.userBolusPerDay, insulin.extendedPerDay),
-            colors = listOf(colors.tempBasal, colors.insulin, colors.bolusWizard, colors.extendedBolus),
+            colors = listOf(ReportGlass.basal, ReportGlass.smb, ReportGlass.userBolus, ReportGlass.extendedBolus),
             description = stringResource(ApsStrings.aimi_report_insulin_total),
         )
         ValueRow(stringResource(ApsStrings.aimi_report_insulin_total), stringResource(ApsStrings.aimi_report_units, insulin.pumpTotalPerDay))
-        ValueRow(stringResource(ApsStrings.aimi_report_insulin_basal), stringResource(ApsStrings.aimi_report_units, insulin.basalPerDay), dot = colors.tempBasal)
-        ValueRow(stringResource(ApsStrings.aimi_report_insulin_profile_basal), stringResource(ApsStrings.aimi_report_units, insulin.profileBasalPerDay))
-        ValueRow(stringResource(ApsStrings.aimi_report_insulin_smb), stringResource(ApsStrings.aimi_report_units, insulin.smbPerDay), dot = colors.insulin)
+        ValueRow(stringResource(ApsStrings.aimi_report_insulin_basal), stringResource(ApsStrings.aimi_report_units, insulin.basalPerDay), dot = ReportGlass.basal)
+        ValueRow(stringResource(ApsStrings.aimi_report_insulin_profile_basal), stringResource(ApsStrings.aimi_report_units, insulin.profileBasalPerDay), indent = true)
+        ValueRow(stringResource(ApsStrings.aimi_report_insulin_smb), stringResource(ApsStrings.aimi_report_units, insulin.smbPerDay), dot = ReportGlass.smb)
         insulin.prebolusPerDay?.let { prebolus ->
             ValueRow(stringResource(ApsStrings.aimi_report_insulin_prebolus), stringResource(ApsStrings.aimi_report_units, prebolus), indent = true)
         }
-        ValueRow(stringResource(ApsStrings.aimi_report_insulin_user_bolus), stringResource(ApsStrings.aimi_report_units, insulin.userBolusPerDay), dot = colors.bolusWizard)
-        ValueRow(stringResource(ApsStrings.aimi_report_insulin_extended), stringResource(ApsStrings.aimi_report_units, insulin.extendedPerDay), dot = colors.extendedBolus)
+        ValueRow(stringResource(ApsStrings.aimi_report_insulin_user_bolus), stringResource(ApsStrings.aimi_report_units, insulin.userBolusPerDay), dot = ReportGlass.userBolus)
+        ValueRow(stringResource(ApsStrings.aimi_report_insulin_extended), stringResource(ApsStrings.aimi_report_units, insulin.extendedPerDay), dot = ReportGlass.extendedBolus)
         if (insulin.basalInsulinPerDay > 0.0) {
             ValueRow(stringResource(ApsStrings.aimi_report_insulin_long_acting), stringResource(ApsStrings.aimi_report_units, insulin.basalInsulinPerDay))
         }
@@ -461,42 +688,18 @@ private fun InsulinSection(insulin: ReportInsulin?) {
 }
 
 @Composable
-private fun HypoRiskSection(glucose: GlucoseSummary, format: ReportFormat) {
-    ReportCard(title = ApsStrings.aimi_report_section_hypo_risk) {
-        Note(stringResource(ApsStrings.aimi_report_hypo_risk_description, format.glucoseWithUnit(EpisodeDetector.HYPO_MGDL)))
-        val highest = glucose.hourly.maxByOrNull { it.belowPercent }
-        if (highest == null || highest.belowPercent <= 0.0) {
-            Text(stringResource(ApsStrings.aimi_report_hypo_risk_none), style = MaterialTheme.typography.bodyMedium)
-        } else {
-            ReportHypoRiskChart(glucose.hourly, format)
-            if (ReportGeometry.hoursWithoutData(glucose.hourly).isNotEmpty()) {
-                Note(stringResource(ApsStrings.aimi_report_hypo_risk_no_data))
-            }
-            Text(
-                text = stringResource(
-                    ApsStrings.aimi_report_hypo_risk_highest,
-                    stringResource(ApsStrings.aimi_report_percent, highest.belowPercent),
-                    stringResource(ReportTexts.hour(highest.hour)),
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-    }
-}
-
-@Composable
 private fun HealthSection(health: ReportHealth, format: ReportFormat) {
-    if (health.problems.isEmpty()) {
-        ReportCard(title = ApsStrings.aimi_report_section_health) {
-            Text(stringResource(ApsStrings.aimi_report_health_ok, health.days), style = MaterialTheme.typography.bodyMedium)
+    GlassCard {
+        if (health.problems.isEmpty()) {
+            CardTitle(ApsStrings.aimi_report_section_health)
+            Body(stringResource(ApsStrings.aimi_report_health_ok, health.days))
+            return@GlassCard
         }
-        return
-    }
-    ReportCard(title = ApsStrings.aimi_report_section_health, warning = true) {
-        Text(stringResource(ApsStrings.aimi_report_health_problems, health.days, health.ticks), style = MaterialTheme.typography.bodyMedium)
+        CardTitle(ApsStrings.aimi_report_section_health, warning = true)
+        Body(stringResource(ApsStrings.aimi_report_health_problems, health.days, health.ticks))
         health.problems.forEach { problem ->
             Column(verticalArrangement = Arrangement.spacedBy(AapsSpacing.extraSmall)) {
-                ReportTexts.healthKind(problem.kind)?.let { Text(stringResource(it), style = MaterialTheme.typography.titleSmall) }
+                ReportTexts.healthKind(problem.kind)?.let { Text(stringResource(it), style = MaterialTheme.typography.titleSmall, color = ReportGlass.text) }
                 val first = format.date(problem.firstDay)
                 val last = format.date(problem.lastDay)
                 val counts = if (ReportTexts.isCountOnly(problem.kind) || health.ticks <= 0) {
@@ -504,7 +707,7 @@ private fun HealthSection(health: ReportHealth, format: ReportFormat) {
                 } else {
                     stringResource(ApsStrings.aimi_report_health_count_share, problem.count, problem.count * 100.0 / health.ticks, problem.days, first, last)
                 }
-                Text(counts, style = MaterialTheme.typography.bodySmall)
+                Note(counts)
             }
         }
     }
@@ -512,7 +715,8 @@ private fun HealthSection(health: ReportHealth, format: ReportFormat) {
 
 @Composable
 private fun MlSection(ml: ReportMl, report: AimiReport, format: ReportFormat) {
-    ReportCard(title = ApsStrings.aimi_report_section_ml) {
+    GlassCard {
+        CardTitle(ApsStrings.aimi_report_section_ml)
         ValueRow(stringResource(ApsStrings.aimi_report_ml_runs), stringResource(ApsStrings.aimi_report_count, ml.runs))
         ml.runsKnownFromMs?.takeIf { it > format.dayStartMs(report.firstDay) }?.let { from ->
             Note(stringResource(ApsStrings.aimi_report_ml_runs_known_from, format.dateTime(from)))
@@ -521,21 +725,20 @@ private fun MlSection(ml: ReportMl, report: AimiReport, format: ReportFormat) {
         ValueRow(stringResource(ApsStrings.aimi_report_ml_without_model), stringResource(ApsStrings.aimi_report_count, withoutModel))
         if (withoutModel > 0) {
             ml.runsWithoutModel.entries.sortedByDescending { it.value }.forEach { (reason, count) ->
-                Text(stringResource(ApsStrings.aimi_report_ml_reason, reason, count), style = MaterialTheme.typography.bodySmall)
+                Note(stringResource(ApsStrings.aimi_report_ml_reason, reason, count))
             }
             Note(stringResource(ApsStrings.aimi_report_ml_without_model_note))
         }
         ValueRow(stringResource(ApsStrings.aimi_report_ml_errors), stringResource(ApsStrings.aimi_report_count, ml.errorRuns))
         ValueRow(stringResource(ApsStrings.aimi_report_ml_models_added), stringResource(ApsStrings.aimi_report_count, ml.modelsAdded))
         if (ml.activeModels.isEmpty()) {
-            Text(stringResource(ApsStrings.aimi_report_ml_no_active), style = MaterialTheme.typography.bodyMedium)
+            Body(stringResource(ApsStrings.aimi_report_ml_no_active))
         } else {
             ml.activeModels.forEach { model ->
                 val since = model.activeSinceMs
-                Text(
-                    text = if (since != null) stringResource(ApsStrings.aimi_report_ml_active, model.hostId, model.modelId, format.dateTime(since))
-                    else stringResource(ApsStrings.aimi_report_ml_active_no_date, model.hostId, model.modelId),
-                    style = MaterialTheme.typography.bodyMedium,
+                Body(
+                    if (since != null) stringResource(ApsStrings.aimi_report_ml_active, model.hostId, model.modelId, format.dateTime(since))
+                    else stringResource(ApsStrings.aimi_report_ml_active_no_date, model.hostId, model.modelId)
                 )
             }
         }
@@ -544,7 +747,8 @@ private fun MlSection(ml: ReportMl, report: AimiReport, format: ReportFormat) {
 
 @Composable
 private fun MealsSection(report: AimiReport) {
-    ReportCard(title = ApsStrings.aimi_report_section_meals) {
+    GlassCard {
+        CardTitle(ApsStrings.aimi_report_section_meals)
         if (report.announcementsComplete) {
             // Rises on the way out of a hypo are left out, as in the reading aids: rescue carbs are rarely logged.
             val rises = report.episodes.rises.filterNot { it.afterHypo }
@@ -554,7 +758,7 @@ private fun MealsSection(report: AimiReport) {
             ValueRow(stringResource(ApsStrings.aimi_report_meals_late), stringResource(ApsStrings.aimi_report_count, count(RiseEpisode.Announcement.LATE)), indent = true)
             ValueRow(stringResource(ApsStrings.aimi_report_meals_none), stringResource(ApsStrings.aimi_report_count, count(RiseEpisode.Announcement.NONE)), indent = true)
         } else {
-            Text(stringResource(ApsStrings.aimi_report_meals_not_complete), style = MaterialTheme.typography.bodyMedium)
+            Body(stringResource(ApsStrings.aimi_report_meals_not_complete))
         }
         report.carbsPerDay?.let { carbs ->
             ValueRow(stringResource(ApsStrings.aimi_report_meals_carbs), stringResource(ApsStrings.aimi_report_grams, carbs))
@@ -564,15 +768,18 @@ private fun MealsSection(report: AimiReport) {
 
 @Composable
 private fun LegendSection() {
-    ReportCard(title = ApsStrings.aimi_report_section_legend) {
-        ReportTexts.LEGEND.forEach { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+    GlassCard {
+        CardTitle(ApsStrings.aimi_report_section_legend)
+        ReportTexts.LEGEND.forEach { Note(stringResource(it)) }
     }
 }
 
 @Composable
 private fun FooterSection(report: AimiReport, generatedAtMs: Long, format: ReportFormat) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AapsSpacing.small),
         verticalArrangement = Arrangement.spacedBy(AapsSpacing.small),
     ) {
         Note(stringResource(ApsStrings.aimi_report_footer_period, format.date(report.firstDay), format.date(report.lastDay), report.period.days))
@@ -580,26 +787,27 @@ private fun FooterSection(report: AimiReport, generatedAtMs: Long, format: Repor
         Text(
             text = stringResource(ApsStrings.aimi_report_footer_disclaimer),
             style = MaterialTheme.typography.bodyMedium,
+            color = ReportGlass.textBody,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
     }
 }
 
-
 /**
  * The AI interpretation, in its own card. Its badge says that an AI wrote it, with the provider, the model and the
- * date, and a line says it is not medical advice, so it is never read as one of the facts above. Nothing is sent
+ * date, and an amber box says it is not medical advice, so it is never read as one of the facts above. Nothing is sent
  * before the user presses the button.
  */
 @Composable
 private fun AiSection(state: ReportAiState, format: ReportFormat, onRequest: () -> Unit) {
-    ReportCard(title = ApsStrings.aimi_report_ai_title) {
+    GlassCard {
+        CardTitle(ApsStrings.aimi_report_ai_title)
         when (state) {
             ReportAiState.Off       -> Note(stringResource(ApsStrings.aimi_report_ai_off))
             ReportAiState.Idle      -> {
                 Note(stringResource(ApsStrings.aimi_report_ai_intro))
-                Button(onClick = onRequest) { Text(stringResource(ApsStrings.aimi_report_ai_button)) }
+                GlassButton(text = stringResource(ApsStrings.aimi_report_ai_button), onClick = onRequest)
             }
 
             ReportAiState.Running   -> {
@@ -624,28 +832,78 @@ private fun AiSection(state: ReportAiState, format: ReportFormat, onRequest: () 
 @Composable
 private fun ColumnScope.AiInterpretation(result: ReportAiResult, format: ReportFormat) {
     val ai = result.interpretation
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
-        Text(
-            text = stringResource(ReportAiTexts.badge(result, format.dateTime)),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.padding(horizontal = AapsSpacing.medium, vertical = AapsSpacing.small),
-        )
-    }
-    Text(stringResource(ApsStrings.aimi_report_ai_not_advice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-    Text(stringResource(ApsStrings.aimi_report_ai_summary), style = MaterialTheme.typography.titleSmall)
-    Text(ai.summary, style = MaterialTheme.typography.bodyMedium)
+    GlassPill(
+        text = stringResource(ReportAiTexts.badge(result, stringResource(ReportAiTexts.language(result.language)), format.dateTime)),
+        fill = ReportGlass.buttonFill,
+        borderColor = ReportGlass.buttonBorder,
+        textColor = ReportGlass.textBody,
+        icon = Icons.Filled.AutoAwesome,
+    )
+    Text(
+        text = stringResource(ApsStrings.aimi_report_ai_not_advice),
+        style = MaterialTheme.typography.bodySmall,
+        color = ReportGlass.warnText,
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(ReportGlass.boxRadius, fill = SolidColor(ReportGlass.warnFill), borderColor = ReportGlass.warnBorder, shadow = false)
+            .padding(horizontal = AapsSpacing.large, vertical = AapsSpacing.medium),
+    )
+    SubTitle(ApsStrings.aimi_report_ai_summary)
+    Body(ai.summary)
     if (ai.causes.isNotEmpty()) {
-        Text(stringResource(ApsStrings.aimi_report_ai_causes), style = MaterialTheme.typography.titleSmall)
-        ai.causes.forEach { AiItem(stringResource(ReportAiTexts.cause(it))) }
+        SubTitle(ApsStrings.aimi_report_ai_causes)
+        ai.causes.forEach { cause ->
+            AiItem(cause.text)
+            AiReference(cause, format)
+        }
     }
     if (ai.discussionPoints.isNotEmpty()) {
-        Text(stringResource(ApsStrings.aimi_report_ai_discussion), style = MaterialTheme.typography.titleSmall)
+        SubTitle(ApsStrings.aimi_report_ai_discussion)
         ai.discussionPoints.forEach { AiItem(it) }
     }
     if (ai.questionsForDoctor.isNotEmpty()) {
-        Text(stringResource(ApsStrings.aimi_report_ai_questions), style = MaterialTheme.typography.titleSmall)
-        ai.questionsForDoctor.forEach { AiItem(it) }
+        SubTitle(ApsStrings.aimi_report_ai_questions)
+        ai.questionsForDoctor.forEachIndexed { i, question -> AiNumberedItem(i + 1, question) }
+    }
+}
+
+/**
+ * The number a cause rests on, in a small violet pill under it: "Ref.: time below 70 mg/dL - 3.7 %". The path of the
+ * AI input is never shown; a path with no label shows only the value.
+ */
+@Composable
+private fun AiReference(cause: ReportAiCause, format: ReportFormat) {
+    val label = ReportAiTexts.referenceLabel(cause.evidencePath, format)?.let { stringResource(it) }
+    val value = stringResource(ReportAiTexts.referenceValue(cause.evidencePath, cause.evidenceValue, format))
+    Row {
+        Spacer(modifier = Modifier.width(AapsSpacing.small + AapsSpacing.large))
+        Text(
+            text = stringResource(ReportAiTexts.reference(cause.evidencePath, label, value)),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = ReportGlass.refText,
+            modifier = Modifier
+                .glass(ReportGlass.refRadius, fill = SolidColor(ReportGlass.refFill), borderColor = ReportGlass.refBorder, shadow = false)
+                .padding(horizontal = AapsSpacing.medium, vertical = AapsSpacing.extraSmall),
+        )
+    }
+}
+
+/** One question for the doctor, with its [number] in a small glass circle in front. */
+@Composable
+private fun AiNumberedItem(number: Int, text: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            modifier = Modifier
+                .size(ReportGlass.numberSize)
+                .glass(ReportGlass.pillRadius, fill = SolidColor(ReportGlass.buttonFill), borderColor = ReportGlass.buttonBorder, shadow = false),
+            contentAlignment = Alignment.Center,
+        ) {
+            // A plain number, the same in every language.
+            Text(number.toString(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = ReportGlass.text)
+        }
+        Spacer(modifier = Modifier.width(AapsSpacing.medium))
+        Body(text)
     }
 }
 
@@ -653,45 +911,63 @@ private fun ColumnScope.AiInterpretation(result: ReportAiResult, format: ReportF
 @Composable
 private fun AiItem(text: String) {
     Row(verticalAlignment = Alignment.Top) {
-        Surface(
-            modifier = Modifier.padding(top = AapsSpacing.medium).size(AapsSpacing.small),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        ) {}
+        Box(
+            modifier = Modifier
+                .padding(top = AapsSpacing.medium)
+                .size(AapsSpacing.small)
+                .background(ReportGlass.textNote, CircleShape)
+        )
         Spacer(modifier = Modifier.width(AapsSpacing.medium))
-        Text(text, style = MaterialTheme.typography.bodyMedium)
+        Body(text)
+    }
+}
+
+/** A violet glass pill button, for an action inside a card. */
+@Composable
+private fun GlassButton(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .heightIn(min = ReportGlass.buttonSize)
+            .glass(ReportGlass.pillRadius, fill = SolidColor(ReportGlass.pdfFill), borderColor = ReportGlass.pdfBorder)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = AapsSpacing.extraLarge),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = ReportGlass.text)
     }
 }
 
 /**
- * A section of the report, on the shared [AapsCard]. A [warning] card has a warning icon and its title in the error
- * color, so a problem stands out without a second card style.
+ * The title of a card. A [warning] title has a warning icon and the alert color, so a problem stands out without a
+ * second card style.
  */
 @Composable
-private fun ReportCard(
-    title: TextRef? = null,
-    warning: Boolean = false,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    AapsCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(AapsSpacing.extraLarge),
-            verticalArrangement = Arrangement.spacedBy(AapsSpacing.small),
-        ) {
-            if (warning) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                    title?.let {
-                        Spacer(modifier = Modifier.width(AapsSpacing.medium))
-                        Text(stringResource(it), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            } else {
-                title?.let { Text(stringResource(it), style = MaterialTheme.typography.titleMedium) }
-            }
-            content()
+private fun CardTitle(title: TextRef, warning: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (warning) {
+            Icon(imageVector = Icons.Filled.Warning, contentDescription = null, tint = ReportGlass.warnText)
+            Spacer(modifier = Modifier.width(AapsSpacing.medium))
         }
+        Text(
+            text = stringResource(title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (warning) ReportGlass.warnText else ReportGlass.text,
+        )
     }
+}
+
+/** A title inside a card, smaller than the card title. */
+@Composable
+private fun SubTitle(title: TextRef) {
+    Text(
+        text = stringResource(title),
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+        color = ReportGlass.text,
+        modifier = Modifier.padding(top = AapsSpacing.small),
+    )
 }
 
 /** A label on the left and its value on the right, with an optional color dot and a smaller line under the value. */
@@ -704,28 +980,72 @@ private fun ValueRow(label: String, value: String, detail: String? = null, dot: 
         verticalAlignment = Alignment.Top,
     ) {
         if (dot != null) {
-            Surface(modifier = Modifier.padding(top = AapsSpacing.small).size(AapsSpacing.large), shape = CircleShape, color = dot) {}
+            Dot(dot, Modifier.padding(top = AapsSpacing.small))
             Spacer(modifier = Modifier.width(AapsSpacing.medium))
         }
-        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = ReportGlass.textBody, modifier = Modifier.weight(1f))
         Spacer(modifier = Modifier.width(AapsSpacing.medium))
         Column(horizontalAlignment = Alignment.End) {
-            Text(value, style = MaterialTheme.typography.bodyMedium)
-            detail?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = ReportGlass.text)
+            detail?.let { Faint(it) }
         }
     }
 }
 
 @Composable
-private fun LegendDot(label: String, color: Color) {
+private fun Dot(color: Color, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(AapsSpacing.medium + AapsSpacing.extraSmall)
+            .background(color, CircleShape)
+    )
+}
+
+/** A legend entry with a small square of the color of a band or a line. */
+@Composable
+private fun LegendSwatch(label: String, color: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Surface(modifier = Modifier.size(AapsSpacing.large), shape = CircleShape, color = color) {}
+        Box(
+            modifier = Modifier
+                .size(AapsSpacing.medium + AapsSpacing.extraSmall)
+                .background(color, MaterialTheme.shapes.extraSmall)
+        )
         Spacer(modifier = Modifier.width(AapsSpacing.small))
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = ReportGlass.textNote)
     }
+}
+
+/** A legend entry with a short dashed line, drawn as the target lines of the AGP are. */
+@Composable
+private fun LegendDash(label: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Canvas(
+            modifier = Modifier
+                .width(AapsSpacing.xxLarge)
+                .height(AapsSpacing.medium)
+        ) {
+            val dash = PathEffect.dashPathEffect(floatArrayOf(AapsSpacing.medium.toPx(), AapsSpacing.small.toPx()))
+            drawLine(color, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), strokeWidth = AapsSpacing.chartLineStroke.toPx(), pathEffect = dash)
+        }
+        Spacer(modifier = Modifier.width(AapsSpacing.small))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = ReportGlass.textNote)
+    }
+}
+
+@Composable
+private fun Body(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = ReportGlass.textBody)
 }
 
 @Composable
 private fun Note(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(text, style = MaterialTheme.typography.bodySmall, color = ReportGlass.textSub)
 }
+
+@Composable
+private fun Faint(text: String) {
+    Text(text, style = MaterialTheme.typography.labelSmall, color = ReportGlass.textFaint)
+}
+
+/** How much a disabled button fades. */
+private const val DISABLED_ALPHA = 0.45f

@@ -26,7 +26,7 @@ class RecordingPainter : ReportPainter {
         override val bounds get() = listOf(x, y, x + width, y + height)
     }
 
-    data class Line(override val page: Int, val x1: Float, val y1: Float, val x2: Float, val y2: Float, val dashed: Boolean) : Op {
+    data class Line(override val page: Int, val x1: Float, val y1: Float, val x2: Float, val y2: Float, val color: PdfColor, val dashed: Boolean) : Op {
 
         override val bounds get() = listOf(minOf(x1, x2), minOf(y1, y2), maxOf(x1, x2), maxOf(y1, y2))
     }
@@ -36,7 +36,7 @@ class RecordingPainter : ReportPainter {
         override val bounds get() = listOf(x, y, x + width, y + height)
     }
 
-    data class Path(override val page: Int, val points: List<ChartPoint>, val closed: Boolean) : Op {
+    data class Path(override val page: Int, val points: List<ChartPoint>, val closed: Boolean, val fill: PdfColor?) : Op {
 
         override val bounds get() = listOf(points.minOf { it.x }, points.minOf { it.y }, points.maxOf { it.x }, points.maxOf { it.y })
     }
@@ -66,7 +66,7 @@ class RecordingPainter : ReportPainter {
     }
 
     override fun line(x1: Float, y1: Float, x2: Float, y2: Float, color: PdfColor, width: Float, dashed: Boolean) {
-        ops += Line(currentPage(), x1, y1, x2, y2, dashed)
+        ops += Line(currentPage(), x1, y1, x2, y2, color, dashed)
     }
 
     override fun rect(x: Float, y: Float, width: Float, height: Float, fill: PdfColor?, stroke: PdfColor?, strokeWidth: Float) {
@@ -74,7 +74,7 @@ class RecordingPainter : ReportPainter {
     }
 
     override fun path(points: List<ChartPoint>, closed: Boolean, fill: PdfColor?, stroke: PdfColor?, strokeWidth: Float) {
-        ops += Path(currentPage(), points, closed)
+        ops += Path(currentPage(), points, closed, fill)
     }
 
     private fun currentPage(): Int {

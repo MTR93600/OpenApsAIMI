@@ -20,7 +20,8 @@ class ReportAiBackend(val provider: String, val model: String, val ask: suspend 
 /**
  * Asks the AI to interpret one report, checks the answer and keeps validated answers in memory.
  *
- * Flow: the first answer is read and checked by [ReportNumberGuard] and [ReportPrescriptionGuard]. If it fails, the
+ * Flow: the first answer is read and checked by [ReportNumberGuard], [ReportPrescriptionGuard], [ReportPlanGuard] and
+ * [ReportLanguageGuard]. If it fails, the
  * AI is asked ONE more time with the list of problems. If that second answer fails too, the outcome is
  * [ReportAiOutcome.Rejected] and the screen hides the AI text. A service error (no key, no network, quota) is
  * [ReportAiOutcome.Failed] at once, with no second request. The factual report never depends on any of this.
@@ -39,13 +40,13 @@ class ReportAiInterpreter(
     private val log: (String) -> Unit = {}
 ) {
 
-    private data class CacheKey(val input: String, val provider: String, val model: String, val language: String)
+    private data class CacheKey(val input: String, val provider: String, val model: String, val language: ReportAiLanguage)
 
     private val mutex = Mutex()
     private val cache = mutableMapOf<CacheKey, ReportAiResult>()
 
-    /** Interprets [report], answering in [language] (the phone language, as a name like `français`). */
-    suspend fun interpret(report: AimiReport, language: String): ReportAiOutcome {
+    /** Interprets [report], answering in [language]: the language of the report texts. */
+    suspend fun interpret(report: AimiReport, language: ReportAiLanguage): ReportAiOutcome {
         val input = ReportLlmInput.build(report)
         val inputText = ReportLlmInput.text(input)
         val service = backend()
@@ -58,9 +59,9 @@ class ReportAiInterpreter(
                 is LlmTextResult.Error -> return ReportAiOutcome.Failed(reply.kind)
                 is LlmTextResult.Ok    -> reply.text
             }
-            val checked = check(answer, input)
+            val checked = check(answer, input, language)
             if (checked is Checked.Passed) {
-                val result = ReportAiResult(checked.interpretation, service.provider, service.model, now())
+                val result = ReportAiResult(checked.interpretation, service.provider, service.model, now(), language)
                 mutex.withLock { cache[key] = result }
                 return ReportAiOutcome.Validated(result)
             }
@@ -84,21 +85,29 @@ class ReportAiInterpreter(
         const val MAX_REQUESTS = 2
 
         /**
-         * Reads [answer] and runs every guard on it against [input]. A guard that fails with an exception refuses the
-         * answer: a text the guards could not read is never shown, and the user sees "could not be read" rather than
-         * a service error.
+         * Reads [answer] and runs every guard on it against [input] and [language]. A guard that fails with an
+         * exception refuses the answer: a text the guards could not read is never shown, and the user sees "could not
+         * be read" rather than a service error.
+         *
+         * In a passed answer, the number of each cause is the value of the input at its path (see
+         * [ReportAiCause.evidenceValue]).
          */
-        fun check(answer: String, input: JsonObject): Checked =
+        fun check(answer: String, input: JsonObject, language: ReportAiLanguage): Checked =
             try {
                 when (val parsed = ReportAiPrompt.parse(answer)) {
                     is ReportAiPrompt.Parsed.Bad -> Checked.Refused(parsed.issues)
                     is ReportAiPrompt.Parsed.Ok  -> {
-                        val issues = ReportNumberGuard.check(parsed.interpretation, input) + ReportPrescriptionGuard.check(parsed.interpretation)
-                        if (issues.isEmpty()) Checked.Passed(parsed.interpretation) else Checked.Refused(issues)
+                        val ai = parsed.interpretation
+                        val issues = ReportNumberGuard.check(ai, input) + ReportPrescriptionGuard.check(ai) +
+                            ReportPlanGuard.check(ai) + ReportLanguageGuard.check(ai, language)
+                        if (issues.isEmpty()) Checked.Passed(withInputValues(ai, input)) else Checked.Refused(issues)
                     }
                 }
             } catch (e: Exception) {
                 Checked.Refused(listOf(ReportAiIssue(ReportAiIssue.Kind.FORMAT, "the answer could not be checked (${e::class.simpleName}), write it again with plain text and digits 0-9")))
             }
+
+        private fun withInputValues(ai: ReportAiInterpretation, input: JsonObject): ReportAiInterpretation =
+            ai.copy(causes = ai.causes.map { cause -> cause.copy(evidenceValue = ReportNumberGuard.valueAt(input, cause.evidencePath.trim()) ?: cause.evidenceValue) })
     }
 }

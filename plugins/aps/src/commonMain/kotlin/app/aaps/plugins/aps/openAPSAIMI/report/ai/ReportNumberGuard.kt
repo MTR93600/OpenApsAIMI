@@ -90,14 +90,34 @@ object ReportNumberGuard {
         return AllowedNumbers(values.distinct(), hours, percents, integers)
     }
 
-    /** Every problem with the numbers of [interpretation]. Empty when they all pass. */
+    /**
+     * Every problem with the numbers of [interpretation]. Empty when they all pass.
+     *
+     * Besides the numbers themselves, every discussion point and every question must quote at least one number this
+     * guard accepts ([quotesInputNumber]), so a generic question ("Is my treatment right?") is refused.
+     */
     fun check(interpretation: ReportAiInterpretation, input: JsonObject): List<ReportAiIssue> {
         val allowed = allowed(input)
         return buildList {
             interpretation.texts.forEach { (place, text) -> addAll(checkText(place, text, allowed)) }
             interpretation.causes.forEachIndexed { i, cause -> checkEvidence("causes[$i]", cause, input)?.let { add(it) } }
+            interpretation.discussionPoints.forEachIndexed { i, point -> needsNumber("discussion_points[$i]", point, allowed)?.let { add(it) } }
+            interpretation.questionsForDoctor.forEachIndexed { i, question -> needsNumber("questions_for_doctor[$i]", question, allowed)?.let { add(it) } }
         }
     }
+
+    /** True when [text] holds at least one number (a value or an hour of the day) that [allowed] accepts. */
+    fun quotesInputNumber(text: String, allowed: AllowedNumbers): Boolean = tokens(text).any { token ->
+        when (token.kind) {
+            NumberToken.Kind.VALUE   -> allowed.allows(token.value)
+            NumberToken.Kind.HOUR    -> token.value == round(token.value) && token.value.toInt() in allowed.hours
+            NumberToken.Kind.MINUTES -> false
+        }
+    }
+
+    private fun needsNumber(place: String, text: String, allowed: AllowedNumbers): ReportAiIssue? =
+        if (quotesInputNumber(text, allowed)) null
+        else ReportAiIssue(ReportAiIssue.Kind.NO_NUMBER, "$place: quote at least one number of the input, a generic text is not allowed")
 
     /** The problems of the numbers and number words of one [text]. */
     fun checkText(place: String, text: String, allowed: AllowedNumbers): List<ReportAiIssue> = buildList {

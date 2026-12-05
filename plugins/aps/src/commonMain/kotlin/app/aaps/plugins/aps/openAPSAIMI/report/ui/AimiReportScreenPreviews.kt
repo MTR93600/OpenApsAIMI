@@ -24,8 +24,12 @@ import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiCause
 import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiInterpretation
 import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiResult
 import kotlinx.datetime.LocalDate
+import kotlin.math.roundToInt
 
-/** Synthetic data for the previews of the report screen. No real person's data. */
+/**
+ * Synthetic data for the previews of the report screen. No real person's data. The screen has its own fixed dark
+ * "glass" look (see [ReportGlass]), so the previews look the same in a light and a dark theme.
+ */
 private object PreviewReports {
 
     const val START_MS = 1_764_000_000_000L
@@ -36,7 +40,9 @@ private object PreviewReports {
         glucoseUnit = "mg/dL",
         date = { it.toString() },
         dateTime = { it.toString() },
-        dayStartMs = { 0L }
+        dayStartMs = { 0L },
+        otherGlucose = { mgdl -> (mgdl / 1.8).roundToInt().div(10.0).toString() },
+        otherGlucoseUnit = "mmol/L",
     )
 
     private fun hour(hour: Int) = GlucoseHourSummary(
@@ -157,6 +163,17 @@ internal fun AimiReportLowCoveragePreview() {
 @Composable
 internal fun AimiReportAiPreview() {
     ReportPreview(ReportContent.Ready(PreviewReports.full(), PreviewReports.START_MS), aiState = ReportAiState.Ready(PreviewReports.ai))
+}
+
+// The PDF is being written while the AI text is shown: the progress and the "Include the AI interpretation" box.
+@Preview(showBackground = true)
+@Composable
+internal fun AimiReportPdfWritingPreview() {
+    ReportPreview(
+        ReportContent.Ready(PreviewReports.full(), PreviewReports.START_MS),
+        aiState = ReportAiState.Ready(PreviewReports.ai),
+        pdfState = PdfExportState.Writing,
+    )
 }
 
 // Tall, so the cards further down the list are drawn too.

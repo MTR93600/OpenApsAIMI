@@ -23,11 +23,32 @@ data class ReportAiInterpretation(
 /**
  * One possible cause, with the number of the input it rests on.
  *
- * @param evidenceValue the number the cause quotes
+ * @param evidenceValue the number the cause quotes. Once the answer has passed the checks, it is the value of the input
+ * at [evidencePath], so the reference shown under the cause is the number of the report, not a rounding of it.
  * @param evidencePath where that number is in the input, as a dot path like `glucose.time_low_pct` or
- * `highlights[0].count`. The guard checks that the number really is there.
+ * `highlights[0].count`. The guard checks that the number really is there. Never shown: the screen and the PDF show a
+ * readable label instead (`ReportAiTexts.referenceLabel`).
  */
 data class ReportAiCause(val text: String, val evidenceValue: Double, val evidencePath: String)
+
+/**
+ * The language the AI must write in: the language of the report texts, which is the app language the screen uses.
+ *
+ * It is read from the report strings themselves (`aimi_report_ai_language_code` and `aimi_report_ai_language_name`),
+ * so it is always the language the screen and the PDF are shown in, on Android and on iOS, also when the app language
+ * is not the language of the phone.
+ *
+ * @param code the ISO 639-1 code, like `fr`
+ * @param englishName the name of the language in English, like `French`, for the prompt
+ */
+data class ReportAiLanguage(val code: String, val englishName: String) {
+
+    companion object {
+
+        val ENGLISH = ReportAiLanguage("en", "English")
+        val FRENCH = ReportAiLanguage("fr", "French")
+    }
+}
 
 /** A validated interpretation with what the badge shows. */
 data class ReportAiResult(
@@ -35,7 +56,9 @@ data class ReportAiResult(
     /** The provider, as a name people read (OpenAI, Gemini, DeepSeek, Claude). */
     val provider: String,
     val model: String,
-    val generatedAtMs: Long
+    val generatedAtMs: Long,
+    /** The language the answer was asked and checked in. */
+    val language: ReportAiLanguage = ReportAiLanguage.ENGLISH
 )
 
 /** Why an answer was not accepted. The [detail] is English: it goes back to the AI and to the log, never to the screen. */
@@ -43,7 +66,7 @@ data class ReportAiIssue(val kind: Kind, val detail: String) {
 
     enum class Kind {
 
-        /** The answer is not the JSON of the contract. */
+        /** The answer is not the JSON of the contract, breaks the plan of the contract, or is in the wrong language. */
         FORMAT,
 
         /** A number that is not in the input, and is not a rounding or a conversion of one. */
@@ -60,6 +83,9 @@ data class ReportAiIssue(val kind: Kind, val detail: String) {
 
         /** A discussion point or a question that does not end with a question mark. */
         NOT_A_QUESTION,
+
+        /** A discussion point or a question that quotes no number of the input: a generic text. */
+        NO_NUMBER,
     }
 }
 

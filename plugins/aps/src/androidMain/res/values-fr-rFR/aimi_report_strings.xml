@@ -22,7 +22,6 @@
     <string name="aimi_report_retry">Réessayer</string>
 
     <!-- Header -->
-    <string name="aimi_report_section_period">Période</string>
     <string name="aimi_report_dates">du %1$s au %2$s</string>
     <string name="aimi_report_cgm_coverage">Données du capteur : %1$.0f %% du temps</string>
     <string name="aimi_report_valid_days">Jours avec assez de données du capteur : %1$d sur %2$d</string>
@@ -57,7 +56,6 @@
     <string name="aimi_report_agp_median">Médiane</string>
     <string name="aimi_report_agp_p25_p75">La moitié des valeurs (25e au 75e percentile)</string>
     <string name="aimi_report_agp_p10_p90">8 valeurs sur 10 (10e au 90e percentile)</string>
-    <string name="aimi_report_agp_target">Cible de %1$s à %2$s</string>
     <string name="aimi_report_hour">%1$02d:00</string>
 
     <!-- Reading aids -->
@@ -65,12 +63,20 @@
     <string name="aimi_report_highlights_intro">Faits trouvés dans les données, sans IA. Ils aident à lire le rapport. Ce ne sont pas des conseils.</string>
     <string name="aimi_report_highlights_none">Rien de marquant sur cette période.</string>
     <string name="aimi_report_highlight_hypo_window">%1$d hypos sur %2$d ont commencé entre %3$s et %4$s.</string>
+    <string name="aimi_report_highlight_hypo_peak_window">%1$d des %2$d hypos ont commencé entre %3$s et %4$s, autour de l’heure où le risque d’hypo est le plus fort.</string>
     <string name="aimi_report_highlight_hyper_window">%1$d périodes hautes sur %2$d ont commencé entre %3$s et %4$s.</string>
     <string name="aimi_report_highlight_severe_hypos">%1$d hypos sur %2$d sont descendues sous %3$s pendant 15 minutes ou plus.</string>
     <string name="aimi_report_highlight_rebounds">Après %1$d hypos sur %2$d, la glycémie est montée au-dessus de %3$s en moins de 3 heures.</string>
     <string name="aimi_report_highlight_slow_recoveries">Après %1$d hypos sur %2$d, la glycémie est restée sous %3$s pendant plus de 45 minutes.</string>
     <string name="aimi_report_highlight_rises_without_announcement">%1$d montées sur %2$d n\'avaient ni glucides, ni bolus, ni mode repas autour d\'elles. Ce n\'est pas toujours un repas : le stress ou un site de perfusion défectueux font aussi monter la glycémie.</string>
     <string name="aimi_report_highlight_late_announcements">%1$d montées sur %2$d ont été annoncées plus de 10 minutes après leur début (délai médian %3$.0f min).</string>
+    <string name="aimi_report_highlight_hypo_window_one">%1$d hypo sur %2$d a commencé entre %3$s et %4$s.</string>
+    <string name="aimi_report_highlight_hyper_window_one">%1$d période haute sur %2$d a commencé entre %3$s et %4$s.</string>
+    <string name="aimi_report_highlight_severe_hypos_one">%1$d hypo sur %2$d est descendue sous %3$s pendant 15 minutes ou plus.</string>
+    <string name="aimi_report_highlight_rebounds_one">Après %1$d hypo sur %2$d, la glycémie est montée au-dessus de %3$s en moins de 3 heures.</string>
+    <string name="aimi_report_highlight_slow_recoveries_one">Après %1$d hypo sur %2$d, la glycémie est restée sous %3$s pendant plus de 45 minutes.</string>
+    <string name="aimi_report_highlight_rises_without_announcement_one">%1$d montée sur %2$d n\'avait ni glucides, ni bolus, ni mode repas autour d\'elle. Ce n\'est pas toujours un repas : le stress ou un site de perfusion défectueux font aussi monter la glycémie.</string>
+    <string name="aimi_report_highlight_late_announcements_one">%1$d montée sur %2$d a été annoncée plus de 10 minutes après son début (délai %3$.0f min).</string>
 
     <!-- Events -->
     <string name="aimi_report_section_events">Événements</string>
@@ -174,9 +180,28 @@
     <string name="aimi_report_pdf_footer">Ce n\'est pas un avis médical. À discuter avec votre équipe soignante.</string>
     <string name="aimi_report_pdf_hypo_list">Les hypos une par une</string>
     <string name="aimi_report_pdf_hyper_list">Les longues périodes hautes une par une</string>
-    <string name="aimi_report_pdf_hypo_row">%1$s : %2$d min, minimum %3$s</string>
-    <string name="aimi_report_pdf_hypo_row_severe">%1$s : %2$d min, minimum %3$s (sévère)</string>
-    <string name="aimi_report_pdf_hyper_row">%1$s : %2$d min, maximum %3$s</string>
+    <string name="aimi_report_pdf_subtitle">BOUCLE FERMÉE · ANALYSE GLYCÉMIQUE</string>
+    <string name="aimi_report_pdf_compared">Comparaison avec la période précédente de %1$d jours</string>
+    <string name="aimi_report_pdf_compared_none">Pas de période précédente pour comparer</string>
+    <string name="aimi_report_pdf_tir">Temps dans la cible</string>
+    <string name="aimi_report_pdf_delta_same">Pas de changement</string>
+    <string name="aimi_report_pdf_col_zone">Zone</string>
+    <string name="aimi_report_pdf_col_target">Repère du consensus</string>
+    <string name="aimi_report_pdf_col_time">Temps</string>
+    <string name="aimi_report_pdf_target_more">Plus de %1$d %%</string>
+    <string name="aimi_report_pdf_target_less">Moins de %1$d %%</string>
+    <string name="aimi_report_pdf_target_less_with_very_low">Moins de %1$d %% (avec très bas)</string>
+    <string name="aimi_report_pdf_agp_target_high">Ligne orange en tirets : %1$s, haut de la cible</string>
+    <string name="aimi_report_pdf_agp_target_low">Ligne rouge en tirets : %1$s, bas de la cible</string>
+    <string name="aimi_report_pdf_col_start">Début</string>
+    <string name="aimi_report_pdf_col_length">Durée</string>
+    <string name="aimi_report_pdf_col_lowest">Minimum</string>
+    <string name="aimi_report_pdf_col_highest">Maximum</string>
+    <string name="aimi_report_pdf_col_severity">Gravité</string>
+    <string name="aimi_report_pdf_severe">Sévère</string>
+    <string name="aimi_report_pdf_count_per_week">%1$d (%2$.1f / sem.)</string>
+    <string name="aimi_report_pdf_events_note">Par semaine : compté seulement sur les jours avec données du capteur.</string>
+    <string name="aimi_report_pdf_minutes">%1$d min</string>
 
     <!-- Interprétation par IA -->
     <string name="aimi_report_ai_title">Interprétation par IA</string>
@@ -185,12 +210,10 @@
     <string name="aimi_report_ai_retry">Redemander</string>
     <string name="aimi_report_ai_running">L’IA lit le rapport…</string>
     <string name="aimi_report_ai_off">L’interprétation par IA est désactivée. Vous pouvez l’activer dans les réglages AIMI, page IA.</string>
-    <string name="aimi_report_ai_badge">Généré par IA · %1$s · %2$s · %3$s</string>
+    <string name="aimi_report_ai_badge">Généré par IA · %1$s · %2$s · %3$s · %4$s</string>
     <string name="aimi_report_ai_not_advice">Ce n’est pas un avis médical. Une IA a écrit ce texte à partir des chiffres du rapport, et elle peut se tromper. Vérifiez chaque point avec votre équipe soignante.</string>
     <string name="aimi_report_ai_summary">Résumé</string>
     <string name="aimi_report_ai_causes">Causes possibles</string>
-    <string name="aimi_report_ai_cause_int">%1$s (%2$s = %3$d)</string>
-    <string name="aimi_report_ai_cause_decimal">%1$s (%2$s = %3$.1f)</string>
     <string name="aimi_report_ai_discussion">Points à discuter</string>
     <string name="aimi_report_ai_questions">Questions pour le médecin</string>
     <string name="aimi_report_ai_hidden_numbers">Le texte de l’IA est masqué : il utilisait des chiffres absents du rapport.</string>
@@ -200,5 +223,82 @@
     <string name="aimi_report_ai_error_network">Le service d’IA est injoignable. Vérifiez la connexion et réessayez.</string>
     <string name="aimi_report_ai_error_quota">Le service d’IA a refusé : son quota est épuisé. Réessayez plus tard.</string>
     <string name="aimi_report_ai_error_other">Le service d’IA n’a pas donné de réponse utilisable. Réessayez plus tard.</string>
+    <!-- AI: language, references under the causes, numbered questions -->
+    <string name="aimi_report_ai_language_code">fr</string>
+    <string name="aimi_report_ai_language_name">French</string>
+    <string name="aimi_report_ai_in_english">en anglais</string>
+    <string name="aimi_report_ai_in_french">en français</string>
+    <string name="aimi_report_ai_in_language">en %1$s</string>
+    <string name="aimi_report_ai_hidden_vague">Le texte de l’IA est masqué : ses questions ne s’appuyaient pas sur les chiffres du rapport.</string>
+    <string name="aimi_report_ai_question_number">%1$d.</string>
+    <string name="aimi_report_ai_ref">Réf. : %1$s – %2$s</string>
+    <string name="aimi_report_ai_ref_previous">Réf. : %1$s, période précédente – %2$s</string>
+    <string name="aimi_report_ai_ref_value_only">Réf. : %1$s</string>
+    <string name="aimi_report_ai_value_units_per_day">%1$.1f U/jour</string>
+    <string name="aimi_report_ai_value_grams_per_day">%1$.0f g/jour</string>
+    <string name="aimi_report_ai_value_ratio">%1$.2f</string>
+    <string name="aimi_report_ai_value_decimal">%1$.1f</string>
+    <string name="aimi_report_ai_label_period_days">jours de la période</string>
+    <string name="aimi_report_ai_label_days_with_cgm">jours avec données du capteur</string>
+    <string name="aimi_report_ai_label_valid_days">jours de capteur valides</string>
+    <string name="aimi_report_ai_label_coverage">couverture du capteur</string>
+    <string name="aimi_report_ai_label_mean_glucose">glycémie moyenne</string>
+    <string name="aimi_report_ai_label_median_glucose">glycémie médiane</string>
+    <string name="aimi_report_ai_label_sd">écart type de la glycémie</string>
+    <string name="aimi_report_ai_label_cv">variabilité glycémique (CV)</string>
+    <string name="aimi_report_ai_label_gmi">indicateur de gestion du glucose (GMI)</string>
+    <string name="aimi_report_ai_label_time_very_low">temps très bas</string>
+    <string name="aimi_report_ai_label_time_low">temps bas</string>
+    <string name="aimi_report_ai_label_time_in_range">temps dans la cible</string>
+    <string name="aimi_report_ai_label_time_high">temps haut</string>
+    <string name="aimi_report_ai_label_time_very_high">temps très haut</string>
+    <string name="aimi_report_ai_label_time_below">temps sous %1$s</string>
+    <string name="aimi_report_ai_label_time_above">temps au-dessus de %1$s</string>
+    <string name="aimi_report_ai_label_lbgi">indice de glycémie basse (LBGI)</string>
+    <string name="aimi_report_ai_label_hbgi">indice de glycémie haute (HBGI)</string>
+    <string name="aimi_report_ai_label_hypos">hypos</string>
+    <string name="aimi_report_ai_label_severe_hypos">hypos sévères</string>
+    <string name="aimi_report_ai_label_long_highs">longues périodes hautes</string>
+    <string name="aimi_report_ai_label_rises">montées de glycémie</string>
+    <string name="aimi_report_ai_label_rebounds">rebonds après une hypo</string>
+    <string name="aimi_report_ai_label_slow_recoveries">remontées lentes après une hypo</string>
+    <string name="aimi_report_ai_label_hypos_per_week">hypos par semaine</string>
+    <string name="aimi_report_ai_label_long_highs_per_week">longues périodes hautes par semaine</string>
+    <string name="aimi_report_ai_label_insulin_days">jours avec données d’insuline</string>
+    <string name="aimi_report_ai_label_pump_total">insuline de la pompe</string>
+    <string name="aimi_report_ai_label_basal">basal délivré</string>
+    <string name="aimi_report_ai_label_profile_basal">basal du profil</string>
+    <string name="aimi_report_ai_label_smb">SMB (bolus automatiques)</string>
+    <string name="aimi_report_ai_label_smb_series">SMB en série</string>
+    <string name="aimi_report_ai_label_prebolus">prébolus de repas</string>
+    <string name="aimi_report_ai_label_user_bolus">bolus de l’utilisateur</string>
+    <string name="aimi_report_ai_label_extended">bolus étendus</string>
+    <string name="aimi_report_ai_label_long_acting">insuline lente</string>
+    <string name="aimi_report_ai_label_zero_basal">temps à basal nul</string>
+    <string name="aimi_report_ai_label_high_temp">temps en basal temporaire haut</string>
+    <string name="aimi_report_ai_label_meal_rises">montées de repas</string>
+    <string name="aimi_report_ai_label_announced_on_time">montées annoncées à temps</string>
+    <string name="aimi_report_ai_label_announced_late">montées annoncées en retard</string>
+    <string name="aimi_report_ai_label_not_announced">montées sans annonce</string>
+    <string name="aimi_report_ai_label_carbs">glucides saisis</string>
+    <string name="aimi_report_ai_label_basal_ratio">basal délivré / basal du profil</string>
+    <string name="aimi_report_ai_label_smb_share">part des SMB dans l’insuline de la pompe</string>
+    <string name="aimi_report_ai_label_hypos_night">hypos la nuit, de 00:00 à 06:00</string>
+    <string name="aimi_report_ai_label_hypos_morning">hypos le matin, de 06:00 à 12:00</string>
+    <string name="aimi_report_ai_label_hypos_afternoon">hypos l’après-midi, de 12:00 à 18:00</string>
+    <string name="aimi_report_ai_label_hypos_evening">hypos le soir, de 18:00 à 24:00</string>
+    <string name="aimi_report_ai_label_peak_hour">heure du plus fort risque d’hypo</string>
+    <string name="aimi_report_ai_label_peak_below">temps sous %1$s à l’heure du plus fort risque d’hypo</string>
+    <string name="aimi_report_ai_label_peak_window_hypos">hypos commençant autour de l’heure du plus fort risque d’hypo</string>
+    <string name="aimi_report_ai_label_peak_window_end">fin de la fenêtre du plus fort risque d’hypo</string>
     <string name="aimi_report_pdf_include_ai">Inclure l’interprétation par IA</string>
+    <string name="aimi_report_pdf_button">PDF</string>
+    <string name="aimi_report_hero_tir_caption">du temps dans la cible</string>
+    <string name="aimi_report_consensus_tir">Objectif du consensus : ≥ %1$d %%</string>
+    <string name="aimi_report_mean_other_unit">soit %1$s %2$s</string>
+    <string name="aimi_report_gmi_note">HbA1c estimée</string>
+    <string name="aimi_report_cv_stable">Stable (%1$d %% ou moins)</string>
+    <string name="aimi_report_cv_not_stable">Instable (stable : %1$d %% ou moins)</string>
+    <string name="aimi_report_lbgi_low">Faible (sous %1$.1f)</string>
+    <string name="aimi_report_lbgi_not_low">Pas faible (faible : sous %1$.1f)</string>
 </resources>

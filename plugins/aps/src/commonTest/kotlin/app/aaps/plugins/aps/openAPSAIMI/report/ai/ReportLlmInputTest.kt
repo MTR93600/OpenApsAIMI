@@ -1,6 +1,8 @@
 package app.aaps.plugins.aps.openAPSAIMI.report.ai
 
+import app.aaps.plugins.aps.openAPSAIMI.report.AimiReport
 import app.aaps.plugins.aps.openAPSAIMI.report.HealthProblem
+import app.aaps.plugins.aps.openAPSAIMI.report.HypoEpisode
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealth
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealthKind
 import app.aaps.plugins.aps.openAPSAIMI.report.pdf.SampleReports
@@ -9,6 +11,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.round
@@ -37,7 +40,7 @@ class ReportLlmInputTest {
 
     @Test
     fun `the input names its schema`() {
-        assertEquals("aimi_report_llm_input_v1", full["schema"]?.jsonPrimitive?.content)
+        assertEquals("aimi_report_llm_input_v2", full["schema"]?.jsonPrimitive?.content)
     }
 
     @Test
@@ -66,13 +69,16 @@ class ReportLlmInputTest {
         val insulin = full["insulin"]!!.jsonObject
         assertEquals(36.6, insulin["pump_total_u_per_day"]!!.jsonPrimitive.content.toDouble())
         assertEquals(12.0, insulin["zero_basal_time_pct"]!!.jsonPrimitive.content.toDouble())
-        // Every decimal number has at most one decimal.
-        fun numbers(element: JsonElement): List<Double> = when (element) {
-            is JsonObject    -> element.values.flatMap { numbers(it) }
-            is JsonArray     -> element.flatMap { numbers(it) }
-            is JsonPrimitive -> if (element.isString) emptyList() else listOfNotNull(element.content.toDoubleOrNull())
+        // Every decimal number has at most one decimal, except a ratio, which has two.
+        fun numbers(element: JsonElement, key: String = ""): List<Pair<String, Double>> = when (element) {
+            is JsonObject    -> element.entries.flatMap { (k, v) -> numbers(v, k) }
+            is JsonArray     -> element.flatMap { numbers(it, key) }
+            is JsonPrimitive -> if (element.isString) emptyList() else listOfNotNull(element.content.toDoubleOrNull()?.let { key to it })
         }
-        numbers(full).forEach { assertEquals(round(it * 10.0) / 10.0, it, "rounded: $it") }
+        numbers(full).forEach { (key, value) ->
+            val step = if (key.endsWith("_ratio")) 100.0 else 10.0
+            assertEquals(round(value * step) / step, value, "rounded: $key $value")
+        }
     }
 
     @Test
@@ -85,12 +91,64 @@ class ReportLlmInputTest {
     @Test
     fun `missing blocks are left out and never sent as zero`() {
         val empty = ReportLlmInput.build(SampleReports.empty)
-        listOf("glucose", "previous_glucose", "events", "insulin", "previous_insulin", "highlights", "technical_health", "ml").forEach {
+        listOf("glucose", "previous_glucose", "events", "insulin", "previous_insulin", "highlights", "technical_health", "ml", "derived").forEach {
             assertNull(empty[it], it)
         }
         assertNull(empty["meals"]!!.jsonObject["logged_carbs_g_per_day"])
         assertNull(full["previous_insulin"], "the sample has no previous insulin")
     }
+
+    @Test
+    fun `derived numbers are computed so the AI does not have to`() {
+        val derived = full["derived"]!!.jsonObject
+        // Basal 16.4 of a profile basal of 18.0. SMB 14.2 of a pump total of 36.6.
+        assertEquals(0.91, derived["basal_delivered_vs_profile_ratio"]!!.jsonPrimitive.content.toDouble())
+        assertEquals(38.8, derived["smb_share_of_total_pct"]!!.jsonPrimitive.content.toDouble())
+        // The sample's hours 1 to 3 have the most time below 70: the earliest one is the peak.
+        assertEquals(1, derived["hypo_risk_peak_hour"]!!.jsonPrimitive.content.toInt())
+        assertEquals(6.5, derived["hypo_risk_peak_below_70_pct"]!!.jsonPrimitive.content.toDouble())
+        assertEquals(3, derived["hypo_peak_window_end_hour"]!!.jsonPrimitive.content.toInt())
+        assertNull(full["glucose"]!!.jsonObject["hypo_risk_peak_hour"], "the peak is sent once, in derived")
+    }
+
+    @Test
+    fun `hypos are counted by part of the day and in the peak window`() {
+        val hours = listOf(0, 5, 6, 12, 17, 18, 23, 1, 2)
+        val report = SampleReports.full().let { it.copy(episodes = it.episodes.copy(hypos = hours.map { h -> hypo(h) })) }
+        val derived = ReportLlmInput.build(report)["derived"]!!.jsonObject
+        val parts = derived["hypos_by_part_of_day"]!!.jsonObject
+        assertEquals(listOf(4, 1, 2, 2), listOf("night", "morning", "afternoon", "evening").map { parts[it]!!.jsonPrimitive.content.toInt() })
+        val starts = derived["parts_of_day"]!!.jsonObject
+        assertEquals(listOf(0, 6, 12, 18), listOf("night", "morning", "afternoon", "evening").map { starts["${it}_start_hour"]!!.jsonPrimitive.content.toInt() })
+        // Peak hour 1: hypos starting at 1 and 2 are in the window.
+        assertEquals(2, derived["hypo_starts_in_peak_window"]!!.jsonPrimitive.content.toInt())
+    }
+
+    @Test
+    fun `not recorded names what is null or unknown`() {
+        fun notRecorded(report: AimiReport) = ReportLlmInput.build(report)["not_recorded"]!!.jsonArray.map { it.jsonPrimitive.content }
+        // The full sample has no previous insulin: only that is missing.
+        assertEquals(listOf("previous_period_insulin"), notRecorded(SampleReports.full()))
+        val sparse = SampleReports.full().let {
+            it.copy(
+                announcementsComplete = false, carbsPerDay = null, health = null, ml = null,
+                insulin = it.insulin!!.copy(prebolusPerDay = null)
+            )
+        }
+        assertEquals(
+            listOf("previous_period_insulin", "meal_prebolus", "meal_modes", "logged_carbs", "technical_health", "ml_training"),
+            notRecorded(sparse)
+        )
+        assertEquals(
+            listOf(
+                "glucose", "previous_period_glucose", "insulin", "previous_period_insulin", "meal_modes", "logged_carbs",
+                "technical_health", "ml_training"
+            ),
+            notRecorded(SampleReports.empty)
+        )
+    }
+
+    private fun hypo(hour: Int) = HypoEpisode(0L, 0L, hour, 60.0, severe = false, reboundPeakMgdl = null, recoveryMinutes = 10.0, afterDataMinutes = 60.0)
 
     @Test
     fun `the WCycle problem count is not sent`() {

@@ -130,6 +130,7 @@ object ReportEngine {
         val inPeriod = days.filter { it.date in dates }
         val totalMinutes = inPeriod.sumOf { (it.endMs - it.startMs) / 60_000.0 } + (dates.size - inPeriod.size) * MINUTES_PER_DAY
         val glucose = merged(inPeriod)
+        val glucoseSummary = glucose.summary()
         val announcementsComplete = inPeriod.isNotEmpty() && inPeriod.all { it.announcementsComplete }
         val previousIsComparable = previousDays.count { it.cgmCoverage >= VALID_DAY_MIN_CGM } >= dates.size * PREVIOUS_MIN_VALID_SHARE
         val cgmDays = inPeriod.filter { it.cgmCoverage > 0.0 }
@@ -145,7 +146,7 @@ object ReportEngine {
             daysWithCgm = cgmDays.size,
             validDays = inPeriod.count { it.cgmCoverage >= VALID_DAY_MIN_CGM },
             cgmCoverage = if (totalMinutes > 0.0) (glucose.minutes / totalMinutes).coerceIn(0.0, 1.0) else 0.0,
-            glucose = glucose.summary(),
+            glucose = glucoseSummary,
             previousGlucose = if (previousIsComparable) merged(previousDays).summary() else null,
             insulin = insulinOf(inPeriod),
             previousInsulin = if (previousIsComparable) insulinOf(previousDays) else null,
@@ -153,7 +154,7 @@ object ReportEngine {
                 .takeIf { it.isNotEmpty() && it.count { day -> day.carbs.entries > 0 } >= it.size * CARBS_MIN_DAY_SHARE }
                 ?.let { d -> d.sumOf { it.carbs.grams } / d.size },
             episodes = episodes,
-            highlights = ReportHighlights.of(inPeriod.map { it.episodes }, announcementsComplete),
+            highlights = ReportHighlights.of(inPeriod.map { it.episodes }, announcementsComplete, ReportHighlights.hypoRiskPeak(glucoseSummary)?.hour),
             announcementsComplete = announcementsComplete,
             health = healthOf(inPeriod)
         )

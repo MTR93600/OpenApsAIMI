@@ -185,6 +185,7 @@ import app.aaps.plugins.aps.openAPSAIMI.compose.AimiSettingsAuditScreen
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportRepository
 import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiBackend
 import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiInterpreter
+import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiLanguage
 import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiTexts
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.AimiReportScreen
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportAiActions
@@ -2158,7 +2159,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
         return ReportPdfActions(
             write = { report, generatedAtMs, ai ->
                 withContext(Dispatchers.Default) {
-                    val extra = listOfNotNull(ai?.let { ReportAiTexts.pdfSection(it, { ref -> rh.gs(ref) }, format.dateTime) })
+                    val extra = listOfNotNull(ai?.let { ReportAiTexts.pdfSection(it, format) { ref -> rh.gs(ref) } })
                     export.write(report, generatedAtMs, extra)
                 }
             },
@@ -2171,10 +2172,16 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
      * The AI reading of the report screen. It uses the provider and the key of the AI settings, the same way the
      * coach screen does (`AimiLlmSettings.resolve`), and the plain text request of [aiCoachingService]. Nothing is
      * sent while `OApsAIMIReportAiInterpretation` is off: the screen then has no button.
+     *
+     * The AI writes in the language of the report texts, read from the report strings through [rh] like the screen,
+     * not in the language of the phone: the two differ when the app language is set by hand.
      */
     private fun reportAiActions(): ReportAiActions = ReportAiActions(
         enabled = { preferences.get(BooleanKey.OApsAIMIReportAiInterpretation) },
-        interpret = { report -> reportAiInterpreter.interpret(report, aimiDeviceLanguageName()) },
+        interpret = { report ->
+            val language = ReportAiLanguage(rh.gs(ApsStrings.aimi_report_ai_language_code), rh.gs(ApsStrings.aimi_report_ai_language_name))
+            reportAiInterpreter.interpret(report, language)
+        },
         onError = { aapsLogger.error(LTag.APS, "AIMI report AI interpretation failed", it) },
     )
 
@@ -2203,14 +2210,20 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
     }
 
     /** Glucose in the user's unit and dates in the phone's format, for the report screen. */
-    private fun reportFormat(): ReportFormat = ReportFormat(
-        glucose = { profileUtil.fromMgdlToStringInUnits(it) },
-        glucoseWithUnit = { profileUtil.fromMgdlToStringWithUnits(it) },
-        glucoseUnit = profileUtil.units.displayLabel,
-        date = { dateUtil.dateString(it.atStartOfDayIn(SystemTimeZone.current()).toEpochMilliseconds()) },
-        dateTime = { dateUtil.dateAndTimeString(it) },
-        dayStartMs = { it.atStartOfDayIn(SystemTimeZone.current()).toEpochMilliseconds() },
-    )
+    private fun reportFormat(): ReportFormat {
+        // The mean glucose is also shown in the other unit, as people often know both.
+        val otherUnit = if (profileUtil.units == GlucoseUnit.MGDL) GlucoseUnit.MMOL else GlucoseUnit.MGDL
+        return ReportFormat(
+            glucose = { profileUtil.fromMgdlToStringInUnits(it) },
+            glucoseWithUnit = { profileUtil.fromMgdlToStringWithUnits(it) },
+            glucoseUnit = profileUtil.units.displayLabel,
+            date = { dateUtil.dateString(it.atStartOfDayIn(SystemTimeZone.current()).toEpochMilliseconds()) },
+            dateTime = { dateUtil.dateAndTimeString(it) },
+            dayStartMs = { it.atStartOfDayIn(SystemTimeZone.current()).toEpochMilliseconds() },
+            otherGlucose = { profileUtil.fromMgdlToStringInUnits(it, otherUnit) },
+            otherGlucoseUnit = otherUnit.displayLabel,
+        )
+    }
 
     /**
      * What the loop uses now, for the Essentials page: the active basal mode with the max basal after

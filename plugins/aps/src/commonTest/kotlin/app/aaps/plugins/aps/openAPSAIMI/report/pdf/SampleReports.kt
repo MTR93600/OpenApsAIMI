@@ -36,8 +36,13 @@ object SampleReports {
 
     /** The generated text of [locale] (English when null), with its arguments filled in, as the phones do. */
     fun resolver(locale: String?): (TextRef) -> String = { ref ->
-        val named = ref as TextRef.Named
-        formatTemplate(ApsStringsValues.textOf(named.name, locale) ?: named.name, named.args)
+        when (ref) {
+            is TextRef.Literal -> ref.text
+            else               -> {
+                val named = ref as TextRef.Named
+                formatTemplate(ApsStringsValues.textOf(named.name, locale) ?: named.name, named.args)
+            }
+        }
     }
 
     private fun hour(hour: Int, below: Double) = GlucoseHourSummary(

@@ -8,6 +8,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -167,7 +168,27 @@ class ReportNumberGuardTest {
             questionsForDoctor = listOf("What about 152 mg/dL?")
         )
         val found = ReportNumberGuard.check(interpretation, input)
-        assertEquals(listOf("causes[1].text", "discussion_points[0]"), found.map { it.detail.substringBefore(':') })
+        // The point quotes only 6, which is not in the input: a wrong number, and so no number of the input at all.
+        assertEquals(listOf("causes[1].text", "discussion_points[0]", "discussion_points[0]"), found.map { it.detail.substringBefore(':') })
+        assertEquals(ReportAiIssue.Kind.NO_NUMBER, found.last().kind)
+    }
+
+    @Test
+    fun `every discussion point and question must quote a number of the input`() {
+        fun issuesOf(points: List<String>, questions: List<String>) =
+            ReportNumberGuard.check(ReportAiInterpretation("Time in range 68.4 %.", emptyList(), points, questions), input)
+        // A value, a mmol/L conversion and an hour of the input are all accepted.
+        assertEquals(
+            emptyList(),
+            issuesOf(listOf("Is a time in range of 68.4 % enough?", "Is a mean of 8.4 mmol/L right?"), listOf("Why are hypos frequent at 3 am?"))
+        )
+        val found = issuesOf(listOf("Is my treatment right?"), listOf("Should we talk about the night?", "1. Is 152 mg/dL high?"))
+        assertEquals(listOf("discussion_points[0]", "questions_for_doctor[0]"), found.map { it.detail.substringBefore(':') })
+        assertTrue(found.all { it.kind == ReportAiIssue.Kind.NO_NUMBER }, found.toString())
+        // An item number at the start of a line is not a value: alone it does not count.
+        assertTrue(issuesOf(emptyList(), listOf("1. Is the night target right?")).any { it.kind == ReportAiIssue.Kind.NO_NUMBER })
+        assertTrue(ReportNumberGuard.quotesInputNumber("Is 70 mg/dL the right line?", ReportNumberGuard.allowed(input)))
+        assertFalse(ReportNumberGuard.quotesInputNumber("At 14:00?", ReportNumberGuard.allowed(input)))
     }
     @Test
     fun `digits other than 0-9 are refused and never crash the reading`() {

@@ -78,6 +78,36 @@ class ReportHighlightsTest {
         assertTrue(ReportHighlights.of(listOf(DayEpisodes(rises = rises)), announcementsComplete = true).isEmpty())
     }
 
+    @Test
+    fun peakWindow_countsHyposInThePeakHourAndTheHourAfter() {
+        // Peak hour 20: hypos at 20 and 21 count, 22 and 19 do not.
+        val hypos = listOf(20, 21, 21, 22, 19, 8, 13, 3, 16).map { hypo(it) }
+        val result = ReportHighlights.of(listOf(DayEpisodes(hypos = hypos)), true, hypoPeakHour = 20).filterIsInstance<Highlight.HypoPeakWindow>()
+        assertEquals(listOf(Highlight.HypoPeakWindow(startHour = 20, endHour = 22, count = 3, total = 9)), result)
+    }
+
+    @Test
+    fun peakWindow_goesRoundMidnight() {
+        val hypos = listOf(23, 0, 5).map { hypo(it) }
+        val result = ReportHighlights.of(listOf(DayEpisodes(hypos = hypos)), true, hypoPeakHour = 23).filterIsInstance<Highlight.HypoPeakWindow>()
+        assertEquals(listOf(Highlight.HypoPeakWindow(startHour = 23, endHour = 1, count = 2, total = 3)), result)
+    }
+
+    @Test
+    fun peakWindow_isNotShownUnderTwoHypos() {
+        val hypos = listOf(20, 3, 8, 13).map { hypo(it) }
+        assertTrue(ReportHighlights.of(listOf(DayEpisodes(hypos = hypos)), true, hypoPeakHour = 20).none { it is Highlight.HypoPeakWindow })
+        // No peak hour: no line either.
+        assertTrue(ReportHighlights.of(listOf(DayEpisodes(hypos = listOf(20, 20, 21).map { hypo(it) })), true).none { it is Highlight.HypoPeakWindow })
+    }
+
+    @Test
+    fun peakWindow_endHourAndCount() {
+        assertEquals(22, ReportHighlights.peakWindowEndHour(20))
+        assertEquals(0, ReportHighlights.peakWindowEndHour(22))
+        assertEquals(2, ReportHighlights.hyposInPeakWindow(listOf(22, 23, 0).map { hypo(it) }, 22))
+    }
+
     private fun hypo(hour: Int, severe: Boolean = false, reboundPeak: Double? = 120.0) =
         HypoEpisode(0L, 0L, hour, 60.0, severe, reboundPeak, recoveryMinutes = 10.0, afterDataMinutes = 180.0)
 

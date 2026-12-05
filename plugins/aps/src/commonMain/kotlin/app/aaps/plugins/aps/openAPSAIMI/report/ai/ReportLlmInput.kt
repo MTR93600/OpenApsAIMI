@@ -4,14 +4,17 @@ import app.aaps.core.utils.glucosestats.GlucoseBand
 import app.aaps.core.utils.glucosestats.GlucoseSummary
 import app.aaps.plugins.aps.openAPSAIMI.report.AimiReport
 import app.aaps.plugins.aps.openAPSAIMI.report.Highlight
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportHighlights
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealth
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealthKind
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportInsulin
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportMl
 import app.aaps.plugins.aps.openAPSAIMI.report.RiseEpisode
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportRules
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -21,7 +24,7 @@ import kotlin.math.round
 import kotlin.math.roundToInt
 
 /**
- * The input the AI gets for the report, `aimi_report_llm_input_v1`: aggregated numbers only.
+ * The input the AI gets for the report, `aimi_report_llm_input_v2`: aggregated numbers only.
  *
  * What is NOT sent, on purpose: dates (not even the first and last day), age, weight, the device, names, U/kg, notes
  * or any free text, model ids of the ML plugin, the women cycle data (a later, separate option may add it) and the
@@ -32,11 +35,16 @@ import kotlin.math.roundToInt
  * numbers the answer may quote from this same JSON, so what is rounded here is exactly what may be quoted.
  *
  * Key names carry the unit as a suffix, which the guard reads: `_pct` (per cent), `_mgdl` (glucose), `_hour` (an hour
- * of the day), `_u_per_day` (insulin units per day).
+ * of the day), `_u_per_day` (insulin units per day), `_ratio` (a plain ratio, rounded to 0.01).
+ *
+ * Two blocks are there only to keep the AI from guessing:
+ * - `derived`: numbers computed here, so the AI never has to compute one (rule 1 of the prompt forbids it). See
+ *   [derived].
+ * - `not_recorded`: what this period has no data for. The AI must not interpret or guess these items. See [notRecorded].
  */
 object ReportLlmInput {
 
-    const val SCHEMA = "aimi_report_llm_input_v1"
+    const val SCHEMA = "aimi_report_llm_input_v2"
 
     /** The input of [report]. */
     fun build(report: AimiReport): JsonObject = buildJsonObject {
@@ -54,8 +62,8 @@ object ReportLlmInput {
             put("very_high_mgdl", mgdl(ReportRules.VERY_HIGH_MGDL))
         }
         report.glucose?.let { glucose ->
-            putJsonObject("glucose") { glucose(glucose, withHypoRisk = true) }
-            report.previousGlucose?.let { putJsonObject("previous_glucose") { glucose(it, withHypoRisk = false) } }
+            putJsonObject("glucose") { glucose(glucose) }
+            report.previousGlucose?.let { putJsonObject("previous_glucose") { glucose(it) } }
             // Events are only seen on days with sensor data, as on the screen and in the PDF.
             putJsonObject("events") { events(report) }
         }
@@ -69,12 +77,67 @@ object ReportLlmInput {
         }
         report.health?.let { putJsonObject("technical_health") { health(it) } }
         report.ml?.let { putJsonObject("ml") { ml(it) } }
+        derived(report).takeIf { it.isNotEmpty() }?.let { put("derived", it) }
+        put("not_recorded", JsonArray(notRecorded(report).map { JsonPrimitive(it) }))
+    }
+
+    /** Start hours of the four parts of the day of `derived.hypos_by_part_of_day`: night, morning, afternoon, evening. */
+    val PARTS_OF_DAY: List<Pair<String, Int>> = listOf("night" to 0, "morning" to 6, "afternoon" to 12, "evening" to 18)
+
+    /**
+     * The numbers the AI would otherwise compute, rounded like the rest:
+     * - `basal_delivered_vs_profile_ratio`: delivered basal divided by profile basal,
+     * - `smb_share_of_total_pct`: the SMB part of the pump insulin,
+     * - `hypos_by_part_of_day`: hypos by the hour they start, in the four parts of [PARTS_OF_DAY] (their start hours
+     *   are sent in `parts_of_day`, so the AI may quote them),
+     * - `hypo_risk_peak_hour` and `hypo_risk_peak_below_70_pct`: the hour with the most time below 70 mg/dL, as the
+     *   hypo risk card shows it ([ReportHighlights.hypoRiskPeak]),
+     * - `hypo_starts_in_peak_window`: hypos that start in that hour or the hour after it, and
+     *   `hypo_peak_window_end_hour`, the hour that window ends.
+     */
+    internal fun derived(report: AimiReport): JsonObject = buildJsonObject {
+        report.insulin?.let { insulin ->
+            if (insulin.profileBasalPerDay > 0.0) put("basal_delivered_vs_profile_ratio", hundredth(insulin.basalPerDay / insulin.profileBasalPerDay))
+            if (insulin.pumpTotalPerDay > 0.0) put("smb_share_of_total_pct", percent(insulin.smbPerDay / insulin.pumpTotalPerDay * 100.0))
+        }
+        report.glucose?.let { glucose ->
+            val hypos = report.episodes.hypos
+            putJsonObject("hypos_by_part_of_day") {
+                PARTS_OF_DAY.forEachIndexed { i, (name, start) ->
+                    val end = PARTS_OF_DAY.getOrNull(i + 1)?.second ?: HOURS_PER_DAY
+                    put(name, hypos.count { it.startHour in start until end })
+                }
+            }
+            putJsonObject("parts_of_day") { PARTS_OF_DAY.forEach { (name, start) -> put("${name}_start_hour", start) } }
+            ReportHighlights.hypoRiskPeak(glucose)?.let { peak ->
+                put("hypo_risk_peak_hour", peak.hour)
+                put("hypo_risk_peak_below_70_pct", percent(peak.belowPercent))
+                put("hypo_peak_window_end_hour", ReportHighlights.peakWindowEndHour(peak.hour))
+                put("hypo_starts_in_peak_window", ReportHighlights.hyposInPeakWindow(hypos, peak.hour))
+            }
+        }
+    }
+
+    /**
+     * What is not recorded for this period: the parts of the report that are null or unknown. The prompt tells the AI
+     * not to interpret or guess them, and never to read them as zero.
+     */
+    internal fun notRecorded(report: AimiReport): List<String> = buildList {
+        if (report.glucose == null) add("glucose")
+        if (report.previousGlucose == null) add("previous_period_glucose")
+        if (report.insulin == null) add("insulin")
+        if (report.previousInsulin == null) add("previous_period_insulin")
+        if (report.insulin != null && report.insulin.prebolusPerDay == null) add("meal_prebolus")
+        if (!report.announcementsComplete) add("meal_modes")
+        if (report.carbsPerDay == null) add("logged_carbs")
+        if (report.health == null) add("technical_health")
+        if (report.ml == null) add("ml_training")
     }
 
     /** The text of [input] as it is sent. The cache key uses this same text. */
     fun text(input: JsonObject): String = input.toString()
 
-    private fun JsonObjectBuilder.glucose(glucose: GlucoseSummary, withHypoRisk: Boolean) {
+    private fun JsonObjectBuilder.glucose(glucose: GlucoseSummary) {
         put("mean_mgdl", mgdl(glucose.meanMgdl))
         put("median_mgdl", mgdl(glucose.medianMgdl))
         put("sd_mgdl", mgdl(glucose.standardDeviationMgdl))
@@ -89,14 +152,6 @@ object ReportLlmInput {
         put("time_above_180_pct", percent(glucose.abovePercent))
         put("lbgi", tenth(glucose.lbgi))
         put("hbgi", tenth(glucose.hbgi))
-        if (withHypoRisk) {
-            // The hour with the most time below 70, as the hypo risk card shows it. Only one hour is sent, so the
-            // answer can not quote any hour it likes.
-            glucose.hourly.maxByOrNull { it.belowPercent }?.takeIf { it.belowPercent > 0.0 }?.let { peak ->
-                put("hypo_risk_peak_hour", peak.hour)
-                put("hypo_risk_peak_below_70_pct", percent(peak.belowPercent))
-            }
-        }
     }
 
     private fun JsonObjectBuilder.events(report: AimiReport) {
@@ -145,6 +200,14 @@ object ReportLlmInput {
         when (highlight) {
             is Highlight.HypoWindow               -> {
                 put("type", "hypo_window")
+                put("start_hour", highlight.startHour)
+                put("end_hour", highlight.endHour)
+                put("count", highlight.count)
+                put("total", highlight.total)
+            }
+
+            is Highlight.HypoPeakWindow           -> {
+                put("type", "hypo_peak_window")
                 put("start_hour", highlight.startHour)
                 put("end_hour", highlight.endHour)
                 put("count", highlight.count)
@@ -225,4 +288,9 @@ object ReportLlmInput {
 
     /** Rounded to 0.1: units, indexes, rates. */
     internal fun tenth(value: Double): Double = round(value * 10.0) / 10.0
+
+    /** Rounded to 0.01: ratios only. */
+    internal fun hundredth(value: Double): Double = round(value * 100.0) / 100.0
+
+    private const val HOURS_PER_DAY = 24
 }
