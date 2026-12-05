@@ -60,13 +60,18 @@ class ReportPdfActions(
  *
  * @param enabled reads the setting `OApsAIMIReportAiInterpretation`. Read again on each press: while it is off there
  * is no button and nothing is sent.
- * @param interpret asks the AI and checks the answer (`ReportAiInterpreter.interpret`)
+ * @param interpret asks the AI and checks the answer (`ReportAiInterpreter.interpret`). It reads the setting
+ * `OApsAIMIReportAiConditions` itself, so the cycle and condition numbers are sent only when the box is ticked.
  * @param onError gets an unexpected error, so it can be logged
+ * @param includeConditions reads the setting `OApsAIMIReportAiConditions` (off by default)
+ * @param setIncludeConditions writes it, from the box of the AI card. It is a report setting only: no dose depends on it.
  */
 class ReportAiActions(
     val enabled: () -> Boolean,
     val interpret: suspend (report: AimiReport) -> ReportAiOutcome,
-    val onError: (Throwable) -> Unit = {}
+    val onError: (Throwable) -> Unit = {},
+    val includeConditions: () -> Boolean = { false },
+    val setIncludeConditions: (Boolean) -> Unit = {}
 )
 
 /** What the AI card of the report screen shows. */
@@ -140,6 +145,21 @@ class AimiReportStateHolder(
 
     /** True when the PDF gets the AI section. Only meaningful while [aiState] is [ReportAiState.Ready]. */
     val includeAiInPdf: StateFlow<Boolean> = _includeAiInPdf.asStateFlow()
+
+    private val _includeConditionsInAi = MutableStateFlow(ai?.includeConditions?.invoke() == true)
+
+    /**
+     * True when the AI also gets the cycle and condition numbers. Off by default; remembered in a report setting, so
+     * the choice stays from one visit to the next.
+     */
+    val includeConditionsInAi: StateFlow<Boolean> = _includeConditionsInAi.asStateFlow()
+
+    /** The box "include cycle and inflammatory disease data in the AI analysis" of the AI card. */
+    fun setIncludeConditionsInAi(include: Boolean) {
+        val actions = ai ?: return
+        actions.setIncludeConditions(include)
+        _includeConditionsInAi.value = include
+    }
 
     /** The check box next to the PDF button. Ignored while there is no validated interpretation. */
     fun setIncludeAiInPdf(include: Boolean) {

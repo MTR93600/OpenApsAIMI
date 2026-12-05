@@ -4,14 +4,24 @@ import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.keys.interfaces.TextRef.Companion.withArgs
 import app.aaps.core.utils.glucosestats.GlucoseBand
 import app.aaps.plugins.aps.ApsStrings
+import app.aaps.plugins.aps.openAPSAIMI.physio.thyroid.ThyroidStatus as ThyroidModuleStatus
 import app.aaps.plugins.aps.openAPSAIMI.report.BodyDayResult
+import app.aaps.plugins.aps.openAPSAIMI.report.DayHormonal
 import app.aaps.plugins.aps.openAPSAIMI.report.EpisodeDetector
 import app.aaps.plugins.aps.openAPSAIMI.report.Highlight
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportBody
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportBodyFacts
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportConditionFacts
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportConditions
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportCycle
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportGroupStats
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealthKind
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportMlReason
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportPeriod
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.CyclePhase
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.CycleTrackingMode
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.ThyroidStatus
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.VerneuilStatus
 import kotlinx.datetime.LocalDate
 import kotlin.math.abs
 import kotlin.math.round
@@ -137,6 +147,12 @@ sealed interface ReportBodyLine {
 
     /** A small line: how much data the fact rests on. */
     data class Coverage(val text: TextRef) : ReportBodyLine
+
+    /** A sentence in the normal text size. */
+    data class Text(val text: TextRef) : ReportBodyLine
+
+    /** A small table: the column names, then one list of cells per row, each as long as [header]. */
+    data class Table(val header: List<TextRef>, val rows: List<List<TextRef>>) : ReportBodyLine
 }
 
 /** The texts of the report that are picked by kind. Pure, so a test can check that every kind has its text. */
@@ -161,8 +177,12 @@ object ReportTexts {
         ApsStrings.aimi_report_legend_counts,
     )
 
-    /** The words explained at the end of the report, in the order they are shown, with the limits of the body facts. */
-    fun legend(format: ReportFormat): List<TextRef> = LEGEND + listOf(
+    /**
+     * The words explained at the end of the report, in the order they are shown, with the limits of the body facts.
+     *
+     * @param withCycle true when the report has the cycle section: its line is added only then
+     */
+    fun legend(format: ReportFormat, withCycle: Boolean = false): List<TextRef> = LEGEND + listOfNotNull(
         ApsStrings.aimi_report_legend_body_steps.withArgs(ReportBodyFacts.HIGH_STEPS_MIN, ReportBodyFacts.HIGH_STEPS_WINDOW_MINUTES, ReportBodyFacts.ACTIVE_DAY_MIN_STEPS),
         ApsStrings.aimi_report_legend_body_sleep.withArgs(ReportBodyFacts.SHORT_NIGHT_MAX_MINUTES / MINUTES_PER_HOUR),
         ApsStrings.aimi_report_legend_body_high_hour.withArgs(format.glucoseWithUnit(ReportRules.HIGH_MGDL), ReportBodyFacts.CONTEXT_HOUR_MIN_MINUTES),
@@ -170,6 +190,7 @@ object ReportTexts {
             format.glucoseWithUnit(ReportRules.HIGH_MGDL), ReportBodyFacts.POSSIBLE_STRESS_HR_ABOVE_RESTING_BPM, ReportBodyFacts.POSSIBLE_STRESS_MAX_STEPS
         ),
         ApsStrings.aimi_report_legend_body_min_count.withArgs(ReportBodyFacts.MIN_COUNT),
+        if (withCycle) ApsStrings.aimi_report_legend_cycle else null,
     )
 
     private const val MINUTES_PER_HOUR = 60
@@ -247,6 +268,30 @@ object ReportTexts {
             )
         )
         return listOf(activity, sleepGroup, stress)
+    }
+
+    /**
+     * The format arguments of [ref]. An argument can itself be a [TextRef] (the name of a phase inside a sentence):
+     * the platform resolvers do not resolve such an argument, so the caller resolves it first, see [replaceArgs].
+     */
+    fun argsOf(ref: TextRef): List<Any?> = when (ref) {
+        is TextRef.Named      -> ref.args
+        is TextRef.AndroidRes -> ref.args
+        is TextRef.Literal    -> emptyList()
+    }
+
+    /** [ref] with its arguments replaced by [args]. A [TextRef.Literal] has none and stays as it is. */
+    fun replaceArgs(ref: TextRef, args: List<Any?>): TextRef = when (ref) {
+        is TextRef.Named      -> ref.copy(args = args)
+        is TextRef.AndroidRes -> ref.copy(args = args)
+        is TextRef.Literal    -> ref
+    }
+
+    /** The text of [ref] with every [TextRef] argument resolved first, at any depth, with [text]. */
+    fun resolve(ref: TextRef, text: (TextRef) -> String): String {
+        val args = argsOf(ref)
+        if (args.none { it is TextRef }) return text(ref)
+        return text(replaceArgs(ref, args.map { if (it is TextRef) resolve(it, text) else it }))
     }
 
     /** A time in minutes as hours and minutes: 412 is "6 h 52 min", and 25 is "25 min" (no "0 h"). */
@@ -381,5 +426,216 @@ object ReportTexts {
         is Highlight.PossibleStress           ->
             (if (highlight.count == 1) ApsStrings.aimi_report_highlight_possible_stress_one else ApsStrings.aimi_report_highlight_possible_stress)
                 .withArgs(highlight.count, highlight.total, format.glucoseWithUnit(ReportRules.HIGH_MGDL))
+
+        // The cycle and condition lines hold days counts of 3 or more (ReportConditionFacts.MIN_DAYS): no singular sentence.
+        is Highlight.CyclePhaseInRange        -> ApsStrings.aimi_report_highlight_cycle_in_range.withArgs(
+            highlight.lowPercent, phaseText(highlight.lowPhase), highlight.lowDays, highlight.highPercent, phaseText(highlight.highPhase), highlight.highDays
+        )
+
+        is Highlight.CyclePhaseHypos          -> ApsStrings.aimi_report_highlight_cycle_hypos
+            .withArgs(highlight.morePerDay, phaseText(highlight.morePhase), highlight.lessPerDay, phaseText(highlight.lessPhase))
+
+        is Highlight.CyclePhaseInsulin        -> ApsStrings.aimi_report_highlight_cycle_insulin
+            .withArgs(highlight.moreUnits, phaseText(highlight.morePhase), highlight.lessUnits, phaseText(highlight.lessPhase))
+
+        is Highlight.InflammationInRange      -> ApsStrings.aimi_report_highlight_inflammation_in_range
+            .withArgs(highlight.percent, verneuil(highlight.status), highlight.days, highlight.nonePercent, highlight.noneDays)
     }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // WOMAN CYCLE AND CONDITIONS
+    // ═══════════════════════════════════════════════════════════════════════
+
+    /** The name of a phase, as a title: "Luteal phase". */
+    fun phase(phase: CyclePhase): TextRef = when (phase) {
+        CyclePhase.MENSTRUATION -> ApsStrings.aimi_report_cycle_phase_menstruation
+        CyclePhase.FOLLICULAR   -> ApsStrings.aimi_report_cycle_phase_follicular
+        CyclePhase.OVULATION    -> ApsStrings.aimi_report_cycle_phase_ovulation
+        CyclePhase.LUTEAL       -> ApsStrings.aimi_report_cycle_phase_luteal
+        // Never a group of the report (ReportConditionFacts.PHASES): the word "unknown" of the thyroid list fits.
+        CyclePhase.UNKNOWN      -> ApsStrings.aimi_report_conditions_thyroid_unknown
+    }
+
+    /** The name of a phase inside a sentence, after "during": "the luteal phase". */
+    fun phaseText(phase: CyclePhase): TextRef = when (phase) {
+        CyclePhase.MENSTRUATION -> ApsStrings.aimi_report_cycle_phase_text_menstruation
+        CyclePhase.FOLLICULAR   -> ApsStrings.aimi_report_cycle_phase_text_follicular
+        CyclePhase.OVULATION    -> ApsStrings.aimi_report_cycle_phase_text_ovulation
+        CyclePhase.LUTEAL       -> ApsStrings.aimi_report_cycle_phase_text_luteal
+        CyclePhase.UNKNOWN      -> ApsStrings.aimi_report_conditions_thyroid_unknown
+    }
+
+    /** The short name of a phase, for a table column. */
+    fun phaseShort(phase: CyclePhase): TextRef = when (phase) {
+        CyclePhase.MENSTRUATION -> ApsStrings.aimi_report_cycle_short_menstruation
+        CyclePhase.FOLLICULAR   -> ApsStrings.aimi_report_cycle_short_follicular
+        CyclePhase.OVULATION    -> ApsStrings.aimi_report_cycle_short_ovulation
+        CyclePhase.LUTEAL       -> ApsStrings.aimi_report_cycle_short_luteal
+        CyclePhase.UNKNOWN      -> ApsStrings.aimi_report_conditions_thyroid_unknown
+    }
+
+    fun trackingMode(mode: CycleTrackingMode): TextRef = when (mode) {
+        CycleTrackingMode.FIXED_28          -> ApsStrings.aimi_report_cycle_mode_fixed_28
+        CycleTrackingMode.CALENDAR_VARIABLE -> ApsStrings.aimi_report_cycle_mode_calendar_variable
+        CycleTrackingMode.NO_MENSES_LARC    -> ApsStrings.aimi_report_cycle_mode_no_menses_larc
+        CycleTrackingMode.PERIMENOPAUSE     -> ApsStrings.aimi_report_cycle_mode_perimenopause
+        CycleTrackingMode.MENOPAUSE         -> ApsStrings.aimi_report_cycle_mode_menopause
+    }
+
+    fun verneuil(status: VerneuilStatus): TextRef = when (status) {
+        VerneuilStatus.NONE      -> ApsStrings.aimi_report_conditions_verneuil_none
+        VerneuilStatus.QUIESCENT -> ApsStrings.aimi_report_conditions_verneuil_quiescent
+        VerneuilStatus.ACTIVE    -> ApsStrings.aimi_report_conditions_verneuil_active
+        VerneuilStatus.FLARE     -> ApsStrings.aimi_report_conditions_verneuil_flare
+    }
+
+    /** The thyroid status of the WCycle settings (no history, no effect on the doses). */
+    fun wcycleThyroid(status: ThyroidStatus): TextRef = when (status) {
+        ThyroidStatus.EUTHYROID           -> ApsStrings.aimi_report_conditions_wcycle_thyroid_euthyroid
+        ThyroidStatus.HYPOTHYROID_TREATED -> ApsStrings.aimi_report_conditions_wcycle_thyroid_hypothyroid_treated
+        ThyroidStatus.HASHIMOTO           -> ApsStrings.aimi_report_conditions_wcycle_thyroid_hashimoto
+        ThyroidStatus.THYROIDECTOMY       -> ApsStrings.aimi_report_conditions_wcycle_thyroid_thyroidectomy
+    }
+
+    /** A status of the thyroid module (hyperthyroidism), as the loop records it. */
+    fun thyroidModule(status: ThyroidModuleStatus): TextRef = when (status) {
+        ThyroidModuleStatus.EUTHYROID      -> ApsStrings.aimi_report_conditions_thyroid_euthyroid
+        ThyroidModuleStatus.HYPER_MILD     -> ApsStrings.aimi_report_conditions_thyroid_hyper_mild
+        ThyroidModuleStatus.HYPER_MODERATE -> ApsStrings.aimi_report_conditions_thyroid_hyper_moderate
+        ThyroidModuleStatus.HYPER_SEVERE   -> ApsStrings.aimi_report_conditions_thyroid_hyper_severe
+        ThyroidModuleStatus.NORMALIZING    -> ApsStrings.aimi_report_conditions_thyroid_normalizing
+        ThyroidModuleStatus.UNKNOWN        -> ApsStrings.aimi_report_conditions_thyroid_unknown
+    }
+
+    /** The intro of the cycle section, with its rules. */
+    fun cycleIntro(): TextRef =
+        ApsStrings.aimi_report_cycle_intro.withArgs((DayHormonal.DOMINANT_SHARE * PERCENT).roundToInt(), ReportConditionFacts.MIN_DAYS)
+
+    /** The intro of the conditions section, with its rules. */
+    fun conditionsIntro(): TextRef =
+        ApsStrings.aimi_report_conditions_intro.withArgs((DayHormonal.DOMINANT_SHARE * PERCENT).roundToInt(), ReportConditionFacts.MIN_DAYS)
+
+    /** The lines under the intro of the cycle section: how many days are behind it, and the mode set now. */
+    fun cycleOverview(cycle: ReportCycle, periodDays: Int): List<ReportBodyLine> = buildList {
+        add(ReportBodyLine.Coverage(ApsStrings.aimi_report_cycle_days_recorded.withArgs(cycle.recordedDays, periodDays)))
+        if (cycle.mixedDays > 0) add(ReportBodyLine.Coverage(ApsStrings.aimi_report_group_mixed_days.withArgs(cycle.mixedDays)))
+        if (cycle.estimatedDays > 0) add(ReportBodyLine.Coverage(ApsStrings.aimi_report_cycle_estimated.withArgs(cycle.estimatedDays)))
+        cycle.trackingModeNow?.let { mode ->
+            add(ReportBodyLine.Coverage(ApsStrings.aimi_report_cycle_mode_now.withArgs(trackingMode(mode))))
+            if (mode == CycleTrackingMode.MENOPAUSE || mode == CycleTrackingMode.NO_MENSES_LARC) add(ReportBodyLine.Text(ApsStrings.aimi_report_cycle_no_phase_mode))
+        }
+    }
+
+    /**
+     * One group per phase, in the order of the cycle: the numbers of [groupLines], then what WCycle applied. A phase
+     * with fewer than [ReportConditionFacts.MIN_DAYS] valid days shows "not enough data".
+     */
+    fun cyclePhaseGroups(cycle: ReportCycle, format: ReportFormat): List<ReportBodyGroup> = cycle.phases.map { phase ->
+        val lines = groupLines(phase.stats, format).toMutableList()
+        phase.isfMult?.let { lines += ReportBodyLine.Row(ApsStrings.aimi_report_cycle_applied_isf, ApsStrings.aimi_report_cycle_multiplier.withArgs(it)) }
+        phase.basalMult?.let { lines += ReportBodyLine.Row(ApsStrings.aimi_report_cycle_applied_basal, ApsStrings.aimi_report_cycle_multiplier.withArgs(it)) }
+        phase.adjustedShare?.let { lines += ReportBodyLine.Row(ApsStrings.aimi_report_cycle_applied_share, ApsStrings.aimi_report_percent.withArgs(it * PERCENT)) }
+        if (phase.estimatedDays > 0) lines += ReportBodyLine.Coverage(ApsStrings.aimi_report_cycle_phase_estimated.withArgs(phase.estimatedDays))
+        ReportBodyGroup(phase(phase.phase), lines)
+    }
+
+    /** The comparison of the cycles: a table of the time in range of each phase in each cycle, or why there is none. */
+    fun cycleComparison(cycle: ReportCycle): ReportBodyGroup {
+        val lines = if (cycle.cycles.isEmpty()) {
+            listOf(ReportBodyLine.Coverage(ApsStrings.aimi_report_cycle_compare_none.withArgs(ReportConditionFacts.MIN_CYCLES, ReportConditionFacts.MIN_DAYS)))
+        } else {
+            val header = listOf<TextRef>(ApsStrings.aimi_report_cycle_compare_header) + ReportConditionFacts.PHASES.map { phaseShort(it) }
+            val rows = cycle.cycles.map { row ->
+                listOf<TextRef>(ApsStrings.aimi_report_cycle_compare_row.withArgs(row.number)) + ReportConditionFacts.PHASES.map { phase ->
+                    row.inRangePercent[phase]?.let { ApsStrings.aimi_report_percent.withArgs(it) } ?: ApsStrings.aimi_report_cycle_compare_empty
+                }
+            }
+            listOf(ReportBodyLine.Table(header, rows))
+        }
+        return ReportBodyGroup(ApsStrings.aimi_report_cycle_compare_title, lines)
+    }
+
+    /** The note under the phases: the WCycle values are read only, and the basal is an intent. */
+    val cycleAppliedNote: TextRef get() = ApsStrings.aimi_report_cycle_applied_note
+
+    /** What is set now: hidradenitis, the two thyroid statuses and endometriosis, with the notes on what has no history. */
+    fun conditionsDeclared(conditions: ReportConditions): ReportBodyGroup {
+        val declared = conditions.declared
+        fun onOff(on: Boolean): TextRef = if (on) ApsStrings.aimi_report_conditions_on else ApsStrings.aimi_report_conditions_off
+        val lines = buildList {
+            add(ReportBodyLine.Row(ApsStrings.aimi_report_conditions_verneuil, verneuil(declared.verneuil)))
+            add(ReportBodyLine.Row(ApsStrings.aimi_report_conditions_thyroid_module, onOff(declared.thyroidModule)))
+            if (declared.wcycleThyroid != ThyroidStatus.EUTHYROID) {
+                add(ReportBodyLine.Row(ApsStrings.aimi_report_conditions_wcycle_thyroid, wcycleThyroid(declared.wcycleThyroid)))
+                add(ReportBodyLine.Coverage(ApsStrings.aimi_report_conditions_wcycle_thyroid_note))
+            }
+            add(ReportBodyLine.Row(ApsStrings.aimi_report_conditions_endometriosis, onOff(declared.endometriosis)))
+            if (declared.endometriosis) add(ReportBodyLine.Coverage(ApsStrings.aimi_report_conditions_endometriosis_note))
+        }
+        return ReportBodyGroup(ApsStrings.aimi_report_conditions_declared, lines)
+    }
+
+    /**
+     * The groups of the conditions section: one per hidradenitis status and per thyroid module status recorded as the
+     * status of a day, then the days with a declared illness against the other days.
+     */
+    fun conditionGroups(conditions: ReportConditions, format: ReportFormat, periodDays: Int): List<ReportBodyGroup> = buildList {
+        if (conditions.showInflammation) {
+            if (conditions.inflammation.isEmpty()) {
+                add(ReportBodyGroup(ApsStrings.aimi_report_conditions_verneuil, listOf(ReportBodyLine.Text(ApsStrings.aimi_report_conditions_inflammation_none))))
+            }
+            conditions.inflammation.forEach { group ->
+                add(ReportBodyGroup(ApsStrings.aimi_report_conditions_inflammation_group.withArgs(verneuil(group.status)), groupLines(group.stats, format)))
+            }
+            if (conditions.inflammationMixedDays > 0) {
+                add(ReportBodyGroup(ApsStrings.aimi_report_conditions_verneuil, listOf(ReportBodyLine.Coverage(ApsStrings.aimi_report_group_mixed_days.withArgs(conditions.inflammationMixedDays)))))
+            }
+        }
+        if (conditions.showThyroid) {
+            if (conditions.thyroid.isEmpty()) {
+                add(ReportBodyGroup(ApsStrings.aimi_report_conditions_thyroid_module, listOf(ReportBodyLine.Text(ApsStrings.aimi_report_conditions_thyroid_none))))
+            }
+            conditions.thyroid.forEach { group ->
+                add(ReportBodyGroup(ApsStrings.aimi_report_conditions_thyroid_group.withArgs(thyroidModule(group.status)), groupLines(group.stats, format)))
+            }
+        }
+        val illness = conditions.illness
+        if (illness == null) {
+            add(ReportBodyGroup(ApsStrings.aimi_report_conditions_illness_group.withArgs(ReportConditionFacts.ILLNESS_DAY_MIN_MINUTES), listOf(ReportBodyLine.Text(ApsStrings.aimi_report_conditions_illness_none))))
+        } else {
+            add(
+                ReportBodyGroup(
+                    ApsStrings.aimi_report_conditions_illness_group.withArgs(ReportConditionFacts.ILLNESS_DAY_MIN_MINUTES),
+                    groupLines(illness.illness, format) + ReportBodyLine.Coverage(ApsStrings.aimi_report_conditions_illness_read.withArgs(illness.daysRead, periodDays))
+                )
+            )
+            add(ReportBodyGroup(ApsStrings.aimi_report_conditions_other_days, groupLines(illness.other, format)))
+        }
+    }
+
+    /**
+     * The numbers of one group of days: days, time in range, mean glucose, hypos a day and insulin a day, then steps and
+     * sleep when they are known. A number with too little data shows "not enough data".
+     */
+    fun groupLines(stats: ReportGroupStats, format: ReportFormat): List<ReportBodyLine> = buildList {
+        val notEnough: TextRef = ApsStrings.aimi_report_body_not_enough
+        val insulin = stats.insulin
+        add(ReportBodyLine.Row(ApsStrings.aimi_report_group_days, ApsStrings.aimi_report_group_days_value.withArgs(stats.days, stats.validDays)))
+        add(ReportBodyLine.Row(ApsStrings.aimi_report_group_in_range, stats.inRangePercent?.let { ApsStrings.aimi_report_percent.withArgs(it) } ?: notEnough))
+        add(ReportBodyLine.Row(ApsStrings.aimi_report_group_mean, stats.meanMgdl?.let { TextRef.Literal(format.glucoseWithUnit(it)) } ?: notEnough))
+        add(ReportBodyLine.Row(ApsStrings.aimi_report_group_hypos, stats.hyposPerDay?.let { ApsStrings.aimi_report_ai_value_decimal.withArgs(it) } ?: notEnough))
+        add(ReportBodyLine.Row(ApsStrings.aimi_report_group_insulin_total, insulin?.let { ApsStrings.aimi_report_units.withArgs(it.pumpTotalPerDay) } ?: notEnough))
+        if (insulin != null) {
+            add(ReportBodyLine.Row(ApsStrings.aimi_report_group_insulin_basal, ApsStrings.aimi_report_units.withArgs(insulin.basalPerDay)))
+            add(ReportBodyLine.Row(ApsStrings.aimi_report_group_insulin_smb, ApsStrings.aimi_report_units.withArgs(insulin.smbPerDay)))
+        }
+        if (stats.stepsDays > 0) {
+            add(ReportBodyLine.Row(ApsStrings.aimi_report_body_steps_per_day, stats.stepsPerDay?.let { ApsStrings.aimi_report_count.withArgs(it.roundToInt()) } ?: notEnough))
+        }
+        if (stats.sleepNights > 0) {
+            add(ReportBodyLine.Row(ApsStrings.aimi_report_body_sleep_mean, stats.sleepMinutes?.let { duration(it.roundToInt()) } ?: notEnough))
+        }
+    }
+
+    private const val PERCENT = 100.0
 }

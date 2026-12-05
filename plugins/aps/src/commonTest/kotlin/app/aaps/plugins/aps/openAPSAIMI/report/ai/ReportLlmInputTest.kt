@@ -40,7 +40,7 @@ class ReportLlmInputTest {
 
     @Test
     fun `the input names its schema`() {
-        assertEquals("aimi_report_llm_input_v3", full["schema"]?.jsonPrimitive?.content)
+        assertEquals("aimi_report_llm_input_v4", full["schema"]?.jsonPrimitive?.content)
     }
 
     @Test

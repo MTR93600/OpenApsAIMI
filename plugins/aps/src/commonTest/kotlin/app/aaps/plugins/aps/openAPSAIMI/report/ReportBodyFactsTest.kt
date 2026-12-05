@@ -118,8 +118,8 @@ class ReportBodyFactsTest {
 
     @Test
     fun dayBody_daysOfTheOldSchemaAreBuiltAgain() {
-        assertEquals(3, DayAggregate.SCHEMA_VERSION)
-        val old = DayAggregateJson.encode(day(first)).replaceFirst("\"v\":3", "\"v\":2")
+        assertEquals(4, DayAggregate.SCHEMA_VERSION)
+        val old = DayAggregateJson.encode(day(first)).replaceFirst("\"v\":4", "\"v\":3")
         assertNull(DayAggregateJson.decode(old))
     }
 

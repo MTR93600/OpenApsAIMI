@@ -79,7 +79,8 @@ class ReportAiInterpreterTest {
         assertTrue("causes: 2 to 4" in plan && "a different section of INPUT" in plan, plan)
         assertTrue("(digestion, illness, fever, alcohol) are never a cause" in plan, plan)
         assertTrue("ONLY when their block is in INPUT.body" in plan && "sleep (body.sleep, body.sleep_and_next_day)" in plan, plan)
-        assertTrue("Only when INPUT.body exists" in plan, plan)
+        assertTrue("Only when INPUT.body, INPUT.cycle or INPUT.conditions exist" in plan, plan)
+        assertTrue("The menstrual cycle may be a cause ONLY when INPUT.cycle exists" in plan, plan)
         assertTrue("always call it \"possible stress\"" in prompt, prompt)
         assertTrue("No generic question" in plan, plan)
     }

@@ -58,7 +58,9 @@ data class ReportAiResult(
     val model: String,
     val generatedAtMs: Long,
     /** The language the answer was asked and checked in. */
-    val language: ReportAiLanguage = ReportAiLanguage.ENGLISH
+    val language: ReportAiLanguage = ReportAiLanguage.ENGLISH,
+    /** True when the input held the cycle or the condition numbers (the separate option was ticked and there were some). */
+    val conditionsIncluded: Boolean = false
 )
 
 /** Why an answer was not accepted. The [detail] is English: it goes back to the AI and to the log, never to the screen. */

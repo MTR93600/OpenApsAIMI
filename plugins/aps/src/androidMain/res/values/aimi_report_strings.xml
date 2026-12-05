@@ -354,4 +354,91 @@
     <string name="aimi_report_ml_reason_over_budget">The run went over its time or memory limit</string>
     <string name="aimi_report_ml_reason_technical">A technical error</string>
     <string name="aimi_report_ml_reason_other">Other reason</string>
+    <!-- Woman cycle and conditions -->
+    <string name="aimi_report_section_cycle">Woman cycle</string>
+    <string name="aimi_report_cycle_intro" comment="%1$d=a share in per cent, %2$d=a number of days. Example: ... one phase covers 70% of it. A number is shown only when 3 days or more are behind it.">Phases as WCycle names them, from what the loop recorded each day. A day counts for a phase when the loop ran 12 hours or more and one phase covers %1$d%% of it. A number is shown only when %2$d days or more are behind it. These numbers show what happened at the same time. They do not prove a cause.</string>
+    <string name="aimi_report_cycle_days_recorded" comment="%1$d=days with a phase, %2$d=days of the period. Example: Days with a recorded phase: 20 of 28">Days with a recorded phase: %1$d of %2$d</string>
+    <string name="aimi_report_group_mixed_days" comment="%1$d=a number of days. Example: ... not counted: 2">Mixed days, or days with less than 12 hours recorded, not counted: %1$d</string>
+    <string name="aimi_report_cycle_estimated" comment="%1$d=a number of days. Example: ... not counted: 30">Days with no record, put in a phase only by the current settings, not counted: %1$d</string>
+    <string name="aimi_report_cycle_phase_estimated" comment="%1$d=a number of days. Example: ... not counted: 6">Days put in this phase only by the current settings, not counted: %1$d</string>
+    <string name="aimi_report_cycle_mode_now" comment="%1$s=name of the tracking mode. Example: Tracking mode now: Fixed 28-day cycle">Tracking mode now: %1$s</string>
+    <string name="aimi_report_cycle_mode_fixed_28">Fixed 28-day cycle</string>
+    <string name="aimi_report_cycle_mode_calendar_variable">Calendar, own cycle length</string>
+    <string name="aimi_report_cycle_mode_no_menses_larc">No periods (long-acting contraception)</string>
+    <string name="aimi_report_cycle_mode_perimenopause">Perimenopause</string>
+    <string name="aimi_report_cycle_mode_menopause">Menopause</string>
+    <string name="aimi_report_cycle_no_phase_mode">In this mode WCycle gives no real phase, so the numbers per phase may stay empty.</string>
+    <string name="aimi_report_cycle_phase_menstruation">Menstruation</string>
+    <string name="aimi_report_cycle_phase_follicular">Follicular phase</string>
+    <string name="aimi_report_cycle_phase_ovulation">Ovulation</string>
+    <string name="aimi_report_cycle_phase_luteal">Luteal phase</string>
+    <string name="aimi_report_cycle_phase_text_menstruation" comment="Used inside a sentence after 'during'. Example: during menstruation">menstruation</string>
+    <string name="aimi_report_cycle_phase_text_follicular" comment="Used inside a sentence after 'during'. Example: during the follicular phase">the follicular phase</string>
+    <string name="aimi_report_cycle_phase_text_ovulation" comment="Used inside a sentence after 'during'. Example: during ovulation">ovulation</string>
+    <string name="aimi_report_cycle_phase_text_luteal" comment="Used inside a sentence after 'during'. Example: during the luteal phase">the luteal phase</string>
+    <string name="aimi_report_cycle_short_menstruation" comment="Short name of the phase for a narrow table column">Mens.</string>
+    <string name="aimi_report_cycle_short_follicular" comment="Short name of the phase for a narrow table column">Foll.</string>
+    <string name="aimi_report_cycle_short_ovulation" comment="Short name of the phase for a narrow table column">Ovul.</string>
+    <string name="aimi_report_cycle_short_luteal" comment="Short name of the phase for a narrow table column">Lut.</string>
+    <string name="aimi_report_group_days">Days (with enough sensor data)</string>
+    <string name="aimi_report_group_days_value" comment="%1$d=days, %2$d=of those, days with enough sensor data. Example: 9 (8)">%1$d (%2$d)</string>
+    <string name="aimi_report_group_in_range">Time in range</string>
+    <string name="aimi_report_group_mean">Mean glucose</string>
+    <string name="aimi_report_group_hypos">Hypos a day</string>
+    <string name="aimi_report_group_insulin_total">Insulin a day, total</string>
+    <string name="aimi_report_group_insulin_basal">of which basal</string>
+    <string name="aimi_report_group_insulin_smb">of which loop boluses (SMB)</string>
+    <string name="aimi_report_cycle_applied_isf">ISF multiplier WCycle used</string>
+    <string name="aimi_report_cycle_applied_basal">Basal multiplier WCycle asked for</string>
+    <string name="aimi_report_cycle_applied_share">Time WCycle changed the ISF or the basal</string>
+    <string name="aimi_report_cycle_multiplier" comment="%1$.2f=a multiplier. Example: ×1.10">×%1$.2f</string>
+    <string name="aimi_report_cycle_applied_note">What WCycle applied, read only. The basal value is what WCycle asked for, before the other safety limits of the loop.</string>
+    <string name="aimi_report_cycle_compare_title">Time in range, cycle by cycle</string>
+    <string name="aimi_report_cycle_compare_header">Cycle</string>
+    <string name="aimi_report_cycle_compare_row" comment="%1$d=the number of the cycle in the period. Example: Cycle 2">Cycle %1$d</string>
+    <string name="aimi_report_cycle_compare_empty" comment="Shown in a table cell with not enough data">–</string>
+    <string name="aimi_report_cycle_compare_none" comment="%1$d=a number of cycles, %2$d=a number of days. Example: ... 2 cycles or more ... 3 valid days or more.">Not enough data to compare cycles: %1$d cycles or more are needed, each with a phase of %2$d valid days or more.</string>
+    <string name="aimi_report_section_conditions">Inflammatory and other conditions</string>
+    <string name="aimi_report_conditions_intro" comment="%1$d=a share in per cent, %2$d=a number of days. Example: ... one status covers 70% of it. A number is shown only when 3 days or more are behind it.">From the conditions set in the AIMI settings and what the loop recorded each day. A day counts for a status when the loop ran 12 hours or more and one status covers %1$d%% of it. A number is shown only when %2$d days or more are behind it. These numbers show what happened at the same time. They do not prove a cause.</string>
+    <string name="aimi_report_conditions_declared">Set now</string>
+    <string name="aimi_report_conditions_verneuil">Hidradenitis (Verneuil)</string>
+    <string name="aimi_report_conditions_wcycle_thyroid">Thyroid (WCycle settings)</string>
+    <string name="aimi_report_conditions_thyroid_module">Thyroid module (hyperthyroidism)</string>
+    <string name="aimi_report_conditions_endometriosis">Endometriosis</string>
+    <string name="aimi_report_conditions_on">On</string>
+    <string name="aimi_report_conditions_off">Off</string>
+    <string name="aimi_report_conditions_endometriosis_note">Endometriosis flares are not recorded day by day, so they cannot be shown here.</string>
+    <string name="aimi_report_conditions_wcycle_thyroid_note">The thyroid status of the WCycle settings has no history and does not change the doses.</string>
+    <string name="aimi_report_conditions_verneuil_none" comment="A hidradenitis status. Used after a colon. Example: Hidradenitis: none">none</string>
+    <string name="aimi_report_conditions_verneuil_quiescent" comment="A hidradenitis status. Used after a colon. Example: Hidradenitis: quiet">quiet</string>
+    <string name="aimi_report_conditions_verneuil_active" comment="A hidradenitis status. Used after a colon. Example: Hidradenitis: active">active</string>
+    <string name="aimi_report_conditions_verneuil_flare" comment="A hidradenitis status. Used after a colon. Example: Hidradenitis: flare">flare</string>
+    <string name="aimi_report_conditions_wcycle_thyroid_euthyroid" comment="A thyroid status. Used after a colon.">normal</string>
+    <string name="aimi_report_conditions_wcycle_thyroid_hypothyroid_treated" comment="A thyroid status. Used after a colon.">treated hypothyroidism</string>
+    <string name="aimi_report_conditions_wcycle_thyroid_hashimoto" comment="A thyroid status. Used after a colon.">Hashimoto</string>
+    <string name="aimi_report_conditions_wcycle_thyroid_thyroidectomy" comment="A thyroid status. Used after a colon.">thyroid removed</string>
+    <string name="aimi_report_conditions_thyroid_euthyroid" comment="A status of the thyroid module. Used after a colon.">normal</string>
+    <string name="aimi_report_conditions_thyroid_hyper_mild" comment="A status of the thyroid module. Used after a colon.">mild hyperthyroidism</string>
+    <string name="aimi_report_conditions_thyroid_hyper_moderate" comment="A status of the thyroid module. Used after a colon.">moderate hyperthyroidism</string>
+    <string name="aimi_report_conditions_thyroid_hyper_severe" comment="A status of the thyroid module. Used after a colon.">severe hyperthyroidism</string>
+    <string name="aimi_report_conditions_thyroid_normalizing" comment="A status of the thyroid module. Used after a colon.">returning to normal</string>
+    <string name="aimi_report_conditions_thyroid_unknown" comment="A status of the thyroid module. Used after a colon.">unknown</string>
+    <string name="aimi_report_conditions_inflammation_group" comment="%1$s=a hidradenitis status. Example: Hidradenitis: flare">Hidradenitis: %1$s</string>
+    <string name="aimi_report_conditions_thyroid_group" comment="%1$s=a thyroid module status. Example: Thyroid module: mild hyperthyroidism">Thyroid module: %1$s</string>
+    <string name="aimi_report_conditions_inflammation_none">No day with a recorded hidradenitis status in this period.</string>
+    <string name="aimi_report_conditions_thyroid_none">No day with a recorded thyroid module status in this period.</string>
+    <string name="aimi_report_conditions_illness_group" comment="%1$d=minutes. Example: Days with a declared illness (60 min or more)">Days with a declared illness (%1$d min or more)</string>
+    <string name="aimi_report_conditions_other_days">Other days</string>
+    <string name="aimi_report_conditions_illness_read" comment="%1$d=days, %2$d=days of the period. Example: ... 26 of 28">Days with the declared contexts read: %1$d of %2$d</string>
+    <string name="aimi_report_conditions_illness_none">The declared contexts could not be read for this period.</string>
+    <string name="aimi_report_highlight_cycle_in_range" comment="%1$.1f=per cent, %2$s=a phase (see aimi_report_cycle_phase_text_luteal), %3$d=days, %4$.1f=per cent, %5$s=a phase, %6$d=days. Example: Time in range: 55.0% during the luteal phase (8 days), against 72.0% during the follicular phase (9 days).">Time in range: %1$.1f%% during %2$s (%3$d days), against %4$.1f%% during %5$s (%6$d days).</string>
+    <string name="aimi_report_highlight_cycle_hypos" comment="%1$.1f=hypos a day, %2$s=a phase (see aimi_report_cycle_phase_text_luteal), %3$.1f=hypos a day, %4$s=a phase. Example: Hypos a day: 0.9 during menstruation, against 0.3 during the luteal phase.">Hypos a day: %1$.1f during %2$s, against %3$.1f during %4$s.</string>
+    <string name="aimi_report_highlight_cycle_insulin" comment="%1$.1f=insulin units a day, %2$s=a phase (see aimi_report_cycle_phase_text_luteal), %3$.1f=insulin units a day, %4$s=a phase. Example: Insulin a day: 42.0 U during the luteal phase, against 36.5 U during menstruation.">Insulin a day: %1$.1f U during %2$s, against %3$.1f U during %4$s.</string>
+    <string name="aimi_report_highlight_inflammation_in_range" comment="%1$.1f=per cent, %2$s=a hidradenitis status (see aimi_report_conditions_verneuil_flare), %3$d=days, %4$.1f=per cent, %5$d=days. Example: Time in range: 58.0% on hidradenitis days with the status flare (5 days), against 71.0% on days without hidradenitis (20 days).">Time in range: %1$.1f%% on hidradenitis days with the status %2$s (%3$d days), against %4$.1f%% on days without hidradenitis (%5$d days).</string>
+    <string name="aimi_report_ai_include_conditions">Include cycle and inflammatory disease data in the AI analysis</string>
+    <string name="aimi_report_ai_include_conditions_note">Off unless you tick it. When ticked, the numbers per cycle phase and per condition status are sent too, never a date.</string>
+    <string name="aimi_report_ai_conditions_included">Cycle and inflammatory disease data were included in this analysis.</string>
+    <string name="aimi_report_ai_conditions_not_included">Cycle and inflammatory disease data were not included in this analysis.</string>
+    <string name="aimi_report_ai_label_group" comment="%1$s=a group (a cycle phase or a condition status), %2$s=what is measured. Example: Luteal phase: Time in range">%1$s: %2$s</string>
+    <string name="aimi_report_legend_cycle">Woman cycle: the phase of a day is the one the loop recorded, as WCycle names it. It is a guess from the calendar of the settings, not a measured hormone level.</string>
 </resources>

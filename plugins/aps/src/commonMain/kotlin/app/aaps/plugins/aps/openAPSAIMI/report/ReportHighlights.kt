@@ -2,6 +2,8 @@ package app.aaps.plugins.aps.openAPSAIMI.report
 
 import app.aaps.core.utils.glucosestats.GlucoseHourSummary
 import app.aaps.core.utils.glucosestats.GlucoseSummary
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.CyclePhase
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.VerneuilStatus
 
 /**
  * One fact of the report that helps to read it, without AI. It holds numbers only: the screen and the PDF turn it into
@@ -58,7 +60,34 @@ sealed interface Highlight {
 
     /** [count] of the [total] checked hours above 180 mg/dL match the rule of a "possible stress". Never "stress". */
     data class PossibleStress(val count: Int, val total: Int) : Highlight
+
+    /**
+     * The time in range of the phase [lowPhase] is at least [ReportConditionFacts.AID_IN_RANGE_POINTS] points under the
+     * one of [highPhase]. Each rests on its own number of valid days. See [ReportConditionFacts.highlights].
+     */
+    data class CyclePhaseInRange(
+        val lowPhase: CyclePhase,
+        val lowPercent: Double,
+        val lowDays: Int,
+        val highPhase: CyclePhase,
+        val highPercent: Double,
+        val highDays: Int
+    ) : Highlight
+
+    /** The phase [morePhase] has clearly more hypos per day than [lessPhase]. */
+    data class CyclePhaseHypos(val morePhase: CyclePhase, val morePerDay: Double, val lessPhase: CyclePhase, val lessPerDay: Double) : Highlight
+
+    /** The loop gave clearly more insulin per day in the phase [morePhase] than in [lessPhase]. */
+    data class CyclePhaseInsulin(val morePhase: CyclePhase, val moreUnits: Double, val lessPhase: CyclePhase, val lessUnits: Double) : Highlight
+
+    /** The time in range on the days with the hidradenitis status [status], against the days with no hidradenitis. */
+    data class InflammationInRange(val status: VerneuilStatus, val percent: Double, val days: Int, val nonePercent: Double, val noneDays: Int) : Highlight
 }
+
+/** True for the reading aids about the cycle and the conditions: they reach the AI only with the separate option. */
+val Highlight.isCycleOrCondition: Boolean
+    get() = this is Highlight.CyclePhaseInRange || this is Highlight.CyclePhaseHypos || this is Highlight.CyclePhaseInsulin ||
+        this is Highlight.InflammationInRange
 
 /**
  * Picks the facts worth one line each, most important first: severe hypos, then the hypo hours (the busiest window,

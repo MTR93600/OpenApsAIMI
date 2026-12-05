@@ -72,6 +72,8 @@ import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.openAPSAIMI.report.AimiReport
 import app.aaps.plugins.aps.openAPSAIMI.report.DayEpisodes
 import app.aaps.plugins.aps.openAPSAIMI.report.EpisodeDetector
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportConditions
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportCycle
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealth
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHighlights
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportInsulin
@@ -116,6 +118,7 @@ internal fun AimiReportScreen(
     val pdfState by holder.pdfState.collectAsState()
     val aiState by holder.aiState.collectAsState()
     val includeAi by holder.includeAiInPdf.collectAsState()
+    val includeConditions by holder.includeConditionsInAi.collectAsState()
 
     AimiReportContent(
         state = state,
@@ -129,6 +132,8 @@ internal fun AimiReportScreen(
         onIncludeAi = holder::setIncludeAiInPdf,
         onRetry = holder::retry,
         onRequestAi = holder::requestAi,
+        includeConditions = includeConditions,
+        onIncludeConditions = holder::setIncludeConditionsInAi,
     )
 }
 
@@ -136,6 +141,7 @@ internal fun AimiReportScreen(
  * The report screen without its state holder, so it can be shown in a preview.
  *
  * @param pdfState the PDF button, or null when this platform cannot make a PDF: the button is then not shown
+ * @param includeConditions the state of the box "include cycle and inflammatory disease data in the AI analysis"
  */
 @Composable
 internal fun AimiReportContent(
@@ -150,6 +156,8 @@ internal fun AimiReportContent(
     onIncludeAi: (Boolean) -> Unit,
     onRetry: () -> Unit,
     onRequestAi: () -> Unit,
+    includeConditions: Boolean = false,
+    onIncludeConditions: (Boolean) -> Unit = {},
 ) {
     val ready = state.content is ReportContent.Ready
     // The choice exists only when there is a validated AI text to put in the PDF.
@@ -190,7 +198,15 @@ internal fun AimiReportContent(
                             is ReportContent.Loading -> item { LoadingCard(content) }
                             ReportContent.Failed     -> item { ErrorCard(onRetry = onRetry) }
                             is ReportContent.Ready   -> reportItems(content.report, content.generatedAtMs, format) {
-                                AiSection(aiState, format, onRequest = onRequestAi)
+                                // The box is offered only when the report has cycle or condition numbers to send.
+                                val conditionsAvailable = content.report.cycle != null || content.report.conditions != null
+                                AiSection(
+                                    state = aiState,
+                                    format = format,
+                                    onRequest = onRequestAi,
+                                    includeConditions = includeConditions.takeIf { conditionsAvailable },
+                                    onIncludeConditions = onIncludeConditions,
+                                )
                             }
                         }
                     }
@@ -378,8 +394,10 @@ private fun LazyListScope.reportItems(report: AimiReport, generatedAtMs: Long, f
     report.ml?.let { ml -> item { MlSection(ml, report, format) } }
     item { MealsSection(report) }
     item { BodySection(report, format) }
+    report.cycle?.let { cycle -> item { CycleSection(cycle, report, format) } }
+    report.conditions?.let { conditions -> item { ConditionsSection(conditions, report, format) } }
     item { aiSection() }
-    item { LegendSection(format) }
+    item { LegendSection(format, withCycle = report.cycle != null) }
     item { FooterSection(report, generatedAtMs, format) }
 }
 
@@ -633,7 +651,7 @@ private fun HighlightsSection(report: AimiReport, format: ReportFormat) {
         } else {
             val hours = (0 until ReportGeometry.HOURS).map { stringResource(ReportTexts.hour(it)) }
             report.highlights.forEach { highlight ->
-                Body(stringResource(ReportTexts.highlight(highlight, format) { hours[it] }))
+                Body(reportString(ReportTexts.highlight(highlight, format) { hours[it] }))
             }
         }
     }
@@ -778,23 +796,83 @@ private fun BodySection(report: AimiReport, format: ReportFormat) {
             return@GlassCard
         }
         Note(stringResource(ApsStrings.aimi_report_body_intro))
-        groups.forEach { group ->
-            SubTitle(group.title)
-            group.lines.forEach { line ->
-                when (line) {
-                    is ReportBodyLine.Row      -> ValueRow(stringResource(line.label), stringResource(line.value))
-                    is ReportBodyLine.Coverage -> Faint(stringResource(line.text))
-                }
+        groups.forEach { GroupBlock(it) }
+    }
+}
+
+/**
+ * "Woman cycle": the days behind it, one group per phase with what WCycle applied, then the cycles side by side. Read
+ * only: nothing here changes WCycle.
+ */
+@Composable
+private fun CycleSection(cycle: ReportCycle, report: AimiReport, format: ReportFormat) {
+    GlassCard {
+        CardTitle(ApsStrings.aimi_report_section_cycle)
+        Note(reportString(ReportTexts.cycleIntro()))
+        ReportTexts.cycleOverview(cycle, report.period.days).forEach { GroupLine(it) }
+        ReportTexts.cyclePhaseGroups(cycle, format).forEach { GroupBlock(it) }
+        Faint(reportString(ReportTexts.cycleAppliedNote))
+        GroupBlock(ReportTexts.cycleComparison(cycle))
+    }
+}
+
+/** "Inflammatory and other conditions": what is set now, then one group per recorded status, then declared illness. */
+@Composable
+private fun ConditionsSection(conditions: ReportConditions, report: AimiReport, format: ReportFormat) {
+    GlassCard {
+        CardTitle(ApsStrings.aimi_report_section_conditions)
+        Note(reportString(ReportTexts.conditionsIntro()))
+        GroupBlock(ReportTexts.conditionsDeclared(conditions))
+        ReportTexts.conditionGroups(conditions, format, report.period.days).forEach { GroupBlock(it) }
+    }
+}
+
+/** A subtitle and its lines, as the body, cycle and condition sections draw them. */
+@Composable
+private fun GroupBlock(group: ReportBodyGroup) {
+    SubTitle(reportString(group.title))
+    group.lines.forEach { GroupLine(it) }
+}
+
+@Composable
+private fun GroupLine(line: ReportBodyLine) {
+    when (line) {
+        is ReportBodyLine.Row      -> ValueRow(reportString(line.label), reportString(line.value))
+        is ReportBodyLine.Coverage -> Faint(reportString(line.text))
+        is ReportBodyLine.Text     -> Body(reportString(line.text))
+        is ReportBodyLine.Table    -> GroupTable(line)
+    }
+}
+
+/** A small table: the first column is wider, the other columns share the rest; values are aligned to the end. */
+@Composable
+private fun GroupTable(table: ReportBodyLine.Table) {
+    @Composable
+    fun TableRow(cells: List<TextRef>, header: Boolean) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            cells.forEachIndexed { index, cell ->
+                Text(
+                    text = reportString(cell),
+                    style = if (header) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
+                    fontWeight = if (header || index == 0) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (header) ReportGlass.textNote else ReportGlass.textBody,
+                    textAlign = if (index == 0) TextAlign.Start else TextAlign.End,
+                    modifier = Modifier.weight(if (index == 0) TABLE_FIRST_COLUMN_WEIGHT else 1f),
+                )
             }
         }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(AapsSpacing.extraSmall)) {
+        TableRow(table.header, header = true)
+        table.rows.forEach { TableRow(it, header = false) }
     }
 }
 
 @Composable
-private fun LegendSection(format: ReportFormat) {
+private fun LegendSection(format: ReportFormat, withCycle: Boolean) {
     GlassCard {
         CardTitle(ApsStrings.aimi_report_section_legend)
-        ReportTexts.legend(format).forEach { Note(stringResource(it)) }
+        ReportTexts.legend(format, withCycle).forEach { Note(stringResource(it)) }
     }
 }
 
@@ -822,15 +900,25 @@ private fun FooterSection(report: AimiReport, generatedAtMs: Long, format: Repor
  * The AI interpretation, in its own card. Its badge says that an AI wrote it, with the provider, the model and the
  * date, and an amber box says it is not medical advice, so it is never read as one of the facts above. Nothing is sent
  * before the user presses the button.
+ *
+ * @param includeConditions the state of the box "include cycle and inflammatory disease data", or null when the report
+ * has no such data: the box is then not shown
  */
 @Composable
-private fun AiSection(state: ReportAiState, format: ReportFormat, onRequest: () -> Unit) {
+private fun AiSection(
+    state: ReportAiState,
+    format: ReportFormat,
+    onRequest: () -> Unit,
+    includeConditions: Boolean?,
+    onIncludeConditions: (Boolean) -> Unit,
+) {
     GlassCard {
         CardTitle(ApsStrings.aimi_report_ai_title)
         when (state) {
             ReportAiState.Off       -> Note(stringResource(ApsStrings.aimi_report_ai_off))
             ReportAiState.Idle      -> {
                 Note(stringResource(ApsStrings.aimi_report_ai_intro))
+                includeConditions?.let { IncludeConditionsBox(it, onIncludeConditions) }
                 GlassButton(text = stringResource(ApsStrings.aimi_report_ai_button), onClick = onRequest)
             }
 
@@ -839,17 +927,37 @@ private fun AiSection(state: ReportAiState, format: ReportFormat, onRequest: () 
                 Note(stringResource(ApsStrings.aimi_report_ai_running))
             }
 
-            is ReportAiState.Ready  -> AiInterpretation(state.result, format)
+            is ReportAiState.Ready  -> {
+                AiInterpretation(state.result, format)
+                if (includeConditions != null || state.result.conditionsIncluded) {
+                    Faint(stringResource(ReportAiTexts.conditionsLine(state.result.conditionsIncluded)))
+                }
+            }
+
             is ReportAiState.Hidden -> {
                 Note(stringResource(ReportAiTexts.hidden(state.issues)))
+                includeConditions?.let { IncludeConditionsBox(it, onIncludeConditions) }
                 TextButton(onClick = onRequest) { Text(stringResource(ApsStrings.aimi_report_ai_retry)) }
             }
 
             is ReportAiState.Failed -> {
                 Note(stringResource(ReportAiTexts.failed(state.kind)))
+                includeConditions?.let { IncludeConditionsBox(it, onIncludeConditions) }
                 TextButton(onClick = onRequest) { Text(stringResource(ApsStrings.aimi_report_ai_retry)) }
             }
         }
+    }
+}
+
+/** The separate choice to send the cycle and condition numbers to the AI too. Off unless the person ticks it. */
+@Composable
+private fun IncludeConditionsBox(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(AapsSpacing.extraSmall)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = checked, onCheckedChange = onChange)
+            Text(stringResource(ApsStrings.aimi_report_ai_include_conditions), style = MaterialTheme.typography.bodyMedium, color = ReportGlass.textBody)
+        }
+        Faint(stringResource(ApsStrings.aimi_report_ai_include_conditions_note))
     }
 }
 
@@ -897,7 +1005,7 @@ private fun ColumnScope.AiInterpretation(result: ReportAiResult, format: ReportF
  */
 @Composable
 private fun AiReference(cause: ReportAiCause, format: ReportFormat) {
-    val label = ReportAiTexts.referenceLabel(cause.evidencePath, format)?.let { stringResource(it) }
+    val label = ReportAiTexts.referenceLabel(cause.evidencePath, format)?.let { reportString(it) }
     val value = stringResource(ReportAiTexts.referenceValue(cause.evidencePath, cause.evidenceValue, format))
     Row {
         Spacer(modifier = Modifier.width(AapsSpacing.small + AapsSpacing.large))
@@ -984,9 +1092,13 @@ private fun CardTitle(title: TextRef, warning: Boolean = false) {
 
 /** A title inside a card, smaller than the card title. */
 @Composable
-private fun SubTitle(title: TextRef) {
+private fun SubTitle(title: TextRef) = SubTitle(stringResource(title))
+
+/** A title inside a card, already resolved. */
+@Composable
+private fun SubTitle(title: String) {
     Text(
-        text = stringResource(title),
+        text = title,
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.Bold,
         color = ReportGlass.text,
@@ -1070,6 +1182,21 @@ private fun Note(text: String) {
 private fun Faint(text: String) {
     Text(text, style = MaterialTheme.typography.labelSmall, color = ReportGlass.textFaint)
 }
+
+/**
+ * The text of [ref], with an argument that is itself a [TextRef] (the name of a phase inside a sentence) resolved first:
+ * `stringResource` does not resolve such an argument. Same rule as `ReportTexts.resolve`, for Compose.
+ */
+@Composable
+private fun reportString(ref: TextRef): String {
+    val args = ReportTexts.argsOf(ref)
+    if (args.none { it is TextRef }) return stringResource(ref)
+    val resolved = args.map { if (it is TextRef) reportString(it) else it }
+    return stringResource(ReportTexts.replaceArgs(ref, resolved))
+}
+
+/** The first column of a small table (the row name) is this many times as wide as a value column. */
+private const val TABLE_FIRST_COLUMN_WEIGHT = 1.4f
 
 /** How much a disabled button fades. */
 private const val DISABLED_ALPHA = 0.45f

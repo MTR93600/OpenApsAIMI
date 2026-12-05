@@ -45,9 +45,13 @@ class ReportAiInterpreter(
     private val mutex = Mutex()
     private val cache = mutableMapOf<CacheKey, ReportAiResult>()
 
-    /** Interprets [report], answering in [language]: the language of the report texts. */
-    suspend fun interpret(report: AimiReport, language: ReportAiLanguage): ReportAiOutcome {
-        val input = ReportLlmInput.build(report)
+    /**
+     * Interprets [report], answering in [language]: the language of the report texts.
+     *
+     * @param includeConditions true only when the person ticked the option to send the cycle and condition numbers
+     */
+    suspend fun interpret(report: AimiReport, language: ReportAiLanguage, includeConditions: Boolean = false): ReportAiOutcome {
+        val input = ReportLlmInput.build(report, includeConditions)
         val inputText = ReportLlmInput.text(input)
         val service = backend()
         val key = CacheKey(inputText, service.provider, service.model, language)
@@ -61,7 +65,7 @@ class ReportAiInterpreter(
             }
             val checked = check(answer, input, language)
             if (checked is Checked.Passed) {
-                val result = ReportAiResult(checked.interpretation, service.provider, service.model, now(), language)
+                val result = ReportAiResult(checked.interpretation, service.provider, service.model, now(), language, ReportLlmInput.hasConditions(input))
                 mutex.withLock { cache[key] = result }
                 return ReportAiOutcome.Validated(result)
             }

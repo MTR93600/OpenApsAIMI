@@ -8,6 +8,8 @@ import app.aaps.core.utils.glucosestats.GlucoseSummary
 import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.openAPSAIMI.report.AimiReport
 import app.aaps.plugins.aps.openAPSAIMI.report.EpisodeDetector
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportConditions
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportCycle
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealth
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHighlights
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportInsulin
@@ -248,8 +250,39 @@ class ReportPdfLayout(
         if (health == null) add(Section(mealsBlocks(report, FULL)))
         else addAll(pair(listOf { width: Float -> mealsBlocks(report, width) }, listOf { width: Float -> healthBlocks(health, width) }, bodyHeight))
         addAll(bodySections(report, bodyHeight))
+        report.cycle?.let { addAll(cycleSections(it, report, bodyHeight)) }
+        report.conditions?.let { addAll(conditionSections(it, report, bodyHeight)) }
         extraSections.forEach { add(Section(extraBlocks(it))) }
-        add(glossarySection())
+        add(glossarySection(withCycle = report.cycle != null))
+    }
+
+    /**
+     * "Woman cycle" for the doctor: the title, the rules and the days behind it, then the four phases in two columns
+     * (menstruation and follicular on the left, ovulation and luteal on the right), then the cycles side by side over
+     * the whole width. Read only: nothing here changes WCycle.
+     */
+    private fun cycleSections(cycle: ReportCycle, report: AimiReport, bodyHeight: Float): List<Section> {
+        val intro = listOf(heading(t(ApsStrings.aimi_report_section_cycle), FULL), paragraph(t(ReportTexts.cycleIntro()), FULL, SMALL)) +
+            ReportTexts.cycleOverview(cycle, report.period.days).flatMap { groupLineBlocks(it, FULL) }
+        val phases = ReportTexts.cyclePhaseGroups(cycle, format)
+        val half = (phases.size + 1) / 2
+        val left = phases.take(half).map { group -> { width: Float -> bodyGroupBlocks(group, width) } }
+        val right = phases.drop(half).map { group -> { width: Float -> bodyGroupBlocks(group, width) } }
+        return buildList {
+            add(Section(intro))
+            addAll(pair(left, right, bodyHeight))
+            add(Section(listOf(paragraph(t(ReportTexts.cycleAppliedNote), FULL, SMALL)) + bodyGroupBlocks(ReportTexts.cycleComparison(cycle), FULL)))
+        }
+    }
+
+    /** The conditions for the doctor: what is set now, then the groups of days in two columns. */
+    private fun conditionSections(conditions: ReportConditions, report: AimiReport, bodyHeight: Float): List<Section> {
+        val intro = listOf(heading(t(ApsStrings.aimi_report_section_conditions), FULL), paragraph(t(ReportTexts.conditionsIntro()), FULL, SMALL)) +
+            bodyGroupBlocks(ReportTexts.conditionsDeclared(conditions), FULL)
+        val groups = ReportTexts.conditionGroups(conditions, format, report.period.days)
+        val left = groups.filterIndexed { i, _ -> i % 2 == 0 }.map { group -> { width: Float -> bodyGroupBlocks(group, width) } }
+        val right = groups.filterIndexed { i, _ -> i % 2 == 1 }.map { group -> { width: Float -> bodyGroupBlocks(group, width) } }
+        return listOf(Section(intro)) + pair(left, right, bodyHeight)
     }
 
     /**
@@ -268,12 +301,19 @@ class ReportPdfLayout(
     }
 
     private fun bodyGroupBlocks(group: ReportBodyGroup, width: Float): List<Block> =
-        listOf(paragraph(t(group.title), width, BODY_BOLD)) + group.lines.map { line ->
-            when (line) {
-                is ReportBodyLine.Row      -> valueRow(t(line.label), t(line.value), width)
-                is ReportBodyLine.Coverage -> paragraph(t(line.text), width, SMALL)
-            }
+        listOf(paragraph(t(group.title), width, BODY_BOLD)) + group.lines.flatMap { line -> groupLineBlocks(line, width) }
+
+    private fun groupLineBlocks(line: ReportBodyLine, width: Float): List<Block> = when (line) {
+        is ReportBodyLine.Row      -> listOf(valueRow(t(line.label), t(line.value), width))
+        is ReportBodyLine.Coverage -> listOf(paragraph(t(line.text), width, SMALL))
+        is ReportBodyLine.Text     -> listOf(paragraph(t(line.text), width))
+        is ReportBodyLine.Table    -> {
+            // The first column holds the row names; the value columns share the rest of the width.
+            val valueShare = (1f - TABLE_FIRST_SHARE) / (line.header.size - 1).coerceAtLeast(1)
+            val columns = line.header.indices.map { if (it == 0) TableColumn(TABLE_FIRST_SHARE, PdfAlign.START) else TableColumn(valueShare, PdfAlign.END) }
+            listOf(tableHeader(columns, line.header.map { t(it) }, width)) + line.rows.map { row -> tableRow(columns, row.map { Cell(t(it)) }, width) }
         }
+    }
 
     /**
      * Two columns side by side, as one block, so they move to the next page together. Each column holds one or more
@@ -613,8 +653,8 @@ class ReportPdfLayout(
         }
 
     /** The words explained, in two columns of small text. It flows over pages like a list. */
-    private fun glossarySection(): Section =
-        Section(listOf(heading(t(ApsStrings.aimi_report_section_legend), FULL)) + ReportTexts.legend(format).map { t(it) }.chunked(2).map { row ->
+    private fun glossarySection(withCycle: Boolean): Section =
+        Section(listOf(heading(t(ApsStrings.aimi_report_section_legend), FULL)) + ReportTexts.legend(format, withCycle).map { t(it) }.chunked(2).map { row ->
             textColumns(row, FULL, GLOSSARY, gapBefore = GLOSSARY_GAP, columns = 2)
         })
 
@@ -956,7 +996,8 @@ class ReportPdfLayout(
 
     // ---- Texts ----
 
-    private fun t(ref: TextRef, vararg args: Any?): String = text(if (args.isEmpty()) ref else ref.withArgs(*args))
+    /** The text of [ref]; an argument that is itself a [TextRef] (a phase inside a sentence) is resolved first. */
+    private fun t(ref: TextRef, vararg args: Any?): String = ReportTexts.resolve(if (args.isEmpty()) ref else ref.withArgs(*args), text)
 
     private fun percent(value: Double): String = t(ApsStrings.aimi_report_percent, value)
 
@@ -1078,6 +1119,9 @@ class ReportPdfLayout(
          * A longer one flows, so that no page is left mostly empty.
          */
         const val KEEP_TOGETHER_SHARE = 0.5f
+
+        /** Share of a small table of a group (the cycles side by side) taken by the row names. */
+        const val TABLE_FIRST_SHARE = 0.28f
 
         const val SECTION_GAP = 14f
         const val BLOCK_GAP = 4f

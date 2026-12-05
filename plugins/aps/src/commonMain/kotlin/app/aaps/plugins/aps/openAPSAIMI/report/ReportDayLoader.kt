@@ -36,7 +36,8 @@ interface ReportDayLoader {
  * - whether the pump fakes temporary basals with extended boluses is read from the CURRENT pump, also for old days;
  * - the profile is looked up for each 5-minute step, so a cold 3-month build makes about 50 000 profile lookups
  *   (tens of seconds on a phone, shown with a progress bar). Days are cached afterwards.
- * The body block (steps, heart rate, sleep, declared contexts) comes from [ReportBodySource].
+ * The body block (steps, heart rate, sleep, declared contexts) comes from [ReportBodySource], the cycle and conditions
+ * block from [ReportHormonalSource].
  *
  * Two differences with the stored TDD: a clock-change day is 23 or 25 hours here, and a step without a profile is
  * left out here where the TDD fails the whole day.
@@ -48,6 +49,7 @@ class PersistenceReportDayLoader @Inject constructor(
     private val processedTbrEbData: ProcessedTbrEbData,
     private val activePlugin: ActivePlugin,
     private val bodySource: ReportBodySource,
+    private val hormonalSource: ReportHormonalSource,
     storage: AimiStorage
 ) : ReportDayLoader {
 
@@ -106,7 +108,9 @@ class PersistenceReportDayLoader @Inject constructor(
             journal = journal,
             nowMs = nowMs,
             // Read only and for the report only: the body source changes nothing the loop reads.
-            body = bodySource.day(date, zone)
+            body = bodySource.day(date, zone),
+            // Read only too: the event stream is a file the loop writes; nothing is written back.
+            hormonal = hormonalSource.day(date, zone, nowMs)
         )
     }
 

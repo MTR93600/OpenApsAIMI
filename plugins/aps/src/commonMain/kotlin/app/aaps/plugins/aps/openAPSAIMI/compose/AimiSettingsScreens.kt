@@ -457,7 +457,7 @@ internal object AimiSettingsScreens {
         // SIMPLE on purpose: it decides whether report numbers ever leave the phone, so the person sees it at every level.
         fields(
             AimiSettingsSectionId.AiReportInterpretation, AimiSettingsContentId.PreferencesAiKeys, AimiSettingsLevel.SIMPLE,
-            BooleanKey.OApsAIMIReportAiInterpretation,
+            BooleanKey.OApsAIMIReportAiInterpretation, BooleanKey.OApsAIMIReportAiConditions,
         ),
         fields(
             AimiSettingsSectionId.PreferencesAiAdvisorLearning, AimiSettingsContentId.PreferencesAiKeys, AimiSettingsLevel.EXPERT,

@@ -47,6 +47,9 @@ object ReportAiPrompt {
 - body.declared_stress counts the stress the person declared. body.possible_stress is only a possible sign from heart rate and steps: always call it "possible stress", never "stress".
 - The body numbers show what happened at the same time. They do not prove a cause.
 - Body limits are in INPUT.thresholds. Durations of INPUT.body are in minutes (keys ending in _min): write them in minutes.
+- INPUT.cycle, only when present, holds numbers per phase of the menstrual cycle, named as the WCycle module names them. The phase of a day is a calendar estimate from the person's settings, not a measured hormone level.
+- INPUT.conditions, only when present, holds numbers per status of a declared condition (hidradenitis, the thyroid module) and the days with a declared illness.
+- The cycle and condition numbers show what happened at the same time. They do not prove a cause.
 """.trimIndent()
 
     private val CONTRACT = """
@@ -71,11 +74,12 @@ summary, in this order:
 1. The glucose result: time in range, time below and above range, mean glucose.
 2. The hypos: when they happen (INPUT.derived.hypos_by_part_of_day, the peak hypo-risk hour), how severe they are, and the recovery after them.
 3. How the loop delivered the insulin: use the numbers of INPUT.derived (basal_delivered_vs_profile_ratio, smb_share_of_total_pct).
-4. Only when INPUT.body exists: lifestyle and body, with its numbers, as links in time and not as causes.
+4. Only when INPUT.body, INPUT.cycle or INPUT.conditions exist: lifestyle and body, the cycle phases and the declared conditions, with their numbers, as links in time and not as causes.
 5. The limits of the data: sensor coverage and INPUT.not_recorded.
 causes: $MIN_CAUSES to $MAX_CAUSES. Each cause cites a number from a different section of INPUT (the first key of evidence_path is never the same twice; in INPUT.body each block is its own section, for example body.sleep).
 Factors that are not in the data (${NOT_IN_DATA.joinToString(", ")}) are never a cause. They may only appear in a question for the doctor.
 These factors may be a cause ONLY when their block is in INPUT.body, and then the cause cites a number of that block in evidence_path: ${BODY_FACTORS.joinToString("; ")}. Without their block they are not in the data: they may only appear in a question for the doctor.
+The menstrual cycle may be a cause ONLY when INPUT.cycle exists, and the cause then cites a number of INPUT.cycle. Inflammation, thyroid and a declared illness may be a cause ONLY when INPUT.conditions exists, and the cause then cites a number of INPUT.conditions. This is the only exception to the rule on illness above: fever, digestion and alcohol stay outside the data.
 No generic question: every discussion point and every question quotes at least one number of INPUT.
 
 ## RULES

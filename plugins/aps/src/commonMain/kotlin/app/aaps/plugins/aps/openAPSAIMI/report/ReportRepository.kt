@@ -5,6 +5,7 @@ import app.aaps.core.interfaces.aps.ml.MlHistory
 import app.aaps.core.interfaces.aps.ml.MlTrainingHistory
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import app.aaps.core.interfaces.utils.DateUtil
+import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -24,7 +25,8 @@ class ReportRepository @Inject constructor(
     storage: AimiStorage,
     loader: ReportDayLoader,
     private val dateUtil: DateUtil,
-    private val mlHistory: MlTrainingHistory
+    private val mlHistory: MlTrainingHistory,
+    private val preferences: Preferences
 ) {
 
     private val days = ReportDays(DailyAggregateStore(storage), loader)
@@ -33,7 +35,9 @@ class ReportRepository @Inject constructor(
     suspend fun report(period: ReportPeriod, onProgress: (Int, Int) -> Unit = { _, _ -> }): AimiReport =
         withContext(aapsIoDispatcher) {
             val ml = runCatching { mlHistory.read() }.getOrDefault(MlHistory.EMPTY)
-            days.report(period, SystemTimeZone.current(), dateUtil.now(), onProgress, ml)
+            // Read only: the cycle and condition settings decide which sections are shown, nothing is written.
+            val conditions = runCatching { ReportConditionsNow.read(preferences) }.getOrDefault(ReportConditionsNow.NONE)
+            days.report(period, SystemTimeZone.current(), dateUtil.now(), onProgress, ml, conditions)
         }
 }
 
@@ -51,7 +55,8 @@ internal class ReportDays(private val store: DailyAggregateStore, private val lo
         zone: TimeZone,
         nowMs: Long,
         onProgress: (Int, Int) -> Unit,
-        ml: MlHistory = MlHistory.EMPTY
+        ml: MlHistory = MlHistory.EMPTY,
+        conditions: ReportConditionsNow = ReportConditionsNow.NONE
     ): AimiReport = lock.withLock {
         val days = cache ?: store.load().toMutableMap().also { cache = it }
         val today = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(zone).date
@@ -62,7 +67,7 @@ internal class ReportDays(private val store: DailyAggregateStore, private val lo
         try {
             toBuild.forEachIndexed { i, date ->
                 onProgress(i, toBuild.size)
-                days[date] = loader.load(date, zone, nowMs)
+                days[date] = keepRecordedHormonal(days[date], loader.load(date, zone, nowMs))
                 unsaved++
                 // A first 3-month report takes a while: save on the way.
                 if (unsaved >= SAVE_EVERY_DAYS) {
@@ -79,7 +84,7 @@ internal class ReportDays(private val store: DailyAggregateStore, private val lo
         days.keys.sorted().dropLast(DailyAggregateStore.MAX_DAYS).forEach { days.remove(it) }
         val periodStart = DayAggregator.dayBounds(dates.first(), zone).startMs
         val periodEnd = DayAggregator.dayBounds(dates.last(), zone).endMs
-        ReportEngine.build(period, dates, dates.mapNotNull { days[it] }, previousDates.mapNotNull { days[it] })
+        ReportEngine.build(period, dates, dates.mapNotNull { days[it] }, previousDates.mapNotNull { days[it] }, conditions)
             .copy(ml = ReportEngine.mlOf(ml, periodStart, periodEnd))
     }
 
@@ -94,8 +99,19 @@ internal class ReportDays(private val store: DailyAggregateStore, private val lo
             day.announcementsComplete == loader.announcementsCompleteFor(bounds.startMs)
     }
 
-    private companion object {
+    internal companion object {
 
         const val SAVE_EVERY_DAYS = 15
+
+        /**
+         * [built] with the cycle and conditions block of [stored] when the new build found none. A day can be built again
+         * after the event stream dropped it (31 days), for example when its body read failed: the stored block is then
+         * the only record left and must not be lost. A failed read of the event stream keeps its failure flag.
+         */
+        fun keepRecordedHormonal(stored: DayAggregate?, built: DayAggregate): DayAggregate {
+            val old = stored?.hormonal ?: return built
+            if (built.hormonal != null || stored.startMs != built.startMs || stored.endMs != built.endMs) return built
+            return built.copy(hormonal = old)
+        }
     }
 }

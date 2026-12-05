@@ -2171,7 +2171,8 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
     /**
      * The AI reading of the report screen. It uses the provider and the key of the AI settings, the same way the
      * coach screen does (`AimiLlmSettings.resolve`), and the plain text request of [aiCoachingService]. Nothing is
-     * sent while `OApsAIMIReportAiInterpretation` is off: the screen then has no button.
+     * sent while `OApsAIMIReportAiInterpretation` is off: the screen then has no button. The cycle and condition numbers
+     * are sent only while `OApsAIMIReportAiConditions` is on, which the box of the AI card sets.
      *
      * The AI writes in the language of the report texts, read from the report strings through [rh] like the screen,
      * not in the language of the phone: the two differ when the app language is set by hand.
@@ -2180,9 +2181,13 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
         enabled = { preferences.get(BooleanKey.OApsAIMIReportAiInterpretation) },
         interpret = { report ->
             val language = ReportAiLanguage(rh.gs(ApsStrings.aimi_report_ai_language_code), rh.gs(ApsStrings.aimi_report_ai_language_name))
-            reportAiInterpreter.interpret(report, language)
+            // The cycle and condition numbers go to the AI only when the person ticked the separate box (off by default).
+            reportAiInterpreter.interpret(report, language, includeConditions = preferences.get(BooleanKey.OApsAIMIReportAiConditions))
         },
         onError = { aapsLogger.error(LTag.APS, "AIMI report AI interpretation failed", it) },
+        includeConditions = { preferences.get(BooleanKey.OApsAIMIReportAiConditions) },
+        // A report setting only: it decides what the AI gets, never a dose.
+        setIncludeConditions = { preferences.put(BooleanKey.OApsAIMIReportAiConditions, it) },
     )
 
     /** Lives as long as the plugin, so its cache of validated texts outlives one visit of the screen. */

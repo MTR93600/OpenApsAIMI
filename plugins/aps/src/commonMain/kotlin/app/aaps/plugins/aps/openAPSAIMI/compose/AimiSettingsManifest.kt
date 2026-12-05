@@ -551,6 +551,8 @@ internal object AimiSettingsManifest {
         // Opt-in AI reading of the report. It sends aggregated report numbers to the provider on a button press and
         // never reaches the loop. SIMPLE: whether data leaves the phone is the person's own choice.
         AimiSettingEntry(BooleanKey.OApsAIMIReportAiInterpretation, AimiSettingsLevel.SIMPLE, AimiBehaviorFamilyId.Autonomy, AimiSettingsWriter.USER),
+        // Opt-in, off by default: whether cycle and condition numbers also go to the AI. SIMPLE for the same reason.
+        AimiSettingEntry(BooleanKey.OApsAIMIReportAiConditions, AimiSettingsLevel.SIMPLE, AimiBehaviorFamilyId.Autonomy, AimiSettingsWriter.USER),
         AimiSettingEntry(StringKey.AimiTuningContextSelection, AimiSettingsLevel.ADVANCED, AimiBehaviorFamilyId.Autonomy, AimiSettingsWriter.USER),
         AimiSettingEntry(StringKey.AimiAuditorMode, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Autonomy, AimiSettingsWriter.USER),
         // Secret: an API key typed once and never shown again. See `AimiSettingEntry.secret`.

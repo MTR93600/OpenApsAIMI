@@ -8,7 +8,10 @@ import app.aaps.plugins.aps.openAPSAIMI.report.Highlight
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealthKind
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportMlReason
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportPeriod
+import app.aaps.plugins.aps.openAPSAIMI.report.isCycleOrCondition
 import app.aaps.plugins.aps.openAPSAIMI.report.pdf.SampleReports
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.CyclePhase
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.VerneuilStatus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -40,7 +43,11 @@ class ReportTextsTest {
         Highlight.HyposAfterHighSteps(4, 7),
         Highlight.AfterShortNights(58.0, 0.7, 71.0, 0.2),
         Highlight.HighDuringDeclaredStress(6, 14, 42.9, 18.0),
-        Highlight.PossibleStress(7, 30)
+        Highlight.PossibleStress(7, 30),
+        Highlight.CyclePhaseInRange(CyclePhase.LUTEAL, 55.0, 8, CyclePhase.FOLLICULAR, 72.0, 9),
+        Highlight.CyclePhaseHypos(CyclePhase.MENSTRUATION, 0.9, CyclePhase.LUTEAL, 0.3),
+        Highlight.CyclePhaseInsulin(CyclePhase.LUTEAL, 42.0, CyclePhase.MENSTRUATION, 36.5),
+        Highlight.InflammationInRange(VerneuilStatus.FLARE, 58.0, 5, 71.0, 20)
     ).also { list ->
         list.forEach { highlight ->
             when (highlight) {
@@ -55,7 +62,11 @@ class ReportTextsTest {
                 is Highlight.HyposAfterHighSteps,
                 is Highlight.AfterShortNights,
                 is Highlight.HighDuringDeclaredStress,
-                is Highlight.PossibleStress -> Unit
+                is Highlight.PossibleStress,
+                is Highlight.CyclePhaseInRange,
+                is Highlight.CyclePhaseHypos,
+                is Highlight.CyclePhaseInsulin,
+                is Highlight.InflammationInRange -> Unit
             }
         }
     }
@@ -70,7 +81,7 @@ class ReportTextsTest {
 
     @Test
     fun `every highlight kind has a sentence with one argument per placeholder`() {
-        assertEquals(12, allHighlights.map { it::class }.toSet().size)
+        assertEquals(16, allHighlights.map { it::class }.toSet().size)
         allHighlights.forEach { highlight ->
             val ref = named(ReportTexts.highlight(highlight, format) { "h$it" })
             assertEquals(placeholderCount(template(ref)), ref.args.size, ref.name)
@@ -157,9 +168,10 @@ class ReportTextsTest {
             Highlight.HighDuringDeclaredStress(1, 5, 20.0, 3.0),
             Highlight.PossibleStress(1, 5)
         )
-        // The peak window is only shown from 2 hypos on, and the short nights hold no count, so they have no sentence for one.
+        // The peak window is only shown from 2 hypos on, the short nights hold no count, and the cycle and condition lines
+        // hold days counts of 3 or more, so they have no sentence for one.
         assertEquals(
-            allHighlights.filterNot { it is Highlight.HypoPeakWindow || it is Highlight.AfterShortNights }.map { it::class }.toSet(),
+            allHighlights.filterNot { it is Highlight.HypoPeakWindow || it is Highlight.AfterShortNights || it.isCycleOrCondition }.map { it::class }.toSet(),
             ones.map { it::class }.toSet()
         )
         ones.forEach { highlight ->
@@ -272,6 +284,8 @@ class ReportTextsTest {
             when (line) {
                 is ReportBodyLine.Row      -> listOf(english(line.label), english(line.value))
                 is ReportBodyLine.Coverage -> listOf(english(line.text))
+                is ReportBodyLine.Text     -> listOf(english(line.text))
+                is ReportBodyLine.Table    -> (line.header + line.rows.flatten()).map { english(it) }
             }
         } }
         assertTrue("6412" in texts, texts.toString())
@@ -294,6 +308,8 @@ class ReportTextsTest {
             when (line) {
                 is ReportBodyLine.Row      -> listOf(line.label, line.value)
                 is ReportBodyLine.Coverage -> listOf(line.text)
+                is ReportBodyLine.Text     -> listOf(line.text)
+                is ReportBodyLine.Table    -> line.header + line.rows.flatten()
             }
         } }.filterIsInstance<TextRef.Named>().forEach { ref -> assertEquals(placeholderCount(template(ref)), ref.args.size, ref.name) }
     }

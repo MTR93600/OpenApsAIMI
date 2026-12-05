@@ -16,6 +16,10 @@ import kotlinx.serialization.json.jsonObject
  *   number, the factor is treated like one that is not in the data.
  * - A cause that names stress and cites `body.possible_stress` must say "possible": heart rate and few steps are only
  *   a possible sign of stress.
+ * - A cause may name the menstrual cycle ([CYCLE_WORDS]) only when the input has the `cycle` block (the person ticked
+ *   the option), and then it must cite a number of it. The same for inflammation and thyroid ([CONDITION_WORDS]) with
+ *   the `conditions` block. A cause that cites the `conditions` block may also name an illness, because it then rests
+ *   on the days with a declared illness or on a declared condition.
  *
  * Like the other guards this is a best-effort filter of the text, not a proof.
  */
@@ -65,6 +69,28 @@ object ReportPlanGuard {
 
     private const val BODY = "body"
 
+    /**
+     * Words of the menstrual cycle, lower case, whole words, French and English. Left out on purpose, because they are
+     * common in a glucose report for other reasons: "cycle" (the loop has cycles), "hormone" and "hormonal" (the dawn
+     * phenomenon) and "règles" (also "rules" in French).
+     */
+    val CYCLE_WORDS: List<String> = listOf(
+        "menstrual", "menstruation", "menses", "premenstrual", "luteal", "follicular", "ovulation", "ovulatory",
+        "menstruel", "menstruelle", "menstruelles", "prémenstruel", "prémenstruelle", "lutéale", "folliculaire",
+    )
+
+    /**
+     * Words of the declared conditions, lower case, whole words, French and English. Left out on purpose: "poussée"
+     * (in French also a glucose surge, "poussée glycémique").
+     */
+    val CONDITION_WORDS: List<String> = listOf(
+        "inflammation", "inflammatory", "hidradenitis", "verneuil", "flare", "flares", "thyroid", "hyperthyroidism", "hypothyroidism", "endometriosis",
+        "inflammatoire", "inflammatoires", "thyroïde", "thyroïdien", "thyroïdienne", "hyperthyroïdie", "hypothyroïdie", "endométriose",
+    )
+
+    /** The words of [NEVER_IN_DATA_WORDS] a cause may use when it cites the `conditions` block. */
+    private val ILLNESS_WORDS = setOf("illness", "sick", "maladie", "malade")
+
     /** The word a cause on `body.possible_stress` must hold, the same in French and English. */
     private const val POSSIBLE = "possible"
 
@@ -81,8 +107,16 @@ object ReportPlanGuard {
                 seen[section] = i
             }
             val lower = cause.text.lowercase()
-            NEVER_IN_DATA_WORDS.filter { ReportPrescriptionGuard.containsWord(lower, it) }.forEach { word ->
+            val citesConditions = ReportLlmInput.CONDITIONS in input && section == ReportLlmInput.CONDITIONS
+            NEVER_IN_DATA_WORDS.filter { ReportPrescriptionGuard.containsWord(lower, it) }.filterNot { citesConditions && it in ILLNESS_WORDS }.forEach { word ->
                 add(ReportAiIssue(ReportAiIssue.Kind.FORMAT, "causes[$i]: '$word' is not in the data, it may only appear in a question for the doctor"))
+            }
+            listOf(ReportLlmInput.CYCLE to CYCLE_WORDS, ReportLlmInput.CONDITIONS to CONDITION_WORDS).forEach { (block, words) ->
+                val word = words.firstOrNull { ReportPrescriptionGuard.containsWord(lower, it) } ?: return@forEach
+                when {
+                    block !in input  -> add(ReportAiIssue(ReportAiIssue.Kind.FORMAT, "causes[$i]: '$word' is not in the data, it may only appear in a question for the doctor"))
+                    section != block -> add(ReportAiIssue(ReportAiIssue.Kind.FORMAT, "causes[$i] names '$word', so its evidence_path must be a number of INPUT.$block"))
+                }
             }
             BODY_FACTORS.forEach { factor ->
                 val word = factor.words.firstOrNull { ReportPrescriptionGuard.containsWord(lower, it) } ?: return@forEach

@@ -2,6 +2,10 @@ package app.aaps.plugins.aps.openAPSAIMI.report
 
 import app.aaps.core.utils.glucosestats.GlucoseAccumulator
 import app.aaps.core.utils.glucosestats.GlucoseAccumulatorState
+import app.aaps.plugins.aps.openAPSAIMI.physio.thyroid.ThyroidStatus as ThyroidModuleStatus
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.CyclePhase
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.CycleTrackingMode
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.VerneuilStatus
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -68,6 +72,8 @@ object DayAggregateJson {
         })
         day.body?.let { put("body", body(it)) }
         if (day.bodyReadFailed) put("bodyFail", true)
+        day.hormonal?.let { put("horm", hormonal(it)) }
+        if (day.hormonalReadFailed) put("hormFail", true)
     }.toString()
 
     /**
@@ -111,7 +117,9 @@ object DayAggregateJson {
             health = o["health"]?.jsonObject?.entries?.associate { (k, v) -> ReportHealthKind.valueOf(k) to v.jsonPrimitive.int },
             computedAtMs = o.long("computed"),
             body = o["body"]?.jsonObject?.let { bodyOf(it) },
-            bodyReadFailed = o["bodyFail"]?.jsonPrimitive?.booleanOrNull == true
+            bodyReadFailed = o["bodyFail"]?.jsonPrimitive?.booleanOrNull == true,
+            hormonal = o["horm"]?.jsonObject?.let { hormonalOf(it) },
+            hormonalReadFailed = o["hormFail"]?.jsonPrimitive?.booleanOrNull == true
         )
     }.getOrNull()
 
@@ -151,6 +159,46 @@ object DayAggregateJson {
         night = o["night"]?.jsonObject?.let { n -> ReportNight(n.long("s"), n.long("e"), n.int("m")) },
         contextMinutes = o["cx"]?.jsonObject?.let { contextsOf(it) }
     )
+
+    /** The cycle and conditions block. A value that is not known is left out, so it reads back as null. */
+    private fun hormonal(h: DayHormonal): JsonObject = buildJsonObject {
+        put("slots", h.tickSlots)
+        put("ticks", h.ticks)
+        put("ph", counts(h.phaseTicks))
+        h.maxCycleDay?.let { put("cd", it) }
+        h.trackingMode?.let { put("mode", it.name) }
+        h.isfMultMedian?.let { put("isf", it) }
+        h.basalMultMedian?.let { put("basal", it) }
+        h.smbMultMedian?.let { put("smb", it) }
+        put("multN", h.multTicks)
+        put("adjN", h.adjustedTicks)
+        put("inf", counts(h.inflammationTicks))
+        put("thy", counts(h.thyroidTicks))
+    }
+
+    /**
+     * A name that is no longer a value of its enum is dropped, not a failure: the event stream keeps a day only 31 days,
+     * so a whole day thrown away for one renamed value could not be read again.
+     */
+    private fun hormonalOf(o: JsonObject): DayHormonal = DayHormonal(
+        tickSlots = o.int("slots"),
+        ticks = o.int("ticks"),
+        phaseTicks = countsOf(o.obj("ph")) { name -> CyclePhase.entries.firstOrNull { it.name == name } },
+        maxCycleDay = o["cd"]?.jsonPrimitive?.intOrNull,
+        trackingMode = o["mode"]?.jsonPrimitive?.content?.let { name -> CycleTrackingMode.entries.firstOrNull { it.name == name } },
+        isfMultMedian = o.doubleOrNull("isf"),
+        basalMultMedian = o.doubleOrNull("basal"),
+        smbMultMedian = o.doubleOrNull("smb"),
+        multTicks = o.int("multN"),
+        adjustedTicks = o.int("adjN"),
+        inflammationTicks = countsOf(o.obj("inf")) { name -> VerneuilStatus.entries.firstOrNull { it.name == name } },
+        thyroidTicks = countsOf(o.obj("thy")) { name -> ThyroidModuleStatus.entries.firstOrNull { it.name == name } }
+    )
+
+    private fun <T : Enum<T>> counts(counts: Map<T, Int>): JsonObject = buildJsonObject { counts.forEach { (k, n) -> put(k.name, n) } }
+
+    private fun <T : Any> countsOf(o: JsonObject, key: (String) -> T?): Map<T, Int> =
+        o.entries.mapNotNull { (k, v) -> key(k)?.let { it to v.jsonPrimitive.int } }.toMap()
 
     private fun contexts(minutes: Map<ReportContextKind, Int>): JsonObject = buildJsonObject { minutes.forEach { (kind, n) -> put(kind.name, n) } }
 

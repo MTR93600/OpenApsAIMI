@@ -506,6 +506,7 @@ key_aimi_prediction_authority_shadow|BooleanKey|true
 key_aimi_recursive_belief_authority|BooleanKey|true
 key_aimi_recursive_belief_shadow|BooleanKey|true
 key_aimi_recursive_belief_wavelet|BooleanKey|true
+key_aimi_report_ai_conditions|BooleanKey|true
 key_aimi_report_ai_interpretation|BooleanKey|true
 key_aimi_rise_ceiling_guard|BooleanKey|true
 key_aimi_sensor_confidence_cgm_first|BooleanKey|true

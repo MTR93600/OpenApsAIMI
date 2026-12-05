@@ -42,7 +42,11 @@ data class AimiReport(
     /** The ML plugin over the period. Null when the plugin never trained or served a model on this phone. */
     val ml: ReportMl? = null,
     /** The "Lifestyle and body" facts. Null when no day of the period has steps, heart rate, sleep or contexts. */
-    val body: ReportBody? = null
+    val body: ReportBody? = null,
+    /** The "Woman cycle" section. Null when WCycle is off now and no day of the period recorded a phase. */
+    val cycle: ReportCycle? = null,
+    /** The conditions section. Null when no condition is set now and none was recorded in the period. */
+    val conditions: ReportConditions? = null
 )
 
 /**
@@ -177,8 +181,15 @@ object ReportEngine {
      * @param dates the days of the period, oldest first
      * @param days stored days of the period; missing dates simply have no data
      * @param previousDays stored days of the period before
+     * @param conditionsNow the cycle and condition settings read now, see [ReportConditionsNow]
      */
-    fun build(period: ReportPeriod, dates: List<LocalDate>, days: List<DayAggregate>, previousDays: List<DayAggregate>): AimiReport {
+    fun build(
+        period: ReportPeriod,
+        dates: List<LocalDate>,
+        days: List<DayAggregate>,
+        previousDays: List<DayAggregate>,
+        conditionsNow: ReportConditionsNow = ReportConditionsNow.NONE
+    ): AimiReport {
         require(dates.isNotEmpty()) { "a period has days" }
         val inPeriod = days.filter { it.date in dates }
         val totalMinutes = inPeriod.sumOf { (it.endMs - it.startMs) / 60_000.0 } + (dates.size - inPeriod.size) * MINUTES_PER_DAY
@@ -193,6 +204,8 @@ object ReportEngine {
             rises = inPeriod.flatMap { it.episodes.rises }
         )
         val body = ReportBodyFacts.of(dates, inPeriod, previousDays)
+        val cycle = ReportConditionFacts.cycle(dates, inPeriod, conditionsNow)
+        val conditions = ReportConditionFacts.conditions(dates, inPeriod, conditionsNow)
         return AimiReport(
             period = period,
             firstDay = dates.first(),
@@ -209,10 +222,12 @@ object ReportEngine {
                 ?.let { d -> d.sumOf { it.carbs.grams } / d.size },
             episodes = episodes,
             highlights = ReportHighlights.of(inPeriod.map { it.episodes }, announcementsComplete, ReportHighlights.hypoRiskPeak(glucoseSummary)?.hour) +
-                ReportBodyFacts.highlights(body),
+                ReportBodyFacts.highlights(body) + ReportConditionFacts.highlights(cycle, conditions),
             announcementsComplete = announcementsComplete,
             health = healthOf(inPeriod),
-            body = body
+            body = body,
+            cycle = cycle,
+            conditions = conditions
         )
     }
 
@@ -244,7 +259,8 @@ object ReportEngine {
     private fun merged(days: List<DayAggregate>): GlucoseAccumulator =
         GlucoseAccumulator().also { acc -> days.forEach { acc.merge(GlucoseAccumulator.restore(it.glucose)) } }
 
-    private fun insulinOf(days: List<DayAggregate>): ReportInsulin? {
+    /** Insulin per day over the [days] with a known basal ([INSULIN_DAY_MIN_BASAL]), or null when none has one. */
+    internal fun insulinOf(days: List<DayAggregate>): ReportInsulin? {
         val counted = days.filter { it.insulin.basalMinutes >= (it.endMs - it.startMs) / 60_000.0 * INSULIN_DAY_MIN_BASAL }
         if (counted.isEmpty()) return null
         val n = counted.size.toDouble()

@@ -34,7 +34,14 @@ data class DayAggregate(
      * True when a read of the body data failed while this day was built (timeout, health store error, phone locked).
      * Such a day is never final: it is built again later, so a failed read does not stay in the report for good.
      */
-    val bodyReadFailed: Boolean = false
+    val bodyReadFailed: Boolean = false,
+    /**
+     * What the loop recorded about the menstrual cycle and the declared conditions this day, from the Hormonitor event
+     * stream. Null when nothing was recorded. Read only, for the report only.
+     */
+    val hormonal: DayHormonal? = null,
+    /** True when the event stream could not be read while this day was built. Such a day is never final. */
+    val hormonalReadFailed: Boolean = false
 ) {
 
     /** Share of the day covered by valid CGM readings, 0..1. Days below a limit are not valid days in the report. */
@@ -45,12 +52,12 @@ data class DayAggregate(
      * A stored copy can be used as it is: the day was built [SETTLE_AFTER_MS] after its end, so late data (CGM
      * backfill, Nightscout sync) had time to arrive. A day with glucose or boluses but no basal at all was built while
      * the profile was not available (app start, settings import), so it is never final. A day whose body read failed
-     * ([bodyReadFailed]) is not final either.
+     * ([bodyReadFailed]) or whose event stream read failed ([hormonalReadFailed]) is not final either.
      */
     val isFinal: Boolean
         get() {
             val profileWasMissing = insulin.basalMinutes == 0.0 && (glucose.readingCount > 0 || insulin.smbCount + insulin.userBolusCount > 0)
-            return computedAtMs >= endMs + SETTLE_AFTER_MS && !profileWasMissing && !bodyReadFailed
+            return computedAtMs >= endMs + SETTLE_AFTER_MS && !profileWasMissing && !bodyReadFailed && !hormonalReadFailed
         }
 
     companion object {
@@ -61,8 +68,9 @@ data class DayAggregate(
          * the cache that its days were counted the old way.
          *
          * 3: the body block ([body]) was added. Days stored before have none, so they are built again.
+         * 4: the cycle and conditions block ([hormonal]) was added.
          */
-        const val SCHEMA_VERSION = 3
+        const val SCHEMA_VERSION = 4
 
         /**
          * How long after its end a day can still get data: a G7 backfills up to 24 h, other sensors and Nightscout

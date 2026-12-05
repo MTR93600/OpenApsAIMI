@@ -6,13 +6,20 @@ import app.aaps.plugins.aps.openAPSAIMI.report.AimiReport
 import app.aaps.plugins.aps.openAPSAIMI.report.Highlight
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportBody
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportBodyFacts
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportConditionFacts
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportConditions
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportCycle
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportGroupStats
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHighlights
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealth
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealthKind
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportInsulin
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportMl
 import app.aaps.plugins.aps.openAPSAIMI.report.RiseEpisode
+import app.aaps.plugins.aps.openAPSAIMI.report.isCycleOrCondition
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportRules
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.ThyroidStatus
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.VerneuilStatus
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -26,11 +33,16 @@ import kotlin.math.round
 import kotlin.math.roundToInt
 
 /**
- * The input the AI gets for the report, `aimi_report_llm_input_v3`: aggregated numbers only.
+ * The input the AI gets for the report, `aimi_report_llm_input_v4`: aggregated numbers only.
  *
  * What is NOT sent, on purpose: dates (not even the first and last day), age, weight, the device, names, U/kg, notes
- * or any free text, model ids of the ML plugin, the women cycle data (a later, separate option may add it) and the
- * WCycle CSV problem count, which would tell that the cycle is tracked. The body block ([body]) holds aggregates only
+ * or any free text, model ids of the ML plugin and the WCycle CSV problem count, which would tell that the cycle is
+ * tracked.
+ *
+ * The cycle and condition numbers ([cycle], [conditions]) are sent ONLY when the person ticked the separate option
+ * (`OApsAIMIReportAiConditions`, off by default). Even then: no date of a period, no start day of a cycle, no cycle
+ * day, no tracking mode or contraceptive, only aggregates per phase and per status. Without the option, the reading
+ * aids about the cycle and the conditions are left out of `highlights` too. The body block ([body]) holds aggregates only
  * (steps, sleep, declared stress, possible stress), never an hour, a night or a context one by one. A block with no data is left out, never sent
  * as zero: the AI must not read a missing number as a fact.
  *
@@ -47,10 +59,22 @@ import kotlin.math.roundToInt
  */
 object ReportLlmInput {
 
-    const val SCHEMA = "aimi_report_llm_input_v3"
+    const val SCHEMA = "aimi_report_llm_input_v4"
 
-    /** The input of [report]. */
-    fun build(report: AimiReport): JsonObject = buildJsonObject {
+    /** The block of the cycle numbers, and of the condition numbers. A cause on these factors must cite them. */
+    const val CYCLE = "cycle"
+    const val CONDITIONS = "conditions"
+
+    /** The sub-block of [CONDITIONS] with the days of a declared illness. */
+    const val CONDITIONS_ILLNESS = "illness"
+
+    /**
+     * The input of [report].
+     *
+     * @param includeConditions true only when the person ticked "include cycle and inflammatory disease data in the AI
+     * analysis". Off by default: then nothing about the cycle or the conditions is sent.
+     */
+    fun build(report: AimiReport, includeConditions: Boolean = false): JsonObject = buildJsonObject {
         put("schema", SCHEMA)
         putJsonObject("period") {
             put("days", report.period.days)
@@ -76,14 +100,83 @@ object ReportLlmInput {
             report.previousInsulin?.let { putJsonObject("previous_insulin") { insulin(it) } }
         }
         putJsonObject("meals") { meals(report) }
-        if (report.highlights.isNotEmpty()) {
-            putJsonArray("highlights") { report.highlights.forEach { addJsonObject { highlight(it) } } }
+        val highlights = if (includeConditions) report.highlights else report.highlights.filterNot { it.isCycleOrCondition }
+        if (highlights.isNotEmpty()) {
+            putJsonArray("highlights") { highlights.forEach { addJsonObject { highlight(it) } } }
         }
         report.health?.let { putJsonObject("technical_health") { health(it) } }
         report.ml?.let { putJsonObject("ml") { ml(it) } }
         report.body?.let { facts -> body(facts).takeIf { it.isNotEmpty() }?.let { put("body", it) } }
+        if (includeConditions) {
+            report.cycle?.let { put(CYCLE, cycle(it)) }
+            report.conditions?.let { put(CONDITIONS, conditions(it)) }
+        }
         derived(report).takeIf { it.isNotEmpty() }?.let { put("derived", it) }
-        put("not_recorded", JsonArray(notRecorded(report).map { JsonPrimitive(it) }))
+        put("not_recorded", JsonArray(notRecorded(report, includeConditions).map { JsonPrimitive(it) }))
+    }
+
+    /** True when [input] holds the cycle or the condition numbers, for the line under the AI text. */
+    fun hasConditions(input: JsonObject): Boolean = CYCLE in input || CONDITIONS in input
+
+    /**
+     * The cycle numbers: one sub-block per phase with at least [ReportConditionFacts.MIN_DAYS] valid days, named as
+     * WCycle names it (`luteal`). A phase with less is named in `not_recorded`. No date, no cycle day, no mode.
+     */
+    internal fun cycle(cycle: ReportCycle): JsonObject = buildJsonObject {
+        put("recorded_days", cycle.recordedDays)
+        put("min_valid_days_per_phase", ReportConditionFacts.MIN_DAYS)
+        cycle.phases.filter { it.stats.enough }.forEach { phase ->
+            putJsonObject(phase.phase.name.lowercase()) {
+                group(phase.stats)
+                phase.isfMult?.let { put("wcycle_isf_multiplier_ratio", hundredth(it)) }
+                phase.basalMult?.let { put("wcycle_basal_multiplier_ratio", hundredth(it)) }
+                phase.adjustedShare?.let { put("wcycle_adjusted_time_pct", percent(it * 100.0)) }
+            }
+        }
+    }
+
+    /**
+     * The condition numbers: what is set now (as codes, no free text), then one sub-block per status with enough valid
+     * days, then the days with a declared illness against the other days.
+     */
+    internal fun conditions(conditions: ReportConditions): JsonObject = buildJsonObject {
+        val declared = conditions.declared
+        putJsonArray("declared_now") {
+            if (declared.verneuil != VerneuilStatus.NONE) add(JsonPrimitive("hidradenitis_${declared.verneuil.name.lowercase()}"))
+            if (declared.thyroidModule) add(JsonPrimitive("thyroid_module"))
+            if (declared.wcycleThyroid != ThyroidStatus.EUTHYROID) add(JsonPrimitive("thyroid_${declared.wcycleThyroid.name.lowercase()}"))
+            if (declared.endometriosis) add(JsonPrimitive("endometriosis"))
+        }
+        put("min_valid_days_per_status", ReportConditionFacts.MIN_DAYS)
+        conditions.inflammation.filter { it.stats.enough }.takeIf { it.isNotEmpty() }?.let { groups ->
+            putJsonObject("inflammation") { groups.forEach { g -> putJsonObject(g.status.name.lowercase()) { group(g.stats) } } }
+        }
+        conditions.thyroid.filter { it.stats.enough }.takeIf { it.isNotEmpty() }?.let { groups ->
+            putJsonObject("thyroid") { groups.forEach { g -> putJsonObject(g.status.name.lowercase()) { group(g.stats) } } }
+        }
+        conditions.illness?.takeIf { it.illness.enough && it.other.enough }?.let { illness ->
+            putJsonObject(CONDITIONS_ILLNESS) {
+                put("illness_min_declared_min", ReportConditionFacts.ILLNESS_DAY_MIN_MINUTES)
+                putJsonObject("illness_days") { group(illness.illness) }
+                putJsonObject("other_days") { group(illness.other) }
+            }
+        }
+    }
+
+    /** The numbers of one group of days, rounded like the rest. Steps and sleep only when they rest on enough days. */
+    private fun JsonObjectBuilder.group(stats: ReportGroupStats) {
+        put("days", stats.days)
+        put("valid_days", stats.validDays)
+        stats.inRangePercent?.let { put("time_in_range_pct", percent(it)) }
+        stats.meanMgdl?.let { put("mean_mgdl", mgdl(it)) }
+        stats.hyposPerDay?.let { put("hypos_per_day", tenth(it)) }
+        stats.insulin?.let { insulin ->
+            put("pump_total_u_per_day", tenth(insulin.pumpTotalPerDay))
+            put("basal_u_per_day", tenth(insulin.basalPerDay))
+            put("loop_bolus_u_per_day", tenth(insulin.smbPerDay))
+        }
+        stats.stepsPerDay?.let { put("mean_steps_per_day", it.roundToInt()) }
+        stats.sleepMinutes?.let { put("mean_asleep_min", it.roundToInt()) }
     }
 
     /** Start hours of the four parts of the day of `derived.hypos_by_part_of_day`: night, morning, afternoon, evening. */
@@ -127,7 +220,7 @@ object ReportLlmInput {
      * What is not recorded for this period: the parts of the report that are null or unknown. The prompt tells the AI
      * not to interpret or guess them, and never to read them as zero.
      */
-    internal fun notRecorded(report: AimiReport): List<String> = buildList {
+    internal fun notRecorded(report: AimiReport, includeConditions: Boolean = false): List<String> = buildList {
         if (report.glucose == null) add("glucose")
         if (report.previousGlucose == null) add("previous_period_glucose")
         if (report.insulin == null) add("insulin")
@@ -144,6 +237,14 @@ object ReportLlmInput {
         if (body == null || !body.nextDay.enough) add("body_sleep_and_next_day")
         if (body == null || !body.declaredStress.enough) add("body_declared_stress")
         if (body == null || !body.possibleStress.enough) add("body_possible_stress")
+        // Only with the option: without it, even the names would tell that the cycle or a condition is tracked.
+        if (includeConditions) {
+            report.cycle?.phases?.filterNot { it.stats.enough }?.forEach { add("cycle_${it.phase.name.lowercase()}") }
+            report.conditions?.let { conditions ->
+                val illness = conditions.illness
+                if (illness == null || !illness.illness.enough || !illness.other.enough) add("conditions_illness")
+            }
+        }
     }
 
     /** Sub-blocks of `body`, by the factor a cause may name with them (see `ReportPlanGuard`). */
@@ -370,6 +471,42 @@ object ReportLlmInput {
                 put("type", "possible_stress")
                 put("count", highlight.count)
                 put("total", highlight.total)
+            }
+
+            // The four below are sent only with the cycle and conditions option (see build).
+            is Highlight.CyclePhaseInRange        -> {
+                put("type", "cycle_phase_time_in_range")
+                put("low_phase", highlight.lowPhase.name.lowercase())
+                put("low_phase_time_in_range_pct", percent(highlight.lowPercent))
+                put("low_phase_valid_days", highlight.lowDays)
+                put("high_phase", highlight.highPhase.name.lowercase())
+                put("high_phase_time_in_range_pct", percent(highlight.highPercent))
+                put("high_phase_valid_days", highlight.highDays)
+            }
+
+            is Highlight.CyclePhaseHypos          -> {
+                put("type", "cycle_phase_hypos")
+                put("more_phase", highlight.morePhase.name.lowercase())
+                put("more_phase_hypos_per_day", tenth(highlight.morePerDay))
+                put("less_phase", highlight.lessPhase.name.lowercase())
+                put("less_phase_hypos_per_day", tenth(highlight.lessPerDay))
+            }
+
+            is Highlight.CyclePhaseInsulin        -> {
+                put("type", "cycle_phase_insulin")
+                put("more_phase", highlight.morePhase.name.lowercase())
+                put("more_phase_pump_total_u_per_day", tenth(highlight.moreUnits))
+                put("less_phase", highlight.lessPhase.name.lowercase())
+                put("less_phase_pump_total_u_per_day", tenth(highlight.lessUnits))
+            }
+
+            is Highlight.InflammationInRange      -> {
+                put("type", "inflammation_time_in_range")
+                put("status", highlight.status.name.lowercase())
+                put("status_time_in_range_pct", percent(highlight.percent))
+                put("status_valid_days", highlight.days)
+                put("no_inflammation_time_in_range_pct", percent(highlight.nonePercent))
+                put("no_inflammation_valid_days", highlight.noneDays)
             }
         }
     }

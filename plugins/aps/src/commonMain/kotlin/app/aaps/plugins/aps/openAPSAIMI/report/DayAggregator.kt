@@ -97,6 +97,7 @@ object DayAggregator {
      * @param journal what the report journals know about the day
      * @param nowMs when this is built, stored to know whether the day is final
      * @param body what [ReportBodySource] read for the day, or null when there is no source
+     * @param hormonal what [ReportHormonalSource] read for the day, or null when there is no source
      */
     fun aggregate(
         date: LocalDate,
@@ -109,7 +110,8 @@ object DayAggregator {
         announcementsComplete: Boolean,
         journal: DayJournal,
         nowMs: Long,
-        body: ReportBodyDay? = null
+        body: ReportBodyDay? = null,
+        hormonal: ReportHormonalDay? = null
     ): DayAggregate {
         val bounds = dayBounds(date, zone)
         return DayAggregate(
@@ -125,7 +127,9 @@ object DayAggregator {
             health = journal.health,
             computedAtMs = nowMs,
             body = DayBodyAggregator.of(body, glucose),
-            bodyReadFailed = body?.readFailed == true
+            bodyReadFailed = body?.readFailed == true,
+            hormonal = hormonal?.hormonal,
+            hormonalReadFailed = hormonal?.readFailed == true
         )
     }
 

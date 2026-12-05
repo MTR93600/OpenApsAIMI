@@ -4,12 +4,16 @@ import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.keys.interfaces.TextRef.Companion.withArgs
 import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.openAPSAIMI.llm.LlmTextResult
+import app.aaps.plugins.aps.openAPSAIMI.physio.thyroid.ThyroidStatus as ThyroidModuleStatus
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportBodyFacts
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportConditionFacts
 import app.aaps.plugins.aps.openAPSAIMI.report.pdf.ReportPdfExtraBlock
 import app.aaps.plugins.aps.openAPSAIMI.report.pdf.ReportPdfExtraSection
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportFormat
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportRules
 import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportTexts
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.CyclePhase
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.VerneuilStatus
 import kotlin.math.round
 import kotlin.math.roundToInt
 
@@ -30,6 +34,10 @@ object ReportAiTexts {
         ReportAiLanguage.ENGLISH.code -> ApsStrings.aimi_report_ai_in_english
         else                          -> ApsStrings.aimi_report_ai_in_language.withArgs(language.englishName)
     }
+
+    /** The line under the AI text that says whether the cycle and condition numbers were sent. */
+    fun conditionsLine(included: Boolean): TextRef =
+        if (included) ApsStrings.aimi_report_ai_conditions_included else ApsStrings.aimi_report_ai_conditions_not_included
 
     /** The number shown in front of the question at [index] (0 based): "1.", "2.", ... */
     fun questionNumber(index: Int): TextRef = ApsStrings.aimi_report_ai_question_number.withArgs(index + 1)
@@ -58,7 +66,9 @@ object ReportAiTexts {
      * A path of the period before (`previous_glucose`, `previous_insulin`) has the label of the same number.
      */
     fun referenceLabel(path: String, format: ReportFormat): TextRef? {
-        val key = normalized(path).keys.joinToString(".")
+        val keys = normalized(path).keys
+        groupLabel(keys)?.let { return it }
+        val key = keys.joinToString(".")
         return when (key) {
             "period.days"                                -> ApsStrings.aimi_report_ai_label_period_days
             "period.days_with_cgm"                       -> ApsStrings.aimi_report_ai_label_days_with_cgm
@@ -130,6 +140,52 @@ object ReportAiTexts {
         }
     }
 
+    /**
+     * The label of a number of the cycle or conditions block: "Luteal phase: Time in range". Its group name is an argument
+     * that is itself a [TextRef]; resolve it with `ReportTexts.resolve`. Null for any other path.
+     */
+    private fun groupLabel(keys: List<String>): TextRef? {
+        val metric = keys.lastOrNull()?.let { GROUP_METRICS[it] } ?: return null
+        val group: TextRef = when {
+            keys.size == 3 && keys[0] == ReportLlmInput.CYCLE                                         ->
+                CyclePhase.entries.firstOrNull { it.name.lowercase() == keys[1] }?.let { ReportTexts.phase(it) }
+
+            keys.size == 4 && keys[0] == ReportLlmInput.CONDITIONS && keys[1] == "inflammation"       ->
+                VerneuilStatus.entries.firstOrNull { it.name.lowercase() == keys[2] }
+                    ?.let { ApsStrings.aimi_report_conditions_inflammation_group.withArgs(ReportTexts.verneuil(it)) }
+
+            keys.size == 4 && keys[0] == ReportLlmInput.CONDITIONS && keys[1] == "thyroid"            ->
+                ThyroidModuleStatus.entries.firstOrNull { it.name.lowercase() == keys[2] }
+                    ?.let { ApsStrings.aimi_report_conditions_thyroid_group.withArgs(ReportTexts.thyroidModule(it)) }
+
+            keys.size == 4 && keys[0] == ReportLlmInput.CONDITIONS && keys[1] == ReportLlmInput.CONDITIONS_ILLNESS -> when (keys[2]) {
+                "illness_days" -> ApsStrings.aimi_report_conditions_illness_group.withArgs(ReportConditionFacts.ILLNESS_DAY_MIN_MINUTES)
+                "other_days"   -> ApsStrings.aimi_report_conditions_other_days
+                else           -> null
+            }
+
+            else                                                                                     -> null
+        } ?: return null
+        return ApsStrings.aimi_report_ai_label_group.withArgs(group, metric)
+    }
+
+    /** The label of each number of a group of days in the cycle and conditions blocks (`ReportLlmInput.group`). */
+    private val GROUP_METRICS: Map<String, TextRef> = mapOf(
+        "days" to ApsStrings.aimi_report_group_days,
+        "valid_days" to ApsStrings.aimi_report_group_days,
+        "time_in_range_pct" to ApsStrings.aimi_report_group_in_range,
+        "mean_mgdl" to ApsStrings.aimi_report_group_mean,
+        "hypos_per_day" to ApsStrings.aimi_report_group_hypos,
+        "pump_total_u_per_day" to ApsStrings.aimi_report_group_insulin_total,
+        "basal_u_per_day" to ApsStrings.aimi_report_ai_label_basal,
+        "loop_bolus_u_per_day" to ApsStrings.aimi_report_ai_label_smb,
+        "mean_steps_per_day" to ApsStrings.aimi_report_body_steps_per_day,
+        "mean_asleep_min" to ApsStrings.aimi_report_body_sleep_mean,
+        "wcycle_isf_multiplier_ratio" to ApsStrings.aimi_report_cycle_applied_isf,
+        "wcycle_basal_multiplier_ratio" to ApsStrings.aimi_report_cycle_applied_basal,
+        "wcycle_adjusted_time_pct" to ApsStrings.aimi_report_cycle_applied_share,
+    )
+
     /** The [value] of the number at [path] with its unit, in the user's glucose unit for a glucose. */
     fun referenceValue(path: String, value: Double, format: ReportFormat): TextRef = when (referenceUnit(path)) {
         ReferenceUnit.PERCENT       -> ApsStrings.aimi_report_percent.withArgs(value)
@@ -158,7 +214,7 @@ object ReportAiTexts {
 
     /** The reference line of [cause], resolved with [text]. For the PDF; the screen resolves the same parts itself. */
     fun referenceText(cause: ReportAiCause, format: ReportFormat, text: (TextRef) -> String): String {
-        val label = referenceLabel(cause.evidencePath, format)?.let(text)
+        val label = referenceLabel(cause.evidencePath, format)?.let { ReportTexts.resolve(it, text) }
         return text(reference(cause.evidencePath, label, text(referenceValue(cause.evidencePath, cause.evidenceValue, format))))
     }
 
