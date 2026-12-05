@@ -101,7 +101,8 @@ jobs:
       # The JVM accepts it, so a test named `a, b` passes jvmTest and testAndroidHostTest on Windows
       # and breaks dev for Apple only - which is how it reached dev twice, once in :ui and :workflow
       # and once while writing an iOS test on a Mac. Only source sets that reach a native target are
-      # searched; androidHostTest is JVM-only and may keep its commas.
+      # searched; androidHostTest is JVM-only and may keep its commas. `ios*Test` also covers the
+      # extra Apple test source sets of :plugins:ml (iosKernelNativeTest, iosKernelMissingTest).
       #
       # git grep, not grep: it searches tracked files only, so build output needs no excluding, and it
       # behaves the same on a Mac and on the runner. Plain grep here was silently useless - macOS has
@@ -111,7 +112,7 @@ jobs:
           rc=0
           hits=$(git grep -nE 'fun `[^`]*,[^`]*`' -- \
             '*/src/commonMain/*.kt' '*/src/commonTest/*.kt' \
-            '*/src/iosMain/*.kt' '*/src/iosTest/*.kt') || rc=$?
+            '*/src/iosMain/*.kt' '*/src/ios*Test/*.kt') || rc=$?
           # 0 = found something, 1 = found nothing (the passing case), anything else = check broken.
           if [ "$rc" -gt 1 ]; then
             echo "::error::git grep exited $rc, so the check could not run. Treating it as a failure rather than a pass."
@@ -277,6 +278,18 @@ jobs:
       # `:core:keys` is in that state today. `:core:interfaces`, `:plugins:aps` and
       # `:plugins:automation` were NOT - they had 26 Apple-only tests between them that ran on no
       # machine at all, which is what the unlisted check at the end of this job now prevents.
+      # The AIMI ML kernel (Rust, rust/aimi-ml) is linked into the :plugins:ml and :ios:shell
+      # simulator tests and into the app (Xcode OTHER_LDFLAGS) only when the Rust iOS targets exist.
+      # Without them :plugins:ml compiles its "kernel not available" variant, its
+      # iosKernelMissingTest runs instead, and the app links a placeholder libaimi_kernel.a.
+      - name: Add the Rust iOS targets for the AIMI ML kernel
+        run: |
+          if command -v rustup >/dev/null 2>&1; then
+            rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          else
+            echo "::warning::rustup not found: :plugins:ml tests run without the Rust kernel"
+          fi
+
       - name: Run the shared tests on the iOS simulator
         # GitHub's macOS runners are UTC, and at UTC every assertion in SystemTimeZoneTest passes
         # trivially - the offset is zero whatever unit it is in, so a seconds-instead-of-milliseconds
@@ -299,6 +312,7 @@ jobs:
             :plugins:source:iosSimulatorArm64Test \
             :plugins:dexcom_oneplus:iosSimulatorArm64Test \
             :pump:medtrum:iosSimulatorArm64Test \
+            :plugins:ml:iosSimulatorArm64Test \
             :shared:impl:iosSimulatorArm64Test \
             | tee test.log
 
@@ -341,6 +355,7 @@ jobs:
           check ":plugins:source" plugins/source
           check ":plugins:dexcom_oneplus" plugins/dexcom_oneplus
           check ":pump:medtrum" pump/medtrum
+          check ":plugins:ml" plugins/ml
           check ":shared:impl" shared/impl
           exit $fail
 
@@ -348,17 +363,18 @@ jobs:
       # gains an `iosTest` source set and nobody remembers this file. This step needs no list. It
       # finds every module that HAS Apple-only tests and insists each one produced results, so the
       # next module to grow an `iosTest` fails here until it is added above, instead of passing
-      # quietly for months.
+      # quietly for months. `ios*Test` also finds the extra Apple test source sets of :plugins:ml
+      # (iosKernelNativeTest, iosKernelMissingTest); a module with two of them is checked twice.
       - name: Assert no module with Apple-only tests was left out
         run: |
           fail=0
-          for src in $(find . -maxdepth 4 -type d -name iosTest -not -path "*/build/*" | sed 's|^\./||'); do
-            dir="${src%/src/iosTest}"
+          for src in $(find . -maxdepth 4 -type d -name 'ios*Test' -not -path "*/build/*" | sed 's|^\./||'); do
+            dir="${src%/src/ios*Test}"
             # An empty source-set directory still exists for some modules - only populated ones count.
             if [ -z "$(find "$src" -name '*.kt' 2>/dev/null | head -1)" ]; then continue; fi
             FOUND=$(find "$dir/build/test-results/iosSimulatorArm64Test" -name "TEST-*.xml" 2>/dev/null | wc -l)
             if [ "$FOUND" -le 0 ]; then
-              echo "::error::$dir has iosTest sources but produced no iOS test results. Add :$(echo "$dir" | tr '/' ':'):iosSimulatorArm64Test to the run step and a check() line above."
+              echo "::error::$dir has $(basename "$src") sources but produced no iOS test results. Add :$(echo "$dir" | tr '/' ':'):iosSimulatorArm64Test to the run step and a check() line above."
               fail=1
             fi
           done
@@ -383,6 +399,32 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build | tee xcodebuild.log
 
+      # The app links libaimi_kernel.a through OTHER_LDFLAGS. When the Rust targets were added above,
+      # the Kotlin side calls the kernel and the real archive must be in the app: a placeholder
+      # archive would build fine and the ML model would never answer. A Debug build may put the code
+      # in AAPS.debug.dylib, so every Mach-O file of the app is checked. Without rustup it is only a
+      # warning, like the step that adds the targets.
+      - name: Check the app holds the AIMI ML kernel
+        run: |
+          APP=$(find "$HOME/Library/Developer/Xcode/DerivedData" -maxdepth 6 -type d -path '*/Build/Products/Debug-iphoneos/AAPS.app' | head -n 1)
+          if [ -z "$APP" ]; then
+            echo "::error::Built AAPS.app not found in DerivedData"
+            exit 1
+          fi
+          found=no
+          for f in "$APP/AAPS" "$APP"/*.dylib; do
+            [ -f "$f" ] || continue
+            if nm -gU "$f" 2>/dev/null | grep -q ' _aimi_ml_predict_value$'; then found=yes; fi
+          done
+          if [ "$found" = yes ]; then
+            echo "AIMI ML kernel found in $APP"
+          elif command -v rustup >/dev/null 2>&1; then
+            echo "::error::_aimi_ml_predict_value is not in the app, although the Rust targets were added"
+            exit 1
+          else
+            echo "::warning::rustup not found: the app was built without the AIMI ML kernel"
+          fi
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -394,6 +436,7 @@ jobs:
             ios/shell/build/test-results/iosSimulatorArm64Test/**
             plugins/aps/build/test-results/iosSimulatorArm64Test/**
             plugins/sync/build/test-results/iosSimulatorArm64Test/**
+            plugins/ml/build/test-results/iosSimulatorArm64Test/**
             plugins/automation/build/test-results/iosSimulatorArm64Test/**
             plugins/source/build/test-results/iosSimulatorArm64Test/**
             plugins/dexcom_oneplus/build/test-results/iosSimulatorArm64Test/**

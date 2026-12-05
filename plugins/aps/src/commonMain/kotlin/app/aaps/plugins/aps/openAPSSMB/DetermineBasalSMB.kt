@@ -216,9 +216,29 @@ class DetermineBasalSMB(
         return rT
     }
 
+    /**
+     * [mlTick] connects this run to the AIMI ML plugin (spec 6, section 3). Only [OpenAPSSMBPlugin]
+     * passes one. Without it (AIMI simulations, replay tests) the run is plain oref.
+     *
+     * The oref code below has many early returns. This wrapper is what makes sure that every run
+     * still calls the plugin exactly once and reports its final SMB: see [SmbMlTick].
+     */
     fun determine_basal(
         glucose_status: GlucoseStatus, currenttemp: CurrentTemp, iob_data_array: Array<IobTotal>, profile: OapsProfile, autosens_data: AutosensResult, meal_data: MealData,
-        microBolusAllowed: Boolean, currentTime: Long, flatBGsDetected: Boolean, dynIsfMode: Boolean
+        microBolusAllowed: Boolean, currentTime: Long, flatBGsDetected: Boolean, dynIsfMode: Boolean, mlTick: SmbMlTick? = null
+    ): RT {
+        mlTick?.begin(currentTime, glucose_status, iob_data_array.firstOrNull()?.iob, meal_data, profile)
+        val rT = determineBasalOref(
+            glucose_status, currenttemp, iob_data_array, profile, autosens_data, meal_data,
+            microBolusAllowed, currentTime, flatBGsDetected, dynIsfMode, mlTick
+        )
+        mlTick?.finish(rT)
+        return rT
+    }
+
+    private fun determineBasalOref(
+        glucose_status: GlucoseStatus, currenttemp: CurrentTemp, iob_data_array: Array<IobTotal>, profile: OapsProfile, autosens_data: AutosensResult, meal_data: MealData,
+        microBolusAllowed: Boolean, currentTime: Long, flatBGsDetected: Boolean, dynIsfMode: Boolean, mlTick: SmbMlTick?
     ): RT {
         consoleError = mutableListOf()
         consoleLog = mutableListOf()
@@ -790,6 +810,10 @@ class DetermineBasalSMB(
             }
         }
 
+        // AIMI ML plugin (spec 6, sections 3.2 and 4.2): the IOB term of eventualBG, to know which curve
+        // gave eventualBG, and the ISF the dose below is computed with.
+        mlTick?.notePrediction(iobTermEventualBg = naive_eventualBG + deviation, sensUsed = if (dynIsfMode) future_sens else sens)
+
         // meal_data.carbs counts only carb entries inside the absorption window, while mealCOB comes
         // from autosens. So carbs can drop to 0 while mealCOB is still > 0 (slow or stalled absorption),
         // and mealCOB / 0 is Infinity. That made avgPredBG below Infinity - Infinity = NaN, and the NaN
@@ -1171,7 +1195,13 @@ class DetermineBasalSMB(
                 }
                 // bolus 1/2 the insulinReq, up to maxBolus, rounding down to nearest bolus increment
                 val roundSMBTo = 1 / profile.bolus_increment
-                val microBolus = floor(min(insulinReq / 2, maxBolus) * roundSMBTo) / roundSMBTo
+                // AIMI ML plugin (spec 6, rules A6 to A9): the one call of this run, with insulinReq / 2 as
+                // the baseline. A small bounded adjustment may be added before maxBolus and the rounding,
+                // so both still apply unchanged. No tick or a null answer: exactly insulinReq / 2, as in oref.
+                // insulinReq was cut to max_iob - iob above, before the adjustment, so the same headroom is
+                // given again: an adjusted SMB must not take IOB above max_iob.
+                val smbBeforeCaps = mlTick?.refineSmb(insulinReq / 2, iobHeadroomU = max(0.0, max_iob - iob_data.iob), rT = rT) ?: (insulinReq / 2)
+                val microBolus = floor(min(smbBeforeCaps, maxBolus) * roundSMBTo) / roundSMBTo
                 // calculate a long enough zero temp to eventually correct back up to target
                 val smbTarget = target_bg
                 val worstCaseInsulinReq = (smbTarget - (naive_eventualBG + minIOBPredBG) / 2.0) / sens
@@ -1204,6 +1234,8 @@ class DetermineBasalSMB(
                     smbLowTempReq = round(basal * (30 - durationReq) / 30.0, 2)
                     durationReq = 30
                 }
+                // Written only here, with the value stored in rT.insulinReq: the history import of the AIMI ML
+                // plugin (`SmbRunReader`) reads it to know that this run reached the SMB block.
                 rT.reason.append(" insulinReq $insulinReq")
                 if (microBolus >= maxBolus) {
                     rT.reason.append("; maxBolus $maxBolus")

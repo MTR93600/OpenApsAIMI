@@ -260,6 +260,8 @@ internal class LearnerColdPersistence : PersistenceLayer {
     override suspend fun collectNewEntriesSince(since: Long, until: Long, limit: Int, offset: Int): NE = unused()
     override suspend fun getApsResultCloseTo(timestamp: Long): APSResult? = unused()
     override suspend fun getApsResults(start: Long, end: Long): List<APSResult> = unused()
+    override suspend fun getApsResultRecords(start: Long, end: Long): List<PersistenceLayer.ApsResultRecord> = unused()
+    override suspend fun getApsResultSpans(): List<PersistenceLayer.ApsResultSpan> = unused()
     override suspend fun insertOrUpdateApsResult(apsResult: APSResult): TransactionResult<APSResult> = unused()
     override suspend fun getGlucoseValueByPumpIdAndSource(source: SourceSensor, pumpId: Long): GV? = unused()
     override suspend fun getGlucoseValuesByPumpIdRange(source: SourceSensor, startPumpId: Long, endPumpId: Long): List<GV> = unused()

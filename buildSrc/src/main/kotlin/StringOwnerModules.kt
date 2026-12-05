@@ -75,6 +75,7 @@ object StringOwnerModules {
         StringOwnerModule("configuration", "app.aaps.plugins.configuration"),
         StringOwnerModule("constraints", "app.aaps.plugins.constraints"),
         StringOwnerModule("main", "app.aaps.plugins.main"),
+        StringOwnerModule("ml", "app.aaps.plugins.ml"),
         StringOwnerModule("medtrum", "app.aaps.pump.medtrum", pumpDriver = true),
         StringOwnerModule("sensitivity", "app.aaps.plugins.sensitivity"),
         StringOwnerModule("smoothing", "app.aaps.plugins.smoothing"),

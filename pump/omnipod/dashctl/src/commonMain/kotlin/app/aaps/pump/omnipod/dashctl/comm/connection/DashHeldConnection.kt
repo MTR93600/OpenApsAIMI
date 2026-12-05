@@ -7,9 +7,9 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.pump.ble.session.BleAdapterState
 import app.aaps.core.interfaces.pump.ble.session.BleCentral
 import app.aaps.core.interfaces.pump.ble.session.BleCentralEvent
+import app.aaps.pump.omnipod.dashctl.comm.PodProfile
 import app.aaps.pump.omnipod.dashctl.comm.io.DashBleLink
 import app.aaps.pump.omnipod.dashctl.comm.scan.DashFaultAdvertisement
-import app.aaps.pump.omnipod.dashctl.comm.scan.DashPodAdvertisement
 import app.aaps.pump.omnipod.dashctl.comm.scan.DashPodScanner
 import app.aaps.pump.omnipod.dashctl.comm.scan.DashScanResult
 import kotlinx.coroutines.delay
@@ -195,6 +195,15 @@ class DashHeldConnection(
      * (on iOS the `CBPeripheral` state). Asked by the connect watchdog before it cancels. Null: not asked.
      */
     private val peripheralConnected: ((String) -> Boolean)? = null,
+    /**
+     * Dash ([PodProfile.DASH], the default) or Omnipod 5. Goes to every [DashPodConnection], and
+     * [connectNewPod] scans for a pod of this type ([DashPodScanner.scanForNewPod]). The fault watch
+     * reads the Dash fault advertisement: give [watchForFaults] false for Omnipod 5 (its fault
+     * advertisement is not known, upstream has none).
+     */
+    private val profile: PodProfile = PodProfile.DASH,
+    /** The controller id HELLO carries (see [DashBleLink]); null for Dash. */
+    private val helloControllerId: () -> Int? = { null },
 ) : DashPodConnector {
 
     private val lock = AapsLock()
@@ -378,7 +387,7 @@ class DashHeldConnection(
         lock.withLock { pairingScanRunning = true }
         updateFaultWatch()
         val scan = try {
-            scanner.scanForPod(DashPodAdvertisement.POD_ID_NOT_ACTIVATED)
+            scanner.scanForNewPod(profile)
         } finally {
             lock.withLock { pairingScanRunning = false }
             updateFaultWatch()
@@ -386,6 +395,12 @@ class DashHeldConnection(
         return when (scan) {
             is DashScanResult.Found    -> {
                 aapsLogger.info(LTag.PUMPBTCOMM, "Found a pod to pair: ${scan.id} (lot ${scan.pod.lotNo}, sequence ${scan.pod.sequenceNo})")
+                onFound(scan.id)
+                awaitConnection(scan.id, timeoutMs)
+            }
+
+            is DashScanResult.FoundO5  -> {
+                aapsLogger.info(LTag.PUMPBTCOMM, "Found an Omnipod 5 pod to pair: ${scan.id}")
                 onFound(scan.id)
                 awaitConnection(scan.id, timeoutMs)
             }
@@ -807,7 +822,7 @@ class DashHeldConnection(
         restoredGapPending = false
         val old = target?.let { it to connection }
         target = peripheralId
-        connection = DashPodConnection(central, peripheralId, aapsLogger, client, discoveryTimeoutMs)
+        connection = DashPodConnection(central, peripheralId, aapsLogger, client, discoveryTimeoutMs, profile, helloControllerId)
         linkUp = false
         connectAsked = false
         failedSetups = 0

@@ -5,14 +5,18 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.pump.ble.session.BleAdapterState
 import app.aaps.core.interfaces.pump.ble.session.BleCentral
 import app.aaps.core.interfaces.pump.ble.session.BleCentralEvent
+import app.aaps.core.interfaces.pump.ble.session.BleCharProperty
+import app.aaps.pump.omnipod.dashctl.comm.PodProfile
 import app.aaps.pump.omnipod.dashctl.comm.command.BleCommand
 import app.aaps.pump.omnipod.dashctl.comm.command.BleCommandHello
 import app.aaps.pump.omnipod.dashctl.comm.command.BleCommandRTS
+import app.aaps.pump.omnipod.dashctl.comm.command.BleCommandType
 import app.aaps.pump.omnipod.dashctl.comm.exceptions.ConnectException
 import app.aaps.pump.omnipod.dashctl.comm.toCommLogHex
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
@@ -73,12 +77,37 @@ import kotlin.time.TimeSource
  *   itself (`setNotifyValue`).
  * - Android discovers services and characteristics in one step. CoreBluetooth needs two steps, so
  *   [prepare] has a separate characteristic discovery, with the same timeout.
+ *
+ * Omnipod 5: [profile] is [PodProfile.DASH] by default. With [PodProfile.OMNIPOD_5] (ported from
+ * milos/o5 `ServiceDiscoverer`, `SharedBleConnection`, `BleIO`, `O5Connection`):
+ * - the DATA characteristic is [PodProfile.dataCharacteristic] ([CharacteristicType.DATA_O5]): its
+ *   values and confirmations go to [data], and [prepare] looks for it. Values on the Dash DATA
+ *   characteristic are then ignored;
+ * - [prepare] turns on indications or notifications by the property of each characteristic
+ *   ([PodProfile.chooseNotifyByProperty]);
+ * - [prepare] checks the write length ([PodProfile.minimumWriteLength], see there);
+ * - HELLO carries the controller id of [helloControllerId] (upstream `O5Connection.hello`);
+ * - the CMD wait skips the PAIR_STATUS packets of the pod (see [CmdBleIO.expectCommandType]).
  */
 class DashBleLink(
     private val central: BleCentral,
     val peripheralId: String,
-    private val aapsLogger: AAPSLogger
+    private val aapsLogger: AAPSLogger,
+    private val profile: PodProfile = PodProfile.DASH,
+    /**
+     * The controller id HELLO carries, read once in [prepare]. Null: the Dash id
+     * ([CONTROLLER_ID]), as before. An O5 link gives the id of its certificate: during a pairing the
+     * id picked for it, later the stored one (upstream `O5Connection.hello`: `pairingControllerId ?:
+     * podState.controllerId`, and the Dash id with a warning when there is none).
+     */
+    private val helloControllerId: () -> Int? = { null },
 ) {
+
+    /** The DATA characteristic of this link: Dash or Omnipod 5 ([PodProfile.dataCharacteristic]). */
+    private val dataType: CharacteristicType = profile.dataCharacteristic
+
+    /** The properties of CMD and DATA as the discovery reported them; read by [BleCharacteristicIO.readyToRead]. */
+    private var discoveredProperties: Map<CharacteristicType, Set<BleCharProperty>> = emptyMap()
 
     private val cmdQueue = Channel<ByteArray>(Channel.UNLIMITED)
     private val dataQueue = Channel<ByteArray>(Channel.UNLIMITED)
@@ -138,14 +167,14 @@ class DashBleLink(
             is BleCentralEvent.Value             -> if (isMine(event.id)) {
                 when {
                     sameUuid(event.characteristicUuid, CharacteristicType.CMD.value)  -> cmdQueue.trySend(event.data)
-                    sameUuid(event.characteristicUuid, CharacteristicType.DATA.value) -> dataQueue.trySend(event.data)
+                    sameUuid(event.characteristicUuid, dataType.value) -> dataQueue.trySend(event.data)
                 }
             }
 
             is BleCentralEvent.Written           -> if (isMine(event.id)) {
                 when {
                     sameUuid(event.characteristicUuid, CharacteristicType.CMD.value)  -> cmdWritten.trySend(event.status)
-                    sameUuid(event.characteristicUuid, CharacteristicType.DATA.value) -> dataWritten.trySend(event.status)
+                    sameUuid(event.characteristicUuid, dataType.value) -> dataWritten.trySend(event.status)
                 }
             }
 
@@ -181,9 +210,10 @@ class DashBleLink(
      * 2. check that the Dash service [SERVICE_UUID] is there;
      * 3. discover the characteristics of that service and wait at most [discoveryTimeoutMs]
      *    (iOS only, see the class KDoc);
-     * 4. check that CMD and DATA are there;
-     * 5. send HELLO on CMD ([CmdBleIO.hello]). Like Android, its result is only logged, never a
-     *    failure;
+     * 4. check that CMD and DATA are there (DATA by [PodProfile.dataCharacteristic]);
+     * 4b. Omnipod 5 only: check the write length ([PodProfile.minimumWriteLength]);
+     * 5. send HELLO on CMD ([CmdBleIO.hello], with [helloControllerId] when it gives one). Like
+     *    Android, its result is only logged, never a failure;
      * 6. turn on indications on CMD and wait for the confirmation ([BleCharacteristicIO.readyToRead],
      *    [BleCharacteristicIO.DEFAULT_IO_TIMEOUT_MS]);
      * 7. then the same on DATA. Never both at once: the confirmation does not say which
@@ -236,14 +266,24 @@ class DashBleLink(
         }
 
         // 4. CMD and DATA, checked in the Android order
-        for (type in listOf(CharacteristicType.CMD, CharacteristicType.DATA)) {
-            if (characteristics.characteristics.none { sameUuid(it.uuid, type.value) }) {
-                return failed(DashLinkSetupStep.FIND_CHARACTERISTICS, "Characteristic not found: ${type.value}")
-            }
+        val found = mutableMapOf<CharacteristicType, Set<BleCharProperty>>()
+        for (type in listOf(CharacteristicType.CMD, dataType)) {
+            val characteristic = characteristics.characteristics.firstOrNull { sameUuid(it.uuid, type.value) }
+                ?: return failed(DashLinkSetupStep.FIND_CHARACTERISTICS, "Characteristic not found: ${type.value}")
+            found[type] = characteristic.properties
         }
+        discoveredProperties = found
+
+        // 4b. Omnipod 5: the write length is only logged, as milos/o5 `O5Connection` does when the MTU
+        // it asked for is not given (risk R6 of the O5 port).
+        profile.minimumWriteLength?.let { logWriteLength(it) }
 
         // 5. HELLO: Android `Connection.hello` ignores the result.
-        val hello = cmd.hello()
+        val helloId = helloControllerId()
+        if (profile.podType.isO5 && helloId == null) {
+            aapsLogger.warn(LTag.PUMPBTCOMM, "O5 hello handshake has no controllerId; using the default")
+        }
+        val hello = if (helloId != null) cmd.hello(helloId) else cmd.hello()
         if (hello !is BleSendSuccess) {
             aapsLogger.warn(LTag.PUMPBTCOMM, "HELLO was not confirmed: $hello")
         }
@@ -260,6 +300,26 @@ class DashBleLink(
             return failed(DashLinkSetupStep.ENABLE_DATA_INDICATIONS, e.msg)
         }
         return DashLinkSetupResult.Ready
+    }
+
+    /**
+     * Logs whether a packet of [needed] bytes fits in one ATT packet. The size without response is
+     * asked: that is the ATT MTU minus 3. Never refuses the link, as milos/o5: the pod commands are
+     * written with response, and the platform then splits a longer write itself (a long write), as
+     * Android does when the MTU it asked for is not given.
+     */
+    private fun logWriteLength(needed: Int) {
+        val length = try {
+            central.maximumWriteValueLength(peripheralId, withResponse = false)
+        } catch (e: Exception) {
+            aapsLogger.warn(LTag.PUMPBTCOMM, "Could not read the write length: ${e.message}")
+            null
+        }
+        when {
+            length == null  -> aapsLogger.warn(LTag.PUMPBTCOMM, "The write length is not known; packets of up to $needed bytes are sent")
+            length < needed -> aapsLogger.warn(LTag.PUMPBTCOMM, "Write length of the link: $length bytes, a packet can be $needed: the platform splits it")
+            else            -> aapsLogger.debug(LTag.PUMPBTCOMM, "Write length of the link: $length bytes, needed: $needed")
+        }
     }
 
     private fun failed(step: DashLinkSetupStep, reason: String): DashLinkSetupResult {
@@ -324,6 +384,30 @@ class DashBleLink(
          */
         private var stale = 0
 
+        /**
+         * Omnipod 5: the pod refuses a write with response on DATA (ATT error 3, "write not
+         * permitted"), so every O5 write goes without response, as the iOS driver OmnipodKit (Trio)
+         * does for all O5 writes. Android picks this type by itself from the characteristic. There
+         * is no confirmation for such a write: the packet counts as sent once the platform took it.
+         * First wait, at most the usual write timeout, until the platform can take one more.
+         */
+        private fun sendWithoutResponse(payload: ByteArray): BleSendResult {
+            val start = TimeSource.Monotonic.markNow()
+            while (!central.canSendWriteWithoutResponse(peripheralId)) {
+                if (isLinkLost) return BleSendErrorSending("Could not writeCharacteristic on $type: $LINK_LOST")
+                if (start.elapsedNow().inWholeMilliseconds > BleCharacteristicIO.DEFAULT_IO_TIMEOUT_MS) {
+                    return BleSendErrorSending("Could not writeCharacteristic on $type: the link did not get ready to write without response")
+                }
+                runBlocking { delay(WRITE_READY_POLL_MS) }
+            }
+            val started = try {
+                central.write(peripheralId, type.value, payload, withResponse = false)
+            } catch (e: Exception) {
+                return BleSendErrorSending("Could not writeCharacteristic on $type (without response)", e)
+            }
+            return if (started) BleSendSuccess else BleSendErrorSending("Could not writeCharacteristic on $type (without response)")
+        }
+
         override fun receivePacket(timeoutMs: Long): ByteArray? {
             peeked?.let {
                 peeked = null
@@ -358,6 +442,7 @@ class DashBleLink(
             if (isLinkLost) {
                 return BleSendErrorSending("Could not writeCharacteristic on $type: $LINK_LOST")
             }
+            if (profile.podType.isO5) return sendWithoutResponse(payload)
             val started = try {
                 central.write(peripheralId, type.value, payload, withResponse = true)
             } catch (e: Exception) {
@@ -405,17 +490,21 @@ class DashBleLink(
         /**
          * Turn on indications and wait for the CCC confirmation. Throws [ConnectException] on every
          * failure, like Android. Only one characteristic at a time may be waiting here.
+         *
+         * With [PodProfile.chooseNotifyByProperty] (O5): indications when the characteristic has the
+         * INDICATE property, otherwise notifications (milos/o5 `BleIO.usesIndicate`).
          */
         override fun readyToRead(): BleSendResult {
             drop(descriptorWritten)
             if (isLinkLost) throw ConnectException("Could not enable notifications: $LINK_LOST")
+            val indicate = !profile.chooseNotifyByProperty || usesIndicate(discoveredProperties[type].orEmpty())
             val started = try {
-                central.enableNotify(peripheralId, type.value, indicate = true)
+                central.enableNotify(peripheralId, type.value, indicate = indicate)
             } catch (e: Exception) {
                 throw ConnectException("Could not enable notifications: ${e.message}")
             }
             if (!started) throw ConnectException("Could not enable notifications")
-            aapsLogger.debug(LTag.PUMPBTCOMM, "Enabling indications for $type")
+            aapsLogger.debug(LTag.PUMPBTCOMM, "Enabling ${if (indicate) "indications" else "notifications"} for $type")
             val status = await(descriptorWritten, BleCharacteristicIO.DEFAULT_IO_TIMEOUT_MS)
                 ?: throw ConnectException(if (isLinkLost) LINK_LOST else "Timeout waiting for writeConfirmation")
             if (status != 0) throw ConnectException("onDescriptorWrite status is not success: $status")
@@ -432,14 +521,48 @@ class DashBleLink(
 
         override fun hello(): BleSendResult = sendAndConfirmPacket(BleCommandHello(CONTROLLER_ID).data)
 
-        override fun expectCommandType(expected: BleCommand, timeoutMs: Long): BleConfirmResult =
-            receivePacket(timeoutMs)?.let {
-                if (it.isNotEmpty() && it[0] == expected.data[0]) BleConfirmSuccess
-                else BleConfirmIncorrectData(it)
-            } ?: BleConfirmError("Error reading packet")
+        override fun expectCommandType(expected: BleCommand, timeoutMs: Long): BleConfirmResult {
+            if (!profile.skipsPairStatus) {
+                return receivePacket(timeoutMs)?.let {
+                    if (it.isNotEmpty() && it[0] == expected.data[0]) BleConfirmSuccess
+                    else BleConfirmIncorrectData(it)
+                } ?: BleConfirmError("Error reading packet")
+            }
+            return expectSkippingPairStatus(expected, timeoutMs)
+        }
+
+        /**
+         * Omnipod 5: like the Dash wait, but a PAIR_STATUS packet ("still working") is dropped and
+         * the wait goes on, until the same deadline. Ported from milos/o5 `CmdBleIO.expectCommandType`:
+         * same order of checks, same results. Only change: the deadline uses the monotonic
+         * `TimeSource` instead of the Android `SystemClock.elapsedRealtime`.
+         */
+        private fun expectSkippingPairStatus(expected: BleCommand, timeoutMs: Long): BleConfirmResult {
+            val start = TimeSource.Monotonic.markNow()
+            while (true) {
+                val remainingMs = timeoutMs - start.elapsedNow().inWholeMilliseconds
+                if (remainingMs <= 0) {
+                    return BleConfirmError("Error reading packet")
+                }
+                val received = receivePacket(remainingMs) ?: return BleConfirmError("Error reading packet")
+                when {
+                    received.isEmpty()                                  ->
+                        return BleConfirmIncorrectData(received)
+
+                    received[0] == expected.data[0]                     ->
+                        return BleConfirmSuccess
+
+                    received[0] == BleCommandType.PAIR_STATUS_VALUE ->
+                        aapsLogger.debug(LTag.PUMPBTCOMM, "expectCommandType: skipping intermediate PAIR_STATUS while waiting for $expected")
+
+                    else                                                ->
+                        return BleConfirmIncorrectData(received)
+                }
+            }
+        }
     }
 
-    private inner class DashDataBleIO : DashCharacteristicIO(CharacteristicType.DATA, dataQueue, dataWritten), DataBleIO
+    private inner class DashDataBleIO : DashCharacteristicIO(dataType, dataQueue, dataWritten), DataBleIO
 
     companion object {
 
@@ -457,6 +580,12 @@ class DashBleLink(
 
         private const val LINK_LOST = "Link lost"
 
+        /** How often an Omnipod 5 write asks whether the platform can take one more write without response. */
+        private const val WRITE_READY_POLL_MS = 5L
+
+        /** milos/o5 `BleIO.usesIndicate`: the INDICATE property decides. */
+        internal fun usesIndicate(properties: Set<BleCharProperty>): Boolean = BleCharProperty.Indicate in properties
+
         private val RADIO_GONE = setOf(
             BleAdapterState.PoweredOff,
             BleAdapterState.Resetting,
@@ -472,6 +601,7 @@ enum class DashLinkSetupStep {
     FIND_SERVICE,
     DISCOVER_CHARACTERISTICS,
     FIND_CHARACTERISTICS,
+
     ENABLE_CMD_INDICATIONS,
     ENABLE_DATA_INDICATIONS
 }

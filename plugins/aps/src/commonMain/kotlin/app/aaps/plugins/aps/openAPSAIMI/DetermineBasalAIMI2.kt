@@ -221,6 +221,7 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.AimiHarmoniaRampCalls
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideHarmoniaProductionRamp
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiBasalScheduleCalls
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiHeartRateIsfCalls
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiRecentSteps
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideBasalSchedule
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideHeartRateIsf
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiPkpdCurveCalls
@@ -4341,6 +4342,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             recentSteps60Minutes = steps60
             recentSteps180Minutes = steps180
         }
+        // AIMI ML plugin only (spec 7 section 4): read by mlTickState, never by a dose path.
+        override fun setMlSteps(steps: AimiRecentSteps) {
+            work.mlSteps = steps
+        }
         override fun declaredMealWindowActive() = this@DetermineBasalaimiSMB2.declaredMealWindowActive()
         override fun phoneSteps5() = StepService.getRecentStepCount5Min()
         override fun phoneSteps10() = StepService.getRecentStepCount10Min()
@@ -4883,7 +4888,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         cob = cob,
         consoleLog = work.consoleLog,
         calls = object : AimiUamPostHypoCalls {
-            override fun modelSmb(reason: StringBuilder) = calculateSMBFromModel(reason)
+            override fun modelSmb(reason: StringBuilder) = calculateSMBFromModel(reason, rT)
             override fun riskEnvelope() = cachedRiskEnvelopeDecision
             override fun sanitizedPredictedEventual(rT: RT, predictedBg: Double, eventualBg: Double) =
                 sanitizedHypoGuardPredictedEventual(rT, predictedBg, eventualBg)
@@ -11347,6 +11352,55 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         if (allFinal) markCorpusDeleteNoteDone(note.timestamp)
     }
 
+    /**
+     * What the AIMI ML plugin is told about this tick (spec 6, section 3.2), read live. Only reads, no
+     * write and no log, so building it changes nothing in the tick.
+     *
+     * [live] = true inside `calculateSMBFromModel` (the VALUE mode entry point, spec 7 section 2.1):
+     * the target, ISF, IOB and max IOB are this tick's values, the steps were read by the activity
+     * vitals stage and the therapy flags and the meal phase are known. [live] = false at the end of a
+     * tick that never reached it: those fields can still hold the previous tick's values on an early
+     * return, so they are left out (steps and meal signal unknown) and the request uses the RT and the
+     * tick inputs instead. The prediction fields are reset at every tick start, so
+     * [AimiMlTick.predBg30] is safe on both paths.
+     */
+    private fun mlTickState(rT: RT, live: Boolean): AimiMlTickState {
+        val predBg30 = AimiMlTick.predBg30(
+            tickEventualMgdl = rT.eventualBG,
+            snapshot = lastDoseTerminalSnapshot,
+            pkpdEventualMgdl = work.lastDecisionPredictionAuthority?.pkpdEventualMgdl,
+            scenarioBest = lastScenarioProjection?.scenarioBest,
+            hybrid = work.lastAdvancedPredictionCurves?.hybrid,
+        )
+        if (!live) return AimiMlTickState(predBg30Mgdl = predBg30)
+        val declaredMeal = work.lastDeclaredMeal
+        val mealAbsorption = work.lastMealAbsorptionOutput
+        return AimiMlTickState(
+            targetBgMgdl = targetBg.toDouble(),
+            sensUsedMgdlPerU = variableSensitivity.toDouble(),
+            iobU = work.iob.toDouble(),
+            maxIobU = work.maxIob,
+            predBg30Mgdl = predBg30,
+            steps = work.mlSteps,
+            mealFieldsRead = true,
+            // No meal phase on this tick: a UAM detection is unknown, never "no UAM".
+            uamKnown = mealAbsorption != null,
+            declaredMealAgeMin = declaredMeal?.ageMin,
+            declaredMealKeyword = declaredMeal?.keyword,
+            declaredMealActive = declaredMealWindowActive(),
+            rawFirstWave = mealAbsorption?.evidence?.firstWave == true,
+        )
+    }
+
+    /** The SMB caps of this tick for the AIMI ML plugin value (spec 7 section 2.1). See [AimiMlTick.valueCapU]. */
+    private fun mlValueCap(): AimiMlValueCap = AimiMlValueCap(
+        maxSmbU = work.maxSMB,
+        maxSmbHighBgU = work.maxSMBHB,
+        bgMgdl = bg,
+        honeymoon = preferences.get(BooleanKey.OApsAIMIhoneymoon),
+        mealModeActive = work.mealTime || lunchTime || dinnerTime || highCarbTime,
+    )
+
     private fun finalizeAndCapSMB(
         rT: RT,
         proposedUnits: Double,
@@ -12197,8 +12251,32 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         ),
     )
 
-    // DetermineBasalAIMI2.kt
-    private fun calculateSMBFromModel(reason: StringBuilder? = null): Float {
+    /**
+     * The UAM model SMB of this tick: the output of `modelUAM.tflite`, or the AIMI ML plugin value in
+     * VALUE mode (spec 7 section 2.1). The TFLite output is always computed.
+     *
+     * Entry point of the plugin value, rule D7-7: the value returned here is used UPSTREAM of every
+     * AIMI guard and cap (hypo and post-hypo guards, executor, `finalizeAndCapSMB`), which all still
+     * apply to it. If a cap is ever added between the TFLite output and this point, it must also be
+     * applied to the plugin value in [AimiMlTick.modelValue].
+     *
+     * The plugin is asked once per tick, on the first call that has [rT] (from the UAM stage); later
+     * calls of the same tick (`neuralnetwork5`) reuse its answer. Without a plugin tick
+     * (simulations, replays, tests), or when the plugin gives no ACTIVE value, the result is the TFLite
+     * output itself, exactly as before.
+     */
+    private fun calculateSMBFromModel(reason: StringBuilder? = null, rT: RT? = null): Float {
+        val tfliteSmb = calculateSMBFromTflite(reason)
+        val mlTick = work.mlTick ?: return tfliteSmb
+        return mlTick.modelValue(
+            tfliteU = tfliteSmb,
+            rT = rT,
+            cap = { mlValueCap() },
+            log = { work.consoleLog.add(it) },
+        ) { if (rT != null) mlTickState(rT, live = true) else AimiMlTickState() }
+    }
+
+    private fun calculateSMBFromTflite(reason: StringBuilder?): Float {
         val smb = AimiUamHandler.predictSmbUam(
             floatArrayOf(
                 work.hourOfDay.toFloat(), work.weekend.toFloat(),
@@ -14713,6 +14791,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * @param dynIsfMode True if Dynamic ISF modulation is active.
      * @param uiInteraction Interface for communicating status/warnings to the user interface.
      * @param extraDebug Optional debug string injected from external gateways (e.g., Cosine Gate).
+     * @param mlTick Connects this tick to the AIMI ML plugin (spec 7, section 2.1). Only [OpenAPSAIMIPlugin]
+     *   passes one. Without it (simulations, replays, tests) the tick runs exactly as before. See [AimiMlTick].
      * @return [RT] (Result Type) containing the finalized basal and SMB instructions.
      * @see runDetermineBasalTick
      * @see app.aaps.plugins.aps.openAPSAIMI.orchestration.AimiDetermineBasalTickOrchestrator
@@ -14725,7 +14805,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         effective_peak_minutes: Double? = null,
         extraDebug: String = "",
         kinetics_view: InsulinKineticsView? = null,
+        mlTick: AimiMlTick? = null,
     ): RT {
+        // AIMI ML plugin (spec 7, section 2.1): the inputs every request needs, also on a skipped or failed tick.
+        mlTick?.begin(currentTime, glucose_status, iob_data_array.firstOrNull()?.iob, mealData, autosens_data.ratio, profile)
         // Sync legacy prebolus latch into causal state for the replay harness.
         // Transitional: the getters below read preferences (shell concern).
         causalState.syncFromLegacyPrebolus(
@@ -14828,8 +14911,13 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             work = AimiTickWorkingState()
             carryOverFromPreviousTick(previousTick, work)
             work.smbSwitchOnThisTick = ctx.microBolusAllowed
+            // Set under the tick lock, on the fresh scratch: calculateSMBFromModel reads it there.
+            work.mlTick = mlTick
             // The next tick resolves its kinetics with the posterior of this one.
-            runTickKeepingKineticsContext(ctx.currentTime) { AimiDetermineBasalTickOrchestrator.run(this, ctx) }
+            val tickResult = runTickKeepingKineticsContext(ctx.currentTime) { AimiDetermineBasalTickOrchestrator.run(this, ctx) }
+            // A tick that never reached calculateSMBFromModel still gives the plugin its one call (no baseline).
+            mlTick?.endOfTick(tickResult, log = { work.consoleLog.add(it) }) { mlTickState(tickResult, live = false) }
+            tickResult
         }
     }
 

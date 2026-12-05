@@ -41,6 +41,7 @@ import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.CurrentTemp
 import app.aaps.core.interfaces.aps.OapsProfileAimi
 import app.aaps.core.interfaces.aps.RT
+import app.aaps.core.interfaces.aps.ml.MlSmbAdjuster
 import app.aaps.plugins.aps.openAPSAIMI.math.AimiTickPolicyMath
 import app.aaps.core.interfaces.bgQualityCheck.BgQualityCheck
 import app.aaps.core.interfaces.configuration.Config
@@ -270,6 +271,9 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
     private val aiCoachingService: AiCoachingService,
     private val sharing: AimiSharing,
     private val aimiHttp: AimiHttp,
+    // AIMI ML plugin (spec 6). Always bound: when the ML plugin is off, it answers null and the dose is
+    // exactly the AIMI dose. Required, like tickCaptureHook, so the compiler checks the binding.
+    private val mlSmbAdjuster: MlSmbAdjuster,
 ) : PluginBase(
     PluginDescription()
         .mainType(PluginType.APS)
@@ -603,6 +607,9 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
     override fun usingDynamicIsf(): Boolean = preferences.get(BooleanKey.ApsUseDynamicSensitivity)
     override fun offersDynamicSensitivity(): Boolean = true
     private val pkpdIntegration = PkPdIntegration(preferences, pkPdLearnedState, behaviorProfileSource)
+
+    /** Last unannounced meal AIMI detected, for the meal signal of the ML plugin only (spec 7 section 5). */
+    private val mlUamMemory = AimiMlUamMemory()
     private var lastPkpdScale: Double = 1.0
     // Dans votre classe principale (ou plugin), vous pouvez d?clarer :
     private val kalmanISFCalculator = KalmanISFCalculator(tddCalculator, preferences, aapsLogger)
@@ -1822,6 +1829,15 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
             aapsLogger.debug(LTag.APS, "flatBGsDetected:    $flatBGsDetected")
             aapsLogger.debug(LTag.APS, "DynIsfMode:         $dynIsfMode")
 
+            // AIMI ML plugin (spec 7, section 2.1, VALUE mode): this tick calls the plugin once and reports
+            // its final SMB. The end of insulin action comes from the effective profile, not from
+            // OapsProfileAimi.dia.
+            val mlTick = AimiMlTick(
+                adjuster = mlSmbAdjuster,
+                insulinEndHours = eff.iCfg.takeIf { it.isUsable }?.let { it.insulinEndTime / 3_600_000.0 },
+                uamMemory = mlUamMemory,
+            )
+
             determineBasalaimiSMB2.determine_basal(
                 glucose_status = glucoseStatusAimi,
                 currenttemp = currentTemp,
@@ -1839,6 +1855,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 effective_peak_minutes = kineticsView.effective.peakMinutes,
                 extraDebug = physioMults.detailedReason,
                 kinetics_view = kineticsView,
+                mlTick = mlTick,
             ).also {
                 // Parity capture: records this tick's inputs + RT for byte-for-byte
                 // replay. Off by default: the expert preference AimiParityCaptureEnable is false.
@@ -1873,6 +1890,8 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     )
                 }
                 holdSmbInsideLoopInterval(it, now)
+                // After the last change to the SMB of this tick: report the SMB really decided (rule A10).
+                mlTick.finish(it) { message -> aapsLogger.error(LTag.APS, message) }
                 val determineBasalResult = apsResultProvider().with(it)
                 
                 if (it.predBGs != null) {

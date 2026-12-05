@@ -6,6 +6,7 @@ import app.aaps.plugins.aps.openAPSAIMI.basal.CoffeeRiseMode
 import app.aaps.plugins.aps.openAPSAIMI.basal.DynamicBasalStackCap
 import app.aaps.plugins.aps.openAPSAIMI.basal.EngineHyperRateBound
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextSnapshot
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiRecentSteps
 import app.aaps.plugins.aps.openAPSAIMI.effects.RbtLiveCommitResult
 import app.aaps.plugins.aps.openAPSAIMI.inflammatory.InflammationAdjuster
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.PredictionAuthorityApplyResult
@@ -51,6 +52,17 @@ import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleInfo
  * See `_docs/kmp/annex-8-state-replay-and-extraction-contract.md`, lot E2.
  */
 internal class AimiTickWorkingState {
+    /**
+     * The AIMI ML plugin tick of this run, or null (simulations, replays, tests). Set by
+     * `determine_basal`, read by `calculateSMBFromModel`. Never carried to the next tick.
+     */
+    var mlTick: AimiMlTick? = null
+
+    /**
+     * Steps of this tick for the AIMI ML plugin only (spec 7 section 4), as the step source gave them:
+     * unknown stays null. null here means the steps were not read on this tick. Never read for a dose.
+     */
+    var mlSteps: AimiRecentSteps? = null
     var lastPostHypoDeliveryAuthority: PostHypoDeliveryAuthority.Decision =
         PostHypoDeliveryAuthority.INACTIVE
     var mealModeSmbReason: String? = null

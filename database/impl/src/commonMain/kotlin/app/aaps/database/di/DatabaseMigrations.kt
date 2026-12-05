@@ -3,6 +3,7 @@ package app.aaps.database.di
 import androidx.room.migration.Migration
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
+import app.aaps.database.entities.TABLE_AIMI_ML_SAMPLES
 import app.aaps.database.entities.TABLE_APS_RESULTS
 import app.aaps.database.entities.TABLE_BOLUSES
 import app.aaps.database.entities.TABLE_CALIBRATION_ENTRIES
@@ -395,6 +396,80 @@ private val migration35to36 = object : Migration(35, 36) {
     }
 }
 
+/**
+ * Adds the sample table of the AIMI ML plugin (docs/aimi-ml-plugin, spec 1 section 2.7, amended by
+ * spec 6 section 5.1). Purely additive: no existing table is touched. Must stay identical to the
+ * table Room expects for `AimiMlSample` - `AimiMlSampleMigrationTest` compares it with 37.json.
+ */
+private val migration36to37 = object : Migration(36, 37) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "CREATE TABLE IF NOT EXISTS `$TABLE_AIMI_ML_SAMPLES` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp` INTEGER NOT NULL, `utcOffset` INTEGER NOT NULL, `apsResultId` INTEGER, `algorithm` TEXT, `schemaVersion` INTEGER NOT NULL, " +
+                "`provenance` TEXT NOT NULL, `reconstructionVersion` INTEGER, `phase` TEXT NOT NULL, `decisionOrigin` TEXT NOT NULL, `contextCode` TEXT, `createdAtMs` INTEGER NOT NULL, " +
+                "`resolvedAtMs` INTEGER, `bgMgdl` REAL NOT NULL, `deltaMgdl5m` REAL, `shortAvgDeltaMgdl5m` REAL, `longAvgDeltaMgdl5m` REAL, `iobU` REAL, " +
+                "`cobG` REAL, `targetBgMgdl` REAL, `sensUsedMgdlPerU` REAL, `sensitivityRatio` REAL, `tdd7dPerHour` REAL, `tdd2dPerHour` REAL, " +
+                "`tddDailyPerHour` REAL, `tdd24hPerHour` REAL, `hourOfDay` INTEGER NOT NULL, `isWeekend` INTEGER NOT NULL, `lastCarbAgeMin` INTEGER, `profileIsfMgdlPerU` REAL, " +
+                "`profileIcGPerU` REAL, `profileBasalUPerH` REAL, `insulinEndHours` REAL, `eventualBgMgdl` REAL, `predBg30Mgdl` REAL, `predCurve` TEXT, " +
+                "`baselineSmbU` REAL, `baselineFormulaVersion` INTEGER NOT NULL, `adjustmentCapU` REAL, `predictedActiveU` REAL, `activeModelId` TEXT, `predictedShadowU` REAL, " +
+                "`shadowModelId` TEXT, `maxIobU` REAL, `maxSmbU` REAL, `smbIntervalMin` INTEGER, `labelSmbU` REAL, `labelKind` TEXT NOT NULL, " +
+                "`deliveredSmbU` REAL, `outcomeBg30Mgdl` REAL, `outcomeTimestampMs` INTEGER, `regimeFlags` INTEGER NOT NULL, `exclusionFlags` INTEGER NOT NULL, `inResidualCorpus` INTEGER NOT NULL)"
+        )
+        connection.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_aimiMlSamples_timestamp_provenance` ON `$TABLE_AIMI_ML_SAMPLES` (`timestamp`, `provenance`)")
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_aimiMlSamples_inResidualCorpus_timestamp` ON `$TABLE_AIMI_ML_SAMPLES` (`inResidualCorpus`, `timestamp`)")
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_aimiMlSamples_phase_timestamp` ON `$TABLE_AIMI_ML_SAMPLES` (`phase`, `timestamp`)")
+        dropCustomIndexes(connection)
+    }
+}
+
+/**
+ * The columns that version 38 adds to the AIMI ML sample table (docs/aimi-ml-plugin, spec 7 section 6),
+ * in the order of `AimiMlSample`. Purely additive: no other table is touched, no row is rewritten.
+ * Existing rows get `headMode` = RESIDUAL and `stepsAvailable` = 0 (the column defaults), and null for
+ * everything else: their steps and meal signal are unknown, never "0 steps" or "no meal".
+ * Each ALTER TABLE appends its column at the end, so the order here must stay the order of the entity.
+ */
+internal val MIGRATION_37_TO_38_COLUMNS: List<String> = listOf(
+    "`headMode` TEXT NOT NULL DEFAULT 'RESIDUAL'",
+    "`pluginValueU` REAL",
+    "`steps5m` INTEGER",
+    "`steps10m` INTEGER",
+    "`steps15m` INTEGER",
+    "`steps30m` INTEGER",
+    "`steps60m` INTEGER",
+    "`steps180m` INTEGER",
+    "`stepsAvailable` INTEGER NOT NULL DEFAULT 0",
+    "`mealSignalKind` TEXT",
+    "`mealSignalTag` TEXT",
+    "`mealSignalAgeMin` INTEGER",
+)
+
+/**
+ * Adds only the columns that are not there yet.
+ *
+ * Normally none of them is there. But a build with an older database version (36) opened over a
+ * version 38 database falls back to a destructive migration, and that drops only the tables the old
+ * build knows. The sample table is not one of them, so it stays with all its version 38 columns while
+ * the version goes back to 36. When the newer build comes back, 36 to 37 keeps that table
+ * (`CREATE TABLE IF NOT EXISTS`) and a plain `ADD COLUMN` here failed with "duplicate column name",
+ * so the app could not open its database any more.
+ */
+private val migration37to38 = object : Migration(37, 38) {
+    override fun migrate(connection: SQLiteConnection) {
+        val existing = columnNames(connection, TABLE_AIMI_ML_SAMPLES)
+        MIGRATION_37_TO_38_COLUMNS
+            .filter { column -> column.substringAfter('`').substringBefore('`') !in existing }
+            .forEach { column -> connection.execSQL("ALTER TABLE `$TABLE_AIMI_ML_SAMPLES` ADD COLUMN $column") }
+        dropCustomIndexes(connection)
+    }
+}
+
+/** The column names of [table], or an empty set when the table does not exist. */
+private fun columnNames(connection: SQLiteConnection, table: String): Set<String> =
+    connection.prepare("PRAGMA table_info(`$table`)").use { statement ->
+        buildSet { while (statement.step()) add(statement.getText(1)) }
+    }
+
 /** Every migration, in order. Passed to the Room builder by each platform. */
 internal val databaseMigrations: Array<Migration> = arrayOf(
     migration22to23,
@@ -411,4 +486,6 @@ internal val databaseMigrations: Array<Migration> = arrayOf(
     migration33to34,
     migration34to35,
     migration35to36,
+    migration36to37,
+    migration37to38,
 )

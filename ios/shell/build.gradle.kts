@@ -1,3 +1,4 @@
+import org.jetbrains.kotlin.gradle.plugin.mpp.Framework
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable
 import java.text.SimpleDateFormat
@@ -52,6 +53,7 @@ val migratedModules = listOf(
     ":plugins:libkeks",
     ":plugins:libre3",
     ":plugins:main",
+    ":plugins:ml",
     ":plugins:sensitivity",
     ":plugins:smoothing",
     ":plugins:source",
@@ -62,6 +64,8 @@ val migratedModules = listOf(
     // framework Swift sees - which for `:pump:medtrum:proto` is the whole iOS Medtrum driver.
     ":pump:medtrum",
     ":pump:omnipod:dashctl",
+    // Omnipod 5 on top of :pump:omnipod:dashctl: the iOS O5 plugin (step 7 of the O5 port).
+    ":pump:omnipod:o5ctl",
     ":pump:ui",
     ":pump:virtual",
     ":shared:clientbindings",
@@ -121,7 +125,9 @@ val checkMigratedModules = tasks.register("checkMigratedModules") {
             // are available to common tests, but it is fixtures, not product - linking it would put
             // test helpers into the framework header Swift sees. :pump:omnipod:dashctl:emulator is the
             // simulated Dash pod, for the same reason: only the tests of this module use it.
-            .filterNot { it == ":ios:shell" || it == ":shared:tests" || it == ":pump:omnipod:dashctl:emulator" }
+            .filterNot {
+                it == ":ios:shell" || it == ":shared:tests" || it == ":pump:omnipod:dashctl:emulator"
+            }
             .toSet()
 
         val missing = withIosTargets - listed
@@ -265,5 +271,23 @@ kotlin.targets.withType<KotlinNativeTarget>().configureEach {
     val staticLib = project(":plugins:aps").layout.buildDirectory.file("$libDir/libtensorflow-lite.a").get().asFile.absolutePath
     binaries.withType<TestExecutable>().configureEach {
         linkerOpts("-force_load", staticLib, "-lc++", "-framework", "CoreFoundation")
+    }
+}
+
+// The AIMI ML kernel (Rust, :plugins:ml) is in the dose path, so every binary that links the app
+// graph needs libaimi_kernel.a, like TensorFlow Lite above. The test binary gets it here. AapsShared
+// is static and cannot carry it, so the Xcode project links the archive (OTHER_LDFLAGS); the framework
+// link only depends on the task, so the file exists when Xcode links the app. A build without Rust
+// gets a placeholder archive and the "not available" kernel (see plugins/ml/build.gradle.kts).
+kotlin.targets.withType<KotlinNativeTarget>().configureEach {
+    if (name != "iosArm64" && name != "iosSimulatorArm64") return@configureEach
+    val kernelTask = ":plugins:ml:aimiKernelForApp${name.replaceFirstChar { it.uppercase() }}"
+    val kernelLib = project(":plugins:ml").layout.buildDirectory.file("aimi-kernel/$name/libaimi_kernel.a").get().asFile.absolutePath
+    binaries.withType<TestExecutable>().configureEach {
+        linkerOpts(kernelLib)
+        linkTaskProvider.configure { dependsOn(kernelTask) }
+    }
+    binaries.withType<Framework>().configureEach {
+        linkTaskProvider.configure { dependsOn(kernelTask) }
     }
 }

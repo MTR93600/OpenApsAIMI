@@ -215,6 +215,7 @@ dependencies {
     implementation(project(":plugins:configuration"))
     implementation(project(":plugins:constraints"))
     implementation(project(":plugins:main"))
+    implementation(project(":plugins:ml"))
     implementation(project(":plugins:sensitivity"))
     implementation(project(":plugins:smoothing"))
     implementation(project(":plugins:source"))

@@ -2,8 +2,15 @@ package app.aaps.database
 
 import androidx.room.Transactor.SQLiteTransactionType
 import androidx.room.useWriterConnection
+import app.aaps.database.daos.AimiMlContextCounts
+import app.aaps.database.daos.AimiMlRegimeRow
+import app.aaps.database.daos.AimiMlSampleCompletion
+import app.aaps.database.daos.AimiMlSampleCounts
+import app.aaps.database.daos.ApsResultRaw
+import app.aaps.database.daos.ApsResultSpanRow
 import app.aaps.database.daos.ApsResultVariableSens
 import app.aaps.database.entities.APSResult
+import app.aaps.database.entities.AimiMlSample
 import app.aaps.database.entities.Bolus
 import app.aaps.database.entities.BolusCalculatorResult
 import app.aaps.database.entities.CalibrationEntry
@@ -1023,6 +1030,82 @@ class AppRepository internal constructor(
     suspend fun getApsResultVariableSens(start: Long, end: Long): List<ApsResultVariableSens> =
         database.apsResultDao.getVariableSens(start, end)
 
+    suspend fun getRawApsResults(start: Long, end: Long): List<ApsResultRaw> =
+        database.apsResultDao.getRawApsResults(start, end)
+
+    suspend fun getApsResultSpans(): List<ApsResultSpanRow> =
+        database.apsResultDao.getApsResultSpans()
+
+    // AIMI ML plugin samples. Not in cleanupDatabase / trimForVacuum on purpose: the plugin purges them.
+
+    suspend fun insertAimiMlSamples(samples: List<AimiMlSample>): List<Long> =
+        database.aimiMlSampleDao.insertAll(samples)
+
+    suspend fun getAimiMlSampleCounts(algorithm: String, since: Long): AimiMlSampleCounts =
+        database.aimiMlSampleDao.countsForAlgorithm(algorithm, since)
+
+    suspend fun getAimiMlContextCounts(algorithm: String): List<AimiMlContextCounts> =
+        database.aimiMlSampleDao.contextCountsForAlgorithm(algorithm)
+
+    suspend fun getAimiMlRegimeRowsBetween(from: Long, to: Long): List<AimiMlRegimeRow> =
+        database.aimiMlSampleDao.regimeRowsBetween(from, to)
+
+    suspend fun getAimiMlHostSamplesAfter(algorithm: String, afterTimestamp: Long, afterId: Long, to: Long, limit: Int): List<AimiMlSample> =
+        database.aimiMlSampleDao.hostSamplesAfter(algorithm, afterTimestamp, afterId, to, limit)
+
+    suspend fun countPendingAimiMlSamples(algorithm: String): Int =
+        database.aimiMlSampleDao.countPendingForAlgorithm(algorithm)
+
+    suspend fun getOldestPendingAimiMlSampleTime(algorithm: String): Long? =
+        database.aimiMlSampleDao.oldestPendingForAlgorithm(algorithm)
+
+    suspend fun getPendingAimiMlSamplesAfter(afterTimestamp: Long, afterId: Long, limit: Int): List<AimiMlSample> =
+        database.aimiMlSampleDao.pendingAfter(afterTimestamp, afterId, limit)
+
+    /**
+     * Completes pending rows, each once (`AimiMlSampleDao.complete`), in one transaction. A row that
+     * is already resolved is left as it is. Returns how many rows were completed. No change event:
+     * nothing observes this table.
+     */
+    suspend fun completeAimiMlSamples(completions: List<AimiMlSampleCompletion>): Int =
+        if (completions.isEmpty()) 0
+        else database.useWriterConnection { connection ->
+            connection.withTransaction(SQLiteTransactionType.IMMEDIATE) {
+                completions.sumOf { c ->
+                    database.aimiMlSampleDao.complete(
+                        id = c.id,
+                        resolvedAtMs = c.resolvedAtMs,
+                        deliveredSmbU = c.deliveredSmbU,
+                        outcomeBg30Mgdl = c.outcomeBg30Mgdl,
+                        outcomeTimestampMs = c.outcomeTimestampMs,
+                        labelSmbU = c.labelSmbU,
+                        tdd7dPerHour = c.tdd7dPerHour,
+                        tdd2dPerHour = c.tdd2dPerHour,
+                        tddDailyPerHour = c.tddDailyPerHour,
+                        tdd24hPerHour = c.tdd24hPerHour,
+                        lastCarbAgeMin = c.lastCarbAgeMin,
+                        contextCode = c.contextCode,
+                        regimeFlags = c.regimeFlags,
+                        exclusionFlags = c.exclusionFlags,
+                        inResidualCorpus = c.inResidualCorpus,
+                    )
+                }
+            }
+        }
+
+    /**
+     * Clears [bit] of `exclusionFlags` on the resolved rows [ids] (`AimiMlSampleDao.clearExclusionBit`),
+     * in one transaction, [CLEAR_BIT_CHUNK] ids per statement (SQLite limits the bound values).
+     * Returns how many rows were updated.
+     */
+    suspend fun clearAimiMlExclusionBit(ids: List<Long>, bit: Int): Int =
+        if (ids.isEmpty()) 0
+        else database.useWriterConnection { connection ->
+            connection.withTransaction(SQLiteTransactionType.IMMEDIATE) {
+                ids.chunked(CLEAR_BIT_CHUNK).sumOf { database.aimiMlSampleDao.clearExclusionBit(it, bit) }
+            }
+        }
+
     suspend fun getGlucoseValueByPumpIdAndSource(source: String, pumpId: Long): GlucoseValue? =
         database.glucoseValueDao.getGlucoseValueByPumpIdAndSource(source, pumpId)
 
@@ -1058,5 +1141,8 @@ class AppRepository internal constructor(
 
         /** How many days of APS results [vacuumDatabase] keeps when it has to make room. */
         const val VACUUM_TRIM_KEEP_DAYS = 2L
+
+        /** Row ids per statement in [clearAimiMlExclusionBit]: well under the SQLite limit of bound values. */
+        const val CLEAR_BIT_CHUNK = 500
     }
 }

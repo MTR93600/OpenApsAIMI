@@ -16,6 +16,12 @@ import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.MealData
 import app.aaps.core.interfaces.aps.OapsProfileAimi
 import app.aaps.core.interfaces.aps.RT
+import app.aaps.core.interfaces.aps.ml.MlHeadMode
+import app.aaps.core.interfaces.aps.ml.MlSmbAdjuster
+import app.aaps.core.interfaces.aps.ml.MlSmbAdjustment
+import app.aaps.core.interfaces.aps.ml.MlSmbRequest
+import app.aaps.core.interfaces.aps.ml.MlSmbValue
+import app.aaps.core.interfaces.aps.ml.MlValueState
 import app.aaps.core.interfaces.iob.IobCobCalculator
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.notifications.NotificationManager
@@ -39,6 +45,7 @@ import app.aaps.plugins.aps.openAPSAIMI.context.ContextIntent
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextManager
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.AimiDecisionContext
+import app.aaps.plugins.aps.openAPSAIMI.AimiMlTick
 import app.aaps.plugins.aps.openAPSAIMI.aimiEpochAtLocalTime
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.AimiUamHandler
@@ -687,6 +694,97 @@ class ShellDecisionTraceTest {
         }.replace(Regex("(?<![A-Za-z])ts=\\d+"), "ts=<clock>")
         assertEquals(0.15, rT.units ?: -1.0, 1e-6)
         assertEquals(FINALIZE_CAP_TRACE, trace)
+    }
+
+    /**
+     * Answers [value] to each `predictValue` and records the requests (AIMI ML plugin, spec 7 VALUE
+     * mode). `adjust` is the RESIDUAL mode of the OpenAPS SMB host: AIMI must never call it.
+     */
+    private class RecordingMlAdjuster(private val value: MlSmbValue?) : MlSmbAdjuster {
+
+        val valueRequests = mutableListOf<MlSmbRequest>()
+        val adjustRequests = mutableListOf<MlSmbRequest>()
+
+        override fun adjust(request: MlSmbRequest): MlSmbAdjustment? {
+            adjustRequests.add(request)
+            return null
+        }
+
+        override fun predictValue(request: MlSmbRequest): MlSmbValue? {
+            valueRequests.add(request)
+            return value
+        }
+
+        override fun reportFinal(hostId: String, timestamp: Long, finalSmbU: Double?) = Unit
+    }
+
+    /** The state of [finalizeCapCutsAProposedSmbDownToMaxSmb]. */
+    private fun armFinalizeCapScene() {
+        setField(tick, "preferences", recordingPreferences(emptyMap()))
+        setField(tick, "bg", 180.0)
+        setField(tick, "delta", 2.0f)
+        setField(tick, "shortAvgDelta", 1.0f)
+        setField(tick, "targetBg", 100.0f)
+        setField(tick, "iob", 1.0f)
+        setField(tick, "maxIob", 10.0)
+        setField(tick, "maxSMB", 0.5)
+        setField(tick, "maxSMBHB", 0.5)
+        setField(tick, "eventualBG", 180.0)
+        setField(tick, "lastBolusAgeMinutes", 999.0)
+    }
+
+    @Test
+    fun finalizeWithAnMlTickIsExactlyTheSameAndNeverCallsThePlugin() {
+        // Spec 7 section 2.1, point 5: the round 2 hook in finalizeAndCapSMB is removed. The plugin value
+        // now enters at calculateSMBFromModel, so finalize passes proposedUnits unchanged.
+        armFinalizeCapScene()
+        val adjuster = RecordingMlAdjuster(MlSmbValue(valueU = 0.05, modelId = "test", state = MlValueState.ACTIVE))
+        setField(tick, "mlTick", AimiMlTick(adjuster, insulinEndHours = 5.0))
+        val rT = RT(runningDynamicIsf = false)
+        val trace = capture {
+            invokeFinalize(rT, proposedUnits = 3.0)
+        }.replace(Regex("(?<![A-Za-z])ts=\\d+"), "ts=<clock>")
+        assertEquals(0.15, rT.units ?: -1.0, 1e-6)
+        assertEquals(FINALIZE_CAP_TRACE, trace)
+        assertTrue(adjuster.valueRequests.isEmpty())
+        assertTrue(adjuster.adjustRequests.isEmpty())
+    }
+
+    @Test
+    fun calculateSmbFromModelWithAShadowValueIsTheTfliteValue() {
+        armFinalizeCapScene()
+        val adjuster = RecordingMlAdjuster(MlSmbValue(valueU = 0.40, modelId = "test", state = MlValueState.SHADOW))
+        setField(tick, "mlTick", AimiMlTick(adjuster, insulinEndHours = 5.0))
+        val tflite = invokeNamed("calculateSMBFromTflite", listOf(null)) as Float
+
+        val first = invokeNamed("calculateSMBFromModel", listOf(null, RT(runningDynamicIsf = false))) as Float
+        // neuralnetwork5 calls it again without RT: the plugin is not asked a second time.
+        val second = invokeNamed("calculateSMBFromModel", listOf(null, null)) as Float
+
+        assertEquals(tflite, first, 0f)
+        assertEquals(tflite, second, 0f)
+        assertEquals(1, adjuster.valueRequests.size)
+        assertEquals(tflite.toDouble(), adjuster.valueRequests.single().baselineSmbU, 0.0)
+        assertEquals(MlHeadMode.VALUE, adjuster.valueRequests.single().headMode)
+        assertEquals(AimiMlTick.HOST_BASELINE_VERSION, adjuster.valueRequests.single().hostBaselineVersion)
+        assertTrue(adjuster.adjustRequests.isEmpty())
+    }
+
+    @Test
+    fun calculateSmbFromModelUsesAnActiveValueCappedByMaxSmb() {
+        armFinalizeCapScene()
+        // maxSMB 0.5: a value of 0.3 is used as is, and the same answer is kept for the second call.
+        val adjuster = RecordingMlAdjuster(MlSmbValue(valueU = 0.30, modelId = "test", state = MlValueState.ACTIVE))
+        setField(tick, "mlTick", AimiMlTick(adjuster, insulinEndHours = 5.0))
+
+        assertEquals(0.30f, invokeNamed("calculateSMBFromModel", listOf(null, RT(runningDynamicIsf = false))) as Float, 1e-6f)
+        assertEquals(0.30f, invokeNamed("calculateSMBFromModel", listOf(null, null)) as Float, 1e-6f)
+        assertEquals(1, adjuster.valueRequests.size)
+
+        // A value above maxSMB is cut to maxSMB.
+        val big = RecordingMlAdjuster(MlSmbValue(valueU = 3.0, modelId = "test", state = MlValueState.ACTIVE))
+        setField(tick, "mlTick", AimiMlTick(big, insulinEndHours = 5.0))
+        assertEquals(0.5f, invokeNamed("calculateSMBFromModel", listOf(null, RT(runningDynamicIsf = false))) as Float, 1e-6f)
     }
 
     @Test

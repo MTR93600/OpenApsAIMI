@@ -1,0 +1,22 @@
+# Plugin ML AIMI - MTRDIAB
+[package]
+name = "aimi-ml-train"
+description = "AIMI ML training pipeline (spec 2 section 1, lot L8): RESIDUAL and VALUE heads, .aimi output."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "aimi_ml_train"
+
+[dependencies]
+aimi-ml-core = { workspace = true }
+
+[features]
+# Tests only. `aimi-ml-ffi` turns it on as a dev-dependency, so it is never in a library that
+# ships (cargo resolver 2 does not add dev-dependency features to a normal build). It lets a
+# test hold a new run before step 1, so the test can check BUSY and cancel without a race.
+test-hooks = []

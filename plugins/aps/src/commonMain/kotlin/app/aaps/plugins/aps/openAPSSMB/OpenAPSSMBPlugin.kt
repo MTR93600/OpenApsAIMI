@@ -14,6 +14,7 @@ import app.aaps.core.interfaces.aps.AutosensResult
 import app.aaps.core.interfaces.aps.CurrentTemp
 import app.aaps.core.interfaces.aps.GlucoseStatus
 import app.aaps.core.interfaces.aps.OapsProfile
+import app.aaps.core.interfaces.aps.ml.MlSmbAdjuster
 import app.aaps.core.interfaces.bgQualityCheck.BgQualityCheck
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
@@ -102,7 +103,8 @@ open class OpenAPSSMBPlugin(
     private val glucoseStatusCalculatorSMB: GlucoseStatusCalculatorSMB,
     private val apsResultProvider: () -> APSResult,
     private val ch: ConcentrationHelper,
-    private val fabricPrivacy: FabricPrivacy
+    private val fabricPrivacy: FabricPrivacy,
+    private val mlSmbAdjuster: MlSmbAdjuster
 ) : PluginBaseWithPreferences(
     PluginDescription()
         .mainType(PluginType.APS)
@@ -469,6 +471,13 @@ open class OpenAPSSMBPlugin(
         aapsLogger.debug(LTag.APS, "flatBGsDetected:    $flatBGsDetected")
         aapsLogger.debug(LTag.APS, "DynIsfMode:         $dynIsfMode")
 
+        // AIMI ML plugin (spec 6, section 3): this run calls the plugin once and reports its final SMB.
+        // The end of insulin action comes from the effective profile, not from OapsProfile.dia ("AMA only").
+        val mlTick = SmbMlTick(
+            adjuster = mlSmbAdjuster,
+            insulinEndHours = profile.iCfg.takeIf { it.isUsable }?.let { it.insulinEndTime / 3_600_000.0 }
+        )
+
         determineBasalSMB.determine_basal(
             glucose_status = glucoseStatus,
             currenttemp = currentTemp,
@@ -479,7 +488,8 @@ open class OpenAPSSMBPlugin(
             microBolusAllowed = microBolusAllowed,
             currentTime = now,
             flatBGsDetected = flatBGsDetected,
-            dynIsfMode = effectiveDynIsfMode
+            dynIsfMode = effectiveDynIsfMode,
+            mlTick = mlTick
         ).also {
             val determineBasalResult = apsResultProvider().with(it)
             // Preserve input data

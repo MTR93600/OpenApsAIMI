@@ -1,0 +1,283 @@
+// Plugin ML AIMI - MTRDIAB
+package app.aaps.plugins.ml.compose
+
+import app.aaps.plugins.aimilearning.registry.ModelEntry
+import app.aaps.plugins.aimilearning.registry.ModelState
+import app.aaps.plugins.ml.residual.MlResidualPath
+import app.aaps.plugins.ml.serving.MlModelLocation
+import app.aaps.plugins.ml.serving.MlServingStatus
+import app.aaps.plugins.ml.serving.ModelSnapshot
+import app.aaps.plugins.ml.serving.RegistryStatus
+import app.aaps.plugins.ml.value.MlValuePath
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Synthetic values only: no real model, no real data. */
+class MlModelSectionTest {
+
+    private val t0 = 1_800_000_000_000L
+
+    private val docs = MlModelLocation(anchor = "/synthetic/Documents", rootRelative = "AAPS/ml/aimi")
+
+    private fun entry(id: String, state: ModelState, createdAtMs: Long) = syntheticEntry(id, state, createdAtMs)
+
+    private fun registry(vararg models: ModelEntry) = syntheticRegistry(*models)
+
+    private fun status(
+        kernel: Boolean = true,
+        pluginOn: Boolean = true,
+        switchOn: Boolean = false,
+        registry: RegistryStatus = RegistryStatus.Known(registry(), activeBound = false, activeServed = false),
+        counts: Map<String, Long> = emptyMap(),
+        last: String? = null,
+        folder: MlModelLocation = docs,
+    ) = MlServingStatus(MlModelHost.AIMI, kernel, pluginOn, switchOn, registry, counts, last, folder)
+
+    @Test
+    fun every_known_outcome_constant_has_its_own_kind() {
+        val known = mapOf(
+            MlValuePath.OUTCOME_ACTIVE to MlOutcomeKind.ANSWERED_ACTIVE,
+            MlValuePath.OUTCOME_SHADOW to MlOutcomeKind.ANSWERED_SHADOW,
+            MlValuePath.OUTCOME_SWITCH_OFF to MlOutcomeKind.SWITCH_OFF,
+            MlValuePath.OUTCOME_NOT_VALUE_HOST to MlOutcomeKind.NOT_VALUE_HOST,
+            MlValuePath.OUTCOME_PLAN_NOT_VALID to MlOutcomeKind.PLAN_NOT_VALID,
+            MlValuePath.OUTCOME_NON_FINITE to MlOutcomeKind.NON_FINITE,
+            MlValuePath.OUTCOME_MAX_SMB_UNKNOWN to MlOutcomeKind.MAX_SMB_UNKNOWN,
+            MlValuePath.OUTCOME_ACTIVE_BLOCKED + ModelSnapshot.BLOCK_NOT_BOUND to MlOutcomeKind.ACTIVE_NOT_BOUND,
+            MlValuePath.OUTCOME_ACTIVE_BLOCKED + ModelSnapshot.BLOCK_STALE to MlOutcomeKind.ACTIVE_STALE,
+        )
+        known.forEach { (code, kind) -> assertEquals(kind, outcomeKind(code), code) }
+        // One kind per constant: no two constants share a label.
+        assertEquals(known.size, known.values.toSet().size)
+    }
+
+    @Test
+    fun the_smb_outcomes_have_their_kinds() {
+        assertEquals(MlOutcomeKind.ANSWERED_ACTIVE, outcomeKind(MlResidualPath.OUTCOME_ACTIVE))
+        assertEquals(MlOutcomeKind.SWITCH_OFF, outcomeKind(MlResidualPath.OUTCOME_SWITCH_OFF))
+        assertEquals(MlOutcomeKind.NO_HOST_SMB, outcomeKind(MlResidualPath.OUTCOME_BASELINE_ZERO))
+        assertEquals(MlOutcomeKind.CONTEXT_OFF, outcomeKind(MlResidualPath.OUTCOME_CONTEXT_UNKNOWN))
+        assertEquals(MlOutcomeKind.CONTEXT_OFF, outcomeKind(MlResidualPath.OUTCOME_CONTEXT_OFF + "NIGHT"))
+        assertEquals(MlOutcomeKind.NO_MODEL, outcomeKind(MlResidualPath.OUTCOME_NO_MODEL + MlResidualPath.NOT_ACTIVE))
+        assertEquals(MlOutcomeKind.MISSING_INPUT, outcomeKind(MlResidualPath.OUTCOME_FALLBACK + "REQUIRED_FEATURE_MISSING:10"))
+        assertEquals(MlOutcomeKind.NON_FINITE, outcomeKind(MlResidualPath.OUTCOME_NON_FINITE))
+        assertEquals(MlOutcomeKind.OTHER, outcomeKind(MlResidualPath.OUTCOME_NOT_RESIDUAL_HOST))
+    }
+
+    private fun smbStatus(
+        kernel: Boolean = true,
+        pluginOn: Boolean = true,
+        switchOn: Boolean = true,
+        registry: RegistryStatus,
+    ) = MlServingStatus(MlModelHost.OPENAPS_SMB, kernel, pluginOn, switchOn, registry, emptyMap(), null, docs)
+
+    @Test
+    fun the_smb_section_says_in_use_only_under_the_tick_rule() {
+        val r = registry(entry("a1", ModelState.ACTIVE, t0))
+        val served = smbStatus(registry = RegistryStatus.Known(r, activeBound = true, activeServed = true)).toModelSection()
+        assertEquals(MlModelHost.OPENAPS_SMB, served.host)
+        assertEquals(MlActiveUse.IN_USE, assertIs<MlRegistryView.Models>(served.registry).activeUse)
+
+        val cases = listOf(
+            smbStatus(registry = RegistryStatus.Known(r, activeBound = false, activeServed = false)) to MlActiveUse.NOT_BOUND,
+            smbStatus(switchOn = false, registry = RegistryStatus.Known(r, activeBound = true, activeServed = true)) to MlActiveUse.SWITCH_OFF,
+            smbStatus(pluginOn = false, registry = RegistryStatus.Known(r, activeBound = true, activeServed = true)) to MlActiveUse.PLUGIN_OFF,
+            smbStatus(kernel = false, registry = RegistryStatus.Known(r, activeBound = true, activeServed = true)) to MlActiveUse.NO_ENGINE,
+            smbStatus(registry = RegistryStatus.Known(r, activeBound = true, activeServed = false)) to MlActiveUse.NOT_SERVED,
+        )
+        cases.forEach { (status, use) -> assertEquals(use, assertIs<MlRegistryView.Models>(status.toModelSection().registry).activeUse) }
+    }
+
+    @Test
+    fun the_smb_section_of_an_unreadable_registry_does_not_say_no_model() {
+        assertEquals(MlRegistryView.NotReadable, smbStatus(registry = RegistryStatus.NotReadable).toModelSection().registry)
+    }
+
+    @Test
+    fun prefixed_outcomes_go_to_their_group() {
+        assertEquals(MlOutcomeKind.NO_MODEL, outcomeKind("no_model:NO_MODEL"))
+        assertEquals(MlOutcomeKind.NO_MODEL, outcomeKind(MlValuePath.OUTCOME_NO_MODEL + "NOT_LOADED"))
+        assertEquals(MlOutcomeKind.MISSING_INPUT, outcomeKind("fallback:REQUIRED_FEATURE_MISSING:10"))
+        assertEquals(MlOutcomeKind.KERNEL_FAILED, outcomeKind("kernel:INTERNAL"))
+    }
+
+    @Test
+    fun errors_and_unknown_codes_are_other() {
+        assertEquals(MlOutcomeKind.OTHER, outcomeKind("error:IllegalStateException"))
+        assertEquals(MlOutcomeKind.OTHER, outcomeKind(MlValuePath.OUTCOME_ERROR + "X"))
+        assertEquals(MlOutcomeKind.OTHER, outcomeKind("active_blocked:something_new"))
+        assertEquals(MlOutcomeKind.OTHER, outcomeKind("a_code_from_a_later_version"))
+        assertEquals(MlOutcomeKind.OTHER, outcomeKind(""))
+    }
+
+    @Test
+    fun rows_group_by_kind_keep_the_raw_codes_and_follow_the_kind_order() {
+        val rows = outcomeRows(
+            mapOf(
+                "error:B" to 1L,
+                MlValuePath.OUTCOME_SWITCH_OFF to 40L,
+                "no_model:NO_MODEL" to 5L,
+                "no_model:NO_REGISTRY" to 7L,
+                "error:A" to 1L,
+                "made_up" to 3L,
+                MlValuePath.OUTCOME_SHADOW to 0L,
+            )
+        )
+        assertEquals(listOf(MlOutcomeKind.SWITCH_OFF, MlOutcomeKind.NO_MODEL, MlOutcomeKind.OTHER), rows.map { it.kind })
+        assertEquals(listOf(40L, 12L, 5L), rows.map { it.count })
+        assertEquals(listOf(MlOutcomeCode("no_model:NO_REGISTRY", 7L), MlOutcomeCode("no_model:NO_MODEL", 5L)), rows[1].codes)
+        // Sorted by count, then by name.
+        assertEquals(listOf("made_up", "error:A", "error:B"), rows[2].codes.map { it.code })
+    }
+
+    @Test
+    fun no_tick_since_start_gives_no_last_outcome_and_no_rows() {
+        val section = status().toModelSection()
+        assertNull(section.lastOutcome)
+        assertTrue(section.outcomes.isEmpty())
+    }
+
+    @Test
+    fun the_last_outcome_keeps_its_kind_and_raw_code() {
+        val section = status(counts = mapOf("error:Boom" to 2L), last = "error:Boom").toModelSection()
+        val last = section.lastOutcome
+        assertEquals(MlOutcomeKind.OTHER, last?.kind)
+        assertEquals(listOf(MlOutcomeCode("error:Boom", 2L)), last?.codes)
+    }
+
+    @Test
+    fun the_switch_is_on_only_with_the_plugin_on() {
+        assertEquals(MlSwitchState.OFF, status(switchOn = false).toModelSection().switch)
+        assertEquals(MlSwitchState.OFF, status(switchOn = false, pluginOn = false).toModelSection().switch)
+        assertEquals(MlSwitchState.ON, status(switchOn = true).toModelSection().switch)
+        assertEquals(MlSwitchState.ON_PLUGIN_OFF, status(switchOn = true, pluginOn = false).toModelSection().switch)
+    }
+
+    @Test
+    fun the_kernel_state_is_passed_as_it_is() {
+        assertTrue(status(kernel = true).toModelSection().kernelAvailable)
+        assertFalse(status(kernel = false).toModelSection().kernelAvailable)
+    }
+
+    @Test
+    fun an_unreadable_registry_never_says_no_model() {
+        assertEquals(MlRegistryView.NotReadable, status(registry = RegistryStatus.NotReadable).toModelSection().registry)
+    }
+
+    @Test
+    fun an_empty_registry_says_no_model() {
+        assertEquals(MlRegistryView.NoModel, status().toModelSection().registry)
+    }
+
+    @Test
+    fun models_are_listed_active_first_then_challenger_then_the_others_newest_first() {
+        val r = registry(
+            entry("old-retired", ModelState.RETIRED, t0),
+            entry("rejected-1", ModelState.REJECTED, t0 + 3),
+            entry("shadow-1", ModelState.SHADOW, t0 + 5),
+            entry("active-1", ModelState.ACTIVE, t0 + 2),
+            entry("new-retired", ModelState.RETIRED, t0 + 1),
+            entry("stopped-1", ModelState.QUARANTINED, t0 + 4),
+        )
+        val view = assertIs<MlRegistryView.Models>(
+            status(switchOn = true, registry = RegistryStatus.Known(r, activeBound = true, activeServed = true)).toModelSection().registry
+        )
+        assertEquals(
+            listOf("active-1", "shadow-1", "new-retired", "old-retired", "stopped-1", "rejected-1"),
+            view.rows.map { it.shortId }
+        )
+        assertEquals(ModelState.ACTIVE, view.rows.first().state)
+        assertEquals("active-1", view.activeModelId)
+        assertEquals(MlActiveUse.IN_USE, view.activeUse)
+    }
+
+    private fun activeUse(
+        switchOn: Boolean = true,
+        pluginOn: Boolean = true,
+        kernel: Boolean = true,
+        bound: Boolean = true,
+        served: Boolean = true,
+    ): MlActiveUse {
+        val r = registry(entry("active-1", ModelState.ACTIVE, t0))
+        val section = status(kernel = kernel, pluginOn = pluginOn, switchOn = switchOn, registry = RegistryStatus.Known(r, bound, served)).toModelSection()
+        return assertIs<MlRegistryView.Models>(section.registry).activeUse
+    }
+
+    @Test
+    fun a_bound_active_model_is_in_use_only_when_every_condition_holds() {
+        assertEquals(MlActiveUse.IN_USE, activeUse())
+    }
+
+    @Test
+    fun a_bound_active_model_is_not_in_use_when_the_switch_is_off() {
+        // The default setting: the tick returns switch_off before it looks at the registry.
+        assertEquals(MlActiveUse.SWITCH_OFF, activeUse(switchOn = false))
+        assertEquals(MlActiveUse.SWITCH_OFF, activeUse(switchOn = false, served = false))
+    }
+
+    @Test
+    fun a_bound_active_model_is_not_in_use_when_the_plugin_is_off() {
+        assertEquals(MlActiveUse.PLUGIN_OFF, activeUse(pluginOn = false))
+    }
+
+    @Test
+    fun a_bound_active_model_is_not_in_use_without_the_engine() {
+        assertEquals(MlActiveUse.NO_ENGINE, activeUse(kernel = false))
+    }
+
+    @Test
+    fun a_bound_active_model_is_not_in_use_when_the_holder_does_not_serve_it() {
+        assertEquals(MlActiveUse.NOT_SERVED, activeUse(served = false))
+    }
+
+    @Test
+    fun not_bound_comes_before_the_other_reasons() {
+        assertEquals(MlActiveUse.NOT_BOUND, activeUse(switchOn = false, kernel = false, bound = false, served = false))
+    }
+
+    @Test
+    fun an_active_model_not_turned_on_here_is_shown_as_not_bound() {
+        val r = registry(entry("active-1", ModelState.ACTIVE, t0))
+        val view = assertIs<MlRegistryView.Models>(status(switchOn = true, registry = RegistryStatus.Known(r, activeBound = false, activeServed = false)).toModelSection().registry)
+        assertEquals("active-1", view.activeModelId)
+        assertEquals(MlActiveUse.NOT_BOUND, view.activeUse)
+    }
+
+    @Test
+    fun no_active_model_gives_no_active_id() {
+        val r = registry(entry("ready-1", ModelState.READY, t0))
+        // A stale "bound" flag cannot make a model active when the registry has none.
+        val view = assertIs<MlRegistryView.Models>(
+            status(switchOn = true, registry = RegistryStatus.Known(r, activeBound = true, activeServed = true)).toModelSection().registry
+        )
+        assertNull(view.activeModelId)
+        assertEquals(MlActiveUse.NONE, view.activeUse)
+        assertEquals(listOf(MlModelRow("ready-1", ModelState.READY, "ready-1")), view.rows)
+    }
+
+    @Test
+    fun long_model_ids_are_shortened() {
+        assertEquals("short", shortModelId("short"))
+        assertEquals("a".repeat(SHORT_ID_LENGTH), shortModelId("a".repeat(SHORT_ID_LENGTH)))
+        assertEquals("a".repeat(SHORT_ID_LENGTH) + "…", shortModelId("a".repeat(SHORT_ID_LENGTH + 1)))
+    }
+
+    @Test
+    fun the_folder_path_and_fallback_come_from_the_location() {
+        val preferred = status().toModelSection()
+        assertEquals("/synthetic/Documents/AAPS/ml/aimi", preferred.folderPath)
+        assertFalse(preferred.folderIsFallback)
+
+        val fallback = status(folder = MlModelLocation("/synthetic/app", "ml/aimi", isFallback = true)).toModelSection()
+        assertEquals("/synthetic/app/ml/aimi", fallback.folderPath)
+        assertTrue(fallback.folderIsFallback)
+
+        val none = status(folder = MlModelLocation(null, "AAPS/ml/aimi", isFallback = true)).toModelSection()
+        assertNull(none.folderPath)
+        assertFalse(none.folderIsFallback)
+    }
+}

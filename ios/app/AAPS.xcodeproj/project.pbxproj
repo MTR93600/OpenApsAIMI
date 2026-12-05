@@ -386,6 +386,7 @@
 			name = "Build shared framework";
 			outputPaths = (
 				"$(SRCROOT)/../../plugins/aps/build/tflite-24-$(AAPS_TFLITE_KIND)-arm64/libtensorflow-lite.a",
+				"$(SRCROOT)/../../plugins/ml/build/aimi-kernel/$(AAPS_AIMI_KERNEL_TARGET)/libaimi_kernel.a",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -418,6 +419,7 @@
 			name = "Build shared framework";
 			outputPaths = (
 				"$(SRCROOT)/../../plugins/aps/build/tflite-24-$(AAPS_TFLITE_KIND)-arm64/libtensorflow-lite.a",
+				"$(SRCROOT)/../../plugins/ml/build/aimi-kernel/$(AAPS_AIMI_KERNEL_TARGET)/libaimi_kernel.a",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -535,6 +537,8 @@
 				AAPS_CIQ_URL_SCHEME = "aaps-ciq";
 				AAPS_ROLE = master;
 				"AAPS_TFLITE_KIND[sdk=iphoneos*]" = device;
+				"AAPS_AIMI_KERNEL_TARGET[sdk=iphoneos*]" = iosArm64;
+				"AAPS_AIMI_KERNEL_TARGET[sdk=iphonesimulator*]" = iosSimulatorArm64;
 				"AAPS_TFLITE_KIND[sdk=iphonesimulator*]" = sim;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(AAPS_ENTITLEMENTS)";
@@ -579,6 +583,7 @@
 					"-ObjC",
 					"-force_load",
 					"$(SRCROOT)/../../plugins/aps/build/tflite-24-device-arm64/libtensorflow-lite.a",
+					"$(SRCROOT)/../../plugins/ml/build/aimi-kernel/iosArm64/libaimi_kernel.a",
 					"-lc++",
 					"-framework",
 					CoreFoundation,
@@ -588,6 +593,7 @@
 					"-ObjC",
 					"-force_load",
 					"$(SRCROOT)/../../plugins/aps/build/tflite-24-sim-arm64/libtensorflow-lite.a",
+					"$(SRCROOT)/../../plugins/ml/build/aimi-kernel/iosSimulatorArm64/libaimi_kernel.a",
 					"-lc++",
 					"-framework",
 					CoreFoundation,
@@ -606,6 +612,8 @@
 				AAPS_CIQ_URL_SCHEME = "aaps2-ciq";
 				AAPS_ROLE = aapsclient;
 				"AAPS_TFLITE_KIND[sdk=iphoneos*]" = device;
+				"AAPS_AIMI_KERNEL_TARGET[sdk=iphoneos*]" = iosArm64;
+				"AAPS_AIMI_KERNEL_TARGET[sdk=iphonesimulator*]" = iosSimulatorArm64;
 				"AAPS_TFLITE_KIND[sdk=iphonesimulator*]" = sim;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(AAPS_ENTITLEMENTS)";
@@ -649,6 +657,7 @@
 					"-ObjC",
 					"-force_load",
 					"$(SRCROOT)/../../plugins/aps/build/tflite-24-device-arm64/libtensorflow-lite.a",
+					"$(SRCROOT)/../../plugins/ml/build/aimi-kernel/iosArm64/libaimi_kernel.a",
 					"-lc++",
 					"-framework",
 					CoreFoundation,
@@ -658,6 +667,7 @@
 					"-ObjC",
 					"-force_load",
 					"$(SRCROOT)/../../plugins/aps/build/tflite-24-sim-arm64/libtensorflow-lite.a",
+					"$(SRCROOT)/../../plugins/ml/build/aimi-kernel/iosSimulatorArm64/libaimi_kernel.a",
 					"-lc++",
 					"-framework",
 					CoreFoundation,
@@ -697,6 +707,8 @@
 				AAPS_CIQ_URL_SCHEME = "aaps-ciq";
 				AAPS_ROLE = master;
 				"AAPS_TFLITE_KIND[sdk=iphoneos*]" = device;
+				"AAPS_AIMI_KERNEL_TARGET[sdk=iphoneos*]" = iosArm64;
+				"AAPS_AIMI_KERNEL_TARGET[sdk=iphonesimulator*]" = iosSimulatorArm64;
 				"AAPS_TFLITE_KIND[sdk=iphonesimulator*]" = sim;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(AAPS_ENTITLEMENTS)";
@@ -741,6 +753,7 @@
 					"-ObjC",
 					"-force_load",
 					"$(SRCROOT)/../../plugins/aps/build/tflite-24-device-arm64/libtensorflow-lite.a",
+					"$(SRCROOT)/../../plugins/ml/build/aimi-kernel/iosArm64/libaimi_kernel.a",
 					"-lc++",
 					"-framework",
 					CoreFoundation,
@@ -750,6 +763,7 @@
 					"-ObjC",
 					"-force_load",
 					"$(SRCROOT)/../../plugins/aps/build/tflite-24-sim-arm64/libtensorflow-lite.a",
+					"$(SRCROOT)/../../plugins/ml/build/aimi-kernel/iosSimulatorArm64/libaimi_kernel.a",
 					"-lc++",
 					"-framework",
 					CoreFoundation,
@@ -768,6 +782,8 @@
 				AAPS_CIQ_URL_SCHEME = "aaps2-ciq";
 				AAPS_ROLE = aapsclient;
 				"AAPS_TFLITE_KIND[sdk=iphoneos*]" = device;
+				"AAPS_AIMI_KERNEL_TARGET[sdk=iphoneos*]" = iosArm64;
+				"AAPS_AIMI_KERNEL_TARGET[sdk=iphonesimulator*]" = iosSimulatorArm64;
 				"AAPS_TFLITE_KIND[sdk=iphonesimulator*]" = sim;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(AAPS_ENTITLEMENTS)";
@@ -811,6 +827,7 @@
 					"-ObjC",
 					"-force_load",
 					"$(SRCROOT)/../../plugins/aps/build/tflite-24-device-arm64/libtensorflow-lite.a",
+					"$(SRCROOT)/../../plugins/ml/build/aimi-kernel/iosArm64/libaimi_kernel.a",
 					"-lc++",
 					"-framework",
 					CoreFoundation,
@@ -820,6 +837,7 @@
 					"-ObjC",
 					"-force_load",
 					"$(SRCROOT)/../../plugins/aps/build/tflite-24-sim-arm64/libtensorflow-lite.a",
+					"$(SRCROOT)/../../plugins/ml/build/aimi-kernel/iosSimulatorArm64/libaimi_kernel.a",
 					"-lc++",
 					"-framework",
 					CoreFoundation,

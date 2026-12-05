@@ -106,6 +106,13 @@ class DashPluginRules(
     private val now: () -> Long,
     /** The pod history: the wizard parts and the discard are written here (Android INITIALIZE_POD, INSERT_CANNULA, DISCARD_POD). */
     private val history: DashPodHistory? = null,
+    /** The pump type of the `PumpSync` records: Omnipod Dash, or Omnipod 5 for the O5 plugin. */
+    private val pumpType: PumpType = PumpType.OMNIPOD_DASH,
+    /**
+     * The serial of the zero temp basal while no pod runs: Android Dash "4241"
+     * ([IosDashPluginPump.PUMP_SERIAL_FOR_FAKE_TBR]), milos/o5 "O5-unpaired".
+     */
+    private val noPodSerial: String = IosDashPluginPump.PUMP_SERIAL_FOR_FAKE_TBR,
 ) {
 
     /** Android `nextPodWarningCheck`: the pod warnings are checked at most every 15 minutes. */
@@ -353,7 +360,7 @@ class DashPluginRules(
         if (tbr != null && delivery?.basalActive() == true) {
             aapsLogger.error(LTag.PUMP, "AAPS expected a TBR running but pump has no TBR running! AAPS: $tbr Pump: $delivery")
             showErrorDialog(DashStrings.omnipod_dash_ios_tbr_out_of_sync, bolusErrorSound())
-            val ret = pumpSync.syncStopTemporaryBasalWithPumpId(now(), tbr.id, PumpType.OMNIPOD_DASH, serialNumber())
+            val ret = pumpSync.syncStopTemporaryBasalWithPumpId(now(), tbr.id, pumpType, serialNumber())
             aapsLogger.info(LTag.PUMP, "syncStopTemporaryBasalWithPumpId ret=$ret pumpId=${tbr.id}")
             stateManager.clearTempBasal()
         } else if (tbr == null && delivery?.tempBasalActive() == true) {
@@ -391,7 +398,7 @@ class DashPluginRules(
                 type = PumpSync.TemporaryBasalType.PUMP_SUSPEND,
                 // Android: not used, only unique.
                 pumpId = at,
-                pumpType = PumpType.OMNIPOD_DASH,
+                pumpType = pumpType,
                 pumpSerial = serialNumber()
             )
         }
@@ -402,7 +409,7 @@ class DashPluginRules(
         if (!commandQueue().isCustomCommandInQueue(CommandDeactivatePod::class)) {
             showNotification(NotificationId.OMNIPOD_POD_FAULT, faultText, AlarmSound.BOLUS_ERROR)
         }
-        pumpSync.insertAnnouncement(error = rh.gs(faultText), pumpId = now(), pumpType = PumpType.OMNIPOD_DASH, pumpSerial = serialNumber())
+        pumpSync.insertAnnouncement(error = rh.gs(faultText), pumpId = now(), pumpType = pumpType, pumpSerial = serialNumber())
         stateManager.updateAlarmSynced(true)
     }
 
@@ -518,7 +525,7 @@ class DashPluginRules(
         }
         aapsLogger.info(LTag.PUMP, "statusChecker")
         try {
-            writeNoPodTempBasal(stateManager.isPodRunning, pumpSync, now(), aapsLogger)
+            writeNoPodTempBasal(stateManager.isPodRunning, pumpSync, now(), aapsLogger, pumpType, noPodSerial)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -707,7 +714,7 @@ class DashPluginRules(
         val profile = pumpSync.expectedPumpState().profile
             ?: return DashPumpEnactResult(success = false, enacted = false, comment = "No profile set")
         val basalProgram = try {
-            mapProfileToBasalProgram(profile, PumpType.OMNIPOD_DASH)
+            mapProfileToBasalProgram(profile, pumpType)
         } catch (e: IllegalArgumentException) {
             return DashPumpEnactResult(success = false, enacted = false, comment = "Basal program refused: ${e.message}")
         }
@@ -724,13 +731,13 @@ class DashPluginRules(
         pumpSync.syncStopTemporaryBasalWithPumpId(
             timestamp = at,
             endPumpId = at,
-            pumpType = PumpType.OMNIPOD_DASH,
-            pumpSerial = IosDashPluginPump.PUMP_SERIAL_FOR_FAKE_TBR
+            pumpType = pumpType,
+            pumpSerial = noPodSerial
         )
         pumpSync.connectNewPump()
         val podSerial = stateManager.uniqueId?.toString() ?: "n/a"
-        pumpSync.insertTherapyEventIfNewWithTimestamp(timestamp = at, type = TE.Type.CANNULA_CHANGE, pumpType = PumpType.OMNIPOD_DASH, pumpSerial = podSerial)
-        pumpSync.insertTherapyEventIfNewWithTimestamp(timestamp = at, type = TE.Type.INSULIN_CHANGE, pumpType = PumpType.OMNIPOD_DASH, pumpSerial = podSerial)
+        pumpSync.insertTherapyEventIfNewWithTimestamp(timestamp = at, type = TE.Type.CANNULA_CHANGE, pumpType = pumpType, pumpSerial = podSerial)
+        pumpSync.insertTherapyEventIfNewWithTimestamp(timestamp = at, type = TE.Type.INSULIN_CHANGE, pumpType = pumpType, pumpSerial = podSerial)
         notificationManager.dismiss(NotificationId.OMNIPOD_POD_NOT_ATTACHED)
         launch { commandQueue().readStatus(rh.gs(DashStrings.omnipod_dash_ios_pod_activated)) }
         return result

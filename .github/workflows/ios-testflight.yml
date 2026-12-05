@@ -71,6 +71,13 @@ jobs:
     # key.
     environment: testflight
 
+    # The AIMI ML kernel (Rust) is in the dose path: a build without it would ship an app whose ML
+    # model never answers. With this, every gradle call of the job, also the one inside the Xcode
+    # build phase, fails at configuration when the iOS kernel cannot be built
+    # (see plugins/ml/build.gradle.kts, aimiMl.requireNativeKernel).
+    env:
+      AIMI_ML_REQUIRE_NATIVE_KERNEL: "true"
+
     steps:
       - uses: actions/checkout@v5
         with:
@@ -141,6 +148,19 @@ jobs:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
           restore-keys: konan-${{ runner.os }}-
+
+      # The AIMI ML kernel (Rust, rust/aimi-ml) is linked into the app only when the Rust iOS targets
+      # exist. Without them the app would build with a placeholder archive and the "kernel not
+      # available" code, so the ML model would never answer on the testers' phones. This job requires
+      # the kernel (AIMI_ML_REQUIRE_NATIVE_KERNEL above), so a missing rustup stops it here.
+      - name: Add the Rust iOS targets for the AIMI ML kernel
+        run: |
+          if command -v rustup >/dev/null 2>&1; then
+            rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          else
+            echo "::error::rustup not found: this build would ship without the AIMI ML kernel"
+            exit 1
+          fi
 
       # Runs the eleven `:ios:shell` tests, which no other job does - see `_docs/ios_blockers.md`.
       # They are here rather than nowhere because this is the workflow that hands a build to people:

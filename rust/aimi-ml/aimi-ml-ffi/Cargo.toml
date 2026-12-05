@@ -1,0 +1,30 @@
+# Plugin ML AIMI - MTRDIAB
+[package]
+name = "aimi-ml-ffi"
+description = "AIMI ML kernel: the C ABI used by the Kotlin shell (Android JNI, iOS cinterop)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+# Library file name expected by spec 5 section 1.3.1: libaimi_kernel.so (Android),
+# libaimi_kernel.a in AimiKernel.xcframework (iOS).
+name = "aimi_kernel"
+# cdylib: Android .so. staticlib: iOS. rlib: so that the Rust tests can call the exports.
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[features]
+# The JNI entry points for Android (src/jni.rs). Only the Android build turns it on; the iOS
+# static library and the host tests do not need it. No outside crate is added.
+jni = []
+
+[dependencies]
+aimi-ml-core = { workspace = true }
+aimi-ml-train = { workspace = true }
+
+[dev-dependencies]
+# The run hold of `aimi_ml_train::runner::test_hooks`, for tests/train_abi.rs only.
+aimi-ml-train = { workspace = true, features = ["test-hooks"] }

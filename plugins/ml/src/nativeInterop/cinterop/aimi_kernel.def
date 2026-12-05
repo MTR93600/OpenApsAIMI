@@ -1,0 +1,8 @@
+# Plugin ML AIMI - MTRDIAB
+# The C ABI of the Rust kernel (rust/aimi-ml/aimi-ml-ffi/include/aimi_ml.h).
+# The include folder is given by plugins/ml/build.gradle.kts. The static library
+# libaimi_kernel.a is not named here: the build links it into the test binaries
+# with linkerOpts, as plugins/aps does for TensorFlow Lite.
+package = app.aaps.plugins.ml.kernel.cinterop
+headers = aimi_ml.h
+headerFilter = aimi_ml.h

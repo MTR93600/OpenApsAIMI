@@ -1,0 +1,42 @@
+# Plugin ML AIMI - MTRDIAB
+#
+# Cargo workspace of the AIMI ML kernel (spec 2, section 2 (b)): three crates, no more.
+# Dependency rule: core <- train <- ffi. The Kotlin shell links only aimi-ml-ffi.
+
+[workspace]
+resolver = "2"
+members = ["aimi-ml-core", "aimi-ml-train", "aimi-ml-ffi"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+license = "AGPL-3.0-only"
+authors = ["MTRDIAB"]
+publish = false
+
+[workspace.dependencies]
+aimi-ml-core = { path = "aimi-ml-core" }
+aimi-ml-train = { path = "aimi-ml-train" }
+# The only approved maths library (spec 2: sqrt and exp only). The exact version is pinned
+# in Cargo.lock.
+libm = { version = "0.2", default-features = false }
+
+# Spec 2: panic = "unwind" for the FFI crate, so that catch_unwind can turn a panic into
+# the INTERNAL error code. A profile can only be set for the whole workspace.
+[profile.dev]
+panic = "unwind"
+
+# Lot L8: the tests train real (small) networks on synthetic corpora. Without optimisation a
+# run takes minutes in a debug build. This changes speed only, not results: no fast-math, and
+# Rust never fuses a multiply and an add by itself, so the f64 maths is the same.
+[profile.dev.package.aimi-ml-train]
+opt-level = 3
+
+[profile.dev.package.aimi-ml-core]
+opt-level = 3
+
+[profile.release]
+panic = "unwind"
+opt-level = 3
+debug = false

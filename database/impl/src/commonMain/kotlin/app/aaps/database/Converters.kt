@@ -2,6 +2,7 @@ package app.aaps.database
 
 import androidx.room.TypeConverter
 import app.aaps.database.entities.APSResult
+import app.aaps.database.entities.AimiMlSample
 import app.aaps.database.entities.Bolus
 import app.aaps.database.entities.GlucoseValue
 import app.aaps.database.entities.RunningMode
@@ -149,4 +150,52 @@ class Converters {
 
     @TypeConverter
     fun toRunningModeMode(mode: String?) = mode?.let { RunningMode.Mode.valueOf(it) }
+
+    @TypeConverter
+    fun fromAimiMlProvenance(value: AimiMlSample.Provenance?) = value?.name
+
+    @TypeConverter
+    fun toAimiMlProvenance(value: String?) = value?.let { AimiMlSample.Provenance.valueOf(it) }
+
+    @TypeConverter
+    fun fromAimiMlPhase(value: AimiMlSample.Phase?) = value?.name
+
+    @TypeConverter
+    fun toAimiMlPhase(value: String?) = value?.let { AimiMlSample.Phase.valueOf(it) }
+
+    @TypeConverter
+    fun fromAimiMlDecisionOrigin(value: AimiMlSample.DecisionOrigin?) = value?.name
+
+    @TypeConverter
+    fun toAimiMlDecisionOrigin(value: String?) = value?.let { AimiMlSample.DecisionOrigin.valueOf(it) }
+
+    @TypeConverter
+    fun fromAimiMlLabelKind(value: AimiMlSample.LabelKind?) = value?.name
+
+    @TypeConverter
+    fun toAimiMlLabelKind(value: String?) = value?.let { AimiMlSample.LabelKind.valueOf(it) }
+
+    @TypeConverter
+    fun fromAimiMlContextCode(value: AimiMlSample.ContextCode?) = value?.name
+
+    @TypeConverter
+    fun toAimiMlContextCode(value: String?) = value?.let { AimiMlSample.ContextCode.valueOf(it) }
+
+    @TypeConverter
+    fun fromAimiMlPredCurve(value: AimiMlSample.PredCurve?) = value?.name
+
+    @TypeConverter
+    fun toAimiMlPredCurve(value: String?) = value?.let { AimiMlSample.PredCurve.valueOf(it) }
+
+    @TypeConverter
+    fun fromAimiMlHeadMode(value: AimiMlSample.HeadMode?) = value?.name
+
+    @TypeConverter
+    fun toAimiMlHeadMode(value: String?) = value?.let { AimiMlSample.HeadMode.valueOf(it) }
+
+    @TypeConverter
+    fun fromAimiMlMealSignal(value: AimiMlSample.MealSignal?) = value?.name
+
+    @TypeConverter
+    fun toAimiMlMealSignal(value: String?) = value?.let { AimiMlSample.MealSignal.valueOf(it) }
 }

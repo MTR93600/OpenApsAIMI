@@ -2671,6 +2671,36 @@ class PersistenceLayerImpl(
         repository.getApsResults(start, end).map { it.fromDb(apsResultProvider) }
     }
 
+    override suspend fun getApsResultRecords(start: Long, end: Long): List<PersistenceLayer.ApsResultRecord> = withContext(aapsIoDispatcher) {
+        repository.getRawApsResults(start, end).map { row ->
+            PersistenceLayer.ApsResultRecord(
+                id = row.id,
+                timestamp = row.timestamp,
+                utcOffset = row.utcOffset,
+                algorithm = row.algorithm.toRecordAlgorithm(),
+                glucoseStatusJson = row.glucoseStatusJson,
+                iobDataJson = row.iobDataJson,
+                profileJson = row.profileJson,
+                mealDataJson = row.mealDataJson,
+                autosensDataJson = row.autosensDataJson,
+                resultJson = row.resultJson
+            )
+        }
+    }
+
+    override suspend fun getApsResultSpans(): List<PersistenceLayer.ApsResultSpan> = withContext(aapsIoDispatcher) {
+        repository.getApsResultSpans().map { PersistenceLayer.ApsResultSpan(it.algorithm.toRecordAlgorithm(), it.firstMs, it.lastMs, it.runCount) }
+    }
+
+    // Not Algorithm.fromDb(): that one fails on UNKNOWN, and one such row must not stop the bootstrap read.
+    private fun app.aaps.database.entities.APSResult.Algorithm.toRecordAlgorithm(): APSResult.Algorithm = when (this) {
+        app.aaps.database.entities.APSResult.Algorithm.UNKNOWN  -> APSResult.Algorithm.UNKNOWN
+        app.aaps.database.entities.APSResult.Algorithm.AMA      -> APSResult.Algorithm.AMA
+        app.aaps.database.entities.APSResult.Algorithm.SMB      -> APSResult.Algorithm.SMB
+        app.aaps.database.entities.APSResult.Algorithm.AUTO_ISF -> APSResult.Algorithm.AUTO_ISF
+        app.aaps.database.entities.APSResult.Algorithm.AIMI     -> APSResult.Algorithm.AIMI
+    }
+
     override suspend fun getVariableSensitivities(start: Long, end: Long): List<PersistenceLayer.VariableSensitivity> = withContext(aapsIoDispatcher) {
         repository.getApsResultVariableSens(start, end).mapNotNull { row -> row.variableSens?.let { PersistenceLayer.VariableSensitivity(row.timestamp, it) } }
     }

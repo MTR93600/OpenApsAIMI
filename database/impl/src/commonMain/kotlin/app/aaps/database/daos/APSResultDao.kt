@@ -31,6 +31,25 @@ internal interface APSResultDao : TraceableDao<APSResult> {
     suspend fun getApsResults(start: Long, end: Long): List<APSResult>
 
     /**
+     * The stored results of [start, end) with their JSON as it is stored, oldest first (same time:
+     * smallest id first). For the AIMI ML bootstrap. Only valid rows that are not an old version of
+     * another row. Nothing is decoded here, so a row with broken JSON does not stop the read.
+     */
+    @Query(
+        "SELECT id, timestamp, utcOffset, algorithm, glucoseStatusJson, iobDataJson, profileJson, mealDataJson, autosensDataJson, resultJson " +
+            "FROM $TABLE_APS_RESULTS WHERE timestamp >= :start AND timestamp < :end AND isValid = 1 AND referenceId IS NULL " +
+            "ORDER BY timestamp ASC, id ASC"
+    )
+    suspend fun getRawApsResults(start: Long, end: Long): List<ApsResultRaw>
+
+    /** For each algorithm: the first and last time and the number of stored results. Same rows as [getRawApsResults]. */
+    @Query(
+        "SELECT algorithm, MIN(timestamp) AS firstMs, MAX(timestamp) AS lastMs, COUNT(*) AS runCount " +
+            "FROM $TABLE_APS_RESULTS WHERE isValid = 1 AND referenceId IS NULL GROUP BY algorithm"
+    )
+    suspend fun getApsResultSpans(): List<ApsResultSpanRow>
+
+    /**
      * Only the time and the variable sensitivity of each result, for the graph.
      *
      * The value is a field of `resultJson`, and SQLite reads it there. Loading whole rows and decoding
@@ -55,4 +74,26 @@ internal interface APSResultDao : TraceableDao<APSResult> {
 data class ApsResultVariableSens(
     val timestamp: Long,
     val variableSens: Double?
+)
+
+/** One row of [APSResultDao.getRawApsResults]: an APS result with its JSON as stored. */
+data class ApsResultRaw(
+    val id: Long,
+    val timestamp: Long,
+    val utcOffset: Long,
+    val algorithm: APSResult.Algorithm,
+    val glucoseStatusJson: String?,
+    val iobDataJson: String?,
+    val profileJson: String?,
+    val mealDataJson: String?,
+    val autosensDataJson: String?,
+    val resultJson: String
+)
+
+/** One row of [APSResultDao.getApsResultSpans]. */
+data class ApsResultSpanRow(
+    val algorithm: APSResult.Algorithm,
+    val firstMs: Long,
+    val lastMs: Long,
+    val runCount: Int
 )

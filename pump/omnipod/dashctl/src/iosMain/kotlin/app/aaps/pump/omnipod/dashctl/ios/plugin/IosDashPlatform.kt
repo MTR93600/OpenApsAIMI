@@ -3,6 +3,7 @@ package app.aaps.pump.omnipod.dashctl.ios.plugin
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.pump.omnipod.dashctl.comm.connection.DashLinkClient
 import app.aaps.pump.omnipod.dashctl.comm.connection.DashPodConnector
+import app.aaps.pump.omnipod.dashctl.comm.session.PodSessionRules
 import app.aaps.pump.omnipod.dashctl.history.DashPodHistoryStore
 import app.aaps.pump.omnipod.dashctl.ios.ble.IosDashBleHost
 import app.aaps.pump.omnipod.dashctl.ios.store.DashKeychainStateStore
@@ -36,6 +37,13 @@ interface IosDashPlatform {
      * peripheral of the paired pod, if any. On the iPhone [IosDashBleHost.connectorFactory].
      */
     fun connectorFactory(storedPodAddress: String?): (DashLinkClient) -> DashPodConnector
+
+    /**
+     * [connectorFactory] for a pump with [podRules] (a pod that is not Dash). The radio of such a pod
+     * reads what it needs from the rules (Omnipod 5: the HELLO controller id). Dash: [connectorFactory].
+     */
+    fun connectorFactory(storedPodAddress: String?, podRules: PodSessionRules?): (DashLinkClient) -> DashPodConnector =
+        connectorFactory(storedPodAddress)
 
     /** Starts the radio. On the iPhone the first call makes iOS ask for the Bluetooth permission. */
     fun openRadio()
