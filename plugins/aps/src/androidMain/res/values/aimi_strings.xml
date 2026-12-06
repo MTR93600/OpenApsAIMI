@@ -247,19 +247,15 @@
 
 <string name="aimi_adv_rec_htr_enable_desc">Sustained hyper with Autodrive V3 active but weak SMB delivery. HTR lifts V3 micro-bolus when scenario projection confirms a rise (not a fixed 200 mg/dL rule).</string>
 
-<string name="aimi_adv_rec_rbt_shadow_title">Enable Recursive Belief Tree (shadow)</string>
-
-<string name="aimi_adv_rec_rbt_shadow_desc">Autodrive V3 is active. Turn on RBT shadow mode to export multi-scale belief unfold in AIMI_Decisions.jsonl before enabling release authority.</string>
-
 <string name="aimi_adv_rec_rbt_authority_title">Enable Recursive Belief Tree authority</string>
 
-<string name="aimi_adv_rec_rbt_authority_desc">RBT shadow is on and JSONL unfold looks stable. Enable authority so cross-scale tensions drive SMB release (replaces parallel HTR when release authority is active). Review the unfold section below first.</string>
+<string name="aimi_adv_rec_rbt_authority_desc">Autodrive V3 is active. Enable authority so cross-scale tensions drive SMB release (replaces parallel HTR when release authority is active). Review the unfold section below first.</string>
 
 <string name="aimi_rbt_unfold_section_title">RECURSIVE BELIEF UNFOLD</string>
 
 <string name="aimi_rbt_unfold_section_desc">Latest multi-scale belief export from AIMI_Decisions.jsonl (recursive_belief and physiological_patterns sections). Enable RBT shadow first, review several loop ticks, then enable authority if unfold looks coherent.</string>
 
-<string name="aimi_rbt_unfold_mode">Mode: shadow=%1$s authority=%2$s wavelet=%3$s</string>
+<string name="aimi_rbt_unfold_mode" comment="%1$s=true or false, %2$s=true or false. Example: Mode: authority=true wavelet=false">Mode: authority=%1$s wavelet=%2$s</string>
 
 <string name="aimi_rbt_unfold_no_data">No recursive_belief export yet. Run the loop with RBT shadow enabled for at least one tick.</string>
 

@@ -589,24 +589,8 @@ class AimiAdvisorService {
 
             val autodriveV3Active = preferences.get(BooleanKey.OApsAIMIautoDriveActive)
             val htrEnabled = preferences.get(BooleanKey.OApsAIMIHyperTrajectoryRelease)
-            val rbtShadowEnabled = preferences.get(BooleanKey.OApsAIMIRecursiveBeliefShadow)
             val rbtAuthorityEnabled = preferences.get(BooleanKey.OApsAIMIRecursiveBeliefAuthority)
-            if (autodriveV3Active && !rbtShadowEnabled) {
-                recs.add(
-                    AimiRecommendation(
-                        title = ApsStrings.aimi_adv_rec_rbt_shadow_title,
-                        description = ApsStrings.aimi_adv_rec_rbt_shadow_desc,
-                        priority = app.aaps.plugins.aps.openAPSAIMI.model.AimiPriority.Medium,
-                        domain = app.aaps.plugins.aps.openAPSAIMI.model.AimiDomain.Profile,
-                        action = app.aaps.plugins.aps.openAPSAIMI.model.AimiAction.PreferenceUpdate(
-                            key = BooleanKey.OApsAIMIRecursiveBeliefShadow,
-                            newValue = true,
-                            reason = "Enable RBT shadow export when Autodrive V3 is active.",
-                        ),
-                    ),
-                )
-            }
-            if (autodriveV3Active && rbtShadowEnabled && !rbtAuthorityEnabled) {
+            if (autodriveV3Active && !rbtAuthorityEnabled) {
                 recs.add(
                     AimiRecommendation(
                         title = ApsStrings.aimi_adv_rec_rbt_authority_title,
