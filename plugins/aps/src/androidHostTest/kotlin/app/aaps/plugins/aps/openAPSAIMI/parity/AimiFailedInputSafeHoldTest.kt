@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectWire
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -72,6 +73,19 @@ class AimiFailedInputSafeHoldTest {
     }
 
     @Test
+    fun `a tick that ends in the safe hold still gives its abort count to the report journal`() {
+        val capture = firstCapture()
+        val arguments = checkNotNull(capture.fullArguments)
+        val failed = capture.copy(fullArguments = arguments.copy(physio = AimiPhysioInput.failed("physiology input: IllegalStateException: store down").toReplayDto()))
+
+        val replayed = AimiReplayRig.replay(listOf(AimiReplayCapture.decodeFromString(failed.encodeToString()))).single()
+
+        // The count is a record of the failed tick. The rig, as the shell, gave it to the journal after the tick.
+        val healthLines = replayed.sideEffects.filter { it.startsWith("ReportJournal.AIMI_Report_health_v1.jsonl") }
+        assertTrue(healthLines.toString(), healthLines.any { it.contains("\"kind\":\"TICK_ABORTED\",\"n\":1") })
+    }
+
+    @Test
     fun `a failed reactivity input ends in the safe hold of the tick`() {
         val capture = firstCapture()
         val arguments = checkNotNull(capture.fullArguments)
@@ -93,6 +107,30 @@ class AimiFailedInputSafeHoldTest {
         assertSafeHold(result, cause)
         // The same failed capture gives the same safe hold again.
         assertEquals(result, replayThroughText(failed))
+    }
+
+    @Test
+    fun `an effect of an unknown kind refuses the output of the tick and ends in the safe hold`() {
+        val capture = AimiReplayCapture.decodeFromString(firstCapture().encodeToString())
+        val unknown = AimiTickEffectWire(kind = 99, version = 1, body = JsonObject(emptyMap()))
+
+        val result = AimiReplayRig.replay(listOf(capture), tamperOutput = { _, output -> output + unknown }).single().result as JsonObject
+
+        val reason = text(result, "reason")
+        assertTrue(reason, reason.startsWith("AIMI safe hold"))
+        assertTrue(reason, reason.contains("AimiTickOutputRefusedException"))
+        // No SMB in a safe hold.
+        assertTrue("units=${result["units"]}", absent(result["units"]))
+    }
+
+    @Test
+    fun `an effect of an unknown version refuses the output of the tick and ends in the safe hold`() {
+        val capture = AimiReplayCapture.decodeFromString(firstCapture().encodeToString())
+        val newer = AimiTickEffectWire(kind = 1, version = 2, body = JsonObject(emptyMap()))
+
+        val result = AimiReplayRig.replay(listOf(capture), tamperOutput = { _, output -> output + newer }).single().result as JsonObject
+
+        assertTrue(text(result, "reason"), text(result, "reason").startsWith("AIMI safe hold"))
     }
 
     @Test

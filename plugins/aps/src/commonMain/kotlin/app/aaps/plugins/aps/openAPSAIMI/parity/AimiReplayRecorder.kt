@@ -22,6 +22,7 @@ import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalInvocationCaches
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
 import app.aaps.plugins.aps.openAPSAIMI.aimiCurrentThread
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiSingleFlightCache
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectWire
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.EffectiveKinetics
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.InsulinKineticsView
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiTpo
@@ -260,12 +261,14 @@ internal class AimiReplayRecorder(
      * field, and into [AimiReplayCapture.arguments] in the version 1 shape.
      * [kineticsView] and [extraDebug] are the values that were passed to `determine_basal`. They
      * are kept as reads with the seam [AIMI_SEAM_ARGUMENT], at the start of [AimiReplayCapture.reads].
+     * [tickEffects] is the list `DetermineBasalaimiSMB2.effectsAfterTick` gave for this tick.
      */
     fun endTick(
         preferences: Preferences,
         kineticsView: InsulinKineticsView?,
         extraDebug: String,
         rt: RT,
+        tickEffects: List<AimiTickEffectWire>,
     ): AimiReplayCapture? {
         if (openTick == null) return null
         try {
@@ -308,6 +311,7 @@ internal class AimiReplayRecorder(
                 result = rt,
                 dateUtilReads = log.dateUtilReads,
                 fullArguments = arguments,
+                tickEffects = tickEffects,
             )
             tickIndex = index + 1
             return capture

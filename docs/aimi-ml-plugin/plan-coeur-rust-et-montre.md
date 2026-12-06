@@ -1084,6 +1084,137 @@ plus tard (45 minutes font exactement 9 ticks, le test est `maintenant < fin`).
 lectures gardées exprès (télémétrie de durée, trois chargeurs de cache, `determine_basal`)
 et échoue dès qu'un nouvel endroit lit une horloge dans le tick.
 
+## 12 decies. C2.3 et C2.7 : tout ce que le tick écrit devient un effet (conception du 06/12/2026, lecture de code)
+
+### Trois faits qui cadrent la conception
+
+1. **Le tick n'exécute rien.** `invoke` pose `lastAPSResult` et envoie
+   `EventAPSCalculationFinished` ; la boucle exécute ensuite. Toute écriture du tick a donc
+   lieu avant l'exécution. Une coque qui applique les effets après le tick et avant de
+   publier le résultat garde l'ordre d'aujourd'hui.
+2. **La coque change encore la dose après le tick** : `holdSmbInsideLoopInterval` peut
+   mettre le SMB à zéro alors que le tick a déjà écrit ses verrous et ses lignes.
+3. **Une couche d'effets existe à moitié** : `effects/AimiTickEffect.kt` (`SetTbr`, `Smb`,
+   `WritePref`, `LearnerUpdate`, les deux derniers inutilisés) et `AimiRecordedEffect` dans
+   la capture. On l'étend, on n'en crée pas une seconde.
+
+Ce que le verrou voit aujourd'hui : les écritures de réglages (clé et valeur), quatre
+écritures en base, et le nom des effets de bord. Il ne voit pas : les écritures de
+fichiers, le cache clé-valeur, les publications statiques, la mémoire statique du
+prébolus, les lancements de coroutines.
+
+### Les cinq groupes d'écritures
+
+| Groupe | Exemples | Devient |
+|---|---|---|
+| A. Journaux jamais relus par une dose | journal du rapport, `AIMI_Decisions.jsonl`, lignes d'entraînement SMB, CSV du cycle, PK/PD, basal neuronal, lac Autodrive, hormonitor, télémétrie | `Record(flux, contenu)`, écrit par la coque |
+| B. État porté déguisé en réglage ou en fichier | verrou du prébolus (4 clés et des tables statiques), début de poussée d'endométriose, état PK/PD appris, intentions de contexte, fichiers des apprentissages | champs de l'état porté (C2.5) ; le réglage reste un détail de persistance de la coque |
+| C. Écrit et relu par le même tick | prébolus en attente, déclencheur du conseiller de repas, réglages de TPO, compteur de génération PK/PD | état de travail du tick, une seule transition à la fin |
+| D. Actions sur le monde extérieur | `deleteModeNotesOnStop`, notifications, publications pour l'interface | `DbCommand`, `Notify` / `Dismiss`, `Publish`, appliqués par la coque |
+| E. Travail lancé sur un autre fil | confirmation IA de TPO, auditeur externe, entraînements, entretien du corpus | `Request` en sortie, réponse en entrée d'un tick suivant |
+
+Les commandes de l'utilisateur (déclencheur et estimation du conseiller, interrupteur de
+poussée) deviennent des entrées avec un identifiant ; le tick rend `Ack(id)` et la coque
+n'efface que si la commande stockée porte encore cet identifiant.
+
+### Sortie du tick
+
+`{ décision, état suivant, effets[] }`. Sept sortes d'effets, chacune avec un numéro de
+sorte et de version : `Record`, `Notify` / `Dismiss`, `DbCommand`, `Ack`,
+`SettingsOverlay`, `Request`, `Publish`. La dose reste la décision, pas un effet. Une
+sorte ou une version inconnue fait refuser toute la sortie : repli sûr.
+
+Ordre dans la coque, après la fin de l'enregistrement du tick :
+
+1. avant de publier le résultat : l'état suivant, les `Ack`, les `SettingsOverlay`, puis
+   `DbCommand` (attendu : le tick suivant doit le voir) ;
+2. publier la décision ;
+3. `Notify`, `Record`, `Request`, `Publish`, dans n'importe quel ordre, chacun isolé.
+
+### TPO
+
+Recommandé : l'état de TPO (session, grand livre, dernier retour par lot, série de
+signaux, demande en attente) entre dans l'état porté ; les transitions sont des fonctions
+pures du cœur ; les 17 réglages concernés sont lus à travers une seule vue « réglages +
+surcouche de la session ». Sur le téléphone, première phase : la coque écrit encore la
+surcouche dans les réglages de l'utilisateur, comme effets, dans l'ordre d'aujourd'hui.
+Sur la montre : la surcouche reste dans l'état. La confirmation par IA devient une demande
+en sortie et une réponse en entrée du tick suivant.
+
+Décision de l'auteur à prendre (elle touche la dose au premier tick d'une session de
+protection) : a) toujours attendre la réponse au tick suivant ; b) confirmer tout de suite
+dans le cœur quand aucune IA ne peut être interrogée ; c) appliquer le lot de protection à
+titre provisoire pendant que l'IA est interrogée.
+
+### Journal du rapport
+
+Lignes rendues comme `Record` ; `MealModeEdges.previous` dans l'état porté ; les compteurs
+de santé agrégés par la coque avec l'heure et le fuseau du tick ; `uamModelPresent`
+devient une entrée ; plus de coroutine ni de lecture du fuseau du système dans le moteur.
+
+### Étapes (un commit chacune)
+
+| Étape | Contenu | Verrou |
+|---|---|---|
+| E0 | Le verrou voit les écritures de fichiers, le cache clé-valeur et l'identifiant des notifications | seulement de nouvelles lignes |
+| E1 | Vocabulaire des effets, collecteur dans l'état de travail, applicateur vide dans la coque, champ dans la capture | rien ne bouge |
+| E2 | Journal du rapport en `Record` ; `uamModelPresent` en entrée | contenu des fichiers égal |
+| E3 | Lignes de télémétrie et d'entraînement en `Record` | contenu des fichiers égal |
+| E4 | Entraînements et entretien du corpus en `Request` | résultats inchangés |
+| E5 | Notifications en `Notify` / `Dismiss` | résultats inchangés |
+| E6 | Verrou du prébolus dans l'état porté ; plus d'objet statique | écritures de réglages égales en clé, valeur et ordre |
+| E7 | Commandes du conseiller de repas en entrée + `Ack` | écritures égales |
+| E8 | `deleteModeNotesOnStop` en `DbCommand` | écritures en base égales |
+| E9 | Petites clés : début de poussée, état PK/PD, migration du rythme | une ligne quitte le tick 0 |
+| E10 | TPO : vue avec surcouche, fichiers vers l'état, réglages en effets, IA en demande et réponse, Boost en commande | les scénarios TPO ne bougent pas |
+| E11 | Intentions de contexte en entrée | ligne égale |
+| E12 | Auditeur externe en demande et réponse ; publications en `Publish` | nouveau scénario |
+| E13 | Test de garde : pendant le tick, toute écriture de réglage, de fichier, de base, toute notification et tout lancement de coroutine lève une erreur, avec la liste explicite de ce qui reste | nouveau test |
+
+Avant la première tranche Rust (T1) : E1 est obligatoire, E0 et E2 à E5 recommandés.
+Avant T2 : E5. Avant T3 : E6 à E8. Avant T6 : E9 à E12. Les fichiers des apprentissages
+restent avec C2.9.
+
+### Fait le 06/12/2026 : rattrapage, puis E0 à E2
+
+Rattrapage : le journal du rapport utilise le fuseau du tick ; les trois champs d'ISF de
+`WCycleBelief` sont dans la comparaison exacte de l'état, et `AimiExactSnapshotFieldsTest`
+échoue si un champ est oublié ; scénarios ajoutés pour l'ovulation (ovulation → phase
+lutéale à minuit) et pour un CSV du cycle illisible (jumeau hors de la liste rejouée :
+toutes les doses égales au bit près) ; TPO désactivé dans « hypo puis rebond ». Verrou :
+44 scénarios, 386 ticks, rejeu exact.
+
+- **E0** : le verrou imprime `fileWrite[n]` (opération, fichier, longueur, empreinte du
+  contenu), `keyValueWrite[n]` et `notification[n]` avec l'identifiant. 4351 lignes
+  ajoutées, aucune retirée. L'identifiant aléatoire de la session TPO est masqué avant
+  l'empreinte. Un seul écrivain d'un autre fil : `basal_ml_training_state.json`.
+- **E1** : `AimiTickEffect.Output` avec huit sortes (Record 1, Notify 2, Dismiss 3,
+  DbCommand 4, Ack 5, SettingsOverlay 6, Request 7, Publish 8), toutes en version 1 ;
+  forme sérialisable `AimiTickEffectWire` ; collecteur dans `AimiTickWorkingState` ;
+  `effectsAfterTick()` ; applicateur `AimiTickEffectApplier` dans la coque (avant le
+  résultat : Ack, SettingsOverlay, DbCommand ; puis le reste dans l'ordre de la liste).
+  Une sorte ou une version inconnue fait refuser toute la sortie : repli sûr. Champ
+  `tickEffects` dans la capture, version de schéma inchangée.
+- **E2** : le tick rend des `Record` (`ReportBolusIntent`, `ReportMealModeStart`,
+  `ReportHealth`) et la coque les écrit. Contenu des trois fichiers identique sur les 386
+  ticks (mêmes longueurs, mêmes empreintes) ; seul l'ordre des écritures dans un tick
+  change. `AimiCausalState.reportMealModesActive` remplace `MealModeEdges`.
+  `uamModelPresent` est un argument obligatoire de `determine_basal`.
+
+Différences sur un téléphone causées par E2 : les lignes du journal sont mises en file
+après la publication du résultat ; le simulateur de SMB n'écrit plus dans le journal ; une
+vérification du modèle UAM qui échoue donne « présent » et est journalisée.
+
+### Différences sur un téléphone, à faire valider
+
+Les réglages sont écrits après le tick et non au milieu ; un déclencheur du conseiller
+posé pendant le tick survit au tick suivant au lieu d'être effacé ; la confirmation de TPO
+arrive au tick suivant ; le verdict de l'auditeur externe ne peut plus modifier un résultat
+déjà rendu ; les notifications arrivent quelques millisecondes plus tard ; une ligne peut
+être perdue si le processus meurt entre le retour du tick et l'application des effets.
+Par défaut, un tick qui échoue en route remet les effets déjà collectés, et ils sont
+appliqués, comme aujourd'hui.
+
 ## 13. Modifications d'AIMI à reporter
 
 Toute modification du chemin de dose faite en Kotlin pendant le portage est notée ici,
@@ -1092,6 +1223,26 @@ pour être reportée dans le cœur Rust.
 | Date | Commit | Paquet | Ce qui change | Tranche concernée | Reporté |
 |---|---|---|---|---|---|
 | 2026-12-05 | 4cd70376ee (fusion de kmp-aimi-PluginLM) | `wcycle`, `DetermineBasalAIMI2` | L'ISF de la phase du cycle (`EndocrineAmplitudeGovernor.productionAmp(belief, ISF)`) multiplie `variableSensitivity` quand WCycle est actif et appliqué (pas en ombre). Le plancher de stress passe après et garde le dernier mot. Le verrou de dose a été réécrit : seuls les scénarios « cycle, mode with no bleeding » et « cycle day changes at midnight » changent (`variable_sens`, `eventualBG`). | C2 (verrou de dose) | non |
+| 2026-12-05 | 4cd70376ee (même commit) | `wcycle`, `physio` | Ovulation : `WCycleDefaults.baseMultipliers(OVULATION)` passe de 1,05/1,05 à 1,0/1,0 et `icMultiplier(OVULATION)` de 1,05 à 1,0, donc un peu moins d'insuline en ovulation. `PhysiologicalPhaseClassifier.isFemaleCycleHormonal` n'est vrai que pour la phase lutéale. Aucun scénario du verrou ne couvrait l'ovulation à cette date. | C2 (verrou de dose) | non |
+| 2026-12-05 | edbabe8ee6 | `wcycle` | `WCycleFacade.infoAndLog` ne remet plus les facteurs de basal et de SMB à 1,0 quand le CSV du cycle ne peut pas être écrit. Sur un téléphone où ce CSV ne s'écrivait jamais, les facteurs s'appliquent maintenant. | C2, écritures en effets | non |
+| 2026-12-06 | 68f2bd3af1 | `recursive`, `effects` | L'interrupteur d'ombre du RBT est supprimé (`BooleanKey.OApsAIMIRecursiveBeliefShadow`, retiré). `decideRbtLiveTick` et `decideRecursiveBeliefResolve` tournent toujours, `includeShadowLeaves` vaut toujours vrai. Rien ne change avec le réglage par défaut. La structure de réglages du cœur Rust ne doit pas porter cette clé. | réglages (C2.2) | non |
+| 2026-12-05 | 4703ac5bb1 et fusion 6ec364301e | `report`, `DetermineBasalAIMI2` | Pas une modification de dose, mais une nouvelle sortie du tick : le journal du rapport (`ReportJournal`) est écrit depuis le tick (intention de bolus, modes repas, compteurs de santé), avec son propre état (`MealModeEdges`, `HealthCounters`) et une vérification de fichier (`AimiUamHandler.isModelPresent`). À transformer en effets rendus par le tick. | C2, écritures en effets | non |
+
+### État des lieux après le rattrapage des autres branches (06/12/2026)
+
+- La branche a été réécrite : les commits de C2.c et C2.d ont de nouveaux identifiants
+  (le dernier est `15e528928a`), mais leur contenu est identique, fichier pour fichier.
+- Environ 60 commits se sont ajoutés. Quatre touchent le chemin de dose (tableau
+  ci-dessus). Les fichiers de référence du verrou ont été réécrits dans le commit de fusion
+  `6ec364301e` : seuls deux scénarios de cycle bougent (`variable_sens`, `eventualBG`),
+  aucun débit, bolus ni durée.
+- Les garde-fous tiennent sur l'état actuel : verrou, rejeu exact depuis la capture seule,
+  liste des lectures d'horloge. Les arguments de `determine_basal`, le format de capture, la
+  base (version 38), l'espace de travail Rust et l'en-tête FFI n'ont pas changé.
+- Écarts trouvés, en cours de correction : une lecture du fuseau du système dans le bloc du
+  journal du rapport ; trois champs de `WCycleBelief` absents de la comparaison exacte de
+  l'état ; le journal écrit depuis un autre fil dans le stockage du banc ; l'ovulation et
+  l'échec d'écriture du CSV sans scénario.
 
 ## 14. Avancement
 

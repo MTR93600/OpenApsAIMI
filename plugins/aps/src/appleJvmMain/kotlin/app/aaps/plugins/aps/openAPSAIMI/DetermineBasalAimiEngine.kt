@@ -6,6 +6,7 @@ import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
 import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.MealData
 import app.aaps.core.interfaces.aps.RT
+import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.ui.UiInteraction
 import app.aaps.plugins.aimicontracts.AimiDecisionTrace
 import app.aaps.plugins.aimicontracts.AimiEngineState
@@ -16,8 +17,12 @@ import app.aaps.plugins.aimicontracts.AimiTherapyCommand
 import app.aaps.plugins.aimicontracts.AimiTickResult
 import app.aaps.plugins.aimicontracts.toAimiTickResult
 import app.aaps.plugins.aimiengine.AimiEngine
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffect
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectApplier
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectHandlers
 import app.aaps.plugins.aps.openAPSAIMI.extensions.withStableBand
 import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIInsulinDecisionAdapterMTR
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportJournal
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -36,6 +41,23 @@ class DetermineBasalAimiEngine(
 ) : AimiEngine {
 
     private val therapyNotesReader = AimiTherapyNotesReader { plugin.persistenceLayer }
+
+    /** The report journal of this engine, made at the first record of a tick, with the time of that tick as its start. */
+    private var reportJournal: ReportJournal? = null
+
+    /** The time of the tick whose effects are being applied. Only for the start time of [reportJournal]. */
+    private var effectsTickTimeMs: Long = 0L
+
+    /** Applies the effects each tick gives back. Only the records of the report journal have a handler yet. */
+    private val tickEffectApplier = AimiTickEffectApplier(
+        handlers = object : AimiTickEffectHandlers {
+            override fun record(effect: AimiTickEffect.Record) {
+                val journal = reportJournal ?: ReportJournal(plugin.storage, startedAtMs = effectsTickTimeMs).also { reportJournal = it }
+                if (!journal.record(effect.stream, effect.payload)) throw UnsupportedOperationException("no journal takes the stream ${effect.stream}")
+            }
+        },
+        onFailure = { effect, failure -> plugin.aapsLogger.error(LTag.APS, "AIMI: the effect ${effect.encode()} of the tick could not be applied", failure) },
+    )
 
     override fun evaluate(
         input: AimiInputSnapshot,
@@ -133,7 +155,7 @@ class DetermineBasalAimiEngine(
         // before the tick, from the physiology adapter of this device.
         val physio = physioAdapter.inputForTick()
 
-        val rt: RT = plugin.determine_basal(
+        val tickResult: RT = plugin.determine_basal(
             glucose_status = glucoseStatus,
             currenttemp = currentTemp,
             iob_data_array = iobData,
@@ -150,10 +172,21 @@ class DetermineBasalAimiEngine(
             reactivity = reactivity,
             physio = physio,
             glucose = glucoseInput,
+            // Looked up here, before the tick. A failed look-up counts nothing, and is logged.
+            uamModelPresent = AimiUamHandler.modelPresentForTick { failed ->
+                plugin.aapsLogger.error(LTag.APS, "AIMI: the look-up of the UAM model failed, this tick is not counted as 'model missing'", failed)
+            },
             pkpd_iob_data_array = pkpdIobData,
             effective_dia_hours = input.kinetics.effectiveDiaHours,
             effective_peak_minutes = input.kinetics.effectivePeakMinutes,
         )
+        // The effects of the tick are applied here, by the caller of the tick. An effect of a kind
+        // or version that cannot be read refuses the whole output: the result is then the safe hold.
+        val checked = plugin.checkedTickOutput(tickResult, plugin.effectsAfterTick())
+        val rt = checked.result
+        effectsTickTimeMs = input.meta.wallClockEpochMs
+        tickEffectApplier.applyBeforeResult(checked.effects)
+        tickEffectApplier.applyAfterResult(checked.effects)
         // The analysis of the reactivity learner that the tick asked for. The next tick sees it.
         plugin.learnReactivityAfterTick(nightHeartRateAlert = physioAdapter::nightHeartRateAlert)
         // The tick wrote its loop decision into its own copy of the physiology trace. It is stored back.

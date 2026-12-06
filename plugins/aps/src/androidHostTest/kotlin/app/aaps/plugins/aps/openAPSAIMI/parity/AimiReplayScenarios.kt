@@ -86,6 +86,9 @@ internal class AimiReplayScenarioHealth(
  * running. A scenario sets it to put rows in the table that are no readings (filled gaps), or to
  * hold fewer rows than readings (a sensor with one reading per minute).
  * @property seed what happened before the first tick and is not a preference, or null for nothing.
+ * @property unwritableFiles the names of the AIMI files that cannot be written in this session: the
+ * storage answers `false` for every write to them, as a full disk or a denied permission does. A
+ * capture does not hold this, so a scenario with such a file cannot be replayed from its captures.
  */
 internal class AimiReplayScenario(
     val name: String,
@@ -102,6 +105,7 @@ internal class AimiReplayScenario(
     val statusFromTable: Boolean,
     val bucketedRows: List<InMemoryGlucoseValue>?,
     val seed: AimiReplayScenarioSeed? = null,
+    val unwritableFiles: Set<String> = emptySet(),
 )
 
 /**
@@ -139,6 +143,9 @@ internal object AimiReplayScenarios {
     private const val FIVE_MINUTES_MS = 300_000L
     private const val HOUR_MS = 3_600_000L
     private const val HISTORY_HOURS = 3
+
+    /** The name of the file the cycle module writes one row to on every tick. */
+    private const val CYCLE_LOG_FILE = "oapsaimi_wcycle.csv"
 
     /** How long before its slot a reading of a table scenario is stamped: 2 minutes and 20 seconds. */
     private const val READING_LEAD_MS = 140_000L
@@ -299,7 +306,8 @@ internal object AimiReplayScenarios {
      * A real low and a rebound: a fall to 58 mg/dL in the first 15 minutes, then a rise to about
      * 120 mg/dL. Meant to reach the hypo guards first and the post-hypo path after.
      *
-     * TPO starts a post-hypo session here, see [tpoStartsWithoutLlm].
+     * TPO is switched off here, so this scenario holds the post-hypo path of the tick alone. With
+     * TPO on, it starts a post-hypo session on this glucose: [tpoPostHypoSessionStarts] holds that.
      */
     val lowThenRebound: AimiReplayScenario = scenario(
         name = "low then rebound",
@@ -309,7 +317,7 @@ internal object AimiReplayScenarios {
         iobAtStart = 0.8,
         boluses = listOf(bolus(START_MS, -70, 1.2, BS.Type.SMB)),
         fullArguments = true,
-        preferences = tpoStartsWithoutLlm,
+        preferences = { it.put(BooleanKey.OApsAIMITpoEnabled, false) },
     )
 
     /**
@@ -776,7 +784,12 @@ internal object AimiReplayScenarios {
      * The session of the cycle and pregnancy scenarios: the rise of [steadyRise] with both boluses
      * 2 minutes off the 5 minute grid of the ticks.
      */
-    private fun riseSession(name: String, startMs: Long = START_MS, preferences: (Preferences) -> Unit = {}): AimiReplayScenario = scenario(
+    private fun riseSession(
+        name: String,
+        startMs: Long = START_MS,
+        unwritableFiles: Set<String> = emptySet(),
+        preferences: (Preferences) -> Unit = {},
+    ): AimiReplayScenario = scenario(
         name = name,
         zoneId = "Europe/Paris",
         tickCount = 8,
@@ -786,6 +799,7 @@ internal object AimiReplayScenarios {
         fullArguments = true,
         startMs = startMs,
         preferences = preferences,
+        unwritableFiles = unwritableFiles,
     )
 
     /**
@@ -878,6 +892,41 @@ internal object AimiReplayScenarios {
             it.put(BooleanKey.OApsAIMIpregnancy, true)
             it.put(AimiStringKey.PregnancyDueDateString, "2026-10-21")
         },
+    )
+
+    /** The cycle module on with a cycle of 28 days that starts on day 23 of the month (a made-up day), applied. */
+    private val cycleFromDay23: (Preferences) -> Unit = {
+        it.put(BooleanKey.OApsAIMIwcycle, true)
+        it.put(StringKey.OApsAIMIWCycleTrackingMode, "FIXED_28")
+        it.put(DoubleKey.OApsAIMIwcycledateday, 23.0)
+        it.put(BooleanKey.OApsAIMIWCycleShadow, false)
+        it.put(BooleanKey.OApsAIMIWCycleRequireConfirm, false)
+    }
+
+    /**
+     * The cycle goes from ovulation to the luteal phase. The session crosses local midnight from
+     * 2026-03-10 to 2026-03-11, with the cycle of [cycleFromDay23]: ticks 0 to 3 are on day 16
+     * (OVULATION, the last day of that phase), ticks 4 to 7 on day 17 (LUTEAL). Meant to reach: the
+     * neutral basal, SMB and carb ratio multipliers of ovulation with the ISF of the phase alone, and
+     * then the multipliers and the lower ISF of the luteal phase.
+     */
+    val cycleOvulationToLutealAtMidnight: AimiReplayScenario = riseSession(
+        name = "cycle, ovulation to luteal at midnight",
+        startMs = BEFORE_MIDNIGHT_START_MS,
+        preferences = cycleFromDay23,
+    )
+
+    /**
+     * The same session as [cycleOvulationToLutealAtMidnight] with a cycle log that cannot be written.
+     * Not in [all]: a capture does not hold what a write to a file answers, so this session cannot be
+     * replayed. `AimiScenarioCoverageTest` uses it to show that a failed write of the log does not
+     * change the dose.
+     */
+    val cycleLogCannotBeWritten: AimiReplayScenario = riseSession(
+        name = "twin: cycle, ovulation to luteal with a cycle log that cannot be written",
+        startMs = BEFORE_MIDNIGHT_START_MS,
+        unwritableFiles = setOf(CYCLE_LOG_FILE),
+        preferences = cycleFromDay23,
     )
 
     // Every scenario below was added for step C2.d. The glucose status of each tick is not written
@@ -1117,6 +1166,7 @@ internal object AimiReplayScenarios {
         pregnancyAtTermClamp,
         cycleDayChangesAtMidnight,
         pregnancyWeek8AtMidnight,
+        cycleOvulationToLutealAtMidnight,
         tpoManualBoostRunsOut,
         tpoPostHypoSessionStarts,
     ) + withStatusFromTable
@@ -1136,6 +1186,7 @@ internal object AimiReplayScenarios {
      * @param tickMinutes the time of each tick in minutes from the first tick, or null for one tick
      * every 5 minutes. With it, [tickCount] is not used.
      * @param seed see [AimiReplayScenario.seed].
+     * @param unwritableFiles see [AimiReplayScenario.unwritableFiles].
      */
     private fun scenario(
         name: String,
@@ -1159,6 +1210,7 @@ internal object AimiReplayScenarios {
         tickMinutes: List<Int>? = null,
         preferences: (Preferences) -> Unit = {},
         seed: AimiReplayScenarioSeed? = null,
+        unwritableFiles: Set<String> = emptySet(),
     ): AimiReplayScenario {
         val minutesOfTicks = tickMinutes ?: (0 until tickCount).map { it * 5 }
         val lastMinute = minutesOfTicks.last()
@@ -1227,6 +1279,7 @@ internal object AimiReplayScenarios {
             statusFromTable = false,
             bucketedRows = null,
             seed = seed,
+            unwritableFiles = unwritableFiles,
         )
     }
 

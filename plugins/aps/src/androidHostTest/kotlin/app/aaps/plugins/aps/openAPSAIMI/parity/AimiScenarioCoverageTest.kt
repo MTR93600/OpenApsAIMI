@@ -93,6 +93,7 @@ class AimiScenarioCoverageTest {
             check("glucose is back above 100 mg/dL at the end", scenario.ticks.last().glucoseStatus.glucose > 100.0)
             check("the post-hypo path is taken after the low", ticks.drop(firstLow + 1).any { it.says("Post-hypo") })
             check("no SMB on any tick", ticks.none { it.smb })
+            check("TPO is off: it holds no session on any tick", tpoSessions.all { it == "no session" })
         }
         with(evidence.getValue(AimiReplayScenarios.steadyRiseAtNight)) {
             val day = evidence.getValue(AimiReplayScenarios.steadyRise)
@@ -271,6 +272,36 @@ class AimiScenarioCoverageTest {
             check("the row of the cycle log is written on every tick", ticks.none { it.says("CSV FAIL") })
             assertNotEquals("scenario '${scenario.name}' no longer does what it is for: the dose is not the same as in the twin", midnightTwin.doses(), doses())
         }
+        val ovulationToLuteal = evidence.getValue(AimiReplayScenarios.cycleOvulationToLutealAtMidnight)
+        with(ovulationToLuteal) {
+            fun sensitivityAgainstTwin(tick: Int): Int {
+                val own = checkNotNull(ticks[tick].sensitivity) { "tick $tick has no sensitivity" }
+                val ofTwin = checkNotNull(midnightTwin.ticks[tick].sensitivity) { "tick $tick of the twin has no sensitivity" }
+                return own.compareTo(ofTwin)
+            }
+            check("ticks 0 to 3 are on day 16 of the cycle, OVULATION, with neutral multipliers", ticks.take(4).all { it.says("WCycle: ♀️ OVULATION J16 | amp=1.00 | base=(1.00,1.00) ic=1.00 isf=1.05") })
+            check("ticks 4 to 7 are on day 17, LUTEAL, with its multipliers", ticks.drop(4).all { it.says("WCycle: ♀️ LUTEAL J17 | amp=1.00 | base=(1.25,1.12) ic=1.15 isf=0.85") })
+            check("the multipliers are applied, not only shown", ticks.all { it.says("dawn=gov apply") })
+            check("the ISF of ovulation is applied on ticks 0 to 3", ticks.take(4).all { it.says("WCycle ISF: OVULATION x1.05") })
+            check("the ISF of the luteal phase is applied on ticks 4 to 7", ticks.drop(4).all { it.says("WCycle ISF: LUTEAL x0.85") })
+            check("the sensitivity of the tick is above the one of the twin in ovulation", (0..3).all { sensitivityAgainstTwin(it) > 0 })
+            check("the sensitivity of the tick is below the one of the twin in the luteal phase", (4..7).all { sensitivityAgainstTwin(it) < 0 })
+            check("the row of the cycle log is written on every tick", ticks.none { it.says("CSV FAIL") })
+            check("the report journal counts no failed write of the cycle log", sideEffects.flatten().none { it.contains("WCYCLE_CSV_FAIL") })
+            assertNotEquals("scenario '${scenario.name}' no longer does what it is for: the dose is not the same as in the twin", midnightTwin.doses(), doses())
+        }
+        // A cycle log that cannot be written must not change the dose: the same session with such a
+        // log gives the same numbers on every tick, and the texts only say that the write failed.
+        with(AimiScenarioEvidence(AimiReplayScenarios.cycleLogCannotBeWritten, AimiReplayRig.record(AimiReplayScenarios.cycleLogCannotBeWritten, recording = false))) {
+            check("the cycle log cannot be written on any tick", ticks.all { it.says("dawn=gov apply | CSV FAIL") })
+            check("the report journal counts the failed writes", sideEffects.flatten().any { it.contains("WCYCLE_CSV_FAIL") })
+            for (tick in ticks.indices) {
+                val (numbers, _) = AimiReplayDiff.resultDifferences(ovulationToLuteal.results[tick], results[tick])
+                assertEquals("${scenario.name}, tick $tick: the numbers of the result against the session with a cycle log that works", emptyList<String>(), numbers)
+                assertEquals("${scenario.name}, tick $tick: the reason against the session with a cycle log that works", ovulationToLuteal.ticks[tick].reason, ticks[tick].reason.replace(" | CSV FAIL", ""))
+                assertEquals("${scenario.name}, tick $tick: the size of the console log", ovulationToLuteal.ticks[tick].consoleLog.size, ticks[tick].consoleLog.size)
+            }
+        }
         with(evidence.getValue(AimiReplayScenarios.pregnancyWeek8AtMidnight)) {
             check("ticks 0 to 3 are in week 7, with the factor 0.95", ticks.take(4).all { it.says("GESTATION ACTIVE: 7 SA") && it.says("Factors: Basal x0.95 | ISF x1.05 | CR x1.05") })
             check("ticks 4 to 7 are in week 8, with the factor 0.85", ticks.drop(4).all { it.says("GESTATION ACTIVE: 8 SA") && it.says("Factors: Basal x0.85 | ISF x1.18 | CR x1.18") })
@@ -325,6 +356,7 @@ class AimiScenarioCoverageTest {
             AimiReplayScenarios.pregnancyAtTermClamp,
             AimiReplayScenarios.cycleDayChangesAtMidnight,
             AimiReplayScenarios.pregnancyWeek8AtMidnight,
+            AimiReplayScenarios.cycleOvulationToLutealAtMidnight,
         )) {
             val elsewhere = AimiScenarioEvidence(scenario, AimiReplayRig.record(scenario, recording = false, processZoneId = "Pacific/Kiritimati"))
             val here = evidence.getValue(scenario)

@@ -8,19 +8,31 @@ import app.aaps.core.data.model.SC
 import app.aaps.core.data.model.TDD
 import app.aaps.core.data.model.TE
 import app.aaps.core.interfaces.db.PersistenceLayer.TransactionResult
+import app.aaps.core.interfaces.notifications.NotificationId
 import app.aaps.core.interfaces.stats.TIR
 import app.aaps.core.interfaces.stats.TddCalculator
 import app.aaps.core.interfaces.stats.TirCalculator
 import app.aaps.core.interfaces.utils.DateUtil
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffect
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportJournal
+import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoNotification
+import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoNotificationKind
 import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoOrchestrator
 import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoSessionStatus
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiKeyValueCache
+import app.aaps.plugins.aps.openAPSAIMI.utils.AimiPath
+import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.mockito.Mockito.mock
 import org.mockito.invocation.InvocationOnMock
 import org.mockito.stubbing.Answer
 import java.lang.reflect.Method
+import java.security.MessageDigest
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -442,12 +454,100 @@ internal fun <T : Any> rigForbidden(type: Class<T>, calls: MutableList<String>):
     )
 
 /**
+ * One write the rig saw, as the text the dose lock prints for it, with the thread that made it.
+ *
+ * @property thread the thread that made the write. The rig tells the writes of the tick thread from the others with it.
+ */
+internal class RigWrite(val text: String, val thread: Thread)
+
+/** A list of [RigWrite] that many threads can add to. */
+internal class RigWriteLog {
+
+    private val writes = Collections.synchronizedList(mutableListOf<RigWrite>())
+
+    fun add(text: String) {
+        writes += RigWrite(text, Thread.currentThread())
+    }
+
+    /** Gives the writes noted so far, in order, and forgets them. */
+    fun drain(): List<RigWrite> = synchronized(writes) {
+        val result = writes.toList()
+        writes.clear()
+        result
+    }
+}
+
+/**
+ * The length of [content] and a short hash of it, for a line of the dose lock: the first 12 hex
+ * digits of the SHA-256 of its UTF-8 bytes. The same text gives the same hash on every machine.
+ *
+ * One part of a content is masked before the hash: a random id in the form of a UUID is replaced by
+ * a UUID of zeros, which has the same length. `tpo/tpo_session.json` holds such an id, the
+ * `sessionId` that `TpoSessionManager` makes with `Uuid.random()`. Without the mask the hash of that
+ * file is another one on every run.
+ */
+internal fun rigContentMark(content: String): String {
+    val masked = RANDOM_ID.replace(content, "00000000-0000-0000-0000-000000000000")
+    val digest = MessageDigest.getInstance("SHA-256").digest(masked.toByteArray(Charsets.UTF_8))
+    return "${content.length} " + digest.take(6).joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }
+}
+
+private val RANDOM_ID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+/**
+ * An [AimiStorage] that notes every write before it gives it to [inner].
+ *
+ * A write is each call that can change a file: `appendText`, `writeText`, `replaceText`,
+ * `replaceKeepingBackup`, `rewriteLines`, `createFile`, `copy` and `delete`. Making a directory is
+ * not noted. A write is noted as `<operation> <path> <length> <hash>`, see [rigContentMark]; the
+ * path is the one of the storage fake, so it is the same on every machine. A write the storage
+ * refused (it answered `false`) ends with ` refused`.
+ */
+internal class RigRecordingStorage(private val inner: AimiStorage) : AimiStorage by inner {
+
+    val writes = RigWriteLog()
+
+    private fun note(operation: String, path: AimiPath, content: String?, done: Boolean): Boolean {
+        writes.add("$operation ${path.value} ${content?.let(::rigContentMark) ?: "- -"}" + if (done) "" else " refused")
+        return done
+    }
+
+    override fun createFile(path: AimiPath): Boolean = note("create", path, null, inner.createFile(path))
+
+    override fun writeText(path: AimiPath, text: String): Boolean = note("write", path, text, inner.writeText(path, text))
+
+    override fun appendText(path: AimiPath, text: String): Boolean = note("append", path, text, inner.appendText(path, text))
+
+    override fun delete(path: AimiPath): Boolean = note("delete", path, null, inner.delete(path))
+
+    override fun replaceText(path: AimiPath, text: String): Boolean = note("replace", path, text, inner.replaceText(path, text))
+
+    override fun replaceKeepingBackup(path: AimiPath, text: String): Boolean = note("replaceKeepingBackup", path, text, inner.replaceKeepingBackup(path, text))
+
+    override fun rewriteLines(path: AimiPath, temporary: AimiPath, lines: Sequence<String>): Boolean {
+        // The lines can be read one time only, so they are kept here for the note.
+        val kept = lines.toList()
+        return note("rewrite", path, kept.joinToString("") { "$it\n" }, inner.rewriteLines(path, temporary, kept.asSequence()))
+    }
+
+    override fun copy(from: AimiPath, to: AimiPath): Boolean {
+        val done = inner.copy(from, to)
+        return note("copy(from ${from.value})", to, if (done) inner.readText(to) else null, done)
+    }
+}
+
+/**
  * An [AimiKeyValueCache] in memory. The real TPO of the rig keeps its action history here. The tick
  * never reads that history back into a dose: it is for the screens.
+ *
+ * @property writes every write, as `<store>/<key> <length> <hash>` for a text (see [rigContentMark])
+ * and `<store>/<key> <value>` for a number.
  */
 internal class RigKeyValueCache : AimiKeyValueCache {
 
     private val values = ConcurrentHashMap<String, Any>()
+
+    val writes = RigWriteLog()
 
     private fun name(store: String, key: String): String = "$store/$key"
 
@@ -458,6 +558,7 @@ internal class RigKeyValueCache : AimiKeyValueCache {
 
     override fun putString(store: String, key: String, value: String): Boolean {
         values[name(store, key)] = value
+        writes.add("${name(store, key)} ${rigContentMark(value)}")
         return true
     }
 
@@ -465,6 +566,7 @@ internal class RigKeyValueCache : AimiKeyValueCache {
 
     override fun putLong(store: String, key: String, value: Long): Boolean {
         values[name(store, key)] = value
+        writes.add("${name(store, key)} $value")
         return true
     }
 
@@ -473,13 +575,68 @@ internal class RigKeyValueCache : AimiKeyValueCache {
 }
 
 /**
+ * The report journal of a rig session, as the rig runs and watches it. The rig is the shell here:
+ * it makes the journal and gives it the records of each tick, as `OpenAPSAIMIPlugin` does.
+ *
+ * In the app the journal writes its files from a coroutine on the IO dispatcher. In the rig that
+ * would be a second thread that writes to the storage fake (a plain map) while the tick writes to
+ * it, and a coroutine that nothing ends. So the journal of the rig runs in a scope that has no
+ * thread of its own: the writer runs inside the call that gives it a record, on the thread of the
+ * tick. The journal itself is the real one.
+ *
+ * As in the app, the journal is made at the first record, and its start time is the time of the
+ * tick of that record.
+ *
+ * @property tickTimeMs the time of the tick whose records are given now. The rig sets it before it applies the effects of a tick.
+ */
+internal class RigReportJournal(private val storage: AimiStorage) {
+
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+
+    private var journal: ReportJournal? = null
+
+    var tickTimeMs: Long = 0L
+
+    private val seenLines = mutableMapOf<String, Int>()
+
+    /** Gives one record of a tick to the journal. Fails for a stream the journal does not know. */
+    fun record(effect: AimiTickEffect.Record) {
+        val made = journal ?: ReportJournal(storage, scope, startedAtMs = tickTimeMs).also { journal = it }
+        check(made.record(effect.stream, effect.payload)) { "replay rig: no journal takes the stream ${effect.stream}" }
+    }
+
+    /**
+     * The lines the journal wrote since the last call, each as `ReportJournal.<file>: <line>`.
+     * They come file by file, in the order of [FILES], and in the order they were written inside
+     * a file. The order between two lines of different files is not kept.
+     */
+    fun drain(): List<String> = FILES.flatMap { name ->
+        val lines = storage.readLines(storage.file(name))
+        val seen = seenLines[name] ?: 0
+        seenLines[name] = lines.size
+        lines.drop(seen).map { "ReportJournal.$name: $it" }
+    }
+
+    /** Ends the writer of the journal. A line given to the journal after this is not written. */
+    fun close() {
+        scope.cancel()
+    }
+
+    private companion object {
+
+        val FILES: List<String> = listOf(ReportJournal.BOLUS_INTENT_FILE, ReportJournal.MEAL_MODES_FILE, ReportJournal.HEALTH_FILE)
+    }
+}
+
+/**
  * The real TPO of a rig engine, with what the rig needs to watch it.
  *
  * @property orchestrator the real [TpoOrchestrator], built on the preferences and the storage of the session.
+ * @property history the key-value cache the orchestrator keeps its action history in.
  */
 internal class RigTpo(
     val orchestrator: TpoOrchestrator,
-    private val history: RigKeyValueCache,
+    val history: RigKeyValueCache,
     private val aiServiceCalls: List<String>,
 ) {
 
@@ -519,13 +676,20 @@ internal class RigTpo(
     }
 }
 
-/** Notes the calls to the services that only have an effect outside the tick (notifications, alarms, reports). */
+/**
+ * Notes the calls to the services that only have an effect outside the tick (notifications, alarms, reports).
+ *
+ * @property notifications the calls that name a notification, each as `Service.method <id>`, see [rigNotificationId].
+ */
 internal class RigSideEffects {
 
     private val calls = Collections.synchronizedList(mutableListOf<String>())
 
-    fun add(service: String, method: String) {
+    val notifications = RigWriteLog()
+
+    fun add(service: String, method: String, arguments: List<Any?>) {
         calls += "$service.$method"
+        rigNotificationId(arguments)?.let { id -> notifications.add("$service.$method $id") }
     }
 
     /** Gives the calls noted so far, in order, and forgets them. */
@@ -533,6 +697,16 @@ internal class RigSideEffects {
         val result = calls.toList()
         calls.clear()
         result
+    }
+}
+
+/** The id of the notification a call with [arguments] is about, or null when the call names none. */
+internal fun rigNotificationId(arguments: List<Any?>): String? = arguments.firstNotNullOfOrNull { argument ->
+    when (argument) {
+        is NotificationId      -> argument.name
+        is TpoNotificationKind -> argument.name
+        is TpoNotification     -> argument.kind.name
+        else                   -> null
     }
 }
 

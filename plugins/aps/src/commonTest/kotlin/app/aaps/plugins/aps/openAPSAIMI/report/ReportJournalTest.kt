@@ -4,6 +4,7 @@ import app.aaps.core.interfaces.aps.ml.MlHistory
 import app.aaps.core.interfaces.aps.ml.MlModelRecord
 import app.aaps.core.interfaces.aps.ml.MlTrainingRun
 import app.aaps.core.utils.glucosestats.GlucoseAccumulator
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffect
 import app.aaps.plugins.aps.openAPSAIMI.tpo.InMemoryAimiStorage
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -24,25 +25,55 @@ class ReportJournalTest {
     private val start = DayAggregator.dayBounds(day, paris).startMs
 
     @Test
-    fun mealModeEdges_startOnce_atTheTimeOfTheNote() {
-        val edges = MealModeEdges()
-        assertEquals(listOf("lunch" to start - 3 * MIN), edges.starts(start, mapOf("lunch" to 3L)))
+    fun mealModes_startOnce_atTheTimeOfTheNote() {
+        assertEquals(listOf("lunch" to start - 3 * MIN), ReportRecords.startsNow(start, mapOf("lunch" to 3L), previous = emptyList()))
         // still active: no new start
-        assertTrue(edges.starts(start + 5 * MIN, mapOf("lunch" to 8L)).isEmpty())
+        assertTrue(ReportRecords.startsNow(start + 5 * MIN, mapOf("lunch" to 8L), previous = listOf("lunch")).isEmpty())
         // a second mode, age unknown: placed at the tick
-        assertEquals(listOf("snack" to start + 10 * MIN), edges.starts(start + 10 * MIN, mapOf("lunch" to 13L, "snack" to -1L)))
-        // lunch stops, then starts again
-        edges.starts(start + 15 * MIN, emptyMap())
-        assertEquals(listOf("lunch" to start + 20 * MIN), edges.starts(start + 20 * MIN, mapOf("lunch" to 0L)))
+        assertEquals(listOf("snack" to start + 10 * MIN), ReportRecords.startsNow(start + 10 * MIN, mapOf("lunch" to 13L, "snack" to -1L), previous = listOf("lunch")))
+        // lunch stopped on the tick before, then starts again
+        assertEquals(listOf("lunch" to start + 20 * MIN), ReportRecords.startsNow(start + 20 * MIN, mapOf("lunch" to 0L), previous = emptyList()))
+    }
+
+    @Test
+    fun records_holdTheLinesOfTheJournalFieldForField() {
+        assertEquals(
+            """{"t":${start + MIN},"owner":"LegacyMealModes","final":"GlobalAIMI","u":3.0}""",
+            ReportRecords.bolusIntent(start + MIN, "LegacyMealModes", "GlobalAIMI", 3.0)!!.payload.toString(),
+        )
+        // no dose, or a dose that is no number: no record
+        assertNull(ReportRecords.bolusIntent(start, "GlobalAIMI", "GlobalAIMI", 0.0))
+        assertNull(ReportRecords.bolusIntent(start, "GlobalAIMI", "GlobalAIMI", Double.NaN))
+        assertEquals(
+            listOf("""{"t":$start,"kind":"lunch","seen":${start + MIN}}"""),
+            ReportRecords.mealModeStarts(start + MIN, mapOf("lunch" to 1L), previous = emptyList()).map { it.payload.toString() },
+        )
+        val health = ReportRecords.health(ReportHealthKind.TICK, start, "Europe/Paris")
+        assertEquals(ReportRecords.HEALTH, health.stream)
+        assertEquals("""{"kind":"TICK","t":$start,"zone":"Europe/Paris"}""", health.payload.toString())
+    }
+
+    @Test
+    fun journal_takesNoRecordOfAnotherStream() = runTest {
+        val storage = InMemoryAimiStorage()
+        val journal = ReportJournal(storage, backgroundScope, startedAtMs = start)
+        assertFalse(journal.record("SomethingElse", ReportRecords.health(ReportHealthKind.TICK, start, "Europe/Paris").payload))
+        runCurrent()
+        assertTrue(ReportJournalReader(storage).healthByDay().entries.isEmpty())
+    }
+
+    /** Gives [records] to this journal, as the shell does after a tick. */
+    private fun ReportJournal.take(records: List<AimiTickEffect.Record?>) {
+        records.filterNotNull().forEach { assertTrue(record(it.stream, it.payload)) }
     }
 
     @Test
     fun journal_writesOffTheTick_andTheReaderReadsItBack() = runTest {
         val storage = InMemoryAimiStorage()
         val journal = ReportJournal(storage, backgroundScope, startedAtMs = start + MIN)
-        journal.bolusIntent(start + MIN, "LegacyMealModes", "GlobalAIMI", 3.0)
-        journal.bolusIntent(start + 2 * MIN, "GlobalAIMI", "GlobalAIMI", 0.0) // no dose: not written
-        journal.mealModes(start + MIN, mapOf("lunch" to 1L))
+        journal.take(listOf(ReportRecords.bolusIntent(start + MIN, "LegacyMealModes", "GlobalAIMI", 3.0)))
+        journal.take(listOf(ReportRecords.bolusIntent(start + 2 * MIN, "GlobalAIMI", "GlobalAIMI", 0.0))) // no dose: no record
+        journal.take(ReportRecords.mealModeStarts(start + MIN, mapOf("lunch" to 1L), previous = emptyList()))
         runCurrent()
 
         val reader = ReportJournalReader(storage)
@@ -79,8 +110,8 @@ class ReportJournalTest {
     fun mealModeSeenAgainAfterARestart_isKeptOnce() = runTest {
         val storage = InMemoryAimiStorage()
         // two app runs see the same lunch, one minute apart
-        ReportJournal(storage, backgroundScope).mealModes(start + 5 * MIN, mapOf("lunch" to 5L))
-        ReportJournal(storage, backgroundScope).mealModes(start + 6 * MIN, mapOf("lunch" to 5L))
+        ReportJournal(storage, backgroundScope).take(ReportRecords.mealModeStarts(start + 5 * MIN, mapOf("lunch" to 5L), previous = emptyList()))
+        ReportJournal(storage, backgroundScope).take(ReportRecords.mealModeStarts(start + 6 * MIN, mapOf("lunch" to 5L), previous = emptyList()))
         runCurrent()
         assertEquals(listOf(MealModeStart(start, "lunch")), ReportJournalReader(storage).mealModeStarts().entries)
     }
@@ -89,11 +120,11 @@ class ReportJournalTest {
     fun health_countsPerDay_growPerSession_andSessionsAddUp() = runTest {
         val storage = InMemoryAimiStorage()
         val first = ReportJournal(storage, backgroundScope, startedAtMs = 1L)
-        repeat(3) { first.count(ReportHealthKind.TICK, start + it * 60 * MIN, paris) }
-        first.count(ReportHealthKind.UAM_MODEL_MISSING, start + 3 * 60 * MIN, paris)
+        repeat(3) { first.take(listOf(ReportRecords.health(ReportHealthKind.TICK, start + it * 60 * MIN, paris.id))) }
+        first.take(listOf(ReportRecords.health(ReportHealthKind.UAM_MODEL_MISSING, start + 3 * 60 * MIN, paris.id)))
         // the app restarts: a new session counts from 0 again
         val second = ReportJournal(storage, backgroundScope, startedAtMs = 2L)
-        repeat(2) { second.count(ReportHealthKind.TICK, start + (4 + it) * 60 * MIN, paris) }
+        repeat(2) { second.take(listOf(ReportRecords.health(ReportHealthKind.TICK, start + (4 + it) * 60 * MIN, paris.id))) }
         runCurrent()
         val health = ReportJournalReader(storage).healthByDay().entries.toMap()
         assertEquals(mapOf(ReportHealthKind.TICK to 5, ReportHealthKind.UAM_MODEL_MISSING to 1), health.getValue(day.toString()))

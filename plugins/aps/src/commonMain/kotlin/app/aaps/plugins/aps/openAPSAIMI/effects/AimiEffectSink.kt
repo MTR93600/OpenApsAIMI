@@ -6,11 +6,14 @@ import app.aaps.core.interfaces.aps.RT
 import app.aaps.plugins.aps.openAPSAIMI.safety.MealSafetyContext
 
 /**
- * Dose effects the common decision is allowed to ask for, at the moment the reference
- * would call them. The Android shell implements this and delegates to the current
- * `setTempBasal` and `applySmbUnits`. There is no iOS implementation: `APS` stays false.
+ * The two dose steps a stage of the tick may ask for, at the moment the reference would call them:
+ * set the temp basal of the result, set the SMB of the result. The engine implements this
+ * (`legacyEffectSink` in `DetermineBasalaimiSMB2`) with its own `setTempBasal` and `applySmbUnits`.
  *
- * The shell does not replay a list. Each call happens where the reference calls.
+ * This is not the list of effects of a tick. The dose is the decision of the tick: each call here
+ * changes the result (`RT`) at once, inside the tick, and nothing is replayed by the shell.
+ * Everything else the tick wants done outside itself is an [AimiTickEffect.Output] in the list of
+ * the tick, and the shell applies that list after the tick, see [AimiTickEffectApplier].
  */
 internal interface AimiEffectSink {
     fun setTempBasal(

@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectWire
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -152,6 +153,30 @@ class AimiReplayCaptureTest {
         assertEquals(emptyList(), back.dateUtilReads)
         assertNull(back.fullArguments)
         assertEquals(12, back.tickIndex)
+    }
+
+    @Test
+    fun theEffectsOfTheTickComeBackInOrder() {
+        val effects = listOf(
+            AimiTickEffectWire(kind = 1, version = 1, body = JsonObject(mapOf("stream" to JsonPrimitive("ReportHealth"), "payload" to JsonObject(mapOf("n" to JsonPrimitive(2)))))),
+            AimiTickEffectWire(kind = 3, version = 1, body = JsonObject(mapOf("id" to JsonPrimitive("AIMI_SAFE_HOLD")))),
+        )
+
+        val back = AimiReplayCapture.decodeFromString(capture().copy(tickEffects = effects).encodeToString())
+
+        assertEquals(effects, back.tickEffects)
+    }
+
+    @Test
+    fun aFileFromBeforeTheEffectsOfTheTickStillDecodes() {
+        val root = aimiReplayJson.parseToJsonElement(capture().encodeToString()).jsonObject
+        assertTrue(root.containsKey("tickEffects"))
+        val oldFile = JsonObject(root - "tickEffects").toString()
+
+        val back = AimiReplayCapture.decodeFromString(oldFile)
+
+        assertEquals(emptyList(), back.tickEffects)
+        assertEquals(AIMI_REPLAY_SCHEMA_VERSION, back.schemaVersion)
     }
 
     @Test

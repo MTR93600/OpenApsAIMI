@@ -22,7 +22,10 @@ import java.io.File
  * Every tick of every scenario of [AimiReplayScenarios] is run on the real `determine_basal`, and
  * what it gives is compared with two files in `src/androidHostTest/resources/aimi-dose-lock/`:
  * - `numbers.txt`: every field of the result that is not a text for a person, the preference
- *   writes of the tick, its database writes and its calls to notifications, alarms and reports.
+ *   writes of the tick, its database writes, its calls to notifications, alarms and reports, the
+ *   lines it gives to the report journal (as side effects, after the calls), its file writes (the
+ *   operation, the file, and the length and a hash of the content), its writes to the key-value
+ *   cache and the id of each notification.
  *   A `Double` is written as its raw bits in hex, with the readable value beside it;
  * - `texts.txt`: the text fields of the result (`reason`, `consoleLog`, `consoleError`, `aimilog`
  *   and `learnersInfo`).
@@ -190,7 +193,16 @@ class AimiDoseLockTest {
             lines += "databaseWrite[$index]" to "${effect.target}.${effect.method}(${effect.arguments.joinToString()})"
         }
         locked.session.sideEffects[tick].forEachIndexed { index, call -> lines += "sideEffect[$index]" to call }
+        writeLines("fileWrite", locked.session.fileWrites[tick], lines)
+        writeLines("keyValueWrite", locked.session.keyValueWrites[tick], lines)
+        writeLines("notification", locked.session.notifications[tick], lines)
         return lines
+    }
+
+    /** The lines of [writes]: those of the tick thread in order, then those of the other threads, which are sorted. */
+    private fun writeLines(name: String, writes: AimiRigWrites, into: MutableList<Pair<String, String>>) {
+        writes.ofTick.forEachIndexed { index, text -> into += "$name[$index]" to text }
+        writes.ofOtherThreads.forEachIndexed { index, text -> into += "${name}OfOtherThread[$index]" to text }
     }
 
     private fun textLines(result: JsonElement): List<Pair<String, String>> {

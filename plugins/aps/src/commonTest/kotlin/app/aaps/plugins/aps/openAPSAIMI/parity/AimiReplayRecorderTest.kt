@@ -159,10 +159,11 @@ class AimiReplayRecorderTest {
         physio = AimiPhysioInput.noData(),
         // This test has no glucose table: the recorder only stores the value.
         glucose = AimiGlucoseInput.of(null),
+        uamModelPresent = true,
     )
 
     private fun end(recorder: AimiReplayRecorder): AimiReplayCapture? =
-        recorder.endTick(preferences = preferences, kineticsView = null, extraDebug = "debug text", rt = rt)
+        recorder.endTick(preferences = preferences, kineticsView = null, extraDebug = "debug text", rt = rt, tickEffects = emptyList())
 
     private fun switchOn() {
         map.booleans[BooleanKey.AimiParityCaptureEnable] = true

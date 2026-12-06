@@ -268,6 +268,7 @@ class AimiG1ReplayTest {
             "pregnancy at the upper limit of the weeks" to exactFindings(ticks = 8),
             "cycle day changes at midnight" to exactFindings(ticks = 8),
             "pregnancy reaches week 8 at midnight" to exactFindings(ticks = 8),
+            "cycle, ovulation to luteal at midnight" to exactFindings(ticks = 8),
             "TPO, manual Boost runs out" to exactFindings(ticks = 10),
             "TPO, post-hypo session starts and runs out" to exactFindings(ticks = 12),
             "table status, noisy trace" to exactFindings(ticks = 8),

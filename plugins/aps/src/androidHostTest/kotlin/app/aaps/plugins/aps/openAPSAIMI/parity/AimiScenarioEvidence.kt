@@ -60,6 +60,9 @@ internal class AimiScenarioEvidence(val scenario: AimiReplayScenario, session: A
 
     val ticks: List<AimiTickEvidence> = session.results.map { AimiTickEvidence(it) }
 
+    /** Per tick, the full result as JSON. */
+    val results: List<JsonElement> = session.results
+
     /** Per tick, the glucose status the tick got: the one of the scenario, or the one the rig made from the table. */
     val statuses: List<GlucoseStatusAIMI> = session.glucoseStatuses
 
@@ -69,7 +72,7 @@ internal class AimiScenarioEvidence(val scenario: AimiReplayScenario, session: A
     /** Per tick, the session TPO holds after the tick, as one line of text. */
     val tpoSessions: List<String> = session.tpoSessions
 
-    /** Per tick, the calls to notifications, alarms and reports. */
+    /** Per tick, the calls to notifications, alarms and reports, then the lines the tick gave to the report journal. */
     val sideEffects: List<List<String>> = session.sideEffects
 
     /**

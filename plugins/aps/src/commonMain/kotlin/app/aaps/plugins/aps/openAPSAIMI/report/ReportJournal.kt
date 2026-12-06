@@ -10,7 +10,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 
 /** Technical problems the report counts per day. */
@@ -36,9 +39,12 @@ enum class ReportHealthKind {
  * The journals the report needs and that nothing else keeps: what kind of bolus the loop decided, when a meal mode
  * started, and the technical problems of each day. Written for the report only; nothing in the dosing reads them.
  *
- * The loop tick never waits for a file: each call puts one message in a queue (512, the oldest dropped when full) and
+ * This is the shell side of the journal. The tick writes nothing: it gives back records (see [ReportRecords]), and the
+ * shell hands each of them to [record] after the tick.
+ *
+ * The caller never waits for a file: each call puts one message in a queue (512, the oldest dropped when full) and
  * one coroutine on the IO dispatcher handles them in order. So the health counters are only touched by that one
- * coroutine, whatever thread counts. Every call is safe to make from the tick: it never throws.
+ * coroutine, whatever thread gives the records. [record] never throws.
  *
  * When the journal starts, each file that does not exist yet gets an `installed` line with [startedAtMs]. The report
  * uses it to know from when the journal is complete: a day before it has no journal, which is not the same as
@@ -52,14 +58,9 @@ class ReportJournal(
     private val startedAtMs: Long = 0L
 ) {
 
-    private sealed interface Message {
-
-        class Line(val fileName: String, val text: String) : Message
-        class Count(val kind: ReportHealthKind, val nowMs: Long, val zone: TimeZone) : Message
-    }
+    private class Message(val stream: String, val payload: JsonObject)
 
     private val queue = Channel<Message>(capacity = QUEUE_SIZE, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    private val mealEdges = MealModeEdges()
     private val health = HealthCounters()
 
     init {
@@ -71,52 +72,40 @@ class ReportJournal(
                 }
             }
             for (message in queue) {
-                runCatching {
-                    when (message) {
-                        is Message.Line  -> storage.appendText(storage.file(message.fileName), message.text + "\n")
-                        is Message.Count -> health.add(message.kind, message.nowMs, message.zone)?.forEach { line ->
-                            storage.appendText(storage.file(HEALTH_FILE), line + "\n")
-                        }
-                    }
-                }
+                runCatching { write(message) }
             }
         }
     }
 
     /**
-     * The dose this tick decided and which channel owned it. Called once per tick, after every cap.
+     * Takes one record of a tick for the journal.
      *
-     * @param originOwner the channel that started the dose (`LegacyMealModes`, `MealAdvisor`, `GlobalAIMI`, ...)
-     * @param finalOwner the channel that set its final amount
+     * @param stream one of the streams of [ReportRecords]
+     * @param payload the values of the record, as [ReportRecords] made them
+     * @return false when [stream] is not a stream of this journal: nothing is written then
      */
-    fun bolusIntent(timeMs: Long, originOwner: String, finalOwner: String, units: Double) = safely {
-        if (!units.isFinite() || units <= 0.0) return@safely
-        queue.trySend(
-            Message.Line(BOLUS_INTENT_FILE, buildJsonObject {
-                put("t", timeMs); put("owner", originOwner); put("final", finalOwner); put("u", units)
-            }.toString())
-        )
+    fun record(stream: String, payload: JsonObject): Boolean {
+        if (stream !in ReportRecords.STREAMS) return false
+        runCatching { queue.trySend(Message(stream, payload)) }
+        return true
     }
 
     /**
-     * The meal modes active on this tick, by keyword, with the minutes since their note (`-1` when unknown). A mode
-     * that was not active on the tick before is written once as a start. So a start is "seen active at a tick": a
-     * mode that starts and stops between two ticks, or while the loop does not run, is not seen, and a second note of
-     * the same kind while the first is still active is not a new start. Called from the tick only.
+     * Writes one record. A line record is written as it is: its payload is the line. A health record is one count:
+     * the day counts are written at most every 30 minutes and at a day change, with the time and the zone the record
+     * carries, which are those of its tick.
      */
-    fun mealModes(nowMs: Long, active: Map<String, Long>) = safely {
-        mealEdges.starts(nowMs, active).forEach { (kind, startMs) ->
-            queue.trySend(Message.Line(MEAL_MODES_FILE, buildJsonObject { put("t", startMs); put("kind", kind); put("seen", nowMs) }.toString()))
+    private fun write(message: Message) {
+        when (message.stream) {
+            ReportRecords.BOLUS_INTENT    -> storage.appendText(storage.file(BOLUS_INTENT_FILE), message.payload.toString() + "\n")
+            ReportRecords.MEAL_MODE_START -> storage.appendText(storage.file(MEAL_MODES_FILE), message.payload.toString() + "\n")
+            ReportRecords.HEALTH          -> {
+                val kind = ReportHealthKind.valueOf(message.payload.getValue(ReportRecords.HEALTH_KIND).jsonPrimitive.content)
+                val nowMs = message.payload.getValue(ReportRecords.HEALTH_TIME).jsonPrimitive.long
+                val zone = TimeZone.of(message.payload.getValue(ReportRecords.HEALTH_ZONE).jsonPrimitive.content)
+                health.add(kind, nowMs, zone)?.forEach { line -> storage.appendText(storage.file(HEALTH_FILE), line + "\n") }
+            }
         }
-    }
-
-    /** Counts one problem of [kind] now. The day counts are written at most every 30 minutes and at a day change. */
-    fun count(kind: ReportHealthKind, nowMs: Long, zone: TimeZone) = safely {
-        queue.trySend(Message.Count(kind, nowMs, zone))
-    }
-
-    private inline fun safely(block: () -> Unit) {
-        runCatching(block)
     }
 
     /** Counts per day, flushed as one line per kind with the counts of this app run (see [startedAtMs]). */
@@ -157,24 +146,5 @@ class ReportJournal(
 
         private const val QUEUE_SIZE = 512
         private const val HEALTH_FLUSH_MS = 30L * 60L * 1000L
-    }
-}
-
-/** Finds the meal modes that start on a tick: active now and not on the tick before. Not thread-safe; one tick at a time. */
-internal class MealModeEdges {
-
-    private var previous: Set<String> = emptySet()
-
-    /**
-     * @param active keyword to minutes since its note, `-1` when unknown
-     * @return keyword to start time in ms, for the modes that were not active before. The start is the time of the
-     * note when it is known, so a mode is placed at the minute the user set it, not at the next tick.
-     */
-    fun starts(nowMs: Long, active: Map<String, Long>): List<Pair<String, Long>> {
-        val started = active.filterKeys { it !in previous }.map { (kind, minutes) ->
-            kind to if (minutes >= 0) nowMs - minutes * 60_000L else nowMs
-        }
-        previous = active.keys
-        return started
     }
 }

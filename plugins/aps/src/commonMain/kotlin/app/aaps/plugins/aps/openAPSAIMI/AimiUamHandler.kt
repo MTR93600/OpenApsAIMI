@@ -2,6 +2,7 @@ package app.aaps.plugins.aps.openAPSAIMI
 
 import app.aaps.core.interfaces.resources.TextResolver
 import kotlin.concurrent.Volatile
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * UAM (unannounced-meal) inference entry point for the engine.
@@ -41,6 +42,26 @@ object AimiUamHandler {
 
     /** False when no UAM model can run on this phone: [predictSmbUam] then gives 0 on every tick. */
     val isModelPresent: Boolean get() = predictor?.isModelPresent() == true
+
+    /**
+     * The `uamModelPresent` argument for the next tick: [isModelPresent], looked up one time by the
+     * caller of the tick, before the tick. The look-up can touch the file system, so the tick does
+     * not make it.
+     *
+     * When the look-up itself fails, [onFailure] gets the error and the answer is `true`: the tick
+     * is then not counted as "model missing" in the report journal. That is what happened before
+     * too, when the tick made the look-up: a failed look-up counted nothing. The failure is not
+     * silent, because [onFailure] gets it. No dose depends on this value.
+     */
+    fun modelPresentForTick(onFailure: (Exception) -> Unit): Boolean =
+        try {
+            isModelPresent
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            onFailure(failed)
+            true
+        }
 
     /** Installed once by the platform shell that owns the model. */
     fun installPredictor(predictor: AimiUamPredictor?) {

@@ -51,6 +51,12 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.decideEffortSuppressesUndeclared
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideRefreshEffortActivityBelief
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiEffectProbe
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiEffectSink
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiCheckedTickOutput
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffect
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickOutputRefusedException
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectWire
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectsCheck
+import app.aaps.plugins.aps.openAPSAIMI.effects.aimiCheckTickEffects
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiLatestSmbCached
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiSingleFlightCache
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiSmbActionType
@@ -439,7 +445,7 @@ import app.aaps.plugins.aps.openAPSAIMI.quality.IobSurveillanceExport
 import app.aaps.plugins.aps.openAPSAIMI.quality.ReplayQualityExportBuilder
 import app.aaps.plugins.aps.openAPSAIMI.quality.SmbBindingTrace
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealthKind
-import app.aaps.plugins.aps.openAPSAIMI.report.ReportJournal
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportRecords
 import app.aaps.plugins.aps.openAPSAIMI.recursive.BasalFirstChannel
 import app.aaps.plugins.aps.openAPSAIMI.recursive.RecursiveBeliefAuthorityGate
 import app.aaps.plugins.aps.openAPSAIMI.release.HyperSeverityClassifier
@@ -878,16 +884,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     // `java.io.File` any more and the Android storage helper is reached only through this port.
     @Inject lateinit var storage: AimiStorage
 
-    /**
-     * Journals for the AIMI report: bolus intent, meal mode starts, technical problems. Observation only, written off
-     * the tick. Null when the storage is not injected (tests that build this class by hand).
-     * It is made on first use, which is in a tick: its start time is the time of that tick, so the tick reads no
-     * clock for it (step C2.c, `AimiTickTimeReadsTest`).
-     */
-    private val reportJournal: ReportJournal? by lazy {
-        runCatching { ReportJournal(storage, startedAtMs = tickMsOrWallClock()) }.getOrNull()
-    }
-
     // Keeps the decisions journal under its hard cap between retention passes. See AimiAppendCap.
     @Inject lateinit var appendCap: AimiAppendCap
 
@@ -986,6 +982,94 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * `physio` argument and gives the trace back here.
      */
     fun physioTraceAfterTick(): PhysioDecisionTraceMTR? = work.physioTrace
+
+    /**
+     * What the last `determine_basal` call that really ran a tick left for its caller.
+     *
+     * @property thread the thread of that call. Only that thread may take the effects. Compared with `==`, see [aimiCurrentThread].
+     * @property context the arguments of that tick, for the safe hold of [checkedTickOutput].
+     * @property effects the effects of that tick that nobody took yet.
+     */
+    private class TickHandoff(val thread: Any?, val context: AimiTickContext, val effects: List<AimiTickEffect.Output>)
+
+    @Volatile
+    private var tickHandoff: TickHandoff? = null
+
+    /**
+     * The effects of the last tick, in the order the tick asked for them, in the form that crosses
+     * the border of the core. Call it one time after `determine_basal`, on the same thread, then
+     * give the list to [checkedTickOutput] and apply what comes back with `AimiTickEffectApplier`.
+     *
+     * The list is handed out one time only. A second call, a call from another thread, and a call
+     * after a `determine_basal` that ran no tick (the tick before it was still running) give an
+     * empty list, so no effect is ever applied twice.
+     *
+     * A tick that ended with an error still gives the effects it had collected before the error.
+     */
+    fun effectsAfterTick(): List<AimiTickEffectWire> {
+        val handoff = tickHandoff ?: return emptyList()
+        if (handoff.thread != aimiCurrentThread()) return emptyList()
+        tickHandoff = TickHandoff(handoff.thread, handoff.context, emptyList())
+        return handoff.effects.map { it.toWire() }
+    }
+
+    /**
+     * The shell step right after the tick: reads [output], the list [effectsAfterTick] gave, and
+     * decides what the shell may use.
+     *
+     * When every effect is of a known kind and version, the answer holds [result] as it is and the
+     * effects to apply. When one is not (see [aimiCheckTickEffects]), the whole output of the tick
+     * is refused: the answer holds no effect, and its result is the safe hold of the tick, built
+     * the same way as after an error inside the tick (hold the basal, no SMB, the safe hold
+     * notification). The decision of a core the shell cannot fully read is not used.
+     *
+     * Call it on the thread of the tick.
+     *
+     * @throws IllegalStateException when [output] is refused and this thread ran no tick on this
+     * engine, so there is nothing to build a safe hold from. A caller that passes the list of
+     * [effectsAfterTick] never gets this.
+     */
+    internal fun checkedTickOutput(result: RT, output: List<AimiTickEffectWire>): AimiCheckedTickOutput =
+        when (val check = aimiCheckTickEffects(output)) {
+            is AimiTickEffectsCheck.Accepted -> AimiCheckedTickOutput(result, check.effects, refusal = null)
+            is AimiTickEffectsCheck.Refused  -> {
+                val context = tickHandoff?.takeIf { it.thread == aimiCurrentThread() }?.context
+                    ?: error("AIMI: the output of a tick is refused (${check.reason}) and this thread ran no tick")
+                aapsLogger.error(LTag.APS, "AIMI: the output of the tick is refused, safe hold: ${check.reason}")
+                AimiCheckedTickOutput(safeHoldAfterError(context, AimiTickOutputRefusedException(check.reason)), emptyList(), refusal = check.reason)
+            }
+        }
+
+    /**
+     * The safe hold of a tick that cannot give a decision: the result that holds the basal and
+     * gives no SMB, and the safe hold notification when holds follow each other. Never throws for
+     * the notification.
+     */
+    private fun safeHoldAfterError(ctx: AimiTickContext, error: Throwable): RT {
+        val held = AimiLoopTickRecovery.safeResultAfterUnhandledError(ctx, error, work.consoleLog, work.consoleError)
+        // This runs inside the telemetry catch block too, so nothing here may throw. A cancelled
+        // tick is not a failure of AIMI and does not count.
+        if (error !is CancellationException) {
+            try {
+                val text = rh.gs(ApsStrings.aimi_safe_hold_notification_text, safeHoldStreak.count + 1)
+                when (safeHoldStreak.onHold()) {
+                    AimiSafeHoldStreak.Alert.NONE   -> Unit
+                    AimiSafeHoldStreak.Alert.NOTICE -> notificationManager.post(
+                        id = NotificationId.AIMI_SAFE_HOLD,
+                        text = text,
+                        validMinutes = AimiSafeHoldStreak.NOTICE_VALID_MINUTES,
+                    )
+                    AimiSafeHoldStreak.Alert.ALARM  -> {
+                        notificationManager.post(id = NotificationId.AIMI_SAFE_HOLD_ALARM, text = text)
+                        safeHoldStreak.markAlarmPosted()
+                    }
+                }
+            } catch (_: Throwable) {
+                // The safe result above is already built; a failed notification must not lose it.
+            }
+        }
+        return held
+    }
     @Inject lateinit var straightLineTubeAdvisor: StraightLineTubeAdvisor  // 📐 MPC-lite hypo tube + SMB-cap smoothing
     /**
      * Passive reference instrument. It measures the sensitivity the outcomes imply and writes it to
@@ -2039,9 +2123,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             // failure while it was made is in the text itself, see `inputForTick`.
             work.consoleError.add(work.physio.detailLog)
             if (work.physio.detailLog.contains("NO DATA")) {
-                // Report journal (PluginLM). Time and zone of the tick, not the wall clock: no clock
-                // read in the tick (step C2.c).
-                runCatching { reportJournal?.count(ReportHealthKind.PHYSIO_NO_DATA, ctx.currentTime, tickZone()) }
+                // Report journal (PluginLM): a record for the shell to write. Time and zone of the
+                // tick, not the wall clock: no clock read in the tick (step C2.c).
+                runCatching { work.effects += ReportRecords.health(ReportHealthKind.PHYSIO_NO_DATA, ctx.currentTime, tickZone().id) }
             }
             work.physioTrace?.let { trace ->
                 work.consoleLog.add(
@@ -2341,9 +2425,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     work.highCarbrunTime = therapy.getTimeElapsedSinceLastEvent("highcarb")
                     work.snackrunTime = therapy.getTimeElapsedSinceLastEvent("snack")
                     // Observation only — meal mode starts for the AIMI report. A "stop" note deletes the mode note,
-                    // so this journal is the only trace of it.
+                    // so this journal is the only trace of it. The tick gives records; the shell writes them.
                     runCatching {
-                        reportJournal?.mealModes(ctx.currentTime, buildMap {
+                        val activeModes = buildMap {
                             if (work.mealTime) put("meal", work.mealruntime)
                             if (this@DetermineBasalaimiSMB2.bfastTime) put("bfast", work.bfastruntime)
                             if (this@DetermineBasalaimiSMB2.lunchTime) put("lunch", work.lunchruntime)
@@ -2352,7 +2436,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                             if (work.snackTime) put("snack", work.snackrunTime)
                             if (this@DetermineBasalaimiSMB2.fclTime) put("fcl", this@DetermineBasalaimiSMB2.fclruntime)
                             if (this@DetermineBasalaimiSMB2.anticipTime) put("anticip", this@DetermineBasalaimiSMB2.anticipruntime)
-                        })
+                        }
+                        work.effects += ReportRecords.mealModeStarts(ctx.currentTime, activeModes, causalState.reportMealModesActive)
+                        causalState.reportMealModesActive = activeModes.keys.sorted()
                     }
                     // The *runtime fields above stop at 60 min; the PK/PD learning gate needs the whole meal.
                     work.lastDeclaredMeal = therapy.lastDeclaredMeal(ctx.currentTime)
@@ -7932,17 +8018,16 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         }
 
         // Observation only — the AIMI report journals. Every exit path runs through this stage, so each tick is
-        // counted once. Nothing here can change the dose: the journal only queues lines for a background writer.
+        // counted once. Nothing here can change the dose: the tick only adds records to its list of effects, and
+        // the shell gives them to the journal after the tick.
         runCatching {
-            reportJournal?.let { journal ->
-                val zone = TimeZone.currentSystemDefault()
-                journal.count(ReportHealthKind.TICK, decisionCtx.timestamp, zone)
-                if (!AimiUamHandler.isModelPresent) journal.count(ReportHealthKind.UAM_MODEL_MISSING, decisionCtx.timestamp, zone)
-                if (work.wCycleInfoForRun?.reason?.endsWith("CSV FAIL") == true) {
-                    journal.count(ReportHealthKind.WCYCLE_CSV_FAIL, decisionCtx.timestamp, zone)
-                }
-                journal.bolusIntent(decisionCtx.timestamp, bindingExportDraft.originOwner, bindingExportDraft.finalOwner, bindingFinalU)
+            val zoneId = tickZone().id
+            work.effects += ReportRecords.health(ReportHealthKind.TICK, decisionCtx.timestamp, zoneId)
+            if (!work.uamModelPresent) work.effects += ReportRecords.health(ReportHealthKind.UAM_MODEL_MISSING, decisionCtx.timestamp, zoneId)
+            if (work.wCycleInfoForRun?.reason?.endsWith("CSV FAIL") == true) {
+                work.effects += ReportRecords.health(ReportHealthKind.WCYCLE_CSV_FAIL, decisionCtx.timestamp, zoneId)
             }
+            ReportRecords.bolusIntent(decisionCtx.timestamp, bindingExportDraft.originOwner, bindingExportDraft.finalOwner, bindingFinalU)?.let { work.effects += it }
         }
 
         lastAuditorLoopSnapshot?.let { snapshot ->
@@ -15135,6 +15220,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      *   [glucoseInputForTick]. The tick does not read the table itself. It has no default on purpose: a
      *   default would mean "no rows", and a caller that forgot the input would run with no glucose history
      *   (no recent low, no rise) and nothing would show it.
+     * @param uamModelPresent True when a UAM model can run on this phone, checked by the caller before the
+     *   tick with [AimiUamHandler.modelPresentForTick]. The tick does not look for the file itself. It is for
+     *   the report journal only (a tick with no model is counted) and changes no dose. It has no default on
+     *   purpose: a default would count every tick as "model missing" or as "model there" with no check.
      * @param extraDebug Optional debug string injected from external gateways (e.g., Cosine Gate).
      * @param mlTick Connects this tick to the AIMI ML plugin (spec 7, section 2.1). Only [OpenAPSAIMIPlugin]
      *   passes one. Without it (simulations, replays, tests) the tick runs exactly as before. See [AimiMlTick].
@@ -15149,6 +15238,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         reactivity: AimiReactivityInput,
         physio: AimiPhysioInput,
         glucose: AimiGlucoseInput,
+        uamModelPresent: Boolean,
         pkpd_iob_data_array: Array<IobTotal>? = null,
         effective_dia_hours: Double? = null,
         effective_peak_minutes: Double? = null,
@@ -15188,35 +15278,16 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             extraDebug = extraDebug,
             basalAtTickStart = profile.current_basal,
         )
-        return AimiLoopTelemetry.traceDetermineBasalTick(
+        // What this call leaves for `effectsAfterTick`. A call that runs no tick (the tick before it
+        // still holds the lock) leaves nothing, and does not touch what that other tick leaves.
+        var tickRan = false
+        var collectedEffects: List<AimiTickEffect.Output> = emptyList()
+        val abortEffects = mutableListOf<AimiTickEffect.Output>()
+        val result = AimiLoopTelemetry.traceDetermineBasalTick(
             preferences = preferences,
             wallClockMs = currentTime,
             onLockTimeout = { AimiLoopTickRecovery.skippedPriorTickStillRunning(ctx) },
-            recoverFromError = { error ->
-                val held = AimiLoopTickRecovery.safeResultAfterUnhandledError(ctx, error, work.consoleLog, work.consoleError)
-                // This runs inside the telemetry catch block, so nothing here may throw. A cancelled
-                // tick is not a failure of AIMI and does not count.
-                if (error !is CancellationException) {
-                    try {
-                        val text = rh.gs(ApsStrings.aimi_safe_hold_notification_text, safeHoldStreak.count + 1)
-                        when (safeHoldStreak.onHold()) {
-                            AimiSafeHoldStreak.Alert.NONE   -> Unit
-                            AimiSafeHoldStreak.Alert.NOTICE -> notificationManager.post(
-                                id = NotificationId.AIMI_SAFE_HOLD,
-                                text = text,
-                                validMinutes = AimiSafeHoldStreak.NOTICE_VALID_MINUTES,
-                            )
-                            AimiSafeHoldStreak.Alert.ALARM  -> {
-                                notificationManager.post(id = NotificationId.AIMI_SAFE_HOLD_ALARM, text = text)
-                                safeHoldStreak.markAlarmPosted()
-                            }
-                        }
-                    } catch (_: Throwable) {
-                        // The safe result above is already built; a failed notification must not lose it.
-                    }
-                }
-                held
-            },
+            recoverFromError = { error -> safeHoldAfterError(ctx, error) },
             onTickEnd = { tickId, startedWallMs, endedWallMs ->
                 try {
                     if (safeHoldStreak.onNormalTick()) {
@@ -15239,7 +15310,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             },
             onTickAbort = { tickId, startedWallMs, endedWallMs, error ->
                 determineBasalInvocationCaches.abandonInvocationAfterUnhandledError()
-                runCatching { reportJournal?.count(ReportHealthKind.TICK_ABORTED, endedWallMs, TimeZone.currentSystemDefault()) }
+                // A record for the shell, like the other lines of the report journal. The time is the
+                // wall clock at the end of the failed tick, as before; the zone is the zone of the tick.
+                runCatching { abortEffects += ReportRecords.health(ReportHealthKind.TICK_ABORTED, endedWallMs, tickTime.zoneId) }
                 try {
                     hormonitorStudyExporter?.recordLoopTickAborted(
                         tickId = tickId,
@@ -15264,9 +15337,12 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             // only code that runs inside this tick may see the time of this tick.
             this.tickTime = tickTime
             now = tickTime.epochMs
+            tickRan = true
+            var tickWork: AimiTickWorkingState? = null
             try {
                 val previousTick = work
                 work = AimiTickWorkingState()
+                tickWork = work
                 carryOverFromPreviousTick(previousTick, work)
                 useTherapyNotes(therapyNotes, ctx.currentTime)
                 work.reactivity = reactivity
@@ -15274,6 +15350,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 // The tick works on its own copy of the physiology decision trace, see `physioTraceAfterTick`.
                 work.physioTrace = physio.trace
                 work.glucose = glucose
+                work.uamModelPresent = uamModelPresent
                 // An input the caller could not prepare is a tick error: it takes the error path of
                 // the tick (safe hold), as when the tick made the failed read itself.
                 (reactivity.failure ?: physio.failure ?: glucose.failure)?.let { cause ->
@@ -15289,8 +15366,12 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 tickResult
             } finally {
                 this.tickTime = null
+                // Also after an error: the effects the tick had collected are still applied.
+                collectedEffects = tickWork?.effects?.toList().orEmpty()
             }
         }
+        if (tickRan) tickHandoff = TickHandoff(aimiCurrentThread(), ctx, collectedEffects + abortEffects)
+        return result
     }
 
     /** See [takeCarryOverFrom]: the hour comes from the tick clock, the rest from [previous]. */

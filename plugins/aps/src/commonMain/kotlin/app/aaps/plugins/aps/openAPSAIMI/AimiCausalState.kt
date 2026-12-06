@@ -90,6 +90,13 @@ internal class AimiCausalState {
     var lastEstimatedCarbsG: Double = 0.0
 
     /**
+     * The keywords of the meal modes that were active on the last tick that looked at them, sorted.
+     * For the report journal only: a mode that is active now and is not in this list starts now,
+     * see `ReportRecords.mealModeStarts`. No dose reads it.
+     */
+    var reportMealModesActive: List<String> = emptyList()
+
+    /**
      * Transitional copy of the `LegacyPrebolusMemory`-backed state.
      *
      * The owning class keeps the custom getters/setters that read/write
@@ -144,6 +151,7 @@ internal class AimiCausalState {
         copy.mealAdvisorTrigger = mealAdvisorTrigger
         copy.lastEstimatedCarbTimeMs = lastEstimatedCarbTimeMs
         copy.lastEstimatedCarbsG = lastEstimatedCarbsG
+        copy.reportMealModesActive = reportMealModesActive
         return copy
     }
 
@@ -185,6 +193,7 @@ internal class AimiCausalState {
         fields.flag("mealAdvisorTrigger", mealAdvisorTrigger)
         fields.whole("lastEstimatedCarbTimeMs", lastEstimatedCarbTimeMs)
         fields.exact("lastEstimatedCarbsG", lastEstimatedCarbsG)
+        fields.texts("reportMealModesActive", reportMealModesActive)
         return AimiCausalStateSnapshot(fields.build())
     }
 }
@@ -220,6 +229,9 @@ private fun AimiExactFields.Builder.cycleBelief(name: String, belief: WCycleBeli
     text("$name.dosePathOwner", belief.dosePathOwner.name)
     exact("$name.confidence", belief.confidence)
     texts("$name.reasons", belief.reasons)
+    exact("$name.intendedIsfAmp", belief.intendedIsfAmp)
+    exact("$name.effectiveIsfAmp", belief.effectiveIsfAmp)
+    exact("$name.legacyDoseIsfAmp", belief.legacyDoseIsfAmp)
 }
 
 private fun AimiExactFields.Builder.latentState(name: String, state: PhysioLatentState?) {

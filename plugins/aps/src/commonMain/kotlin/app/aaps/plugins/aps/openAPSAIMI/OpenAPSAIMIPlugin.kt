@@ -10,6 +10,10 @@ import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiTickCaptureHook
 import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReplayArguments
 import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReplayRecorder
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffect
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectApplier
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectHandlers
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportJournal
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import kotlin.concurrent.Volatile
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiBehaviorProfileSource
@@ -634,6 +638,33 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
 
     /** Records what each tick read, for a later replay. Does nothing while the parity capture preference is off. */
     private val replayRecorder = AimiReplayRecorder(seams = { determineBasalaimiSMB2.replaySeams() })
+
+    /**
+     * The report journal: bolus intent, meal mode starts, technical problems. The tick gives its
+     * lines back as records, and [tickEffectApplier] hands them over here. It is made at the first
+     * record, with the time of that tick as its start: its `installed` lines and the session of its
+     * health counts carry that time.
+     */
+    @Volatile
+    private var reportJournal: ReportJournal? = null
+
+    /** The time of the tick whose effects are being applied. Only for the start time of [reportJournal]. */
+    @Volatile
+    private var effectsTickTimeMs: Long = 0L
+
+    /**
+     * Applies the effects each tick gives back. Only the records of the report journal have a
+     * handler yet. An effect that cannot be applied is logged and the others go on.
+     */
+    private val tickEffectApplier = AimiTickEffectApplier(
+        handlers = object : AimiTickEffectHandlers {
+            override fun record(effect: AimiTickEffect.Record) {
+                val journal = reportJournal ?: ReportJournal(storage, startedAtMs = effectsTickTimeMs).also { reportJournal = it }
+                if (!journal.record(effect.stream, effect.payload)) throw UnsupportedOperationException("no journal takes the stream ${effect.stream}")
+            }
+        },
+        onFailure = { effect, failure -> aapsLogger.error(LTag.APS, "AIMI: the effect ${effect.encode()} of the tick could not be applied", failure) },
+    )
 
     /**
      * Reads the therapy notes for the tick, before the tick, and keeps the last good read for
@@ -1877,6 +1908,9 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 uamMemory = mlUamMemory,
             )
 
+            // The effects of this tick that are applied after its decision was given to the loop.
+            var tickEffectsAfterResult: List<AimiTickEffect.Output> = emptyList()
+
             // The time of the tick and its time zone are an input of the tick: made here one time, from
             // the time this function took at its start and the zone of the phone. The tick reads no zone.
             val tickTime = AimiTickTime.of(now)
@@ -1896,8 +1930,15 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
             // gives an input marked as failed, and the tick then ends in its safe hold.
             val physio = physioAdapter.inputForTick()
 
+            // Whether a UAM model can run is an input of the tick too: the look-up can touch the
+            // file system, so it is made here. It is for the report journal only.
+            val uamModelPresent = AimiUamHandler.modelPresentForTick { failed ->
+                aapsLogger.error(LTag.APS, "AIMI: the look-up of the UAM model failed, this tick is not counted as 'model missing'", failed)
+            }
+
             // The replay recorder watches this one call. It must stay the only thing in the block,
-            // and `endTick` must be the first thing after it. See AimiReplayRecorder.
+            // and `endTick` must be the first thing after it (only the list of effects of the tick
+            // is taken before it: that reads nothing the recorder watches). See AimiReplayRecorder.
             // The tick changes the profile and the meal data in place. A replay needs the arguments
             // as they were before the tick, so they are copied, but only when this tick is recorded.
             replayRecorder.recordTick(
@@ -1922,6 +1963,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                         reactivity = reactivity,
                         physio = physio,
                         glucose = glucoseInput,
+                        uamModelPresent = uamModelPresent,
                     )
                 },
             ) {
@@ -1941,6 +1983,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     reactivity = reactivity,
                     physio = physio,
                     glucose = glucoseInput,
+                    uamModelPresent = uamModelPresent,
                     pkpd_iob_data_array = pkpdIobDataArray,
                     effective_dia_hours = kineticsView.effective.diaHours,
                     effective_peak_minutes = kineticsView.effective.peakMinutes,
@@ -1948,15 +1991,27 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     kinetics_view = kineticsView,
                     mlTick = mlTick,
                 )
-            }.also {
+            }.let { tickResult ->
+                // The effects of the tick: taken here one time, and applied by this shell, not by the tick.
+                val tickOutput = determineBasalaimiSMB2.effectsAfterTick()
                 // Replay capture (version 2): the same tick with everything it read. Null when the
                 // preference is off, and then nothing was recorded.
                 replayRecorder.endTick(
                     preferences = preferences,
                     kineticsView = kineticsView,
                     extraDebug = physioMults.detailedReason,
-                    rt = it,
+                    rt = tickResult,
+                    tickEffects = tickOutput,
                 )?.let { replayCapture -> tickCaptureHook.writeReplayCapture(storage, replayCapture) }
+                // An effect of a kind or version this shell does not know refuses the whole output:
+                // no effect is applied and the decision becomes the safe hold of the tick.
+                val checked = determineBasalaimiSMB2.checkedTickOutput(tickResult, tickOutput)
+                effectsTickTimeMs = now
+                // Step 1 of the effects, before the decision is given to the loop: what the next tick must see.
+                tickEffectApplier.applyBeforeResult(checked.effects)
+                tickEffectsAfterResult = checked.effects
+                checked.result
+            }.also {
                 // The analysis of the reactivity learner that the tick asked for. It used to run
                 // inside the tick; it runs here, after the recorder closed the tick, so its database
                 // reads and file writes are no part of the tick. The next tick sees what it learned.
@@ -2033,6 +2088,9 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 lastAPSRun = now
                 aapsLogger.debug(LTag.APS, "Result: $it")
                 rxBus.send(EventAPSCalculationFinished())
+                // Step 3 of the effects, after the decision was given to the loop. Each effect is
+                // applied on its own: one that fails does not stop the others.
+                tickEffectApplier.applyAfterResult(tickEffectsAfterResult)
             }
 
             rxBus.send(EventOpenAPSUpdateGui())

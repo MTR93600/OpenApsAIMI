@@ -108,6 +108,7 @@ class AimiReplayArgumentsTest {
         reactivity = reactivity,
         physio = physio,
         glucose = glucose,
+        uamModelPresent = true,
     )
 
     /** A glucose input with a smoothed row, a calibrated row, a filled gap and a plain row. */

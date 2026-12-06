@@ -25,6 +25,7 @@ import app.aaps.plugins.aps.openAPSAIMI.physio.MealAbsorptionRuntime
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioMultipliersMTR
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysiologicalPhaseClassifier
 import app.aaps.plugins.aps.openAPSAIMI.physio.pattern.PhysiologicalPatternSnapshot
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffect
 import app.aaps.plugins.aps.openAPSAIMI.physio.thyroid.ThyroidEffects
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.AdvancedPredictionCurves
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.InsulinActionState
@@ -56,6 +57,19 @@ import kotlinx.serialization.json.JsonObject
  * See `_docs/kmp/annex-8-state-replay-and-extraction-contract.md`, lot E2.
  */
 internal class AimiTickWorkingState {
+    /**
+     * The effects of this tick, in the order the tick asked for them. The tick only adds to the
+     * list. The shell takes it after the tick (`DetermineBasalaimiSMB2.effectsAfterTick`) and
+     * applies it. The list starts empty on every tick, because this object is new on every tick.
+     */
+    val effects: MutableList<AimiTickEffect.Output> = mutableListOf()
+
+    /**
+     * The `uamModelPresent` argument of this tick: true when a UAM model can run on this phone. For
+     * the report journal only. Set at the start of every tick.
+     */
+    var uamModelPresent: Boolean = false
+
     /**
      * The AIMI ML plugin tick of this run, or null (simulations, replays, tests). Set by
      * `determine_basal`, read by `calculateSMBFromModel`. Never carried to the next tick.

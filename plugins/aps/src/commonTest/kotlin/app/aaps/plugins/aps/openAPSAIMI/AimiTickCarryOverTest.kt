@@ -196,7 +196,7 @@ class AimiTickCarryOverTest {
     }
 
     @Test
-    fun `the causal state snapshot has all 26 fields of the causal state`() {
+    fun `the causal state snapshot has all 27 fields of the causal state`() {
         val topLevelNames = AimiCausalState().exactSnapshot().fields.values.keys.map { it.substringBefore('.') }.distinct()
 
         assertEquals(
@@ -207,7 +207,7 @@ class AimiTickCarryOverTest {
                 "lastUamHypothesisState", "slowCarbBudgetWindowMs", "slowCarbBudgetDeliveredU", "lastPostHypoOrdinal",
                 "lastAutodriveState", "zeroBasalAccumulatedMinutes", "adaptiveMult", "lastSmbMillis",
                 "lastLegacyPrebolusMillis", "pendingLegacyPrebolusUnit", "pendingLegacyPrebolusExpiry",
-                "mealAdvisorTrigger", "lastEstimatedCarbTimeMs", "lastEstimatedCarbsG",
+                "mealAdvisorTrigger", "lastEstimatedCarbTimeMs", "lastEstimatedCarbsG", "reportMealModesActive",
             ),
             topLevelNames,
         )

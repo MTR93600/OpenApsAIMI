@@ -16,6 +16,7 @@ import app.aaps.core.interfaces.utils.takeWholeChars
 import app.aaps.plugins.aps.openAPSSMB.DetermineBasalSMB
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.AimiTickTime
+import app.aaps.plugins.aps.openAPSAIMI.AimiUamHandler
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
 import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIInsulinDecisionAdapterMTR
 import app.aaps.core.interfaces.utils.DateUtil
@@ -188,7 +189,14 @@ class DualEngineSimulator @Inject constructor(
                 reactivity = reactivity,
                 physio = physio,
                 glucose = glucose,
+                uamModelPresent = AimiUamHandler.modelPresentForTick { failed ->
+                    aapsLogger.error(LTag.APS, "AIMI: the look-up of the UAM model failed in a simulated tick", failed)
+                },
             ).also {
+                // The effects of a simulated tick are taken and not applied: its records are lines
+                // of a tick that never ran on the pump. Before, the engine wrote them into the
+                // report journal of the live loop itself (bolus intent, tick counts).
+                aimiLogic.effectsAfterTick()
                 aimiLogic.learnReactivityAfterTick(nightHeartRateAlert = physioAdapter::nightHeartRateAlert)
                 // The trace of a simulated tick is not stored back into the adapter: it is the
                 // decision of a tick that never ran on the pump. Before, a simulation wrote its
