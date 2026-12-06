@@ -193,7 +193,6 @@ internal fun decideRecursiveBeliefResolve(
     clock: AimiRbtResolveClock,
 ): RecursiveBeliefSnapshot? {
     val rbtPrefs = RecursiveBeliefPreferences.from(preferences)
-    if (!RecursiveBeliefPreferences.isActive(rbtPrefs)) return null
     val scenario = fields.scenario() ?: return null
     val curves = fields.curves() ?: return null
     val (floorTerminal, bestTerminal) = htrTerminals.resolveHtrScenarioTerminals(rT)
@@ -414,7 +413,7 @@ internal fun decideRecursiveBeliefResolve(
         ctx = ctx,
         nowMs = clock.nowMs(),
         waveletEnabled = rbtPrefs.waveletEnabled,
-        includeShadowLeaves = rbtPrefs.shadowEnabled,
+        includeShadowLeaves = true,
     )
     return RecursiveBeliefResolver.resolve(
         RecursiveBeliefResolver.Input(

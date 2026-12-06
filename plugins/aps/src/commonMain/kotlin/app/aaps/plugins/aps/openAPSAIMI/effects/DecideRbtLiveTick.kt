@@ -118,7 +118,6 @@ internal fun decideRbtLiveTick(
         return calls.lastCommit()
     }
     val rbtPrefsEarly = RecursiveBeliefPreferences.from(preferences)
-    if (!RecursiveBeliefPreferences.isActive(rbtPrefsEarly)) return null
     calls.markResolved()
     val htr = calls.evaluateHtr(
         v3SmbU = v3SmbU,

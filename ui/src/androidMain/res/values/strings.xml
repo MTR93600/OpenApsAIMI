@@ -762,50 +762,214 @@
     <string name="aimi_adaptation_metric_value_percent" comment="%1$s=a percentage with one decimal. Example: 82.5 percent">%1$s%%</string>
     <string name="aimi_adaptation_metric_value_units" comment="%1$s=insulin units with two decimals. Example: 0.50 U">%1$s U</string>
     <string name="aimi_adaptation_metric_value_mgdl" comment="%1$s=a glucose error in mg/dL with one decimal. Example: 12.5 mg/dL">%1$s mg/dL</string>
-    <!-- In-app user manual (ported from dev_OAPSAIMI) -->
+    <!-- In-app user manual -->
     <string name="user_manual">User manual</string>
     <string name="manual_title">User Manual – OpenAPS AIMI</string>
-    <string name="manual_intro">Welcome to AIMI (Adaptive Insulin Management Intelligence), the most advanced predictive insulin management system for AndroidAPS.\n\nAIMI combines artificial intelligence, machine learning, and physiological monitoring to automatically adjust your basal insulin and micro-boluses (SMB). Unlike traditional systems, AIMI observes in real-time your glucose history, meals, physical activity (steps/heart rate), and declared modes to dynamically adapt insulin sensitivity, duration of action, and doses.\n\nAIMI is not a black box: it\'s your intelligent co-pilot. The more accurate your data (up-to-date profile, meal entries, closed loop at night), the better AIMI anticipates and stabilizes your glucose levels.</string>
-    <string name="manual_section_1_title">1. 🚀 Quick Start</string>
-    <string name="manual_section_1_content">**Installation:**\n1. Go to **Config Builder ▶️ Plugins ▶️ APS**\n2. Check **OpenAPS AIMI**\n3. AIMI automatically verifies pump compatibility\n\n**First Launch:**\n1. **Restart loop**: AIMI reloads past sensitivities and installs PK/PD calculator\n2. **Grant permissions**: If enabling steps/HR, verify Wear OS watch syncs to AAPS\n3. **Check status**:\n   • OpenAPS screen shows "AIMI Algorithm"\n   • Logs show "AIMI+" reasons for adjustments\n   • Status displays active multipliers (WCycle, NightGrowth)</string>
-    <string name="manual_section_2_title">2. 🧠 Unified Reactivity Learner</string>
-    <string name="manual_section_2_content">**AIMI\'s adaptive ML stack learns from real outcomes, not fixed rules only.**\n\n**ML Components:**\n1. **Unified Reactivity Learner**: global aggressiveness adaptation (`globalFactor`)\n2. **Basal Neural Learner**: adaptive basal scaling and T3C aggressiveness\n3. **UAM / meal model**: meal-rise SMB proposal from glycemic dynamics\n4. **Governance layer**: risk-aware guardrails (WARMUP / KEEP / HOLD_CONSERVATIVE / ALLOW_GENTLE_INCREASE)\n\n**How It Works:**\n• Learners observe hypos/hypers/variability continuously\n• Factors are adjusted progressively (no abrupt profile rewrite)\n• Safety remains hard-capped (MaxIOB, MaxSMB, pump constraints)\n\n**How to read logs:**\n• `globalFactor=X.XX` → reactivity level\n• `BASAL_GOV ...` / `🧭 BASAL_GOV ...` → governance state\n\n**Practical tuning rule:**\n• If repeated post-meal highs with low hypo pressure: allow more aggression\n• If late drops / hypos: reduce aggression first, then reduce headroom\n\n**Configuration:**\n• `OApsAIMIMLtraining` = ON to allow learning\n• Keep profile data clean (IC/ISF/basal, meal entries, loop continuity)</string>
-    <string name="manual_section_3_title">3. 📸 AIMI Meal Advisor</string>
-    <string name="manual_section_3_content">**AI-powered meal photo assistant: take a photo, get instant carb estimates.**\n\n**Supported AI Models:**\n• **GPT-4o Vision**: Maximum accuracy ⭐⭐⭐⭐⭐ (high cost)\n• **Gemini 2.5 Flash**: Best value ⭐⭐⭐⭐ ✅ Recommended\n• **DeepSeek Chat**: Budget option ⭐⭐⭐\n• **Claude 3.5 Sonnet**: High-quality alternative ⭐⭐⭐⭐\n\n**How to Use:**\n1. Open **AIMI Meal Advisor** from menu\n2. Select your **AI model** (dropdown at top)\n3. Tap **📷 Take Food Photo**\n4. Take clear photo of meal (well-lit, full view)\n5. Wait 5-10 seconds for AI analysis\n6. Review estimate:\n   • **Total Effective**: Direct carbs + FPU equivalent\n   • **Carbs**: Fast-acting carbohydrates\n   • **FPU**: Fat/Protein Units converted to carb equivalent\n7. Tap **✅ Confirm** to inject into AIMI\n8. AIMI automatically calculates and delivers optimal bolus\n\n**API Key Setup:**\n• **OpenAI**: https://platform.openai.com/api-keys\n• **Gemini**: https://makersuite.google.com/app/apikey (~30x cheaper than GPT)\n• **DeepSeek**: https://platform.deepseek.com\n• **Claude**: https://console.anthropic.com\n\n**Tips for Better Results:**\n✅ Well-lit photo\n✅ Entire meal visible\n✅ Normal angle (not too close)\n❌ Avoid: dark photos, partial plates, extreme close-ups\n\n**What Happens After Confirmation?**\n1. Estimate sent to FoodCarbLoad (FCL) system\n2. AIMI calculates optimal bolus with PK/PD\n3. **Prebolus** delivered if configured\n4. **Basal adjustments** for fats/proteins\n5. **Extended bolus handling** for slow absorption</string>
-    <string name="manual_section_4_title">4. 🤖 AIMI Advisor</string>
-    <string name="manual_section_4_content">**AI-powered profile advisor that analyzes your data and suggests adjustments.**\n\n**What It Does:**\n• Analyzes your **last 7-14 days** of glucose and insulin data\n• Identifies patterns (recurring hypos, hypers, variability)\n• Evaluates overall profile performance\n• Suggests specific, quantified adjustments for:\n  - Basal rates (by time slot)\n  - ISF (Insulin Sensitivity Factor)\n  - CR (Carb Ratio)\n  - DIA (Duration of Insulin Action)\n  - Target BG\n  - Max IOB\n  - AIMI parameters (reactivity, meal modes)\n\n**Generated Report:**\n\n1. **Performance Analysis**:\n   • Time In Range (TIR)\n   • Frequency/severity of hypos and hypers\n   • Glycemic variability (CV - Coefficient of Variation)\n   • Analysis by period (night, morning, afternoon, evening)\n\n2. **Detailed Recommendations**:\n   • Suggested changes with precise percentages\n   • Justification based on your real data\n   • Prioritization (critical → optional)\n\n3. **Safety Validation**:\n   • Each recommendation is **automatically audited** by AI Auditor\n   • Dangerous suggestions are blocked or adjusted\n   • Respects physiological limits\n\n**How to Use:**\n1. Go to **OpenAPS AIMI Preferences**\n2. Section **🤖 AI Assistant**\n3. Tap **AIMI Profile Advisor**\n4. Select your **AI provider**:\n   • ChatGPT (GPT-5.2): Most advanced reasoning\n   • Gemini (2.5 Flash): ✅ Recommended (best value)\n   • DeepSeek: Most economical\n   • Claude (3.5 Sonnet): High-quality alternative\n5. Enter your **API key**\n6. Tap **Analyze Profile**\n7. Wait 30-60 seconds\n8. **Carefully review** recommendations\n9. Apply changes **one at a time** and monitor results\n\n**Safety:**\n✅ You must manually apply each change\n✅ Recommendations stay within safe physiological ranges\n✅ Double validation by AI Auditor</string>
-    <string name="manual_section_5_title">5. 🎯 AIMI Context (Intelligent Contexts)</string>
-    <string name="manual_section_5_content">**Inform AIMI About Your Activities for Adaptive Insulin Dosing**\n\n**What is AIMI Context?**\nA contextual intent system that lets you declare external factors affecting insulin needs. AIMI knows when you\'re exercising, sick, or consumed alcohol, and modulates basal/SMB automatically.\n\n**Architecture:**\n• ContextManager: Manages active intents\n• ContextModulator: Calculates modulation factors\n• ContextNLPProcessor: Natural language → structured intents\n• ContextBuckets: Categorizes intents\n\n**6 Context Types:**\n\n1. **Exercise/Sports**: Cardio, Strength, Yoga\n   - Light: -15 to -25% basal\n   - Moderate: -30 to -40%\n   - Intense: -50 to -60%\n\n2. **Illness/Infection**: Fever, infections\n   - Mild: +15 to +25%\n   - Moderate: +30 to +40%\n   - Severe: +50 to +70%\n\n3. **Stress**: Emotional, work, exams\n   - Low: +5 to +15%\n   - Medium: +15 to +25%\n   - High: +30 to +40%\n\n4. **Alcohol** (Complex 3-phase):\n   - Phase 1 (0-2h): Slight reduction\n   - Phase 2 (2-8h): MAJOR hypo risk -40 to -60%\n   - Phase 3 (8-12h): Gradual recovery\n\n5. **Travel/Jet Lag**: Timezone changes + stress\n\n6. **Unannounced Meal**: Fail-safe correction\n\n**Methods:**\n• NLP (AI parsing): "intense cardio 1 hour" → Structured intent\n• Preset buttons: Quick activation\n\n**Integration:**\nWorks with WCycle, Endometriosis, Pregnancy, Trajectory, Auditor</string>
-    <string name="manual_section_6_title">6. 🍽️ Meal Modes &amp; Button Creation</string>
-    <string name="manual_section_6_content">**AIMI includes 8 specialized meal modes that automatically adjust insulin.**\n\n**Available Modes**:\n• 🌅 **Breakfast** (`bfast`): Morning meal, 15 min prebolus\n• 🍱 **Lunch** (`lunch`): Midday meal, 10 min prebolus\n• 🍽️ **Dinner** (`dinner`): Evening meal, 15 min prebolus\n• 🍕 **High Carb** (`highcarb`): Pizza, pasta, 20 min prebolus\n• 🍪 **Snack** (`snack`): Small meal, 5 min prebolus\n• 🍴 **Meal** (`meal`): Generic meal, 10 min prebolus\n• 🏃 **Sport** (`sport`): Exercise mode\n• 🛑 **Stop** (`stop`): Stops current mode\n• 😴 **Sleep** (`sleep`): Sleep mode\n\n**How to Create Buttons**:\n\n**Method: Automation + Careportal**\n\n1. Go to **Automation** tab\n2. Create **New Rule**\n3. **Name the rule** (e.g., "AIMI Breakfast")\n4. **Trigger**: Check **"User action"**\n5. **Action**: Select **"Careportal"**\n6. **Mode name**: Enter code:\n   • `bfast`, `lunch`, `dinner`, `highcarb`, `snack`, `meal`, `sport`, `stop`, `sleep`\n7. **Duration**:\n   • **60-90 minutes** for meal modes\n   • **5 minutes REQUIRED** for `stop` (cancels active mode)\n8. **Save** the rule\n9. Repeat for each mode\n\n⚠️ **IMPORTANT**:\n• **Refresh loop** (pull-to-refresh) activates mode faster\n• **Without CGM readings**, prebolus will NOT be sent (loop doesn\'t refresh)\n\n**Mode Customization**:\nPath: AIMI Preferences → Meal Modes\n\n| Parameter | Description | Range |\n|-----------|-------------|-------|\n| Prebolus Amount | % insulin before meal | 30-100% |\n| Prebolus Timer | Minutes before meal | 5-30 min |\n| Factor | Aggressiveness multiplier | 0.8-1.5 |\n| Max Basal | Max basal rate during mode | 3-10 U/h |</string>
-    <string name="manual_section_7_title">7. 🛡️ AIMI Auditor (The Second Brain)</string>
-    <string name="manual_section_7_content">**The Most Advanced Safety System - Integrated Everywhere**\n\n**Dual-Brain Architecture:**\n• Brain 1 (AIMI): Calculates optimal insulin\n• Brain 2 (Auditor): Verifies safety\n• Independent models guarantee protection\n\n**15+ Integration Points** in DetermineBasalAIMI2.kt\n\n**40+ Data Points Collected Every Loop:**\n• Glycemia: BG, delta, trends\n• Insulin: IOB, SMB proposed, TBR\n• Carbs: COB, absorption, FPU\n• Profile: ISF, basal max, max SMB/IOB\n• PKPD: Stage (PRE_ONSET, RISING, PEAK, TAIL)\n• Modes: Active meal mode, prebolus window\n• Contexts: WCycle phase, pregnancy, honeymoon, endometriosis\n• Trajectory: Classification, metrics\n\n**7-Step Async Process:**\n1. Data collection\n2. Async call\n3. Local Sentinel (pre-LLM fast checks)\n4. LLM Auditor (if enabled)\n5. Verdict\n6. Cache (10min)\n7. Display in rT\n\n**3 Verdict Types:**\n\n✅ **APPROVED**: Execute as-is (confidence &gt; 0.80)\n⚠️ **APPROVED_WITH_REDUCTION**: Reduce -30% to -70%\n❌ **REJECTED**: Block completely (danger detected)\n\n**10 High-Intervention Situations:**\n1. IOB saturated (&gt;80%)\n2. Rapid BG drop (delta &lt; -8)\n3. Night (2-6am) + BG &lt; 90\n4. Post-meal P1 phase + IOB stacking\n5. Trajectory SPIRAL + Energy &gt; 4U\n6. Pregnancy T3 + BG &lt; 100\n7. Honeymoon + drift down\n8. WCycle luteal + dawn + IOB\n9. Endometriosis flare + borderline BG\n10. PKPKnowledge PEAK + SMB proposed\n\n**vs Trajectory Guard:**\n• Trajectory: Predictive (20-30min ahead), modulates ±30%\n• Auditor: Real-time, can BLOCK completely\n\n**Impact**: Reduces severe hypos by 40-60%</string>
-    <string name="manual_section_8_title">8. 🎯 AIMI Trajectory</string>
-    <string name="manual_section_8_content">**Advanced prediction system that anticipates your future glucose over 30-180 minutes.**\n\n**What It Does**:\n\n• **Calculates precise glycemic trajectory** over multiple time horizons\n• **Integrates ALL active factors**:\n  - IOB (Insulin On Board) with complete PKPD model\n  - COB (Carbs On Board) with dynamic absorption\n  - Current Delta trends (change velocity)\n  - Active temporary basal\n  - Context (exercise, stress, illness)\n  - Active meal modes\n  - Circadian factors (time of day)\n\n• **Adjusts decisions in real-time**:\n  - **Anticipated prebolus** if rise predicted\n  - **Reduction/stop** if hypo predicted\n  - **Timing optimization** (when to give for best effect)\n  - **Dosage adaptation** based on trajectory\n\n**Prediction Horizons**:\n• **Short term** (30 min): Imminent hypo detection\n• **Medium term** (60-90 min): SMB adjustment\n• **Long term** (120-180 min): Basal planning\n\n**Display**:\nYou can see predicted trajectory:\n• **AIMI logs** (OpenAPS tab): Numerical values\n• **Main graph**: Green prediction curve\n• **Decision details**: Tap notification\n\n**Algorithms Used**:\n• PKPD model for insulin action\n• Carb absorption algorithm (Scheiner)\n• Kalman filtering to reduce noise\n• Machine learning to refine predictions\n\n**Why It Matters**:\nTrajectory allows AIMI to be **proactive** rather than reactive. Instead of waiting for your glucose to rise or fall, AIMI anticipates and acts in advance.</string>
-    <string name="manual_section_9_title">9. 🧬 PKPD (Pharmacokinetic/Pharmacodynamic Model)</string>
-    <string name="manual_section_9_content">**Advanced PKPD with pragmatic control knobs for real-world meal spikes.**\n\nPath: **AIMI Preferences → Adaptive PK/PD**\n\n**Core PKPD parameters:**\n• `OApsAIMIPkpdEnabled`: Enable PKPD engine\n• DIA/Peak bounds and learning slopes\n• Tail / exercise / late-fat damping\n\n**New pragmatic options (important):**\n• `Enable PKPD pragmatic relief` (ON by default)\n  - Keep ON if SMB is often over-reduced in explicit meal/high-rise contexts\n  - Turn OFF only if repeated over-corrections despite hard caps\n\n• `PKPD relief minimum factor` (default 0.75, range 0.50-1.00)\n  - Increase (0.80-0.90): less soft damping, stronger corrections\n  - Decrease (0.65-0.70): safer if late drops appear\n\n• `Red Carpet restore threshold` (default 0.75, range 0.50-0.95)\n  - Increase: restore proposed SMB earlier in explicit contexts\n  - Decrease: more conservative behavior\n\n• `Priority MaxIOB factor` (default 1.20, range 1.00-1.60)\n• `Priority MaxIOB extra (U)` (default +2.0U, range 0.0-5.0)\n  - Increase when final SMB is repeatedly clipped by MaxIOB in meal/high-rise contexts\n  - Decrease if 1-3h post-correction hypos appear\n\n**Safety note:**\nThese options relax **soft** restrictions only in priority contexts. Hard caps remain active (MaxIOB, MaxSMB, pump constraints).</string>
-    <string name="manual_section_10_title">10. 🔧 Essential Settings</string>
-    <string name="manual_section_10_content">**Critical parameters to configure correctly.**\n\n**⚠️ CRITICAL: ApsSensitivityRaisesTarget**\n• Path: Config Builder → Sensitivity → Advanced\n• ❌ MUST be **DISABLED** (AIMI handles dynamic sensitivity)\n\n**Baseline safety:**\n• Max IOB (profile-dependent): adults often 15-25U, teens 10-15U\n• Max SMB (`OApsAIMIMaxSMB`, `OApsAIMIHighBGMaxSMB`): start conservative\n\n**PKPD pragmatic block (recommended defaults):**\n• Relief enabled = ON\n• Relief min factor = 0.75\n• Red Carpet restore threshold = 0.75\n• Priority MaxIOB factor = 1.20\n• Priority MaxIOB extra = +2.0U\n\n**How to evolve safely (one knob at a time):**\n1. If post-meal highs persist and SMB final is clipped:\n   - increase relief min factor (+0.05)\n   - then increase restore threshold (+0.05)\n   - then increase priority MaxIOB factor (+0.05)\n2. If late drops/hypos appear:\n   - reduce priority MaxIOB factor first\n   - then reduce restore threshold\n   - then reduce relief min factor\n\n**Observation window:**\n• Keep each change 24-48h before touching another parameter.</string>
-    <string name="manual_section_11_title">11. 🌙 Advanced Features</string>
-    <string name="manual_section_11_content">**WCycle - Menstrual Cycle**:\n• Enable: `OApsAIMIwcycle`\n• Adjusts basal/SMB by menstrual phase\n• Ex: +12% in luteal phase\n\n**Night Growth Resistance**:\n• Manages growth hormone spikes (children/teens)\n• Automatically learns thresholds\n• Multiplies basal/SMB at night if needed\n\n**Wear OS - Steps/Heart Rate**:\n• Enable: `OApsAIMIEnableStepsFromWatch`\n• Intense activity (\u003e1000 steps, HR\u003e110): lengthens peak, limits SMB\n• Rest: shortens peak\n\n**Dynamic ISF**:\n• Factor adapts in real-time based on BG trends\n• `dynISF Factor`: 100-400 (lower = conservative)\n• `dynISF Adjustment Factor`: 0.8-1.2 (fine-tuning)\n\n**Trajectory Guard**:\n• Detects dangerous patterns:\n  - 🌀 ORBIT: Stable control\n  - 📈 DIVERGENT: Losing control (intervention needed)\n  - 📉 CONVERGENT: Improving\n  - ⚠️ DRIFT: Slow degradation</string>
-    <string name="manual_section_12_title">12. 💡 Optimization Tips</string>
-    <string name="manual_section_12_content">**Frequent Hypos**:\n• ↓ `OApsAIMIMaxSMB` (reduce max SMB)\n• ↑ Target BG (100 → 110-120)\n• ↑ `OApsAIMISmbTailDamping` (reduce SMB tail)\n• Verify react decreases automatically\n\n**Night Hypos**:\n• ↓ `OApsAIMIsleepFactor`\n\n**Post-Meal Hypers**:\n• ↑ Meal mode factors\n• ↑ Prebolus Amount (60% → 80-100%)\n• ↑ Prebolus Timer (advance more)\n• Check Carb Ratio in profile\n• Use AIMI Meal Advisor for accuracy\n\n**Plateau Hypers**:\n• ↑ `OApsAIMIHighBGMaxSMB`\n• Check ISF in profile\n\n**High Variability**:\n• Let Unified Reactivity Learner adapt (48-72h)\n• Verify accurate meal entries\n• Use meal modes systematically\n• Check injection sites (rotation)\n\n**General Recommendations**:\n• **Clean data**: Up-to-date profile, accurate meal entries\n• **Meal modes**: Use systematically\n• **Context**: Declare exercise, stress, illness\n• **Patience**: Let learner learn (7-14 days)\n• **One change at a time**: Don\'t modify everything simultaneously</string>
-    <string name="manual_section_13_title">13. 🔧 Troubleshooting</string>
-    <string name="manual_section_13_content">**No SMB Delivered**:\n1. Check `rT.reason` in logs (look for "AIMI+")\n2. Check safety `isCriticalSafetyCondition`\n3. Verify IOB \u003c Max IOB\n4. Check PK/PD enabled: `PkpdEnabled`\n5. Verify active CGM readings\n\n**Meal Mode Prebolus Not Sent**:\n1. ⚠️ Verify active CGM readings (REQUIRED)\n2. Refresh loop (pull-to-refresh)\n3. Verify mode activated: logs show mode name\n4. Check mode duration \u003e 0\n5. Check Prebolus Amount \u003e 0 in settings\n\n**React Stuck/Not Changing**:\n1. Verify `OApsAIMIMLtraining` enabled\n2. Wait 24-48h (slow learning)\n3. Check sufficient data (7+ days)\n4. Look for `globalFactor` in logs\n\n**API Errors (Meal Advisor / AIMI Advisor)**:\n• HTTP 400: Invalid API key\n• HTTP 429: Rate limit exceeded, wait 1 min\n• Timeout: Try Gemini (faster than GPT)\n• Invalid JSON: Model incompatibility, switch provider\n\n**AIMI CSV**:\n• Files: `AAPS/oapsaimi_records.csv`\n• Contains all decision variables\n• Useful for in-depth analysis\n\n**Support**:\n• Logs: Copy complete `rT.reason`\n• GitHub Issues: Provide logs + config\n• Discord/Forum: AIMI community</string>
-    <string name="manual_section_14_title">14. 📊 Recommended User Profiles</string>
-    <string name="manual_section_14_content">**Configuration Packages (PKPD + SMB pragmatic block)**\n\n**Package A — Meal Aggressive (post-meal highs dominant):**\n```\nRelief enabled: ON\nRelief min factor: 0.85\nRed Carpet restore threshold: 0.82\nPriority MaxIOB factor: 1.30\nPriority MaxIOB extra: +2.5U\n```\nUse when SMB intent is repeatedly over-reduced despite explicit meal/high-rise context.\n\n**Package B — Hypo Prudent (late drops / fragile profile):**\n```\nRelief enabled: ON\nRelief min factor: 0.70\nRed Carpet restore threshold: 0.65\nPriority MaxIOB factor: 1.10\nPriority MaxIOB extra: +1.0U\n```\nUse when post-correction hypos occur within 1-3h.\n\n**Package C — Balanced Default (recommended start):**\n```\nRelief enabled: ON\nRelief min factor: 0.75\nRed Carpet restore threshold: 0.75\nPriority MaxIOB factor: 1.20\nPriority MaxIOB extra: +2.0U\n```\n\n**Tuning method:**\n• Change one parameter at a time\n• Step size: +/-0.05 (or +/-0.5U for extra headroom)\n• Observe 24-48h before next change</string>
-    <string name="manual_section_15_title">15. 🌀 Trajectory Guard (Advanced Pattern Detection)</string>
-    <string name="manual_section_15_content">**6 Trajectory Types:**\n1. CLOSING: Approaching target\n2. ORBIT: Stable control\n3. DIVERGING: Losing control\n4. CONVERGING: Improving\n5. SPIRAL: Multiple corrections stacking\n6. UNCERTAIN: Unpredictable\n\n**Key Metrics:**\n• κ (curvature): Pattern detection\n• Convergence: Stability measure\n• Health score: Control quality\n• Energy: Cumulative corrections\n• Openness: Pattern confidence\n\n**Modulation**: ±30% SMB/basal based on pattern\n\n**TIR Impact**: +3-5%</string>
-    <string name="manual_section_16_title">16. 🤰 Gestational Autopilot (Pregnancy Management)</string>
-    <string name="manual_section_16_content">**Dynamic SA-Based Factors:**\n• T1 (Weeks 1-13): ×0.85-0.95 (hypo risk)\n• T2 (Weeks 14-27): ×1.0-1.4 (progressive increase)\n• T3 (Weeks 28-40): ×1.4-1.8 (+80% resistance)\n\n**Auto-calculation:**\nInput DPA (expected delivery date) → AIMI calculates current SA\n\n**Safety:**\n• BG &lt; 100 → Auditor protection\n• Fetal safety prioritized</string>
-    <string name="manual_section_17_title">17. 🍯 Honeymoon Mode (Residual Production Protection)</string>
-    <string name="manual_section_17_content">**Key Change:**\n• Standard High BG: &gt; 120 mg/dL\n• **Honeymoon High BG: &gt; 180 mg/dL**\n\n**Why:** Tolerates 120-180 mg/dL without aggressive mode, protecting residual pancreatic production\n\n**When to Use:**\n✅ Recent T1D diagnosis (&lt;2 years)\n✅ Detectable C-peptide\n✅ Frequent hypos\n✅ TDD &lt; 0.5 U/kg</string>
-    <string name="manual_section_18_title">18. 🌸 Endometriosis &amp; Cycle (Advanced Mode)</string>
-    <string name="manual_section_18_content">**\"Basal-First / SMB-Sober\" Strategy:**\nPrioritizes temporary basal over SMB stacking\n\n**2 Modes:**\n1. **Hormonal Suppression** (chronic): +5% basal\n2. **Pain Flare** (acute): Up to +50% basal, SMB dampening\n\n**Absolute Hypo Protection:**\n• BG &lt; 85 → Full stop\n• BG 85-110 → Flare paused\n• Delta &lt; -5 → SMB cut to zero\n\n**Integration:** Works with WCycle factors</string>
-    <string name="manual_section_19_title">19. ♀️ WCycle (Complete Menstrual Cycle Management)</string>
-    <string name="manual_section_19_content">**4 Cycle Phases:**\n\n1. **MENSTRUATION** (Days 1-5):\n   - Basal: -8% (×0.92)\n   - SMB: Neutral\n   - IC: -5%\n\n2. **FOLLICULAR** (Days 6-13):\n   - All neutral (×1.0)\n\n3. **OVULATION** (Days 14-15):\n   - Basal/SMB/IC: +5%\n\n4. **LUTEAL** (Days 16-28): **CRITICAL**\n   - Basal: +25% (×1.25)\n   - SMB: +12%\n   - IC: +15%\n   - **Luteal Dawn**: +10% extra at 4-8am\n\n**Unique AIMI Feature: IC Multiplier**\nModulates carb ratio (CR) by cycle phase:\n• Follicular: -5% bolus (more sensitive)\n• Luteal: +15% bolus (more resistant)\n\n**Contraception Attenuation:**\n• None/Copper IUD: 100% amplitude\n• Hormonal IUD/Implant/Injection: 50%\n• COC/POP/Ring/Patch: 40%\n\n**WCycle Learner:**\nAuto-adjusts factors after 2-3 cycles observation\n\n**TIR Impact**: +5-8% after 3 cycles</string>
-    <string name="manual_section_20_title">20. 🔑 API Keys Configuration (GPT / Gemini / Claude / DeepSeek)</string>
-    <string name="manual_section_20_content">**Complete Setup Guide for All AI Modules**\n\n**4 Supported Providers:**\n\n1. **GPT-4o** (OpenAI):\n   - Get key: https://platform.openai.com/api-keys\n   - Cost: ~$0.02/photo, ~$3-5/month\n   - Quality: ⭐⭐⭐⭐⭐\n\n2. **Gemini 2.5 Flash** (Google): ✅ **RECOMMENDED**\n   - Get key: https://makersuite.google.com/app/apikey\n   - Cost: **FREE** (up to 1500 req/day)\n   - Quality: ⭐⭐⭐⭐\n\n3. **Claude 3.5 Sonnet** (Anthropic):\n   - Get key: https://console.anthropic.com\n   - Cost: ~$0.03/photo, ~$8-20/month\n   - Quality: ⭐⭐⭐⭐\n\n4. **DeepSeek Chat**:\n   - Get key: https://platform.deepseek.com\n   - Cost: ~$0.005/photo, ~$1-3/month (cheapest)\n   - Quality: ⭐⭐⭐ (lower for French NLP)\n\n**Configuration in AIMI:**\n\n*Method 1: Via Meal Advisor*\n1. Open AIMI Meal Advisor\n2. Select provider (dropdown)\n3. Tap ⚙️ settings\n4. Paste API key\n5. Save\n\n*Method 2: Via Preferences*\n1. OpenAPS AIMI Preferences\n2. Section: 🤖 AI Assistant\n3. API Provider: Select\n4. API Key: Paste\n5. Save\n\n**Note:** Key is shared across all modules (Meal Advisor, Profile Advisor, Context NLP, Auditor)\n\n**Monthly Cost Comparison:**\n\n| Provider | Total/Month |\n|----------|-------------|\n| Gemini | **€0** ✅ |\n| DeepSeek | €1.05 |\n| GPT-4o | €3.30 |\n| Claude | €4.85 |\n\n**Quick Start:**\n1. Create Gemini account (free): https://makersuite.google.com/app/apikey\n2. Copy API key (starts with AIza...)\n3. In AIMI: Preferences → AI Assistant → Paste → Save\n4. Test: Meal Advisor → Take photo\n\n**All AI modules now active:**\n✅ Meal Advisor (photo recognition)\n✅ Profile Advisor (recommendations)\n✅ Context NLP (natural language)\n✅ Auditor (AI safety)\n\n**Cost: €0/month with Gemini!**</string>
+    <string name="manual_intro">AIMI is the dosing algorithm of this app. It runs on Android and on iPhone. Every few minutes it reads your glucose, the insulin on board, your meals and other signals, and it sets the basal and gives small automatic boluses.
+
+**Words used in this manual:**
+• **Basal**: the slow, steady insulin. A **temp basal (TBR)** changes it for a while.
+• **SMB**: a small automatic bolus that AIMI gives by itself.
+• **IOB**: insulin on board, the insulin that is still acting.
+• **ISF**: how much one unit lowers your glucose.
+• **Max IOB / Max SMB**: limits you set for how much insulin AIMI may give.
+
+**Important:** this manual explains how the app works. It is not medical advice. AIMI can give more insulin than a standard loop. Set and change your settings with your care team, change one thing at a time, and watch your glucose after each change.</string>
+    <string name="manual_section_1_title">1. 🚀 Getting started</string>
+    <string name="manual_section_1_content">**Turn AIMI on:**
+1. Open **Config Builder ▶ APS**.
+2. Select **AIMI 3.3**. It is only listed when your pump can run temp basals.
+3. Open the AIMI settings.
+
+**How the AIMI settings are organised:**
+• **About you**: age, weight and other facts AIMI uses for its limits.
+• **Dose limits**: the most important page. See section 3.
+• **Cards** for each family: Meals, Exercise and activity, Night, Illness and inflammation, Insulin action learning (PK/PD), Body signals (physio), Women\'s cycle, Autodrive, Safety alarms (SOS). A card that is off shows a short sentence about what it does.
+• **Expert**: the technical settings, grouped by family, with a search. Nobody checks the values you type there.
+
+Each setting has a level: **Simple**, **Advanced** or **Expert**. When the AAPS **simple mode** is on, some values you stored are not used and the loop runs on the shipped default. The **Settings audit** screen shows this.
+
+**After the first start:** let the loop run closed. Keep your profile (basal, ISF, carb ratio) and your meal entries up to date. The learners need clean data, and they need days, not hours.</string>
+    <string name="manual_section_2_title">2. ⚠️ What AIMI does by itself (on by default)</string>
+    <string name="manual_section_2_content">Some AIMI features are **on when you install the app**. Several of them can give **more insulin** than a standard loop. Know them before you close the loop.
+
+**Can give more insulin:**
+• **Autodrive** (card Autodrive, on): when glucose rises fast, AIMI can add basal and boluses by itself. It has its own **Autodrive max basal** and Autodrive prebolus.
+• **Hyper trajectory SMB release (HTR)** (on): lets larger SMBs through on a rise that AIMI judges real.
+• **Recursive belief tree authority (RBT)** (Advanced, on): a decision layer that can release the dose floor on a rise.
+• **Max IOB relief** (PK/PD pragmatic relief, on): during a meal mode, after a Meal Advisor confirmation, or on a confirmed strong rise, AIMI may let the insulin on board go **above your Max IOB**: up to 1.2 × Max IOB or Max IOB + 2 U, whichever is smaller. On a fast rise above 140 mg/dL it can go to a target of **5 to 12 U**, whatever your Max IOB is. It never goes above 25 U. The reason text shows **MAXIOB_RELIEF** or **MEAL_DEBRIDAGE_MAXIOB** when this happens.
+
+**Gives less insulin:**
+• **Transient protection (TPO)** (on): after a low, a bad night or exhaustion, it lowers correction strength for 45 minutes by changing some settings itself. You see **Temporary protection active** with a **Revert now** button. It works while Autodrive and HTR are on.
+• **Effort/activity SMB protection** (on): smaller SMBs after your steps or heart rate show effort, even if you did not declare any activity.
+
+If you do not want one of these, turn it off in its card or in Expert, and talk to your care team first.</string>
+    <string name="manual_section_3_title">3. 🧭 Dose limits</string>
+    <string name="manual_section_3_content">The **Dose limits** page holds the values that decide how much insulin AIMI can give. Each one has a short hint.
+
+• **Max SMB**: the largest automatic bolus.
+• **Max SMB in hyper**: the largest automatic bolus when glucose is high.
+• **Max basal**: the highest temp basal.
+• **Meal-mode max basal**: the highest temp basal during a meal mode.
+• **Autodrive max basal**: the highest temp basal Autodrive may set.
+• **Max multiplier** and the **low-glucose stop floor**.
+• **Manual boost strength**: how strong a Boost from the Essential home is (section 7).
+
+Your **Max IOB** is the general AAPS limit. Remember that AIMI can go above it in the cases listed in section 2.
+
+A higher limit can cause low glucose. A lower limit can cause high glucose. The app gives no recommended values for you: set them with your care team, and change one at a time.</string>
+    <string name="manual_section_4_title">4. 🍽️ Meal modes</string>
+    <string name="manual_section_4_content">A **meal mode** tells AIMI that you eat now. When the mode starts, AIMI gives a **prebolus** (a first bolus, in units), then allows larger SMBs for a while.
+
+**Start a mode, the easy way:**
+AIMI settings ▶ **Meals** ▶ **Mode Settings**. Choose Breakfast, Lunch, Dinner or High Carb, set the duration (60 minutes by default), and tap **Activate**. A dialog shows the prebolus first and asks you to confirm.
+
+**Start a mode with a note:**
+AIMI reads the **notes** in the treatments. A note whose text **contains** a mode word starts that mode for the duration of the note. Words: `bfast` or `breakfast`, `lunch`, `dinner`, `highcarb`, `snack`, `meal`, `lowcarb`, `fasting`, `sport`, `sleep`. A note with `stop` (duration more than 0) ends the active modes.
+⚠️ The word only has to be **inside** the text. A note such as \"skipped meal\" also starts the meal mode.
+
+**A button on the home screen:** create an Automation rule with the action **Careportal**, a note with the mode word and a duration, and turn on its **user action** flag.
+
+**Values of each mode** (Meals ▶ Values of each meal mode, Expert): prebolus 1 and 2 **in units**, SMB size in percent, and the SMB interval. All meal modes share one **Meal-mode max basal**.
+
+⚠️ The prebolus is real insulin. Without new sensor readings the loop does not run, so the prebolus is not sent.</string>
+    <string name="manual_section_5_title">5. 📸 Meal Advisor (photo)</string>
+    <string name="manual_section_5_content">The Meal Advisor estimates the carbs of a meal from a photo, with an AI service (section 15).
+
+**How to use it:**
+1. Open AIMI settings ▶ **Meals** ▶ **AIMI Meal Advisor**, or the Meal Advisor tool on the dashboard.
+2. Choose the AI provider at the top. ⚠️ This changes the provider for **all** AIMI AI features.
+3. Tap **Analyze meal** and take a clear photo of the whole plate.
+4. Read the result: the foods found, the reasoning, the confidence and a warning about hidden carbs. You can correct the carbs.
+5. Tap **Log … g carbs and … U dose** to accept.
+
+**What happens when you accept:**
+• A carb entry is written.
+• On the next loop run AIMI gives an **automatic bolus**. It is based on the carbs and your carb ratio, minus most of your insulin on board, but at least a quarter of the meal insulin.
+• It also sets a higher temp basal (your Meal-mode max basal) for 30 minutes.
+• The Max IOB relief of section 2 can apply.
+
+An AI estimate can be wrong. Check the carbs before you accept. DeepSeek is a text model: photo analysis may not work with it, so choose another provider for photos.</string>
+    <string name="manual_section_6_title">6. 🍴 Help for meals (off by default)</string>
+    <string name="manual_section_6_content">These options help AIMI with meals. They are **off** when you install the app, and they can give **more insulin**.
+
+• **Help a meal you have declared**: a note that contains `anticip` keeps the basal up for a meal you announced.
+• **Treat a declared meal as meal evidence**: lets a declared meal open the early release of the dose floor.
+• **Meal-confirmed early release**: on a rise that looks like a meal you did not declare, lets the loop reach Max SMB and max basal early.
+• **Undeclared-meal COB estimation**: adds estimated carbs to the forecast when a meal was not entered. It acts on the temp basal only, never on an automatic bolus.
+
+Turn these on one at a time, with your care team, and watch the hours after a meal.</string>
+    <string name="manual_section_7_title">7. ⚡ Essential home and Boost</string>
+    <string name="manual_section_7_content">In the app settings, **Home screen** lets you choose the home: New skin dashboard (default), Overview, Dashboard V2, GLASS or **Essential**.
+
+**Boost** (Essential home only): pull the glucose shape up to start a Boost. For **60 minutes** it raises Max SMB in hyper, max basal and Autodrive max basal by the **Manual boost strength** (Dose limits, 30 % by default, 10 to 100 %). The AIMI target stays at 80 mg/dL at most. Max IOB and Max SMB do not change.
+
+Boost refuses to start when glucose is falling or below target, after a low in the last 75 minutes, during rebound protection, or when the loop is not closed. It stops by itself when glucose goes low.
+
+Boost gives **more insulin**. Use it only for a high that you understand, for example a meal you forgot to declare.</string>
+    <string name="manual_section_8_title">8. 🧠 What AIMI learns</string>
+    <string name="manual_section_8_content">**Reactivity learner:** watches lows, highs and variability, and slowly changes a global factor (**globalFactor**, between 0.5 and 1.5). It runs by itself.
+
+**Basal learner:** adapts the basal scale. Its state shows in the logs as **BASAL_GOV** with WARMUP, KEEP, HOLD_CONSERVATIVE or ALLOW_GENTLE_INCREASE.
+
+**Insulin action (PK/PD)** (card Insulin action learning, **off** by default): learns how long your insulin acts and when it peaks, starting from your profile insulin. The **PK/PD setup** screen has three tabs: Simple (presets), Advanced (comfort) and Expert (raw values).
+
+**What AIMI learned** (read only): shows the learned PK/PD values, the ISF in use, the state of the learning models, any active temporary protection, and the decision engines. Only its reset buttons change something, and they ask first.
+
+**AIMI ML** (Config Builder ▶ General, **off** by default): a separate learning plugin. It first collects data, then evaluates a model in silence. A model changes a dose only after it passed its checks **and** you turned on **Use the AIMI model**. On some builds the model engine is not included and the plugin says so.
+
+A learner needs days of clean data. Do not judge it after one day.</string>
+    <string name="manual_section_9_title">9. 🏃 Activity and body signals</string>
+    <string name="manual_section_9_content">**Steps and heart rate:** the **Steps &amp; Heart Rate Data Source** setting chooses where they come from: **Auto** (Wear OS watch, then Health Connect; default), Wear OS only, Health Connect only, or Disabled. On iPhone the source is **Apple Health**.
+
+**What AIMI does with them:**
+• **Effort/activity SMB protection** (on): after recent effort, SMBs are smaller.
+• **Exercise and activity** card: smaller SMBs and a lower basal ceiling during exercise.
+
+**Body signals (physio)** (off by default): uses sleep data, heart rate variability (HRV) and an unusual night heart rate. It can make AIMI give **less or more** insulin. It needs Health Connect or Apple Health access. An Oura token is optional.
+
+**Stress ISF floor** (off): when the watch shows stress, keeps the ISF at least at the profile value.
+
+Heart rate data can be late or missing. AIMI treats missing data as unknown, not as normal.</string>
+    <string name="manual_section_10_title">10. 🌙 Night</string>
+    <string name="manual_section_10_content">**Night growth resistance** (Night card): helps children and teens whose glucose rises at night because of growth hormone, between 22:00 and 06:00. If you never set this switch, your age decides: it is on under 18. The **Night growth support now** screen tells you why it is on or off. It learns its own thresholds.
+
+**Sleep mode:** a note with `sleep` starts it. The **sleep factor** (Expert, 60 % by default) changes the SMB size only while sleep mode is on, not at every night.
+
+The Night card also sets how often AIMI may give an SMB at night.</string>
+    <string name="manual_section_11_title">11. 🤒 Illness and special conditions</string>
+    <string name="manual_section_11_content">**AIMI Context** (off by default): you declare what is going on, with a preset button or a short text (the text needs an AI provider). There are presets such as Cardio, Strength, Yoga, Walking, Sick, Stress, Meal risk, Alcohol, Travel, Slow carb and Hypo recovery. A context changes the **SMB size** (between 50 % and 110 %), the time between SMBs, and can ask AIMI to prefer the basal. Open it from the AIMI settings or the dashboard.
+
+**Illness and inflammation** card (all off by default):
+• **T3c / Brittle Diabetes Mode**: basal first, no SMB. With it come a hyper basal floor (holds max basal while glucose stays at 160 mg/dL or more for 20 minutes), a **CFRD** mode for cystic fibrosis related diabetes, and a pulmonary exacerbation option that allows more insulin during a flare.
+• **Thyroid** (Basedow) and **Verneuil** (hidradenitis) settings.
+
+**Honeymoon mode** (Essentials, off): for people who still make some insulin. It is more careful: SMBs are smaller and less frequent below 170 mg/dL, they stop when glucose falls below 170, and the faster SMB rhythm for high glucose starts only above 180 mg/dL instead of 120. Whether you are in a honeymoon phase is a question for your care team.</string>
+    <string name="manual_section_12_title">12. ♀️ Women\'s health</string>
+    <string name="manual_section_12_content">**Women\'s cycle (WCycle)** (off by default): changes the basal and SMBs a little with the phase of the cycle. You set the day of the month the cycle starts, its average length and your contraception.
+For a 28-day cycle:
+• Menstruation (days 1 to 5): basal × 0.92.
+• Follicular (days 6 to 12): about neutral.
+• Ovulation (days 13 to 16): neutral, slightly less correction.
+• Luteal (days 17 to 28): basal × 1.25, SMB × 1.12.
+All effects stay inside a limit (by default 0.8 to 1.25). Hormonal contraception makes them smaller, and recent lows bring them back toward neutral. A learner adjusts them a little over time.
+
+**Endometriosis** (off): basal first, smaller SMBs. A **pain flare** raises the basal (+30 % by default, never more than +50 %) and lowers SMBs, and ends by itself after 4 hours. The effects stop below 85 mg/dL and pause between 85 and 110 mg/dL.
+
+**Pregnancy** (Essentials, off): from your due date (format yyyy-mm-dd) AIMI knows the week. It scales the basal, the ISF and the carb ratio: a little less insulin in the first trimester, then more up to about 1.8 × at week 36, then 1.7 ×. Pregnancy needs close follow-up by your care team.
+
+Your cycle settings stay on your phone.</string>
+    <string name="manual_section_13_title">13. 🛡️ Safety layers</string>
+    <string name="manual_section_13_content">**AI Decision Auditor** (Expert, **off** by default): a second opinion on each decision. A local check runs every time; the AI service is asked only when the risk is high (at most 12 times an hour). The answer can be **CONFIRM**, **SOFTEN** (smaller SMB, more time between SMBs) or **SHIFT_TO_TBR** (move from SMB to basal). It starts in **audit only** mode: it watches and logs, but changes nothing. The option **Auditor may adjust ISF and target** (off) can change them by up to 15 % for a short time, which can mean more insulin. The auditor report is on the dashboard.
+
+**Trajectory Guard** (Expert, **off** by default): looks at the last 90 minutes of glucose and sorts the shape: OPEN_DIVERGING, SLOW_DRIFT, CLOSING_CONVERGING, TIGHT_SPIRAL, STABLE_ORBIT, HOVERING or UNCERTAIN. It scales the Max SMB (from 0.3 × to 1.4 ×), the time between SMBs and the Max IOB.
+
+**Hypo Risk alarm:** an urgent alarm with the AAPS sound when glucose drops fast.
+
+**Safety alarms (SOS)** (off): sends a text message to up to two contacts when glucose stays very low. It does not change insulin. On iPhone it cannot send a text: it shows a loud alert on the phone.</string>
+    <string name="manual_section_14_title">14. 🧰 Tools</string>
+    <string name="manual_section_14_content">**AIMI Profile Advisor** (AIMI settings): looks at the last 10 days and suggests changes to basal, ISF, carb ratio and some AIMI settings. An AI service can add coaching text. Nothing changes until you confirm each change yourself.
+
+**Report for the doctor** (AIMI settings): glucose, insulin and events over 1 week to 3 months, compared with the period before: time in range, AGP, hypo risk by hour, meals, learning, technical health. Optional sections show lifestyle and body data (from Health Connect or Apple Health), the cycle phase and inflammatory conditions; they show numbers that happened at the same time and do not prove a cause. **Export PDF** makes a file for your doctor. An **AI interpretation** is possible (off by default, see section 15).
+
+**Settings audit:** shows which settings differ from what the app ships, who changed them (you, a slider or the loop, for example TPO), and lets you reset each one.
+
+**AIMI support package:** exports a ZIP for help with a problem. It contains training data and your running profile, which is **health data**. Share it only with people you trust.</string>
+    <string name="manual_section_15_title">15. 🔑 AI services and privacy</string>
+    <string name="manual_section_15_content">Several features use an AI service: Meal Advisor, Profile Advisor coaching, AIMI Context text, Auditor, TPO confirmation, body signals text and the report interpretation.
+
+**Providers:** OpenAI (default), Gemini, DeepSeek and Claude. You choose **one provider**, and every AI feature uses it. Each provider has its **own key**.
+
+**Where to enter keys:** AIMI settings ▶ **🤖 Assistant AI**. The key fields are at the **Expert** level. The same screen lets you choose the Claude model.
+
+**What is sent:** the data of the feature you use, for example the meal photo, or the numbers of the report. The report AI is off by default and only runs when you tap **Ask the AI**. Cycle and inflammatory disease numbers are sent only if you also turn on **Include cycle and inflammatory disease data in the AI analysis**. An AI answer that gives treatment advice is hidden.
+
+You pay the AI provider for its use. An AI can be wrong: never accept a dose or a change only because an AI suggested it.</string>
+    <string name="manual_section_16_title">16. 🎨 Display and iPhone</string>
+    <string name="manual_section_16_content">**Style:** in the app settings you choose **Glass** (default, see-through cards on a soft coloured background) or **Classic**. Light or dark follows the dark mode setting. Dose and confirmation dialogs are always fully opaque.
+
+**Home screen:** see section 7.
+
+**On iPhone:**
+• Steps, heart rate and sleep come from **Apple Health** (menu **Apple Health access**). After your first answer, you change access in the Health app.
+• There is no Wear OS watch source.
+• SOS cannot send a text message.
+• In the Profile Advisor, the OREF risk scores are not available.
+• AIMI ML depends on the build.</string>
+    <string name="manual_section_17_title">17. 🔧 Troubleshooting</string>
+    <string name="manual_section_17_content">**Read the reason first.** The loop result shows why AIMI did what it did. Useful markers: **globalFactor** (reactivity), **BASAL_GOV** (basal learner), **MAXIOB_RELIEF** and **MEAL_DEBRIDAGE_MAXIOB** (insulin above your Max IOB, section 2).
+
+**No SMB is given:** check that SMB is allowed, that a mode such as T3C (basal first) is not on, that a context, TPO, effort protection or honeymoon mode is not making SMBs smaller, and that the sensor sends readings.
+
+**More insulin than you expected:** check Autodrive, HTR, an active meal mode, a Meal Advisor confirmation and a Boost. The Settings audit shows values changed by the loop.
+
+**A setting does not seem to count:** the AAPS simple mode may be on; the Settings audit says so.
+
+**AI feature does not answer:** check the provider and its key in **🤖 Assistant AI**, and your internet connection.
+
+**For help:** export the **AIMI support package** and share it only with a person you trust. Data files are in the AAPS folder, for example `oapsaimi2_records.csv` and `oapsaimi_pkpd_records.csv`.
+
+If glucose behaves in a way you do not understand, open the loop and talk to your care team.</string>
 
     <!-- CGM warm-up and second sensor rows in the Overview status card -->
     <string name="overview_cgm_warmup_label">Warm-up</string>

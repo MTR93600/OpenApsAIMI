@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsElevatedCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.stringResource
@@ -34,7 +34,7 @@ import app.aaps.ui.UiStrings
 /** One part of the manual: a title and its text. */
 internal data class ManualSection(val title: TextRef, val content: TextRef)
 
-/** The 20 sections of the manual, in reading order. Same text as the dev_OAPSAIMI manual. */
+/** The 17 sections of the manual, in reading order. */
 internal val MANUAL_SECTIONS: List<ManualSection> = listOf(
     ManualSection(UiStrings.manual_section_1_title, UiStrings.manual_section_1_content),
     ManualSection(UiStrings.manual_section_2_title, UiStrings.manual_section_2_content),
@@ -53,9 +53,6 @@ internal val MANUAL_SECTIONS: List<ManualSection> = listOf(
     ManualSection(UiStrings.manual_section_15_title, UiStrings.manual_section_15_content),
     ManualSection(UiStrings.manual_section_16_title, UiStrings.manual_section_16_content),
     ManualSection(UiStrings.manual_section_17_title, UiStrings.manual_section_17_content),
-    ManualSection(UiStrings.manual_section_18_title, UiStrings.manual_section_18_content),
-    ManualSection(UiStrings.manual_section_19_title, UiStrings.manual_section_19_content),
-    ManualSection(UiStrings.manual_section_20_title, UiStrings.manual_section_20_content),
 )
 
 /**
@@ -101,7 +98,7 @@ fun UserManualScreen(onNavigateBack: () -> Unit) {
 @Composable
 private fun ManualCard(title: String?, content: String) {
     val styledContent = remember(content) { manualText(content) }
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+    AapsElevatedCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(AapsSpacing.extraLarge),
             verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
