@@ -47,6 +47,7 @@ internal interface AimiTrajectoryCalls {
     fun setIntervalSmb(value: Int)
     fun maxIob(): Double
     fun setMaxIob(value: Double)
+    /** Gives a critical warning back as a notification effect. It shows nothing itself. */
     fun postTrajectoryWarning(message: String)
     fun logTrajectoryFailure(error: Exception)
 }
@@ -55,8 +56,9 @@ internal interface AimiTrajectoryCalls {
  * `applyTrajectoryAnalysis`.
  *
  * When the guard is on and the modulation is significant, the SMB ceiling is scaled by the
- * damping. In the locked scene 2.00 U becomes 1.00 U. A failed critical notification is logged
- * and the dose is kept. The outer failure still logs `Trajectory: ❌ Error` and disables the flag.
+ * damping. In the locked scene 2.00 U becomes 1.00 U. A critical warning is given back as a
+ * notification effect: the shell shows it after the tick, and the tick does not know whether that
+ * worked. The outer failure still logs `Trajectory: ❌ Error` and disables the flag.
  */
 internal fun decideTrajectoryAnalysis(
     currentTime: Long,
@@ -169,15 +171,7 @@ internal fun decideTrajectoryAnalysis(
 
                 analysis.warnings.filter { it.severity >= WarningSeverity.HIGH }.forEach { w ->
                     consoleLog.add("  🚨 ${w.severity.emoji()} ${w.message}")
-                    if (w.severity == WarningSeverity.CRITICAL) {
-                        try {
-                            calls.postTrajectoryWarning(w.message)
-                        } catch (e: Exception) {
-                            consoleLog.add(
-                                "Trajectory notification failed (${e::class.simpleName}): ${e.message.orEmpty()} — post skipped",
-                            )
-                        }
-                    }
+                    if (w.severity == WarningSeverity.CRITICAL) calls.postTrajectoryWarning(w.message)
                 }
                 analysis.predictedConvergenceTime?.let {
                     consoleLog.add("  ⏱ Est. convergence: ${it}min")

@@ -17,9 +17,7 @@ import app.aaps.plugins.aimicontracts.AimiTherapyCommand
 import app.aaps.plugins.aimicontracts.AimiTickResult
 import app.aaps.plugins.aimicontracts.toAimiTickResult
 import app.aaps.plugins.aimiengine.AimiEngine
-import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffect
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectApplier
-import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectHandlers
 import app.aaps.plugins.aps.openAPSAIMI.extensions.withStableBand
 import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIInsulinDecisionAdapterMTR
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportJournal
@@ -48,14 +46,14 @@ class DetermineBasalAimiEngine(
     /** The time of the tick whose effects are being applied. Only for the start time of [reportJournal]. */
     private var effectsTickTimeMs: Long = 0L
 
-    /** Applies the effects each tick gives back. Only the records of the report journal have a handler yet. */
+    /** Applies the effects each tick gives back, see `AimiShellEffectHandlers`. The records of the report journal go to [reportJournal]. */
     private val tickEffectApplier = AimiTickEffectApplier(
-        handlers = object : AimiTickEffectHandlers {
-            override fun record(effect: AimiTickEffect.Record) {
+        handlers = plugin.shellEffectHandlers(
+            reportRecord = { record ->
                 val journal = reportJournal ?: ReportJournal(plugin.storage, startedAtMs = effectsTickTimeMs).also { reportJournal = it }
-                if (!journal.record(effect.stream, effect.payload)) throw UnsupportedOperationException("no journal takes the stream ${effect.stream}")
-            }
-        },
+                journal.record(record.stream, record.payload)
+            },
+        ),
         onFailure = { effect, failure -> plugin.aapsLogger.error(LTag.APS, "AIMI: the effect ${effect.encode()} of the tick could not be applied", failure) },
     )
 

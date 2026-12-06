@@ -18,6 +18,10 @@ import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.AimiTickTime
 import app.aaps.plugins.aps.openAPSAIMI.AimiUamHandler
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectApplier
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectWire
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectsCheck
+import app.aaps.plugins.aps.openAPSAIMI.effects.aimiCheckTickEffects
 import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIInsulinDecisionAdapterMTR
 import app.aaps.core.interfaces.utils.DateUtil
 import dev.zacsweers.metro.AppScope
@@ -193,10 +197,7 @@ class DualEngineSimulator @Inject constructor(
                     aapsLogger.error(LTag.APS, "AIMI: the look-up of the UAM model failed in a simulated tick", failed)
                 },
             ).also {
-                // The effects of a simulated tick are taken and not applied: its records are lines
-                // of a tick that never ran on the pump. Before, the engine wrote them into the
-                // report journal of the live loop itself (bolus intent, tick counts).
-                aimiLogic.effectsAfterTick()
+                applySimulatedTickEffects(aimiLogic.effectsAfterTick())
                 aimiLogic.learnReactivityAfterTick(nightHeartRateAlert = physioAdapter::nightHeartRateAlert)
                 // The trace of a simulated tick is not stored back into the adapter: it is the
                 // decision of a tick that never ran on the pump. Before, a simulation wrote its
@@ -207,6 +208,35 @@ class DualEngineSimulator @Inject constructor(
             null
         }
     }
+
+    /**
+     * Applies the effects of a simulated tick, kind by kind, so that a simulation does what it did
+     * when the tick made these writes itself:
+     * - the records of the report journal (bolus intent, meal mode starts, tick counts) are dropped:
+     *   they are lines of a tick that never ran on the pump;
+     * - the telemetry and training records (`AimiTickRecords`) are written, as before: a simulated
+     *   tick has always added its decision line and its training rows to the files of the live loop;
+     * - the requests (`AimiTickRequests`) are done, as before: a simulated tick has always started
+     *   the trainings and done the upkeep of the training corpus;
+     * - the notifications (`AimiTickNotifications`) are shown and taken away, as before: a simulated
+     *   tick has always posted the notifications of the live loop (hypo risk, safe hold, ...).
+     *
+     * An effect that cannot be applied is logged and never changes the simulated decision.
+     */
+    private fun applySimulatedTickEffects(output: List<AimiTickEffectWire>) {
+        when (val check = aimiCheckTickEffects(output)) {
+            is AimiTickEffectsCheck.Refused  -> aapsLogger.error(LTag.APS, "DualEngineSimulator: the effects of a simulated tick cannot be read: ${check.reason}")
+            is AimiTickEffectsCheck.Accepted -> {
+                simulatedEffectApplier.applyBeforeResult(check.effects)
+                simulatedEffectApplier.applyAfterResult(check.effects)
+            }
+        }
+    }
+
+    private val simulatedEffectApplier = AimiTickEffectApplier(
+        handlers = aimiLogic.shellEffectHandlers(reportRecord = null),
+        onFailure = { effect, failure -> aapsLogger.error(LTag.APS, "DualEngineSimulator: the effect ${effect.encode()} of a simulated tick could not be applied", failure) },
+    )
 
     /**
      * Run OpenAPS SMB algorithm on a single tick.

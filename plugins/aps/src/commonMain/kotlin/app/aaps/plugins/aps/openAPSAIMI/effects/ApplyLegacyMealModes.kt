@@ -5,7 +5,6 @@ import app.aaps.core.interfaces.aps.CurrentTemp
 import app.aaps.core.interfaces.aps.OapsProfileAimi
 import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.interfaces.notifications.NotificationId
-import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.DoubleKey
@@ -55,6 +54,8 @@ internal class LegacyMealTickState(
  * @param nowMs the time of the tick. Every stamp this function writes and every age it tests uses
  * this one time, so a stamp and the age read from it in the next tick are exact tick times.
  * @param dateUtil only to write a time as text in a log line. No clock is read from it.
+ * @param tickEffects the list of effects of the tick. The "prebolus not delivered" notification is
+ * added to it; this function shows nothing itself.
  */
 internal fun applyLegacyMealModes(
     profile: OapsProfileAimi,
@@ -65,7 +66,7 @@ internal fun applyLegacyMealModes(
     nowMs: Long,
     dateUtil: DateUtil,
     texts: TextResolver,
-    notifications: NotificationManager,
+    tickEffects: MutableList<AimiTickEffect.Output>,
     effects: AimiEffectSink,
     smbAction: AimiSmbActionType,
     latestSmb: AimiLatestSmbCached,
@@ -152,7 +153,7 @@ internal fun applyLegacyMealModes(
         nowMs = nowMs,
         dateUtil = dateUtil,
         texts = texts,
-        notifications = notifications,
+        tickEffects = tickEffects,
         latestSmb = latestSmb,
         log = log,
         state = state,
@@ -344,7 +345,7 @@ private fun checkLegacyPrebolusDeliveryAndAlert(
     nowMs: Long,
     dateUtil: DateUtil,
     texts: TextResolver,
-    notifications: NotificationManager,
+    tickEffects: MutableList<AimiTickEffect.Output>,
     latestSmb: AimiLatestSmbCached,
     log: MutableList<String>,
     state: LegacyMealTickState,
@@ -392,12 +393,6 @@ private fun checkLegacyPrebolusDeliveryAndAlert(
                 "firedAt=${dateUtil.timeString(firedAt)} lastSmbConfirmed=${lastSmbConfirmedMs?.let { dateUtil.timeString(it) } ?: "none"}",
         )
         rT.reason.append(" | ").append(msg)
-        try {
-            notifications.post(
-                id = NotificationId.AUTOMATION_MESSAGE,
-                text = msg,
-            )
-        } catch (_: Exception) {
-        }
+        tickEffects += AimiTickNotifications.notify(NotificationId.AUTOMATION_MESSAGE, msg)
     }
 }

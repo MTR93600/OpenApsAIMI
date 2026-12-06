@@ -163,6 +163,7 @@ import app.aaps.plugins.aps.openAPSAIMI.wcycle.CycleTrackingMode
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.ThyroidStatus
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.VerneuilStatus
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleInfo
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleInfoAndRow
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleFacade
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleLearner
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCyclePreferences
@@ -180,7 +181,11 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import app.aaps.plugins.aps.openAPSAIMI.AimiTickWorkingState
+import app.aaps.plugins.aps.openAPSAIMI.ml.SmbTrainingRowBuffer
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -189,6 +194,7 @@ import org.mockito.Mockito.mock
 import org.mockito.invocation.InvocationOnMock
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import java.io.File
 import org.mockito.stubbing.Answer
@@ -1840,8 +1846,45 @@ class ShellDecisionTraceTest {
         assertEquals(TRAJECTORY_SMB_TRACE, trace)
     }
 
+    /**
+     * A tick that throws in the middle still gives back the training rows that were ready: the tail
+     * of the tick runs in a `finally`, and the rows it takes out of the buffer are records in the
+     * list of effects, which the shell also gets from a failed tick (`effectsAfterTick`).
+     *
+     * Before, the tick wrote these rows to the corpus itself, in the same `finally`: the request to
+     * move the old corpus aside first, then one row per line, in the order of the buffer.
+     */
     @Test
-    fun trajectoryNotificationFailureStaysVisible() {
+    fun aTickThatThrowsInTheMiddleStillGivesBackItsStagedTrainingRows() {
+        val buffer = getField(tick, "smbTrainingRowBuffer") as SmbTrainingRowBuffer
+        // Staged 50 and 48 minutes ago: the outcome window of both rows is closed.
+        buffer.enqueue(timestampMs = now - 50 * 60_000L, valuesHead = "first-head", valuesTail = "first-tail")
+        buffer.enqueue(timestampMs = now - 48 * 60_000L, valuesHead = "second-head", valuesTail = "second-tail")
+        // Every read of the profile fails, so the tick fails as soon as it needs the profile.
+        val brokenProfile = mock(OapsProfileAimi::class.java, Answer { throw IllegalStateException("test: the tick fails in the middle") })
+
+        val failure = runCatching { tick.runDetermineBasalTick(tickContext(brokenProfile)) }.exceptionOrNull()
+
+        assertNotNull("the tick must fail in this test", failure)
+        val effects = (getField(tick, "work") as AimiTickWorkingState).effects
+        val archive = effects.indexOfFirst { it is AimiTickEffect.Request && it.name == AimiTickRequests.ARCHIVE_CENSORED_SMB_CORPUS }
+        val rows = effects.withIndex().filter { (_, effect) -> effect is AimiTickEffect.Record && effect.stream == AimiTickRecords.SMB_TRAINING_ROW }
+        assertEquals(effects.toString(), 2, rows.size)
+        assertTrue("the request to move the old corpus aside comes before the rows", archive in 0 until rows.first().index)
+        val lines = rows.map { (_, effect) -> ((effect as AimiTickEffect.Record).payload.getValue(AimiTickRecords.LINE) as JsonPrimitive).content }
+        // Head, the label (none: the tick gave no result), tail, then the six late fields, all empty.
+        assertEquals(listOf("first-head,,first-tail,,,,,,", "second-head,,second-tail,,,,,,"), lines)
+        // The rows left the buffer: a later tick does not give them a second time.
+        assertTrue(buffer.drainWritableRows(now).isEmpty())
+    }
+
+    /**
+     * A critical warning of the trajectory guard is given back as a notification effect. The tick
+     * does not call the notification manager, so a manager that fails cannot reach the tick: the
+     * shell shows the notification after the tick and reports a failure itself.
+     */
+    @Test
+    fun trajectoryCriticalWarningIsGivenBackAsANotificationEffect() {
         val prefs = recordingPreferences(doubles = emptyMap(), bools = mapOf(BooleanKey.OApsAIMITrajectoryGuardEnabled to true))
         setField(tick, "preferences", prefs)
         setField(tick, "maxSMB", 2.0)
@@ -1881,7 +1924,10 @@ class ShellDecisionTraceTest {
             )
         }
         assertEquals(1.0, getField(tick, "maxSMB") as Double, 0.001)
-        assertTrue(trace.contains("Trajectory notification failed (RuntimeException): boom — post skipped"))
+        assertFalse(trace, trace.contains("Trajectory notification failed"))
+        val effects = (getField(tick, "work") as AimiTickWorkingState).effects
+        assertEquals(listOf<AimiTickEffect.Output>(AimiTickEffect.Notify("AUTOMATION_MESSAGE", listOf("spiral"))), effects.filterIsInstance<AimiTickEffect.Notify>())
+        verifyNoInteractions(notifications)
     }
 
     @Test
@@ -3017,20 +3063,23 @@ class ShellDecisionTraceTest {
         whenever(cycle.thyroid()).thenReturn(ThyroidStatus.EUTHYROID)
         whenever(cycle.verneuil()).thenReturn(VerneuilStatus.NONE)
         val facade = getField(tick, "wCycleFacade") as WCycleFacade
-        whenever(facade.infoAndLog(any(), any())).thenReturn(
-            WCycleInfo(
-                enabled = false,
-                dayInCycle = 0,
-                phase = CyclePhase.UNKNOWN,
-                baseBasalMultiplier = 1.0,
-                baseSmbMultiplier = 1.0,
-                learnedBasalMultiplier = 1.0,
-                learnedSmbMultiplier = 1.0,
-                basalMultiplier = 1.0,
-                smbMultiplier = 1.0,
-                icMultiplier = 1.0,
-                applied = false,
-                reason = "",
+        whenever(facade.infoAndRow(any(), any())).thenReturn(
+            WCycleInfoAndRow(
+                info = WCycleInfo(
+                    enabled = false,
+                    dayInCycle = 0,
+                    phase = CyclePhase.UNKNOWN,
+                    baseBasalMultiplier = 1.0,
+                    baseSmbMultiplier = 1.0,
+                    learnedBasalMultiplier = 1.0,
+                    learnedSmbMultiplier = 1.0,
+                    basalMultiplier = 1.0,
+                    smbMultiplier = 1.0,
+                    icMultiplier = 1.0,
+                    applied = false,
+                    reason = "",
+                ),
+                csvRow = "the row of the cycle log\n",
             ),
         )
         setField(tick, "bg", 160.0)
@@ -3781,20 +3830,23 @@ class ShellDecisionTraceTest {
         whenever(cyclePrefs.verneuil()).thenReturn(VerneuilStatus.NONE)
         whenever(cyclePrefs.avgLen()).thenReturn(28)
         val facade = getField(tick, "wCycleFacade") as WCycleFacade
-        whenever(facade.infoAndLog(any(), any())).thenReturn(
-            WCycleInfo(
-                enabled = false,
-                dayInCycle = 0,
-                phase = CyclePhase.UNKNOWN,
-                baseBasalMultiplier = 1.0,
-                baseSmbMultiplier = 1.0,
-                learnedBasalMultiplier = 1.0,
-                learnedSmbMultiplier = 1.0,
-                basalMultiplier = 1.0,
-                smbMultiplier = 1.0,
-                icMultiplier = 1.0,
-                applied = false,
-                reason = "",
+        whenever(facade.infoAndRow(any(), any())).thenReturn(
+            WCycleInfoAndRow(
+                info = WCycleInfo(
+                    enabled = false,
+                    dayInCycle = 0,
+                    phase = CyclePhase.UNKNOWN,
+                    baseBasalMultiplier = 1.0,
+                    baseSmbMultiplier = 1.0,
+                    learnedBasalMultiplier = 1.0,
+                    learnedSmbMultiplier = 1.0,
+                    basalMultiplier = 1.0,
+                    smbMultiplier = 1.0,
+                    icMultiplier = 1.0,
+                    applied = false,
+                    reason = "",
+                ),
+                csvRow = "the row of the cycle log\n",
             ),
         )
         // The status the tick would work out from its glucose rows, given here as it is.
@@ -5962,7 +6014,6 @@ class ShellDecisionTraceTest {
             phrase
             phrase
             phrase
-            Failed to save AIMI Decision JSON: lateinit property appendCap has not been initialized
         """.trimIndent()
 
         private val ENABLE_SMB_ALWAYS_TRACE = """
@@ -6599,7 +6650,6 @@ class ShellDecisionTraceTest {
             🔮 PREDICT INIT: BG=180.0 Delta=0.0 Sens=12.5 IOB=1.0
             🔮 PREDICT GRAPH: IOB=49 COB=49 UAM=49
             minGuardBG 180 IOBpredBG 180 UAMterm=180
-            Failed to save AIMI Decision JSON: lateinit property appendCap has not been initialized
         """.trimIndent()
 
         private val TRAJECTORY_PREP_MICROBOLUS_TRACE = """

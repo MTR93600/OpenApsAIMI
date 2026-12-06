@@ -80,11 +80,13 @@ class AimiG1ReplayTest {
      * reads the clock during the tick in one run and after it in the next. So only "some" or
      * "none" is given, and the count per tick is printed.
      *
-     * The replay is fed from the captures alone, and a read the capture cannot answer throws.
+     * The tick of the replay is fed from the captures alone, and a read the capture cannot answer
+     * throws. The shell of the replay gets one thing more: the files its storage cannot write
+     * (`AimiReplayScenario.unwritableFiles`). No tick learns that, see `AimiReplayRig.replay`.
      */
     private fun findings(scenario: AimiReplayScenario): String {
         val session = AimiReplayRig.record(scenario)
-        val replayed = AimiReplayRig.replay(captures = session.captures, recordedClockCallers = session.clockCallers)
+        val replayed = AimiReplayRig.replay(captures = session.captures, recordedClockCallers = session.clockCallers, unwritableFiles = scenario.unwritableFiles)
         // The size of each capture file, for the person who reads the test report.
         println("G1 SIZE '${scenario.name}' capture JSON bytes per tick: " + session.captures.joinToString(" ") { it.encodeToString().toByteArray(Charsets.UTF_8).size.toString() })
         val diffs = session.captures.indices.map { AimiReplayDiff.compare(session.captures[it], replayed[it], session.sideEffects[it]) }
@@ -269,8 +271,10 @@ class AimiG1ReplayTest {
             "cycle day changes at midnight" to exactFindings(ticks = 8),
             "pregnancy reaches week 8 at midnight" to exactFindings(ticks = 8),
             "cycle, ovulation to luteal at midnight" to exactFindings(ticks = 8),
+            "twin: cycle, ovulation to luteal with a cycle log that cannot be written" to exactFindings(ticks = 8),
             "TPO, manual Boost runs out" to exactFindings(ticks = 10),
             "TPO, post-hypo session starts and runs out" to exactFindings(ticks = 12),
+            "cycle day is later than the average length" to exactFindings(ticks = 8),
             "table status, noisy trace" to exactFindings(ticks = 8),
             "table status, rise onset" to exactFindings(ticks = 10),
             "table status, peak turn-around" to exactFindings(ticks = 12),

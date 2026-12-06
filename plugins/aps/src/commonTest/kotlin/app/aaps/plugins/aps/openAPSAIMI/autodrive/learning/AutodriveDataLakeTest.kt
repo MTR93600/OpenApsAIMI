@@ -47,6 +47,10 @@ class AutodriveDataLakeTest {
 
     private fun rows(): List<String> = storage.readLines(path).drop(1)
 
+    /** What the tick and the shell do together for one row: the tick builds it, the shell appends it. */
+    private fun AutodriveDataLake.record(currentTimestamp: Long) =
+        appendRow(rowFor(state(), null, null, engaged = true, currentTimestamp = currentTimestamp))
+
     private fun columnsOfSingleRow(): List<String> {
         val written = rows()
         assertEquals(1, written.size, "expected exactly one row, got $written")
@@ -68,7 +72,7 @@ class AutodriveDataLakeTest {
     fun dateColumnIsTheGregorianWallClockOfTheTimestamp() {
         val epochMs = 1790000000000L
 
-        lake.recordSnapshot(state(), null, null, engaged = true, currentTimestamp = epochMs)
+        lake.record(epochMs)
 
         val local = Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(TimeZone.currentSystemDefault())
         // `LocalDate.toString()` is ISO-8601, so always `YYYY-MM-DD` on the proleptic Gregorian
@@ -86,7 +90,7 @@ class AutodriveDataLakeTest {
     /** ASCII digits only. A device that renders Arabic-Indic digits must not reach the corpus. */
     @Test
     fun dateColumnIsAsciiDigitsAndSeparators() {
-        lake.recordSnapshot(state(), null, null, engaged = true, currentTimestamp = 1790000000000L)
+        lake.record(1790000000000L)
 
         val date = columnsOfSingleRow()[AutodriveDatasetSchema.IDX_DATE]
         assertTrue(
@@ -100,15 +104,15 @@ class AutodriveDataLakeTest {
     fun timestampColumnStaysTheRawEpoch() {
         val epochMs = 1790000000000L
 
-        lake.recordSnapshot(state(), null, null, engaged = true, currentTimestamp = epochMs)
+        lake.record(epochMs)
 
         assertEquals(epochMs.toString(), columnsOfSingleRow()[AutodriveDatasetSchema.IDX_TIMESTAMP])
     }
 
     @Test
     fun theHeaderIsWrittenOnceOnFirstUse() {
-        lake.recordSnapshot(state(), null, null, engaged = true, currentTimestamp = 1L)
-        lake.recordSnapshot(state(), null, null, engaged = true, currentTimestamp = 2L)
+        lake.record(1L)
+        lake.record(2L)
 
         val lines = storage.readLines(path)
         assertEquals(AutodriveDatasetSchema.HEADER, lines.first())
@@ -154,15 +158,15 @@ class AutodriveDataLakeTest {
     @Test
     fun deferredRowsAreAppendedOldestFirst() {
         withDatasetHeldElsewhere {
-            lake.recordSnapshot(state(), null, null, engaged = true, currentTimestamp = 1000L)
-            lake.recordSnapshot(state(), null, null, engaged = true, currentTimestamp = 2000L)
-            lake.recordSnapshot(state(), null, null, engaged = true, currentTimestamp = 3000L)
+            lake.record(1000L)
+            lake.record(2000L)
+            lake.record(3000L)
         }
         assertEquals(3, lake.deferredRowCount)
         assertEquals(3, lake.contendedWriteCount)
         assertEquals(0, storage.readLines(path).size, "nothing may be written while the dataset is busy")
 
-        lake.recordSnapshot(state(), null, null, engaged = true, currentTimestamp = 4000L)
+        lake.record(4000L)
 
         assertEquals(
             listOf("1000", "2000", "3000", "4000"),
@@ -184,13 +188,13 @@ class AutodriveDataLakeTest {
         val total = AutodriveDataLake.MAX_DEFERRED_ROWS + overflow
         withDatasetHeldElsewhere {
             repeat(total) { i ->
-                lake.recordSnapshot(state(), null, null, engaged = true, currentTimestamp = (i + 1) * 1000L)
+                lake.record((i + 1) * 1000L)
             }
         }
         assertEquals(overflow, lake.droppedRowCount)
         assertEquals(AutodriveDataLake.MAX_DEFERRED_ROWS, lake.deferredRowCount)
 
-        lake.recordSnapshot(state(), null, null, engaged = true, currentTimestamp = 999_000L)
+        lake.record(999_000L)
 
         val written = rows().map { it.split(",")[AutodriveDatasetSchema.IDX_TIMESTAMP] }
         // The first `overflow` timestamps are gone; the rest survive in order, newest row last.

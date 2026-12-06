@@ -75,6 +75,9 @@ internal class AimiScenarioEvidence(val scenario: AimiReplayScenario, session: A
     /** Per tick, the calls to notifications, alarms and reports, then the lines the tick gave to the report journal. */
     val sideEffects: List<List<String>> = session.sideEffects
 
+    /** Per tick, the file writes the tick thread made through the storage, in order, see [RigRecordingStorage]. The shell step after the tick is in it. */
+    val fileWrites: List<List<String>> = session.fileWrites.map { it.ofTick }
+
     /**
      * What TPO did, as text for a person: per tick the session after the tick, the notifications of
      * TPO, and the writes to the preferences TPO may write. Such a write can also come from another

@@ -42,7 +42,7 @@ class AutodriveEngine @Inject constructor(
     private val safetyShield: ControlBarrierShield,
     private val onlineLearner: OnlineLearner,
     private val autodriveAuditor: AutodriveAuditor,
-    private val dataLake: AutodriveDataLake,
+    internal val dataLake: AutodriveDataLake,
     private val dataBackfiller: AutodriveDataBackfiller,
     private val attentionGate: MechanismAttentionGate
 ) {
@@ -211,29 +211,33 @@ class AutodriveEngine @Inject constructor(
     }
 
     /**
-     * Writes the row staged for [tickId], if any, and clears the slot.
+     * Gives the row staged for [tickId], if any, and clears the slot. It writes nothing: the caller
+     * gives the row back to the shell as a record, and the shell appends it with
+     * [AutodriveDataLake.appendRow].
      *
      * Must be called once per tick, on every exit path, otherwise the tick's row is silently dropped
-     * and the next tick starts with a stale slot. A tick that staged nothing writes nothing.
+     * and the next tick starts with a stale slot. A tick that staged nothing gives null.
+     *
+     * @return the row for the dataset, with its line break, or null when there is none
      */
-    fun flushTickRow(tickId: Long) {
-        val row = pendingRow.exchange(null) ?: return
+    fun flushTickRow(tickId: Long): String? {
+        val row = pendingRow.exchange(null) ?: return null
         if (row.tickId != tickId) {
             aapsLogger.debug(
                 LTag.APS,
                 "🗂️ [DATA_LAKE] Ligne en attente du tick ${row.tickId} abandonnée au tick $tickId."
             )
-            return
+            return null
         }
-        runCatching {
-            dataLake.recordSnapshot(
+        return runCatching {
+            dataLake.rowFor(
                 state = row.state,
                 rawCommand = row.rawCommand,
                 safeCommand = row.safeCommand,
                 engaged = row.engaged,
                 currentTimestamp = row.timestampMs,
             )
-        }.onFailure { aapsLogger.error(LTag.APS, "🗂️ [DATA_LAKE] Écriture de la ligne échouée: ${it.message}") }
+        }.onFailure { aapsLogger.error(LTag.APS, "🗂️ [DATA_LAKE] Écriture de la ligne échouée: ${it.message}") }.getOrNull()
     }
 
     /**

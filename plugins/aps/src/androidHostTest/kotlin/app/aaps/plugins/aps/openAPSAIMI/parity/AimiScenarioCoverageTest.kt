@@ -31,6 +31,18 @@ class AimiScenarioCoverageTest {
 
     private fun AimiScenarioEvidence.hasMarker(marker: String): Boolean = marker in markers
 
+    /** The writes to the cycle log in the tick with this number, see [AimiScenarioEvidence.fileWrites]. */
+    private fun AimiScenarioEvidence.cycleLogWrites(tick: Int): List<String> = fileWrites[tick].filter { it.startsWith("append /aimi/oapsaimi_wcycle.csv ") }
+
+    private fun AimiScenarioEvidence.cycleLogIsWrittenOnEveryTick(): Boolean =
+        ticks.indices.all { tick -> cycleLogWrites(tick).isNotEmpty() && cycleLogWrites(tick).none { it.endsWith(" refused") } }
+
+    /** The counts the tick with this number added to the health file of the report journal, each as `<day> <kind> n=<count>`. */
+    private fun AimiScenarioEvidence.healthLines(tick: Int): List<String> = sideEffects[tick].filter { it.startsWith(HEALTH_LINE_START) && it.contains(HEALTH_KIND_FIELD) }.map { line ->
+        val found = checkNotNull(HEALTH_LINE.find(line)) { "no day, kind and count in: $line" }
+        "${found.groupValues[1]} ${found.groupValues[2]} n=${found.groupValues[3]}"
+    }
+
     @Test
     fun `each scenario reaches what its name says`() {
         val evidence = AimiReplayScenarios.all.associateWith { AimiScenarioEvidence(it, AimiReplayRig.record(it, recording = false)) }
@@ -59,6 +71,13 @@ class AimiScenarioCoverageTest {
         }
         with(evidence.getValue(AimiReplayScenarios.steadyRise)) {
             check("an SMB on at least one tick", ticks.any { it.smb })
+        }
+        with(evidence.getValue(AimiReplayScenarios.cycleDayIsLate)) {
+            // One time per day of the cycle: the first tick gives the notification, the others do not.
+            check(
+                "the late day notification is given on the first tick only",
+                sideEffects.map { ofTick -> ofTick.count { it == "NotificationManager.post" } } == listOf(1, 0, 0, 0, 0, 0, 0, 0),
+            )
         }
         with(evidence.getValue(AimiReplayScenarios.fallTowardLow)) {
             check("a zero temp on at least one tick", ticks.any { it.zeroTemp })
@@ -238,7 +257,7 @@ class AimiScenarioCoverageTest {
         with(evidence.getValue(AimiReplayScenarios.cycleNoBleedMode)) {
             check("the phase is LUTEAL on every tick, with the amplitude of the mode", ticks.all { it.says("WCycle: ♀️ LUTEAL J1 | amp=0.60 | base=(1.15,1.07) ic=1.09") })
             check("the multipliers are applied, not only shown", ticks.all { it.says("dawn=gov apply") })
-            check("the row of the cycle log is written on every tick", ticks.none { it.says("CSV FAIL") })
+            check("the row of the cycle log is written on every tick", cycleLogIsWrittenOnEveryTick())
             check("the cycle learner starts at 1.00 and learns from tick to tick", ticks[0].says("learn=(1.00,1.00)") && ticks[1].says("learn=(1.02,1.01)"))
             assertNotEquals("scenario '${scenario.name}' no longer does what it is for: the dose is not the same as in the twin", riseTwin.doses(), doses())
         }
@@ -269,7 +288,7 @@ class AimiScenarioCoverageTest {
             check("ticks 0 to 3 are on day 28 of the cycle, LUTEAL", ticks.take(4).all { it.says("WCycle: ♀️ LUTEAL J28 | amp=1.00 | base=(1.25,1.12) ic=1.15") })
             check("ticks 4 to 7 are on day 1 of the next cycle, MENSTRUATION", ticks.drop(4).all { it.says("WCycle: ♀️ MENSTRUATION J1 | amp=1.00 | base=(0.92,1.00) ic=0.95") })
             check("the multipliers are applied, not only shown", ticks.all { it.says("dawn=gov apply") })
-            check("the row of the cycle log is written on every tick", ticks.none { it.says("CSV FAIL") })
+            check("the row of the cycle log is written on every tick", cycleLogIsWrittenOnEveryTick())
             assertNotEquals("scenario '${scenario.name}' no longer does what it is for: the dose is not the same as in the twin", midnightTwin.doses(), doses())
         }
         val ovulationToLuteal = evidence.getValue(AimiReplayScenarios.cycleOvulationToLutealAtMidnight)
@@ -286,20 +305,24 @@ class AimiScenarioCoverageTest {
             check("the ISF of the luteal phase is applied on ticks 4 to 7", ticks.drop(4).all { it.says("WCycle ISF: LUTEAL x0.85") })
             check("the sensitivity of the tick is above the one of the twin in ovulation", (0..3).all { sensitivityAgainstTwin(it) > 0 })
             check("the sensitivity of the tick is below the one of the twin in the luteal phase", (4..7).all { sensitivityAgainstTwin(it) < 0 })
-            check("the row of the cycle log is written on every tick", ticks.none { it.says("CSV FAIL") })
+            check("the row of the cycle log is written on every tick", cycleLogIsWrittenOnEveryTick())
             check("the report journal counts no failed write of the cycle log", sideEffects.flatten().none { it.contains("WCYCLE_CSV_FAIL") })
             assertNotEquals("scenario '${scenario.name}' no longer does what it is for: the dose is not the same as in the twin", midnightTwin.doses(), doses())
         }
-        // A cycle log that cannot be written must not change the dose: the same session with such a
-        // log gives the same numbers on every tick, and the texts only say that the write failed.
-        with(AimiScenarioEvidence(AimiReplayScenarios.cycleLogCannotBeWritten, AimiReplayRig.record(AimiReplayScenarios.cycleLogCannotBeWritten, recording = false))) {
-            check("the cycle log cannot be written on any tick", ticks.all { it.says("dawn=gov apply | CSV FAIL") })
-            check("the report journal counts the failed writes", sideEffects.flatten().any { it.contains("WCYCLE_CSV_FAIL") })
+        // A cycle log that cannot be written changes nothing in the result of a tick: the tick gives
+        // the row back as a record and never learns whether the shell could write it. The same
+        // session with such a log gives the same numbers, the same reason and the same console log
+        // on every tick. Only the shell sees the failed write, and counts it in the report journal.
+        with(evidence.getValue(AimiReplayScenarios.cycleLogCannotBeWritten)) {
+            check("the shell tries to write the row of the cycle log on every tick, and the storage refuses it", ticks.indices.all { tick ->
+                cycleLogWrites(tick).isNotEmpty() && cycleLogWrites(tick).all { it.endsWith(" refused") }
+            })
+            assertEquals("${scenario.name}: the lines of the health file of the report journal, per tick", CYCLE_LOG_FAIL_HEALTH_LINES, ticks.indices.map { healthLines(it) })
             for (tick in ticks.indices) {
                 val (numbers, _) = AimiReplayDiff.resultDifferences(ovulationToLuteal.results[tick], results[tick])
                 assertEquals("${scenario.name}, tick $tick: the numbers of the result against the session with a cycle log that works", emptyList<String>(), numbers)
-                assertEquals("${scenario.name}, tick $tick: the reason against the session with a cycle log that works", ovulationToLuteal.ticks[tick].reason, ticks[tick].reason.replace(" | CSV FAIL", ""))
-                assertEquals("${scenario.name}, tick $tick: the size of the console log", ovulationToLuteal.ticks[tick].consoleLog.size, ticks[tick].consoleLog.size)
+                assertEquals("${scenario.name}, tick $tick: the reason against the session with a cycle log that works", ovulationToLuteal.ticks[tick].reason, ticks[tick].reason)
+                assertEquals("${scenario.name}, tick $tick: the console log against the session with a cycle log that works", ovulationToLuteal.ticks[tick].consoleLog, ticks[tick].consoleLog)
             }
         }
         with(evidence.getValue(AimiReplayScenarios.pregnancyWeek8AtMidnight)) {
@@ -483,6 +506,27 @@ class AimiScenarioCoverageTest {
         const val ZONE_REPORT_FILE = "build/reports/aimi-dose-lock/coverage-process-zone.txt"
         const val TPO_REPORT_FILE = "build/reports/aimi-dose-lock/coverage-tpo.txt"
         const val SHOWN_LINE_CHARS = 200
+        const val HEALTH_LINE_START = "ReportJournal.AIMI_Report_health_v1.jsonl: "
+        const val HEALTH_KIND_FIELD = "\"kind\":"
+        val HEALTH_LINE = Regex("\"day\":\"([^\"]+)\".*\"kind\":\"([^\"]+)\",\"n\":(\\d+)")
+
+        /**
+         * What the shell writes to the health file of the report journal in the session with a cycle
+         * log that cannot be written, per tick. The journal writes its counts at the first count of
+         * a tick, when 30 minutes have passed or the day has changed. The row of the cycle log comes
+         * before the count of the tick in the list of effects, so the failed write is the first count
+         * of the tick: at tick 0 and at tick 6 it is one tick ahead of `TICK`.
+         */
+        val CYCLE_LOG_FAIL_HEALTH_LINES: List<List<String>> = listOf(
+            listOf("2026-03-10 WCYCLE_CSV_FAIL n=1"),
+            emptyList(),
+            emptyList(),
+            emptyList(),
+            listOf("2026-03-10 WCYCLE_CSV_FAIL n=4", "2026-03-10 TICK n=4", "2026-03-10 UAM_MODEL_MISSING n=4"),
+            emptyList(),
+            listOf("2026-03-11 WCYCLE_CSV_FAIL n=3", "2026-03-11 TICK n=2", "2026-03-11 UAM_MODEL_MISSING n=2"),
+            emptyList(),
+        )
 
         /**
          * The tick on which the post-hypo session of TPO starts. The same pack must be proposed for

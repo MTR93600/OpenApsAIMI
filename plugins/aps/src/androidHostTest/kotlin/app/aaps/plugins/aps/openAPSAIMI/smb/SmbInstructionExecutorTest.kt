@@ -109,6 +109,7 @@ class SmbInstructionExecutorTest {
             isBelowHypo = { _, _, _, _, _ -> false },
             logDataMl = { _ -> },
             logData = { _, _ -> },
+            logPkpd = { },
             roundBasal = { it },
             roundDouble = { v, _ -> v }
         )

@@ -119,7 +119,6 @@ import app.aaps.plugins.aps.openAPSAIMI.utils.AimiPath
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 import app.aaps.plugins.aps.openAPSAIMI.validation.PumpCapabilityValidator
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleAdjuster
-import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleCsvLogger
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleEstimator
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleFacade
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleLearner
@@ -329,6 +328,9 @@ internal object AimiReplayRig {
 
     private const val QUIET_WAIT_SECONDS = 30L
 
+    /** The cause a tick of `AimiReplayScenario.failedInputTicks` gets for its failed physiology input. Made up. */
+    private const val FAILED_PHYSIO_INPUT = "physiology input: IllegalStateException: the health data store did not answer"
+
     /**
      * The locale of the process while the rig records or replays. The tick formats numbers into
      * its texts, so a session must not follow the locale of the host. Measured on 2026-11-28: with
@@ -470,7 +472,7 @@ internal object AimiReplayRig {
         )
         val wCyclePreferences = WCyclePreferences(preferences)
         val wCycleLearner = WCycleLearner(storage)
-        val wCycleFacade = WCycleFacade(WCycleAdjuster(wCyclePreferences, WCycleEstimator(wCyclePreferences), wCycleLearner), WCycleCsvLogger(storage))
+        val wCycleFacade = WCycleFacade(WCycleAdjuster(wCyclePreferences, WCycleEstimator(wCyclePreferences), wCycleLearner))
         val adaptiveBasal = AIMIAdaptiveBasal(logger, decimalFormatter)
         val basalNeuralLearner = BasalNeuralLearner(preferences, storage, logger)
 
@@ -539,9 +541,17 @@ internal object AimiReplayRig {
             rh = textResolver,
         )
         engine.tpoOrchestrator = tpoOrchestrator
+        val shellHandlers = engine.shellEffectHandlers(reportRecord = journal::record)
         val effectApplier = AimiTickEffectApplier(
-            handlers = object : AimiTickEffectHandlers {
-                override fun record(effect: AimiTickEffect.Record) = journal.record(effect)
+            handlers = object : AimiTickEffectHandlers by shellHandlers {
+                // A request can start work on another thread (a training). The rig waits until that
+                // work is over before it applies the next effect, so that two runs of one scenario do
+                // the same thing. On a phone the next effect does not wait: two requests of one tick
+                // for the same training can then find the first one still running.
+                override fun request(effect: AimiTickEffect.Request) {
+                    shellHandlers.request(effect)
+                    awaitCoroutineWorkers()
+                }
             },
             onFailure = { effect, failure -> throw IllegalStateException("replay rig: the effect ${effect.encode()} could not be applied", failure) },
         )
@@ -589,6 +599,17 @@ internal object AimiReplayRig {
         Thread.getAllStackTraces().keys.any { thread ->
             thread.name.startsWith("DefaultDispatcher-worker") && (thread.state == Thread.State.RUNNABLE || thread.state == Thread.State.BLOCKED)
         }
+
+    /** Waits until no coroutine worker runs, see [coroutineWorkersBusy]. A worker that waits at the gate of the rig does not count. */
+    private fun awaitCoroutineWorkers() {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(QUIET_WAIT_SECONDS)
+        var quietLooks = 0
+        while (quietLooks < 3) {
+            quietLooks = if (coroutineWorkersBusy()) 0 else quietLooks + 1
+            check(System.nanoTime() < deadline) { "replay rig: the work a request of a tick started did not end in $QUIET_WAIT_SECONDS s" }
+            Thread.sleep(2)
+        }
+    }
 
     /**
      * Waits until the background work a tick started is over: no fake is busy, no cache is being
@@ -715,7 +736,13 @@ internal object AimiReplayRig {
                     tickTime = AimiTickTime.of(tick.timeMs, KotlinTimeZone.of(scenario.zoneId)),
                     therapyNotes = runBlocking { therapyNotesReader.read(tick.timeMs) },
                     reactivity = rig.engine.reactivityInputForTick(),
-                    physio = rigPhysioInput(scenarioHealth?.invoke(tick.timeMs) ?: restingHealth),
+                    // As a shell whose read of the health data threw: the input holds the failure,
+                    // and the tick ends in its safe hold.
+                    physio = if (results.size in scenario.failedInputTicks) {
+                        AimiPhysioInput.failed(FAILED_PHYSIO_INPUT)
+                    } else {
+                        rigPhysioInput(scenarioHealth?.invoke(tick.timeMs) ?: restingHealth)
+                    },
                     glucose = glucoseInput,
                 )
                 gate.closeForTickOn(Thread.currentThread())
@@ -756,12 +783,14 @@ internal object AimiReplayRig {
                     rig.journal.tickTimeMs = tick.timeMs
                     val capture = recorder.endTick(preferences = preferences, kineticsView = null, extraDebug = arguments.extraDebug, rt = rt, tickEffects = tickOutput)
                     val checked = rig.engine.checkedTickOutput(rt, tickOutput)
+                    // Taken before the effects are applied: a clock read of the shell, while it
+                    // applies an effect, is no read of the tick.
+                    clockCallers += clock.callers()
+                    timeReads += clock.timeReads()
                     rig.effectApplier.applyBeforeResult(checked.effects)
                     rig.effectApplier.applyAfterResult(checked.effects)
                     results += AimiReplayDiff.resultJson(checked.result)
                     glucoseStatuses += arguments.glucoseStatus
-                    clockCallers += clock.callers()
-                    timeReads += clock.timeReads()
                     sideEffects += rig.sideEffects.drain() + rig.journal.drain()
                     if (recording) {
                         checkNotNull(capture) { "replay rig: the recorder gave no capture for tick ${captures.size} of '${scenario.name}'" }
@@ -1101,11 +1130,17 @@ internal object AimiReplayRig {
      * names the first such place.
      * @param tamperOutput only for a test of the shell rule: changes the list of effects a replayed
      * tick gave back, before the rig, as the shell, checks it.
+     * @param unwritableFiles [AimiReplayScenario.unwritableFiles] of the recorded session. This is a
+     * state of the storage of the shell, not an input of the tick: the tick gets no answer of a file
+     * write, so a capture does not hold it. The shell of the replay needs it to do what the shell of
+     * the recording did with the records of a tick (a row it cannot write, and the count of that in
+     * the report journal).
      */
     fun replay(
         captures: List<AimiReplayCapture>,
         recordedClockCallers: List<List<String>>? = null,
         tamperOutput: (tick: Int, output: List<AimiTickEffectWire>) -> List<AimiTickEffectWire> = { _, output -> output },
+        unwritableFiles: Set<String> = emptySet(),
     ): List<AimiReplayedTick> {
         require(captures.isNotEmpty()) { "nothing to replay" }
         resetSingletons()
@@ -1118,7 +1153,9 @@ internal object AimiReplayRig {
         val switching = SwitchingPreferences(firstPreferences)
         val database = ReplayPersistenceLayer(reads, gate)
         val engineClock = ReplayDateUtilClock(fullArguments(captures.first()).currentTime)
-        val storage = RigRecordingStorage(InMemoryAimiStorage())
+        val files = InMemoryAimiStorage()
+        unwritableFiles.forEach { name -> files.deniedPaths += files.file(name).value }
+        val storage = RigRecordingStorage(files)
         var journal: RigReportJournal? = null
         val bucketedGlucose: () -> List<InMemoryGlucoseValue>? = {
             reads.answer<List<InMemoryGlucoseValue>?>(AIMI_SEAM_GLUCOSE_TABLE, "getBucketedDataTableCopy", emptyList()) { element ->

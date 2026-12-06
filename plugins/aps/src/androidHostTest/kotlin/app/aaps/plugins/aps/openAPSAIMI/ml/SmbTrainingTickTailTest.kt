@@ -9,16 +9,20 @@ import app.aaps.core.interfaces.ui.UiInteraction
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.interfaces.utils.fabric.FabricPrivacy
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.AimiTickWorkingState
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
 import app.aaps.plugins.aps.openAPSAIMI.advisor.gestation.GestationalAutopilot
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.AutodriveEngine
+import app.aaps.plugins.aps.openAPSAIMI.autodrive.learning.AutodriveDataLake
 import app.aaps.plugins.aps.openAPSAIMI.basal.DynamicBasalController
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiAutonomyMode
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiBehaviorRuntimeProfile
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectApplier
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.AimiTickContext
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkPdLearnedState
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiAuditor
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiBehaviorProfileSource
+import app.aaps.plugins.aps.openAPSAIMI.retention.AimiAppendCap
 import app.aaps.plugins.aps.openAPSAIMI.tpo.InMemoryAimiStorage
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiPath
 import app.aaps.plugins.aps.openAPSAIMI.validation.PumpCapabilityValidator
@@ -32,7 +36,8 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.whenever
 
 /**
- * The tick tail writes one training row for every tick, whatever path the tick took.
+ * The tick tail gives back one training row for every tick, whatever path the tick took, and the
+ * shell writes it.
  *
  * A tick on the Autodrive path, or one that returns early from a meal mode, never reaches the SMB
  * executor, so the executor never stages a row for it. These tests run the tail on such a tick: no
@@ -65,12 +70,21 @@ class SmbTrainingTickTailTest {
             wCycleLearner = mock(WCycleLearner::class.java),
             pumpCapabilityValidator = mock(PumpCapabilityValidator::class.java),
             dynamicBasalController = mock(DynamicBasalController::class.java),
-            autodriveEngine = mock(AutodriveEngine::class.java),
+            autodriveEngine = mock(AutodriveEngine::class.java).also { engine ->
+                whenever(engine.dataLake).thenReturn(mock(AutodriveDataLake::class.java))
+            },
             rh = mock(TextResolver::class.java),
         )
         set(tick, "dateUtil", dateUtil)
         set(tick, "storage", storage)
         set(tick, "aapsLogger", mock(AAPSLogger::class.java))
+        // What the shell handlers of the engine need to write the rows.
+        set(
+            tick, "appendCap",
+            object : AimiAppendCap {
+                override fun beforeAppend(path: AimiPath, bytes: Int) = Unit
+            },
+        )
         set(tick, "bg", 180.0)
         set(tick, "smbTrainingRowTickKey", tickMs)
         return tick
@@ -88,6 +102,21 @@ class SmbTrainingTickTailTest {
         val method = tick.javaClass.declaredMethods.single { it.name == "stageAndFlushSmbTrainingRow" }
         method.isAccessible = true
         method.invoke(tick, ctx, result)
+        applyEffects(tick)
+    }
+
+    /**
+     * The shell step after the tail: the tail writes no file. It gives back its rows as records and
+     * the move of the old corpus as a request, and the shell handlers of the engine do the writes.
+     */
+    private fun applyEffects(tick: DetermineBasalaimiSMB2) {
+        val workField = tick.javaClass.getDeclaredField("work").apply { isAccessible = true }
+        val effects = (workField.get(tick) as AimiTickWorkingState).effects
+        val applier = AimiTickEffectApplier(tick.shellEffectHandlers(reportRecord = null)) { effect, failure ->
+            throw AssertionError("the effect ${effect.encode()} could not be applied", failure)
+        }
+        applier.applyAfterResult(effects.toList())
+        effects.clear()
     }
 
     private fun labelsOfWrittenRows(): List<String> {

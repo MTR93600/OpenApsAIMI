@@ -8,7 +8,6 @@ import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.plugins.aps.openAPSAIMI.aimiCsvTimestamp
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
-import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.models.AutoDriveCommand
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.models.AutoDriveState
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiPath
@@ -26,7 +25,7 @@ import dev.zacsweers.metro.SingleIn
  *
  * ## Never blocks the decision path
  *
- * This runs on the APS thread, on every tick, and it shares its file with a backfiller that holds
+ * The write runs in the shell, after every tick, and it shares its file with a backfiller that holds
  * [AutodriveDatasetLock] across a full read-modify-rename of the whole corpus. Waiting for that lock
  * would put an unbounded file transaction in front of an insulin decision. So the write takes the
  * lock with a zero timeout; when the file is busy the row is carried in memory and appended with the
@@ -62,21 +61,13 @@ class AutodriveDataLake @Inject constructor(
         private set
 
     /**
-     * Records a snapshot of the patient state and of the decision at time T.
+     * Appends one row, as [rowFor] built it, to the dataset. This is the shell side: the tick gives
+     * the row back as a record and the shell calls this.
      *
-     * `Future_BG_45m`, `Hypo_Occurred` and `Hyper_Occurred` are left empty here; the backfiller fills
-     * them from CGM history once the outcome window has passed.
+     * When the dataset is busy the row is kept in memory and written with the next row.
      */
-    fun recordSnapshot(
-        state: AutoDriveState,
-        rawCommand: AutoDriveCommand?,
-        safeCommand: AutoDriveCommand?,
-        engaged: Boolean,
-        currentTimestamp: Long = aimiWallClockMs()
-    ) {
+    fun appendRow(line: String) {
         try {
-            val line = formatRow(state, rawCommand, safeCommand, engaged, currentTimestamp)
-
             // Zero-timeout: the backfiller can hold this lock across the whole corpus.
             val written = AutodriveDatasetLock.tryWithDataset { appendPendingAnd(line) } ?: false
             if (!written) {
@@ -88,7 +79,14 @@ class AutodriveDataLake @Inject constructor(
         }
     }
 
-    private fun formatRow(
+    /**
+     * The row of the dataset for the patient state and the decision at time T, with its line break.
+     * It writes nothing.
+     *
+     * `Future_BG_45m`, `Hypo_Occurred` and `Hyper_Occurred` are left empty here; the backfiller fills
+     * them from CGM history once the outcome window has passed.
+     */
+    fun rowFor(
         state: AutoDriveState,
         rawCommand: AutoDriveCommand?,
         safeCommand: AutoDriveCommand?,

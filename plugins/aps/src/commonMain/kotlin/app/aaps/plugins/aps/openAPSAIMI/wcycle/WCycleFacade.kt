@@ -3,17 +3,32 @@ package app.aaps.plugins.aps.openAPSAIMI.wcycle
 import kotlinx.datetime.LocalDate
 
 /**
+ * What [WCycleFacade.infoAndRow] gives.
+ *
+ * @property info the cycle info of the day
+ * @property csvRow the row of the cycle log for it, see [WCycleCsvLogger.row]
+ */
+data class WCycleInfoAndRow(val info: WCycleInfo, val csvRow: String)
+
+/**
  * The entry point of the cycle module for the dose path. Every function that needs the cycle day
  * takes the date as `today`: the dose path gives the local date of the tick, and nothing here
- * reads a clock.
+ * reads a clock or writes a file.
  */
 class WCycleFacade(
-    private val adjuster: WCycleAdjuster,
-    private val logger: WCycleCsvLogger
+    private val adjuster: WCycleAdjuster
 ) {
-    fun infoAndLog(today: LocalDate, contextRow: Map<String, Any?>): WCycleInfo {
+
+    /**
+     * The cycle info of [today], and the row of the cycle log for it. Nothing is written here: the
+     * tick gives the row back as a record and the shell appends it. So the info never depends on
+     * a write to the log.
+     *
+     * @param contextRow the values of the tick for the row. "ts" is the time of the row.
+     */
+    fun infoAndRow(today: LocalDate, contextRow: Map<String, Any?>): WCycleInfoAndRow {
         val info = adjuster.getInfo(today)
-        val ok = logger.append(
+        val csvRow = WCycleCsvLogger.row(
             contextRow + mapOf(
                 "phase" to info.phase.name,
                 "cycleDay" to info.dayInCycle,
@@ -31,9 +46,7 @@ class WCycleFacade(
                 "reason" to info.reason
             )
         )
-        // A failed CSV write is a logging problem, not a reason to change the dose: the multipliers stay as they are.
-        // It used to reset basal and SMB to 1.0 (and not ISF or IC), so a full disk changed the insulin of the tick.
-        return if (ok) info else info.copy(reason = info.reason + " | CSV FAIL")
+        return WCycleInfoAndRow(info, csvRow)
     }
     fun updateLearning(phase: CyclePhase, needScale: Double) {
         // 🔮 FCL 11.0: Active Learning Loop
@@ -41,7 +54,7 @@ class WCycleFacade(
         // In V2 we could differentiate if resistance is Basal-only or Meal-only
         adjuster.listenerUpdate(phase, needScale, needScale)
     }
-    
+
     fun getPhase(today: LocalDate): CyclePhase {
         return adjuster.getInfo(today).phase
     }

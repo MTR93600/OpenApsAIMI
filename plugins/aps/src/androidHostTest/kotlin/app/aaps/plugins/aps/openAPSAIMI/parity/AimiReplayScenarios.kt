@@ -87,8 +87,13 @@ internal class AimiReplayScenarioHealth(
  * hold fewer rows than readings (a sensor with one reading per minute).
  * @property seed what happened before the first tick and is not a preference, or null for nothing.
  * @property unwritableFiles the names of the AIMI files that cannot be written in this session: the
- * storage answers `false` for every write to them, as a full disk or a denied permission does. A
- * capture does not hold this, so a scenario with such a file cannot be replayed from its captures.
+ * storage answers `false` for every write to them, as a full disk or a denied permission does. The
+ * tick writes no file and gets no answer of a write, so a capture does not hold this and does not
+ * need it. Only the shell sees it: a replay of such a scenario gives the same names to
+ * `AimiReplayRig.replay`, for the storage of its shell.
+ * @property failedInputTicks the ticks, by their number in the session, whose physiology input the
+ * shell could not prepare. Such a tick ends in the safe hold of the tick. A capture holds the failed
+ * input, so the scenario can be replayed.
  */
 internal class AimiReplayScenario(
     val name: String,
@@ -106,6 +111,7 @@ internal class AimiReplayScenario(
     val bucketedRows: List<InMemoryGlucoseValue>?,
     val seed: AimiReplayScenarioSeed? = null,
     val unwritableFiles: Set<String> = emptySet(),
+    val failedInputTicks: Set<Int> = emptySet(),
 )
 
 /**
@@ -918,9 +924,10 @@ internal object AimiReplayScenarios {
 
     /**
      * The same session as [cycleOvulationToLutealAtMidnight] with a cycle log that cannot be written.
-     * Not in [all]: a capture does not hold what a write to a file answers, so this session cannot be
-     * replayed. `AimiScenarioCoverageTest` uses it to show that a failed write of the log does not
-     * change the dose.
+     * The tick gives the row of the log back as a record and never learns that the shell could not
+     * write it. `AimiScenarioCoverageTest` uses the session to show that the result of every tick is
+     * the same as with a log that works, and that the shell counts the failed writes in the report
+     * journal.
      */
     val cycleLogCannotBeWritten: AimiReplayScenario = riseSession(
         name = "twin: cycle, ovulation to luteal with a cycle log that cannot be written",
@@ -1121,6 +1128,45 @@ internal object AimiReplayScenarios {
     )
 
     /** The scenarios whose glucose status the rig makes from the table. */
+    /**
+     * The cycle module on with a cycle of 28 days that starts on day 11 of the month (a made-up
+     * day) and an average length of 24 days. The session is on 2026-03-10, day 28 of the cycle,
+     * which is later than the average length. Meant to reach the "late day of the cycle"
+     * notification, which is given one time per day of the cycle.
+     */
+    val cycleDayIsLate: AimiReplayScenario = riseSession(
+        name = "cycle day is later than the average length",
+        preferences = {
+            it.put(BooleanKey.OApsAIMIwcycle, true)
+            it.put(StringKey.OApsAIMIWCycleTrackingMode, "FIXED_28")
+            it.put(DoubleKey.OApsAIMIwcycledateday, 11.0)
+            it.put(IntKey.OApsAIMIWCycleAvgLength, 24)
+            it.put(BooleanKey.OApsAIMIWCycleShadow, false)
+            it.put(BooleanKey.OApsAIMIWCycleRequireConfirm, false)
+        },
+    )
+
+    /**
+     * The rise of [steadyRise] with boluses 3 minutes off the grid, in which the shell cannot
+     * prepare the physiology input of ticks 1 to 6. Each of these ticks ends in the safe hold.
+     * Meant to reach the safe hold notifications: the notice at the third hold in a row (tick 3),
+     * the alarm at the sixth (tick 6), and both taken away by the first normal tick (tick 7).
+     *
+     * Not in [all]: the result of a safe hold holds the stack of the error, with the line numbers
+     * of the source files, so a lock on its texts would break with every edit of these files.
+     * `AimiFailedInputSafeHoldTest` runs it.
+     */
+    val safeHoldsThenNormalTick: AimiReplayScenario = scenario(
+        name = "six safe holds, then a normal tick",
+        zoneId = "Europe/Paris",
+        tickCount = 8,
+        glucoseAt = steadyRiseGlucose,
+        iobAtStart = 1.4,
+        boluses = listOf(bolus(START_MS, -53, 0.8, BS.Type.SMB), bolus(START_MS, -23, 0.9, BS.Type.SMB)),
+        fullArguments = true,
+        failedInputTicks = (1..6).toSet(),
+    )
+
     val withStatusFromTable: List<AimiReplayScenario> = listOf(
         tableNoisyTrace,
         tableRiseOnset,
@@ -1167,8 +1213,10 @@ internal object AimiReplayScenarios {
         cycleDayChangesAtMidnight,
         pregnancyWeek8AtMidnight,
         cycleOvulationToLutealAtMidnight,
+        cycleLogCannotBeWritten,
         tpoManualBoostRunsOut,
         tpoPostHypoSessionStarts,
+        cycleDayIsLate,
     ) + withStatusFromTable
 
     /**
@@ -1187,6 +1235,7 @@ internal object AimiReplayScenarios {
      * every 5 minutes. With it, [tickCount] is not used.
      * @param seed see [AimiReplayScenario.seed].
      * @param unwritableFiles see [AimiReplayScenario.unwritableFiles].
+     * @param failedInputTicks see [AimiReplayScenario.failedInputTicks].
      */
     private fun scenario(
         name: String,
@@ -1211,6 +1260,7 @@ internal object AimiReplayScenarios {
         preferences: (Preferences) -> Unit = {},
         seed: AimiReplayScenarioSeed? = null,
         unwritableFiles: Set<String> = emptySet(),
+        failedInputTicks: Set<Int> = emptySet(),
     ): AimiReplayScenario {
         val minutesOfTicks = tickMinutes ?: (0 until tickCount).map { it * 5 }
         val lastMinute = minutesOfTicks.last()
@@ -1280,6 +1330,7 @@ internal object AimiReplayScenarios {
             bucketedRows = null,
             seed = seed,
             unwritableFiles = unwritableFiles,
+            failedInputTicks = failedInputTicks,
         )
     }
 

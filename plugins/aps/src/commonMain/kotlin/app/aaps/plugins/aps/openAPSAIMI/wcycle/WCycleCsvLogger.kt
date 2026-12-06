@@ -2,10 +2,13 @@ package app.aaps.plugins.aps.openAPSAIMI.wcycle
 
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
-import app.aaps.plugins.aps.openAPSAIMI.aimiCsvTimestamp
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiPath
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 
+/**
+ * The cycle log, `oapsaimi_wcycle.csv`. The tick builds a row with [row] and gives it back as a
+ * record (`AimiTickRecords.cycleRow`). The shell appends it with [appendRow].
+ */
 class WCycleCsvLogger(
     private val storage: AimiStorage,
     private val log: AAPSLogger? = null
@@ -13,21 +16,27 @@ class WCycleCsvLogger(
 
     private val file: AimiPath by lazy { storage.file("oapsaimi_wcycle.csv") }
 
-    fun append(row: Map<String, Any?>): Boolean {
+    /**
+     * Appends one row, as [row] built it, to the log. A new file gets the header first, in the same
+     * write. This is the shell side: the shell calls it for each record of the tick.
+     *
+     * @return false when the row could not be written
+     */
+    fun appendRow(row: String): Boolean {
         val headerNeeded = !storage.exists(file)
-        val line = build(row, headerNeeded)
 
         if (!storage.createDirectories(storage.directory())) {
             log?.warn(LTag.AIMI, "WCycleCsvLogger: cannot create directory for ${storage.displayPath(file)}")
             return false
         }
-        val ok = storage.appendText(file, line)
+        val ok = storage.appendText(file, if (headerNeeded) HEADER + row else row)
         if (!ok) log?.warn(LTag.AIMI, "WCycleCsvLogger: write failed at ${storage.displayPath(file)}")
         return ok
     }
 
-    private fun build(row: Map<String, Any?>, header: Boolean): String {
-        val keys = listOf(
+    companion object {
+
+        private val KEYS = listOf(
             "ts","trackingMode","cycleDay","phase","contraceptive","thyroid","verneuil",
             "bg","delta5","iob","tdd24h","isfProfile","dynIsf",
             "basalBase","smbBase","basalLearn","smbLearn",
@@ -35,13 +44,13 @@ class WCycleCsvLogger(
             "needBasalScale","needSmbScale",   // ← colonnes utiles pour l'apprentissage offline
             "applied","reason"
         )
-        val sb = StringBuilder()
-        if (header) sb.append(keys.joinToString(",")).append("\n")
-        val map = row.toMutableMap()
-        // The loop tick gives its own time in "ts", so that it reads no clock. Another caller gives
-        // none and gets the wall clock.
-        if (map["ts"] == null) map["ts"] = aimiCsvTimestamp()
-        sb.append(keys.joinToString(",") { (map[it] ?: "").toString() }).append("\n")
-        return sb.toString()
+
+        private val HEADER = KEYS.joinToString(",") + "\n"
+
+        /**
+         * The row of the log for [values], with its line break. It writes nothing and reads no
+         * clock: the caller gives the time of the row in "ts". A column with no value stays empty.
+         */
+        fun row(values: Map<String, Any?>): String = KEYS.joinToString(",") { (values[it] ?: "").toString() } + "\n"
     }
 }

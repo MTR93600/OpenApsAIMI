@@ -25,40 +25,49 @@ object PkPdCsvLogger {
         this.log = log
     }
 
-    fun append(row: PkPdLogRow) {
+    /**
+     * The row of the log for [row], without its line break. The tick builds it and gives it back as
+     * a record (`AimiTickRecords.pkpdRow`). It writes nothing.
+     */
+    fun line(row: PkPdLogRow): String = listOf(
+        row.dateStr,
+        row.epochMin,
+        row.bg,
+        row.delta5,
+        row.iobU,
+        row.carbsActiveG,
+        row.windowMin,
+        row.diaH,
+        row.peakMin,
+        row.fusedIsf,
+        row.tddIsf,
+        row.profileIsf,
+        row.tailFrac,
+        row.smbProposedU,
+        row.smbFinalU,
+        row.tailMult,
+        row.exerciseMult,
+        row.lateFatMult,
+        row.highBgOverride,
+        row.lateFatRise,
+        row.quantStepU,
+        row.activityStage,
+        row.activityRelief,
+        row.activityFraction,
+        row.anticipation
+    ).joinToString(",")
+
+    /**
+     * Appends one row, as [line] built it, to the log. This is the shell side: the shell calls it
+     * for each record of the tick.
+     */
+    fun appendLine(line: String) {
         val storage = this.storage
         if (storage == null) {
             log?.warn(LTag.AIMI, "PkPdCsvLogger: no storage configured, dropping row")
             return
         }
         val target = storage.file(FILE_NAME)
-        val line = listOf(
-            row.dateStr,
-            row.epochMin,
-            row.bg,
-            row.delta5,
-            row.iobU,
-            row.carbsActiveG,
-            row.windowMin,
-            row.diaH,
-            row.peakMin,
-            row.fusedIsf,
-            row.tddIsf,
-            row.profileIsf,
-            row.tailFrac,
-            row.smbProposedU,
-            row.smbFinalU,
-            row.tailMult,
-            row.exerciseMult,
-            row.lateFatMult,
-            row.highBgOverride,
-            row.lateFatRise,
-            row.quantStepU,
-            row.activityStage,
-            row.activityRelief,
-            row.activityFraction,
-            row.anticipation
-        ).joinToString(",")
 
         if (!storage.createParentDirectories(target)) {
             log?.warn(LTag.AIMI, "PkPdCsvLogger: cannot create directory for ${storage.displayPath(target)}")

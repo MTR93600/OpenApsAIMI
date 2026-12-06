@@ -54,6 +54,15 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.AimiEffectSink
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiCheckedTickOutput
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffect
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickOutputRefusedException
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickRecordWriter
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickNotifications
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickNotifier
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickRecords
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickRequestRunner
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickRequests
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiShellEffectHandlers
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectHandlers
+import app.aaps.plugins.aps.openAPSAIMI.ml.AimiSmbCorpusMaintenance
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectWire
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectsCheck
 import app.aaps.plugins.aps.openAPSAIMI.effects.aimiCheckTickEffects
@@ -376,7 +385,6 @@ import app.aaps.core.data.model.HR
 import app.aaps.plugins.aps.openAPSAIMI.model.DecisionResult
 import app.aaps.plugins.aps.openAPSAIMI.ml.AimiCorpusPruner
 import app.aaps.plugins.aps.openAPSAIMI.ml.AimiSmbTrainer
-import app.aaps.plugins.aps.openAPSAIMI.ml.AimiTrainingCsvWriter
 import app.aaps.plugins.aps.openAPSAIMI.ml.SmbRefinementFeatureSchema
 import app.aaps.plugins.aps.openAPSAIMI.ml.SmbTrainingRowBuffer
 import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorIsfRaw
@@ -637,12 +645,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.time.Clock
-import kotlin.time.Instant as KotlinInstant
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate as KxLocalDate
 import kotlinx.datetime.LocalTime as KxLocalTime
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.todayIn
 import kotlinx.serialization.json.JsonObject
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiJson
@@ -1019,9 +1025,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      *
      * When every effect is of a known kind and version, the answer holds [result] as it is and the
      * effects to apply. When one is not (see [aimiCheckTickEffects]), the whole output of the tick
-     * is refused: the answer holds no effect, and its result is the safe hold of the tick, built
-     * the same way as after an error inside the tick (hold the basal, no SMB, the safe hold
-     * notification). The decision of a core the shell cannot fully read is not used.
+     * is refused: the answer holds no effect of the tick, and its result is the safe hold of the
+     * tick, built the same way as after an error inside the tick (hold the basal, no SMB). The only
+     * effects of the answer are then those of the safe hold itself: its notification. The decision of a core the shell cannot fully read is not used.
      *
      * Call it on the thread of the tick.
      *
@@ -1036,33 +1042,35 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 val context = tickHandoff?.takeIf { it.thread == aimiCurrentThread() }?.context
                     ?: error("AIMI: the output of a tick is refused (${check.reason}) and this thread ran no tick")
                 aapsLogger.error(LTag.APS, "AIMI: the output of the tick is refused, safe hold: ${check.reason}")
-                AimiCheckedTickOutput(safeHoldAfterError(context, AimiTickOutputRefusedException(check.reason)), emptyList(), refusal = check.reason)
+                // The refused effects are not applied. The safe hold has its own: its notification.
+                val safeHoldEffects = mutableListOf<AimiTickEffect.Output>()
+                val held = safeHoldAfterError(context, AimiTickOutputRefusedException(check.reason), safeHoldEffects)
+                AimiCheckedTickOutput(held, safeHoldEffects, refusal = check.reason)
             }
         }
 
     /**
      * The safe hold of a tick that cannot give a decision: the result that holds the basal and
-     * gives no SMB, and the safe hold notification when holds follow each other. Never throws for
-     * the notification.
+     * gives no SMB, and the safe hold notification when holds follow each other. The notification
+     * is not shown here: it is added to [effects], and the shell shows it. Never throws for the
+     * notification.
+     *
+     * The count of holds in a row ([safeHoldStreak]) stays here: it is state of the engine.
      */
-    private fun safeHoldAfterError(ctx: AimiTickContext, error: Throwable): RT {
+    private fun safeHoldAfterError(ctx: AimiTickContext, error: Throwable, effects: MutableList<AimiTickEffect.Output>): RT {
         val held = AimiLoopTickRecovery.safeResultAfterUnhandledError(ctx, error, work.consoleLog, work.consoleError)
         // This runs inside the telemetry catch block too, so nothing here may throw. A cancelled
         // tick is not a failure of AIMI and does not count.
         if (error !is CancellationException) {
             try {
+                // Interim: the tick builds the text. A later step moves this to the shell, see `AimiTickNotifications`.
                 val text = rh.gs(ApsStrings.aimi_safe_hold_notification_text, safeHoldStreak.count + 1)
                 when (safeHoldStreak.onHold()) {
                     AimiSafeHoldStreak.Alert.NONE   -> Unit
-                    AimiSafeHoldStreak.Alert.NOTICE -> notificationManager.post(
-                        id = NotificationId.AIMI_SAFE_HOLD,
-                        text = text,
-                        validMinutes = AimiSafeHoldStreak.NOTICE_VALID_MINUTES,
-                    )
-                    AimiSafeHoldStreak.Alert.ALARM  -> {
-                        notificationManager.post(id = NotificationId.AIMI_SAFE_HOLD_ALARM, text = text)
-                        safeHoldStreak.markAlarmPosted()
-                    }
+                    AimiSafeHoldStreak.Alert.NOTICE ->
+                        effects += AimiTickNotifications.notify(NotificationId.AIMI_SAFE_HOLD, text, AimiSafeHoldStreak.NOTICE_VALID_MINUTES)
+                    // The streak is marked when the shell has really posted the alarm, see `shellNotifier`.
+                    AimiSafeHoldStreak.Alert.ALARM  -> effects += AimiTickNotifications.notify(NotificationId.AIMI_SAFE_HOLD_ALARM, text)
                 }
             } catch (_: Throwable) {
                 // The safe result above is already built; a failed notification must not lose it.
@@ -5984,10 +5992,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun honeymoon() = preferences.get(BooleanKey.OApsAIMIhoneymoon)
                 override fun phraseBook() = safetyPhraseBook()
                 override fun postHypoRisk() {
-                    notificationManager.post(
-                        id = app.aaps.core.interfaces.notifications.NotificationId.HYPO_RISK_ALARM,
-                        text = rh.gs(ApsStrings.hypo_risk_notification_text)
-                    )
+                    // Interim: the tick builds the text. A later step moves this to the shell.
+                    work.effects += AimiTickNotifications.notify(NotificationId.HYPO_RISK_ALARM, rh.gs(ApsStrings.hypo_risk_notification_text))
                 }
             },
         )
@@ -8024,9 +8030,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             val zoneId = tickZone().id
             work.effects += ReportRecords.health(ReportHealthKind.TICK, decisionCtx.timestamp, zoneId)
             if (!work.uamModelPresent) work.effects += ReportRecords.health(ReportHealthKind.UAM_MODEL_MISSING, decisionCtx.timestamp, zoneId)
-            if (work.wCycleInfoForRun?.reason?.endsWith("CSV FAIL") == true) {
-                work.effects += ReportRecords.health(ReportHealthKind.WCYCLE_CSV_FAIL, decisionCtx.timestamp, zoneId)
-            }
             ReportRecords.bolusIntent(decisionCtx.timestamp, bindingExportDraft.originOwner, bindingExportDraft.finalOwner, bindingFinalU)?.let { work.effects += it }
         }
 
@@ -8060,9 +8063,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         // NB: do NOT push medicalJson into consoleLog — consoleLog is serialized into the NS deviceStatus
         // (suggested + enacted, twice per document); this multi-hundred-KB blob makes the deviceStatus
         // multi-MB and OOMs any client re-parsing it on receive (DeviceStatusMapper.toString). The full
-        // snapshot is already persisted locally on the next line (AIMI_Decisions.jsonl), so the NS copy
+        // snapshot is already persisted locally by the next line (AIMI_Decisions.jsonl), so the NS copy
         // was pure redundancy. Keep it out of consoleLog.
-        appendAimiDecisionsJsonlLine(medicalJson)
+        // The tick does not write the line: it gives it back as a record and the shell appends it.
+        work.effects += AimiTickRecords.decisionLine(medicalJson)
         // 🔭 Lot 0 — marque le tick comme exporté pour que l'enveloppe [runDetermineBasalTick] ne double
         // pas la ligne sur les deux chemins qui appellent déjà ce stage.
         work.aimiDecisionExportedThisTick = true
@@ -8168,8 +8172,13 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         harmoniaPrevRuntimeBlocker = nowBlocker
     }
 
-    private fun aimiDecisionsJsonlFile(): AimiPath = storage.file("AIMI_Decisions.jsonl")
+    private fun aimiDecisionsJsonlFile(): AimiPath = storage.file(AimiTickRecords.DECISIONS_FILE)
 
+    /**
+     * Appends one line to the decisions journal, now. Only for the two lines of the external
+     * auditor, which come from its coroutine after the tick. The decision line of the tick is not
+     * written here: it is a record, see `AimiTickRecords.decisionLine`.
+     */
     private fun appendAimiDecisionsJsonlLine(jsonLine: String) {
         try {
             AuditorJsonlExport.appendLine(storage, appendCap, aimiDecisionsJsonlFile(), jsonLine)
@@ -9098,8 +9107,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     // `java.io.File` fields resolved from `AimiStorageHelper`; `AimiStorage` delegates to the very
     // same helper, so the files are in the same places as before.
     private val externalDirPath: AimiPath by lazy { storage.directory() }
-    private val csvfilePath: AimiPath by lazy { storage.file("oapsaimiML2_records.csv") }
-    private val csvfile2Path: AimiPath by lazy { storage.file("oapsaimi2_records.csv") }
+    private val csvfilePath: AimiPath by lazy { storage.file(AimiTickRecords.SMB_TRAINING_FILE) }
     // Telemetry must never crash the loop: if the study exporter can't initialize (storage / permissions / context),
     // degrade to no telemetry rather than letting its construction abort the tick into a safe-hold. Null → all
     // telemetry calls below are no-ops (`?.`); AimiLoopTelemetry.enterPhase already accepts a null exporter.
@@ -9108,13 +9116,58 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         hormonitorStudyExporterProvider.exporter()
     }
     /**
-     * Appends a row to a training CSV. Shared code: see [AimiTrainingCsvWriter].
+     * Shell side, not tick side: writes the telemetry and training records a tick gave back. The
+     * shell that runs this engine calls it for each record, after the tick. The tick never calls it.
      *
-     * A field of the tick rather than an injected singleton on purpose - it carries the "header
-     * already checked" set and the one-shot "primary storage refused" flag, which were fields of this
-     * class before, and a `lazy` here keeps them with exactly the same lifetime.
+     * A field of the engine rather than an injected singleton on purpose: its training CSV writer
+     * carries the "header already checked" set and the one-shot "primary storage refused" flag,
+     * which were fields of this class before, and a `lazy` here keeps them with the same lifetime.
      */
-    private val trainingCsvWriter by lazy { AimiTrainingCsvWriter(storage, aapsLogger) }
+    private val shellRecordWriter: AimiTickRecordWriter by lazy { AimiTickRecordWriter(storage, appendCap, aapsLogger, autodriveEngine.dataLake) }
+
+    /**
+     * Shell side, not tick side: does the work a tick asked for, after the tick (the start of a
+     * training, the upkeep of the SMB training corpus). The tick never calls it.
+     */
+    private val shellRequestRunner: AimiTickRequestRunner by lazy {
+        AimiTickRequestRunner(
+            corpus = AimiSmbCorpusMaintenance(storage, aapsLogger, dateUtil, rh),
+            // Fire-and-forget, rate-limited to 1/6h, never blocks.
+            trainSmbModel = { minLearningQuality, relaxedFilter ->
+                AimiSmbTrainer.maybeTrainAsync(
+                    storage = storage,
+                    dir = externalDirPath,
+                    csvFile = csvfilePath,
+                    minLearningQuality = minLearningQuality,
+                    relaxedFilter = relaxedFilter,
+                )
+            },
+            trainBasalModel = {
+                if (::basalMlTrainingCoordinator.isInitialized) {
+                    aapsLogger.debug(LTag.APS, "BasalMlTraining: maybeTrainAsync triggered")
+                    basalMlTrainingCoordinator.maybeTrainAsync()
+                }
+            },
+        )
+    }
+
+    /**
+     * What a shell does for the effects of a tick of this engine, see [AimiShellEffectHandlers].
+     * Give it to an `AimiTickEffectApplier`.
+     *
+     * @param reportRecord takes the records of the report journal. Null drops them (a simulated tick).
+     */
+    internal fun shellEffectHandlers(reportRecord: ((AimiTickEffect.Record) -> Unit)?): AimiTickEffectHandlers =
+        AimiShellEffectHandlers(reportRecord, shellRecordWriter, shellRequestRunner, shellNotifier)
+
+    /** Shell side, not tick side: shows the notifications a tick gave back. The tick never calls it. */
+    private val shellNotifier: AimiTickNotifier by lazy {
+        AimiTickNotifier(notificationManager) { posted ->
+            // The one answer of an effect the engine keeps: the safe hold alarm is out. An alarm that
+            // could not be posted is so tried again at the next hold, as before. No dose reads this.
+            if (posted == NotificationId.AIMI_SAFE_HOLD_ALARM) safeHoldStreak.markAlarmPosted()
+        }
+    }
     private val pkpdIntegration = PkPdIntegration(preferences, pkPdLearnedState, behaviorProfileSource)
     private var variableSensitivity = 0.0f
     private var averageBeatsPerMinute = 0.0
@@ -9861,7 +9914,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * A marker file rather than a preference: the thing it guards is a file, it must survive a
      * preference reset, and it is visible to anyone looking at the folder.
      */
-    private val trainingCorpusRestartMarker: String = "oapsaimiML2_corpus_restart_v1"
     /** Absolute context SMB ceiling (SlowCarbMeal); enforced robustly at [finalizeAndCapSMB]. Per-tick. */
     /** Hard context SMB-off (HypoRecovery); enforced robustly at [finalizeAndCapSMB]. Per-tick. */
     /** Cumulative context-SMB budget for a SlowCarbMeal early window (anti-overshoot, Q5). Cross-tick. */
@@ -10036,6 +10088,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
 
     private class PkpdPortAdapter(
         private val pkpdIntegration: PkPdIntegration,
+        /** Takes the row of the PK/PD log, see `PkPdCsvLogger.line`. The adapter writes no file. */
+        private val takePkpdRow: (String) -> Unit,
         private val patientWeightKgProvider: () -> Double = { 70.0 },
         private val physioLatentStateProvider: () -> PhysioLatentState? = { null },
         private val estimatedRaProvider: () -> Double? = { null },
@@ -10145,8 +10199,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         ) {
             val dateStr = aimiCsvTimestampMinute(ctx.nowEpochMillis)
             val epochMin = ctx.nowEpochMillis / MILLIS_PER_MINUTE
-            PkPdCsvLogger.append(
-                PkPdLogRow(
+            takePkpdRow(
+                PkPdCsvLogger.line(PkPdLogRow(
                     dateStr = dateStr,
                     epochMin = epochMin,
                     bg = ctx.bg.mgdl,
@@ -10168,7 +10222,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     highBgOverride = null,
                     lateFatRise = pkpd.lateFatRise,
                     quantStepU = ctx.pump.bolusStep
-                )
+                ))
             )
         }
     }
@@ -11229,8 +11283,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 updateWCycleLearner(need, null)
                 val profileForLog = lastProfile
                 if (profileForLog != null) {
-                    wCycleFacade.infoAndLog(
-                        tickDateOrSystem(),
+                    cycleInfoWithLogRow(
                         mapOf(
                             "ts" to aimiCsvTimestamp(tickMsOrWallClock(), tickZone()),
                             "trackingMode" to wCyclePreferences.trackingMode().name,
@@ -11492,8 +11545,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     }
 
     /**
-     * Writes out every staged row whose outcome window has closed. Called once per tick from the
-     * tick tail.
+     * Gives back, as records for the shell, every staged row whose outcome window has closed. Called
+     * once per tick from the tick tail. The buffer of staged rows itself stays in the engine.
      *
      * It used to be called from inside [logDataMLToCsv], which meant a run of ticks that staged no
      * row also flushed nothing: during the heaviest dosing episodes the queue simply froze. Draining
@@ -11503,49 +11556,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val rows = smbTrainingRowBuffer.drainWritableRows(nowMs)
         if (rows.isEmpty()) return
         val headerRow = trainingCsvHeaderRow ?: (SmbRefinementFeatureSchema.trainingCsvHeaderLine() + "\n")
-        archiveCensoredTrainingCorpusOnce()
-        rows.forEach { readyRow ->
-            trainingCsvWriter.appendRowWithFallback(
-                primary = csvfilePath,
-                fallbackFileName = "oapsaimiML2_records.csv",
-                headerRow = headerRow,
-                valuesRow = readyRow,
-            )
-        }
-    }
-
-    /**
-     * Moves the pre-fix training corpus aside, once, and lets collection restart on a clean file.
-     *
-     * Every row collected before this build is unusable as a label set: the only writer of the file
-     * was skipped on exactly the ticks that delivered a bolus, so the corpus holds almost nothing but
-     * ticks where nothing was given, and the few labels it does hold were read before capping. A
-     * model trained on it learns to ask for zero.
-     *
-     * The old file is MOVED to a new name, never deleted: it is still a valid feature history, and it
-     * is the evidence for the defect. The storage port has no rename, so the move is a copy followed
-     * by a delete, and the delete only runs when the copy worked. A marker file next to it makes this
-     * a one-time move: once the marker exists, this returns immediately.
-     */
-    private fun archiveCensoredTrainingCorpusOnce() {
-        runCatching {
-            val marker = storage.file(trainingCorpusRestartMarker)
-            if (storage.exists(marker)) return@runCatching
-            val archiveName = "oapsaimiML2_records_archive_${tickMsOrDateUtil()}.csv"
-            // Both files, not just the primary: when shared storage is denied the rows go to the
-            // app-scoped fallback instead, and that copy carries the same censored history.
-            listOf(csvfilePath, storage.fallbackFile("oapsaimiML2_records.csv")).distinct().forEach { old ->
-                if (!storage.exists(old) || storage.sizeBytes(old) <= 0L) return@forEach
-                val archived = if (old == csvfilePath) storage.file(archiveName) else storage.fallbackFile(archiveName)
-                if (storage.copy(old, archived) && storage.delete(old)) {
-                    work.consoleLog.add("SMB corpus archived to $archiveName; collection restarts clean")
-                    aapsLogger.info(LTag.APS, "SMB training corpus archived to $archiveName")
-                }
-            }
-            storage.writeText(marker, trainingCorpusRestartMarker)
-        }.onFailure { e ->
-            aapsLogger.error(LTag.APS, "SMB training corpus archive failed", e)
-        }
+        // Before the rows: the shell first moves the old corpus aside, one time, then appends.
+        work.effects += AimiTickRequests.archiveCensoredSmbCorpus(tickMsOrWallClock())
+        // The rows leave the tick as records: the shell appends them to the corpus.
+        rows.forEach { readyRow -> work.effects += AimiTickRecords.smbTrainingRow(headerRow, readyRow) }
     }
 
     private fun logDataToCsv(predictedSMB: Float, smbToGive: Float) {
@@ -11566,126 +11580,27 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             "${recentSteps5Minutes ?: 0},${recentSteps10Minutes ?: 0},${recentSteps15Minutes ?: 0},${recentSteps30Minutes ?: 0},${recentSteps60Minutes ?: 0},${recentSteps180Minutes ?: 0}," +
             "${work.tags0to60minAgo},${work.tags60to120minAgo},${work.tags120to180minAgo},${work.tags180to240minAgo}," +
             "$predictedSMB,${work.maxIob},${work.maxSMB},$smbToGive,${work.peakintermediaire},${work.latestAdjustedDia}"
-        trainingCsvWriter.appendRowWithFallback(
-            primary = csvfile2Path,
-            fallbackFileName = "oapsaimi2_records.csv",
-            headerRow = headerRow,
-            valuesRow = valuesToRecord,
-        )
+        work.effects += AimiTickRecords.smbRecordRow(headerRow, valuesToRecord)
     }
 
     /**
-     * The name of the copy of the training CSV, taken before the file is rewritten.
+     * Once a night, on each tick between 00:05 and 00:10 of the tick clock, asks the shell to move
+     * YESTERDAY's rows out of the training corpus when yesterday was a bad day
+     * ([AimiCorpusPruner.isBadDay]: time in range 65-180 mg/dL under 65 %). A day with no glucose
+     * reading is unknown, not bad, and is kept.
      *
-     * `backup_yyyyMMdd_HHmmss.csv`, which is the name `AimiRetentionPolicy.DROP_GLOBS` already looks
-     * for when it tidies old backups up. The caller puts it next to the CSV it copies: the AIMI
-     * directory ([AimiStorage.file]) or the app-scoped fallback directory ([AimiStorage.fallbackFile]).
-     *
-     * `Locale.getDefault()` rather than `Locale.US` is kept from the reference even though it means a
-     * non Gregorian calendar writes a non Gregorian year into the name - a Thai locale writes 2569 for
-     * 2026. It is the reference's own behaviour and changing it is the owner's call, not the port's.
-     */
-    private fun backupFileName(): String {
-        // KMP: "yyyyMMdd_HHmmss" via kotlinx.datetime. Gregorian year always; the reference's
-        // `Locale.getDefault()` could write a Buddhist year (2569) on a Thai-locale device.
-        // That edge case is not reproduced here (see KDoc above); the digit layout is identical.
-        val now = KotlinInstant.fromEpochMilliseconds(tickMsOrWallClock()).toLocalDateTime(tickZone())
-        val timestamp = buildString {
-            append(now.year)
-            append(now.monthNumber.toString().padStart(2, '0'))
-            append(now.dayOfMonth.toString().padStart(2, '0'))
-            append('_')
-            append(now.hour.toString().padStart(2, '0'))
-            append(now.minute.toString().padStart(2, '0'))
-            append(now.second.toString().padStart(2, '0'))
-        }
-        return "backup_$timestamp.csv"
-    }
-
-    /**
-     * The training corpus files that exist: the shared one and, when shared storage was denied, the
-     * app-scoped copy the writer falls back to (see `flushWritableTrainingRows`).
-     */
-    private fun existingTrainingCorpusFiles(): List<AimiPath> =
-        listOf(csvfilePath, storage.fallbackFile(TRAINING_CORPUS_FILE))
-            .distinct()
-            .filter { storage.exists(it) }
-
-    /**
-     * Moves the rows of one day out of every training corpus file, into
-     * [AimiCorpusPruner.SET_ASIDE_FILE_NAME] next to it. See [AimiCorpusPruner.moveDay].
-     *
-     * [dayText] is the day written with `DateUtil.dateString`, the same function the row writer uses
-     * for column 0, so it only matches rows of that day. A row whose date cannot be read, or that was
-     * written while the phone was set to another language, does not match and is kept.
-     *
-     * @return one result per corpus file. Empty when no corpus file exists.
-     */
-    private fun moveDayOutOfTrainingCorpus(dayText: String): List<AimiCorpusPruner.Result> =
-        existingTrainingCorpusFiles().map { corpus ->
-            // The backup and the set-aside file go next to the corpus they come from.
-            val inShared = corpus == csvfilePath
-            val result = runCatching {
-                AimiCorpusPruner.moveDay(
-                    storage = storage,
-                    csv = corpus,
-                    backup = if (inShared) storage.file(backupFileName()) else storage.fallbackFile(backupFileName()),
-                    setAside = if (inShared) {
-                        storage.file(AimiCorpusPruner.SET_ASIDE_FILE_NAME)
-                    } else {
-                        storage.fallbackFile(AimiCorpusPruner.SET_ASIDE_FILE_NAME)
-                    },
-                    dayText = dayText,
-                )
-            }.getOrElse { error ->
-                aapsLogger.error(LTag.APS, "AIMI training CSV clean up failed for ${storage.displayPath(corpus)}", error)
-                AimiCorpusPruner.Result(AimiCorpusPruner.Outcome.WRITE_FAILED, removedRows = 0, keptRows = 0)
-            }
-            aapsLogger.info(
-                LTag.APS,
-                "AIMI training CSV clean up for $dayText in ${storage.displayPath(corpus)}: ${result.outcome}, " +
-                    "removed ${result.removedRows} rows, kept ${result.keptRows}",
-            )
-            result
-        }
-
-    /**
-     * Once a night, between 00:05 and 00:10, moves YESTERDAY's rows out of the training corpus when
-     * yesterday was a bad day ([AimiCorpusPruner.isBadDay]: time in range 65-180 mg/dL under 65 %).
-     *
-     * It is called on every tick of that window, but only the first call does work: after it, the
-     * rows of yesterday are no longer in the corpus, so the next calls find nothing, write nothing
-     * and make no backup. A day with no glucose reading is unknown, not bad, and is kept.
+     * The tick does not touch the corpus and reads no clock: it gives its own time and zone, and
+     * the shell does the work after the tick (`AimiSmbCorpusMaintenance.removeBadDay`). Only the
+     * first request of a night finds rows to move.
      *
      * Training data only: nothing here changes a dose.
      */
     private fun automateDeletionIfBadDay(tir1DayInRangePct: Double, tir1DayReadings: Int) {
         if (!AimiCorpusPruner.isBadDay(tir1DayInRangePct, tir1DayReadings)) return
-        val deletionNowMs = aimiWallClockMs()
-        if (!AimiCorpusPruner.isInsideBadDayWindow(deletionNowMs)) return
-        // The day that has just ended, in the phone's own time zone, which is both the zone the
-        // window above is read in and the zone the rows were dated in. Midday is used rather than
-        // midnight because in a few time zones a day starts without a midnight when the clocks change.
-        // The very text the row writer put in column 0 for that day.
-        val dayText = dateUtil.dateString(aimiYesterdayMiddayEpochMs(deletionNowMs))
-        val results = moveDayOutOfTrainingCorpus(dayText)
-        if (results.any { it.outcome == AimiCorpusPruner.Outcome.REMOVED }) {
-            work.consoleLog.add(rh.gs(ApsStrings.reason_data_removed, dayText))
-        }
-    }
-
-    /** Remembers the newest delete note already done, so a restart does not do it again. */
-    private val corpusDeleteNoteDoneFile: AimiPath by lazy { storage.fallbackFile(CORPUS_DELETE_NOTE_DONE_FILE) }
-
-    private fun lastDoneCorpusDeleteNoteTimestamp(): Long =
-        runCatching { storage.readText(corpusDeleteNoteDoneFile)?.trim()?.toLongOrNull() }.getOrNull() ?: 0L
-
-    private fun markCorpusDeleteNoteDone(timestamp: Long) {
-        val stored = runCatching {
-            storage.createParentDirectories(corpusDeleteNoteDoneFile)
-            storage.writeText(corpusDeleteNoteDoneFile, timestamp.toString())
-        }.getOrElse { false }
-        if (!stored) aapsLogger.warn(LTag.APS, "Could not store the done delete note")
+        val tickMs = tickMsOrWallClock()
+        val zone = tickZone()
+        if (!AimiCorpusPruner.isInsideBadDayWindow(tickMs, zone)) return
+        work.effects += AimiTickRequests.removeBadDayFromSmbCorpus(tickMs, zone.id)
     }
 
     /**
@@ -11723,43 +11638,17 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     }
 
     /**
-     * Handles a "delete" therapy note ([Therapy.deleteNote]) ONCE: it moves the rows of the day the
-     * note names (yesterday when it names none) out of the training corpus.
+     * While a "delete" therapy note ([Therapy.deleteNote]) is on, asks the shell on every tick to
+     * move the rows of the day the note names out of the training corpus. The shell does it ONCE per
+     * note: it keeps the time of the last note it has done (`AimiSmbCorpusMaintenance.handleDeleteNote`).
      *
-     * The note is keyed on its timestamp, stored in a small file, so the same note is not done again
-     * on the next tick or after a restart. When the work could not finish (backup or write failed)
-     * the note is not marked done, and the next tick tries again; that is safe because
-     * [AimiCorpusPruner.moveDay] never removes a row twice. A note whose day cannot be read removes
-     * nothing.
-     *
-     * Before, every tick while the note was active removed the newest 200 rows: a 30 minute note on a
-     * 1-minute CGM removed about 6000 rows, and the date in the note was ignored.
+     * The tick does not touch the corpus and does not read the "done" file.
      *
      * Training data only: nothing here changes a dose.
      */
     private fun handleCorpusDeleteNote(note: CorpusDeleteNote?) {
         note ?: return
-        if (note.timestamp <= lastDoneCorpusDeleteNoteTimestamp()) return
-        val dayMiddayMs = when (val asked = AimiCorpusPruner.deleteNoteDay(note.note)) {
-            AimiCorpusPruner.DeleteNoteDay.Yesterday  -> aimiYesterdayMiddayEpochMs(aimiWallClockMs())
-            is AimiCorpusPruner.DeleteNoteDay.OnDate  -> aimiLocalMiddayEpochMs(asked.date)
-            AimiCorpusPruner.DeleteNoteDay.Unreadable -> null
-        }
-        if (dayMiddayMs == null) {
-            work.consoleLog.add(rh.gs(ApsStrings.reason_delete_note_unreadable, note.note))
-            markCorpusDeleteNoteDone(note.timestamp)
-            return
-        }
-        val dayText = dateUtil.dateString(dayMiddayMs)
-        val results = moveDayOutOfTrainingCorpus(dayText)
-        val removed = results.sumOf { it.removedRows }
-        val allFinal = results.all { it.isFinal }
-        if (removed > 0) {
-            work.consoleLog.add(rh.gs(ApsStrings.reason_delete_note_done, dayText, removed))
-        } else if (allFinal) {
-            work.consoleLog.add(rh.gs(ApsStrings.reason_delete_note_nothing, dayText))
-        }
-        if (allFinal) markCorpusDeleteNoteDone(note.timestamp)
+        work.effects += AimiTickRequests.smbCorpusDeleteNote(note.timestamp, note.note, tickMsOrWallClock(), tickZone().id)
     }
 
     /**
@@ -12134,8 +12023,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 }
                 override fun logEndocrineSmb(need: Double?, endocrineSmbAmp: Double) {
                     val profile = lastProfile ?: return
-                    wCycleFacade.infoAndLog(
-                        tickDateOrSystem(),
+                    cycleInfoWithLogRow(
                         mapOf(
                             "ts" to aimiCsvTimestamp(tickMsOrWallClock(), tickZone()),
                             "trackingMode" to wCyclePreferences.trackingMode().name,
@@ -12800,12 +12688,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         )
         val behaviorProfile = behaviorProfileSource.read(preferences)
 
-        // 🔥 Trigger async training (fire-and-forget, rate-limited to 1/6h, never blocks)
-        AimiSmbTrainer.maybeTrainAsync(
-            storage = storage,
-            dir = externalDirPath,
-            csvFile = csvfilePath,
-            minLearningQuality = preferences.get(DoubleKey.OApsAIMISmbTrainingMinQuality).toFloat(),
+        // 🔥 Ask for the training (rate-limited to 1/6h). The tick starts nothing: the shell starts
+        // it after the tick, see `shellRequestRunner`.
+        work.effects += AimiTickRequests.trainSmbModel(
+            minLearningQuality = preferences.get(DoubleKey.OApsAIMISmbTrainingMinQuality),
             relaxedFilter = preferences.get(BooleanKey.OApsAIMISmbTrainingRelaxedFilter),
         )
 
@@ -13068,8 +12954,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     private fun ensureWCycleInfo(): WCycleInfo? {
         val profile = lastProfile ?: return null
         work.wCycleInfoForRun?.let { return it }
-        val info = wCycleFacade.infoAndLog(
-            tickDateOrSystem(),
+        val info = cycleInfoWithLogRow(
             mapOf(
                 "ts" to aimiCsvTimestamp(tickMsOrWallClock(), tickZone()),
                 "trackingMode" to wCyclePreferences.trackingMode().name,
@@ -13089,6 +12974,23 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         return info
     }
 
+    /**
+     * The cycle info of the day of the tick. The row of the cycle log for it is not written here: the
+     * tick gives it back as a record and the shell appends it, see `AimiTickRecords.cycleRow`. So the
+     * tick never learns whether the row was written.
+     *
+     * A tick can give several rows. Only the first one asks the shell to count a failed write in
+     * the report journal, so that a tick is counted once at most.
+     *
+     * @param contextRow the values of the tick for the row
+     */
+    private fun cycleInfoWithLogRow(contextRow: Map<String, Any?>): WCycleInfo {
+        val answer = wCycleFacade.infoAndRow(tickDateOrSystem(), contextRow)
+        work.effects += AimiTickRecords.cycleRow(answer.csvRow, tickMsOrWallClock(), tickZone().id, countFailure = !work.cycleLogRowGiven)
+        work.cycleLogRowGiven = true
+        return answer.info
+    }
+
     private fun checkCycleDayNotification(info: WCycleInfo) {
         val mode = wCyclePreferences.trackingMode()
         val tracking = mode != CycleTrackingMode.MENOPAUSE && mode != CycleTrackingMode.NO_MENSES_LARC
@@ -13099,10 +13001,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         if (tracking && info.dayInCycle > limit) {
              if (info.dayInCycle != lastCycleNotificationDay) {
                  val msg = "⚠️ WCycle: J${info.dayInCycle} > $limit. Retard détecté.\nMettre à jour le 1er jour des règles ?"
-                 notificationManager.post(
-                     id = app.aaps.core.interfaces.notifications.NotificationId.HYPO_RISK_ALARM,
-                     text = msg
-                 )
+                 // Interim: the tick builds the text. A later step moves this to the shell.
+                 work.effects += AimiTickNotifications.notify(NotificationId.HYPO_RISK_ALARM, msg)
                  lastCycleNotificationDay = info.dayInCycle
              }
         }
@@ -13416,6 +13316,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 // dose is final. See `logDataMLToCsv`.
                 logDataMl = { predicted -> logDataMLToCsv(predicted) },
                 logData = { predicted, given -> logDataToCsv(predicted, given) },
+                logPkpd = { row -> work.effects += AimiTickRecords.pkpdRow(PkPdCsvLogger.line(row)) },
                 roundBasal = { value -> roundBasal(value) },
                 roundDouble = { value, digits -> round(value, digits) }
             )
@@ -13519,7 +13420,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             nowMs = tickMsOrDateUtil(),
             dateUtil = dateUtil,
             texts = rh,
-            notifications = notificationManager,
+            tickEffects = work.effects,
             effects = legacyEffectSink,
             smbAction = legacySmbAction,
             latestSmb = legacyLatestSmb,
@@ -13933,10 +13834,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     work.maxIob = value
                 }
                 override fun postTrajectoryWarning(message: String) {
-                    notificationManager.post(
-                        id = app.aaps.core.interfaces.notifications.NotificationId.AUTOMATION_MESSAGE,
-                        text = message,
-                    )
+                    work.effects += AimiTickNotifications.notify(NotificationId.AUTOMATION_MESSAGE, message)
                 }
                 override fun logTrajectoryFailure(error: Exception) {
                     aapsLogger.error(LTag.APS, "Trajectory Guard failed", error)
@@ -14026,7 +13924,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             // Unconditional, too: the engaged branch stages its row inside `AutodriveEngine.tick`, and
             // `observeRaIfNotAlreadyRun` returns early on exactly those ticks — flushing from inside
             // it would drop every engaged row.
-            runCatching { autodriveEngine.flushTickRow(ctx.currentTime) }
+            runCatching { autodriveEngine.flushTickRow(ctx.currentTime)?.let { row -> work.effects += AimiTickRecords.autodriveRow(row) } }
             runCatching { stageAndFlushSmbTrainingRow(ctx, innerResult) }
         }
         exportAimiDecisionIfNotYetExported(ctx, result)
@@ -15282,17 +15180,21 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         // still holds the lock) leaves nothing, and does not touch what that other tick leaves.
         var tickRan = false
         var collectedEffects: List<AimiTickEffect.Output> = emptyList()
+        // The effects of the end of the tick, made after the working state gave its list: of a tick
+        // that failed (its abort count, the safe hold notification), of a tick that ended well (the
+        // safe hold notifications are taken away).
         val abortEffects = mutableListOf<AimiTickEffect.Output>()
+        val endEffects = mutableListOf<AimiTickEffect.Output>()
         val result = AimiLoopTelemetry.traceDetermineBasalTick(
             preferences = preferences,
             wallClockMs = currentTime,
             onLockTimeout = { AimiLoopTickRecovery.skippedPriorTickStillRunning(ctx) },
-            recoverFromError = { error -> safeHoldAfterError(ctx, error) },
+            recoverFromError = { error -> safeHoldAfterError(ctx, error, abortEffects) },
             onTickEnd = { tickId, startedWallMs, endedWallMs ->
                 try {
                     if (safeHoldStreak.onNormalTick()) {
-                        notificationManager.dismiss(NotificationId.AIMI_SAFE_HOLD)
-                        notificationManager.dismiss(NotificationId.AIMI_SAFE_HOLD_ALARM)
+                        endEffects += AimiTickNotifications.dismiss(NotificationId.AIMI_SAFE_HOLD)
+                        endEffects += AimiTickNotifications.dismiss(NotificationId.AIMI_SAFE_HOLD_ALARM)
                     }
                 } catch (_: Throwable) {
                     // Never break determine_basal on a notification.
@@ -15370,7 +15272,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 collectedEffects = tickWork?.effects?.toList().orEmpty()
             }
         }
-        if (tickRan) tickHandoff = TickHandoff(aimiCurrentThread(), ctx, collectedEffects + abortEffects)
+        if (tickRan) tickHandoff = TickHandoff(aimiCurrentThread(), ctx, collectedEffects + abortEffects + endEffects)
         return result
     }
 
@@ -15556,7 +15458,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val eventual = (rT.eventualBG ?: work.lastEventualBgSnapshot)
         val windowBolusU = basalLearningBolusUnits(rT)
         val windowCobG = basalLearningCobGrams(rT)
-        basalNeuralLearner.updateLearning(
+        val recordRow = basalNeuralLearner.updateLearning(
             nowMs = tickMsOrWallClock(),
             bgBefore = bg,
             bgAfter = eventual,
@@ -15573,7 +15475,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             bolusInsulinU = windowBolusU,
             cobGrams = windowCobG,
         )
-        triggerBasalMlTrainingIfNeeded()
+        // The learner writes no file: its row goes back to the shell as a record.
+        recordRow?.let { row -> work.effects += AimiTickRecords.basalAdaptiveRow(row) }
+        // After the row, so that the training the shell starts sees the row of this tick.
+        work.effects += AimiTickRequests.trainBasalModel()
         work.consoleLog.add(
             basalGovLine(
                 govTag = govTag,
@@ -15638,13 +15543,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     internal fun basalLearningCobGrams(rT: RT): Double {
         work.tickCobGrams.takeIf { it.isFinite() && it >= 0.0 }?.let { return it }
         return rT.COB?.takeIf { it.isFinite() && it >= 0.0 } ?: Double.NaN
-    }
-
-    private fun triggerBasalMlTrainingIfNeeded() {
-        if (::basalMlTrainingCoordinator.isInitialized) {
-            aapsLogger.debug(LTag.APS, "BasalMlTraining: maybeTrainAsync triggered")
-            basalMlTrainingCoordinator.maybeTrainAsync()
-        }
     }
 
     private fun runDecisionFinalBasalNeuralStep(rT: RT, diag: DecisionFinalDiagSnapshot): Double {
@@ -16021,7 +15919,4 @@ enum class AutodriveState {
 }
 
 /** The SMB training corpus, in the AIMI directory or in the app-scoped fallback directory. */
-private const val TRAINING_CORPUS_FILE = "oapsaimiML2_records.csv"
 
-/** Holds the timestamp of the newest "delete" note already handled. See `handleCorpusDeleteNote`. */
-private const val CORPUS_DELETE_NOTE_DONE_FILE = "oapsaimiML2_delete_note_done.txt"

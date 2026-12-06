@@ -12,7 +12,6 @@ import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReplayArguments
 import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReplayRecorder
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffect
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectApplier
-import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectHandlers
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportJournal
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import kotlin.concurrent.Volatile
@@ -653,16 +652,17 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
     private var effectsTickTimeMs: Long = 0L
 
     /**
-     * Applies the effects each tick gives back. Only the records of the report journal have a
-     * handler yet. An effect that cannot be applied is logged and the others go on.
+     * Applies the effects each tick gives back, see `AimiShellEffectHandlers`. The records of the
+     * report journal go to [reportJournal]. An effect that cannot be applied is logged and the
+     * others go on.
      */
     private val tickEffectApplier = AimiTickEffectApplier(
-        handlers = object : AimiTickEffectHandlers {
-            override fun record(effect: AimiTickEffect.Record) {
+        handlers = determineBasalaimiSMB2.shellEffectHandlers(
+            reportRecord = { record ->
                 val journal = reportJournal ?: ReportJournal(storage, startedAtMs = effectsTickTimeMs).also { reportJournal = it }
-                if (!journal.record(effect.stream, effect.payload)) throw UnsupportedOperationException("no journal takes the stream ${effect.stream}")
-            }
-        },
+                journal.record(record.stream, record.payload)
+            },
+        ),
         onFailure = { effect, failure -> aapsLogger.error(LTag.APS, "AIMI: the effect ${effect.encode()} of the tick could not be applied", failure) },
     )
 

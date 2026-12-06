@@ -3,8 +3,9 @@ package app.aaps.plugins.aps.openAPSAIMI.wcycle
 import com.google.common.truth.Truth.assertThat
 import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
-import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoMoreInteractions
 import org.mockito.kotlin.whenever
 
 class WCycleFacadeTest {
@@ -27,27 +28,27 @@ class WCycleFacadeTest {
         isfMultiplier = 0.85,
     )
 
+    private val adjuster = mock<WCycleAdjuster>().also { whenever(it.getInfo(today)).thenReturn(info) }
+
     @Test
-    fun csvWriteFailure_doesNotChangeTheDose() {
-        val facade = facade(writeOk = false)
-        val result = facade.infoAndLog(today, emptyMap())
-        assertThat(result.basalMultiplier).isEqualTo(1.25)
-        assertThat(result.smbMultiplier).isEqualTo(1.12)
-        assertThat(result.icMultiplier).isEqualTo(1.15)
-        assertThat(result.isfMultiplier).isEqualTo(0.85)
-        assertThat(result.reason).endsWith("| CSV FAIL")
+    fun infoAndRow_returnsTheInfoAsItIs_andOnlyAsksTheAdjuster() {
+        val result = WCycleFacade(adjuster).infoAndRow(today, emptyMap())
+        assertThat(result.info).isEqualTo(info)
+        verify(adjuster).getInfo(today)
+        verifyNoMoreInteractions(adjuster)
     }
 
     @Test
-    fun csvWriteOk_returnsTheInfoAsItIs() {
-        assertThat(facade(writeOk = true).infoAndLog(today, emptyMap())).isEqualTo(info)
+    fun infoAndRow_buildsTheRowOfTheLog_fromTheContextAndTheInfo() {
+        val result = WCycleFacade(adjuster).infoAndRow(
+            today,
+            mapOf("ts" to "2026-12-05 08:00:00", "trackingMode" to "FIXED_28", "bg" to 120.0, "needBasalScale" to 1.1, "notAColumn" to "dropped"),
+        )
+        assertThat(result.csvRow).isEqualTo("2026-12-05 08:00:00,FIXED_28,21,LUTEAL,,,,120.0,,,,,,1.25,1.12,1.0,1.0,1.25,1.12,1.1,,true,test\n")
     }
 
-    private fun facade(writeOk: Boolean): WCycleFacade {
-        val adjuster = mock<WCycleAdjuster>()
-        whenever(adjuster.getInfo(today)).thenReturn(info)
-        val logger = mock<WCycleCsvLogger>()
-        whenever(logger.append(any())).thenReturn(writeOk)
-        return WCycleFacade(adjuster, logger)
+    @Test
+    fun row_withNoTime_leavesTheColumnEmpty_andReadsNoClock() {
+        assertThat(WCycleCsvLogger.row(emptyMap())).isEqualTo(",".repeat(22) + "\n")
     }
 }

@@ -3,7 +3,6 @@ package app.aaps.plugins.aps.openAPSAIMI.di
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleAdjuster
-import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleCsvLogger
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleEstimator
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleFacade
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleLearner
@@ -44,14 +43,8 @@ object WCycleModule {
 
     @Provides
     @SingleIn(AppScope::class)
-    fun provideWCycleCsvLogger(storage: AimiStorage): WCycleCsvLogger =
-        WCycleCsvLogger(storage)
-
-    @Provides
-    @SingleIn(AppScope::class)
     fun provideWCycleFacade(
-        adjuster: WCycleAdjuster,
-        logger: WCycleCsvLogger
+        adjuster: WCycleAdjuster
     ): WCycleFacade =
-        WCycleFacade(adjuster, logger)
+        WCycleFacade(adjuster)
 }

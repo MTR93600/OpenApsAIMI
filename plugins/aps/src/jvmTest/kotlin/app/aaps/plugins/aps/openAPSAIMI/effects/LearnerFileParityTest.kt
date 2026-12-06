@@ -2,6 +2,7 @@ package app.aaps.plugins.aps.openAPSAIMI.effects
 
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalLearner
+import app.aaps.plugins.aps.openAPSAIMI.learning.BasalAdaptiveRecordsCsv
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalNeuralLearner
 import app.aaps.plugins.aps.openAPSAIMI.learning.UnifiedReactivityLearner
 import app.aaps.plugins.aps.openAPSAIMI.tpo.JsonBackedPreferences
@@ -72,7 +73,8 @@ class LearnerFileParityTest {
             storage.writeText(storage.file("basal_adaptive_weights.json"), "not-a-network")
             storage.writeText(storage.file("t3c_brain_weights.json"), "not-a-network")
             val neural = BasalNeuralLearner(prefs, DirectoryAimiStorage(root.absolutePath), LearnerColdLogger())
-            neural.updateLearning(
+            // The learner builds the row and the shell appends it, see `AimiTickRecordWriter`.
+            val row = neural.updateLearning(
                 nowMs = aimiWallClockMs(),
                 bgBefore = 120.0,
                 bgAfter = 120.0,
@@ -83,6 +85,7 @@ class LearnerFileParityTest {
                 duraISFaverage = 0.0,
                 iob = 0.0,
             )
+            assertTrue(BasalAdaptiveRecordsCsv(DirectoryAimiStorage(root.absolutePath)).append(checkNotNull(row)))
             val gov = neural.getGovernanceSnapshot()
             assertEquals(BasalNeuralLearner.GovernanceAction.WARMUP, gov.action)
             assertEquals("Warmup", gov.reason)

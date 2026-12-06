@@ -1205,6 +1205,53 @@ Différences sur un téléphone causées par E2 : les lignes du journal sont mis
 après la publication du résultat ; le simulateur de SMB n'écrit plus dans le journal ; une
 vérification du modèle UAM qui échoue donne « présent » et est journalisée.
 
+### Fait le 06/12/2026 : E3 à E5
+
+Preuve à chaque passe : sur les 386 anciens ticks, l'ensemble des lignes `fileWrite`
+(opération, fichier, longueur, empreinte) est identique tick par tick ; seul l'indice
+bouge. Aucune ligne `result.*` ne bouge ; `texts.txt` est identique à l'octet près.
+
+- **E3** : enregistrements pour la ligne de décision du tick, les lignes d'entraînement SMB
+  (`oapsaimiML2_records.csv`, `oapsaimi2_records.csv`), la ligne PK/PD,
+  `basal_adaptive_records.csv` et `autodrive_dataset.csv`. Le tampon des lignes SMB reste
+  dans le moteur comme état porté. Un tick qui échoue en route rend quand même les lignes
+  déjà préparées (testé).
+- **E4** : demandes `TrainSmbModel`, `TrainBasalModel`, `ArchiveCensoredSmbCorpus`,
+  `RemoveBadDayFromSmbCorpus`, `SmbCorpusDeleteNote`. La fenêtre « mauvais jour » utilise
+  l'heure et le fuseau du tick. Le code d'entretien du corpus est dans
+  `AimiSmbCorpusMaintenance`.
+- **E5** : `Notify` / `Dismiss` pour le risque d'hypo, le jour de cycle, le prébolus non
+  délivré, l'avertissement de trajectoire, l'avis et l'alarme de repli sûr. Le texte est
+  encore construit par le tick. Nouveau scénario « jour de cycle après la longueur
+  moyenne ». Verrou : 45 scénarios, 394 ticks, rejeu exact.
+
+Restent dans le tick après E5 :
+
+| Quoi | Pourquoi |
+|---|---|
+| export hormonitor, `AimiLoopTelemetry` | événement non sérialisable, export absent du banc, et les lignes de phase servent à situer un tick bloqué |
+| deux lignes tardives de l'auditeur | E12 |
+| fichiers d'état des apprentissages, `tpo/*` | C2.9 et E10 |
+| confirmation IA de TPO, auditeur externe, chargements de cache, `AimiSmbComparison.compare` | E10, E12, C2.4 |
+| `TpoNotifications`, `emergencySos.evaluate` | E10, E12 |
+| `deleteModeNotesOnStop`, écritures de réglages | E6 à E10 |
+
+**Le CSV du cycle (décision de l'auteur, 06/12).** L'écriture de `oapsaimi_wcycle.csv`
+sort aussi du tick : flux `CycleRow`, écrit par la coque avec le même code, octets égaux
+sur tous les ticks. « | CSV FAIL » quitte le texte de la raison ; la coque compte
+`WCYCLE_CSV_FAIL` dans le journal du rapport quand l'écriture échoue, une fois par tick au
+plus. Le tick n'apprend plus rien d'aucune écriture. Le scénario jumeau au CSV illisible
+est dans la liste rejouée : le rejeu nourrit le tick depuis la capture seule, et la coque
+du rejeu reçoit la liste des fichiers illisibles. Verrou : 46 scénarios, 402 ticks. Ce
+compteur arrive maintenant avant les compteurs propres au tick et non après ; à un vidage
+de 30 minutes il peut être en avance d'un tick sur `TICK`.
+
+Différences sur un téléphone : ces écritures, lancements et notifications ont lieu après
+la publication du résultat ; deux demandes d'entraînement du basal dans un même tick
+s'enchaînent, et la seconde est le plus souvent ignorée ; un échec d'écriture de la ligne
+de décision est journalisé par la coque et n'ajoute plus de ligne d'erreur dans la
+console du résultat.
+
 ### Différences sur un téléphone, à faire valider
 
 Les réglages sont écrits après le tick et non au milieu ; un déclencheur du conseiller

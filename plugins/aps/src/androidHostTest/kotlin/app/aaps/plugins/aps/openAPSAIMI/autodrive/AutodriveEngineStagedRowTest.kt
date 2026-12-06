@@ -101,8 +101,8 @@ class AutodriveEngineStagedRowTest : TestBase() {
         engine.runTick(tickId = 7L, engaged = false)
         engine.flushTickRow(tickId = 7L)
 
-        verify(dataLake).recordSnapshot(any(), any(), any(), eq(true), any())
-        verify(dataLake, never()).recordSnapshot(any(), any(), any(), eq(false), any())
+        verify(dataLake).rowFor(any(), any(), any(), eq(true), any())
+        verify(dataLake, never()).rowFor(any(), any(), any(), eq(false), any())
     }
 
     @Test
@@ -113,8 +113,8 @@ class AutodriveEngineStagedRowTest : TestBase() {
         engine.runTick(tickId = 8L, engaged = true)
         engine.flushTickRow(tickId = 8L)
 
-        verify(dataLake).recordSnapshot(any(), any(), any(), eq(true), any())
-        verify(dataLake, never()).recordSnapshot(any(), any(), any(), eq(false), any())
+        verify(dataLake).rowFor(any(), any(), any(), eq(true), any())
+        verify(dataLake, never()).rowFor(any(), any(), any(), eq(false), any())
     }
 
     /** A new tick starts fresh: the previous tick's engaged row must not hold the slot. */
@@ -126,8 +126,8 @@ class AutodriveEngineStagedRowTest : TestBase() {
         engine.runTick(tickId = 10L, engaged = false)
         engine.flushTickRow(tickId = 10L)
 
-        verify(dataLake).recordSnapshot(any(), any(), any(), eq(false), any())
-        verify(dataLake, never()).recordSnapshot(any(), any(), any(), eq(true), any())
+        verify(dataLake).rowFor(any(), any(), any(), eq(false), any())
+        verify(dataLake, never()).rowFor(any(), any(), any(), eq(true), any())
     }
 
     /** Exactly one row per tick reaches the corpus, whatever the flush is told. */
@@ -138,6 +138,6 @@ class AutodriveEngineStagedRowTest : TestBase() {
         engine.runTick(tickId = 11L, engaged = true)
         engine.flushTickRow(tickId = 12L)
 
-        verify(dataLake, never()).recordSnapshot(any(), any(), any(), any(), any())
+        verify(dataLake, never()).rowFor(any(), any(), any(), any(), any())
     }
 }

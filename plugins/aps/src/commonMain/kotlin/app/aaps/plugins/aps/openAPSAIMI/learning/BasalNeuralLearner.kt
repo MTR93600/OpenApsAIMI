@@ -449,13 +449,15 @@ class BasalNeuralLearner @Inject constructor(
     }
 
     /**
-     * Updates the internal state and LOGS data for Neural Training.
+     * Updates the internal state and builds the row for Neural Training. It writes no file: the caller
+     * gives the row to the shell, which appends it with [BasalAdaptiveRecordsCsv].
      *
      * @param nowMs the time of the loop tick that calls this. It is the one time of the whole call: the
      * stamp of the new governance sample, the "now" of the age test of the older samples (see
      * [fillRealisedOutcomes]), the stamp of the governance snapshot and the stamp of the CSV row. The
      * learner reads no clock here. So with ticks 5 minutes apart a sample is exactly 20 minutes old at
      * the fourth tick after its own, and gets its outcome there: the age window includes both of its ends.
+     * @return the row for `basal_adaptive_records.csv`, with its line break, or null when it could not be built.
      */
     fun updateLearning(
         nowMs: Long,
@@ -478,7 +480,7 @@ class BasalNeuralLearner @Inject constructor(
         bolusInsulinU: Double = Double.NaN,
         /** Carbs on board at this tick, in grams. `NaN` means "not reported". */
         cobGrams: Double = Double.NaN,
-    ) {
+    ): String? {
         val isT3cActive = preferences.get(BooleanKey.OApsAIMIT3cBrittleMode)
         val isAdaptiveBasalActive = preferences.get(BooleanKey.OApsAIMIT3cAdaptiveBasalEnabled)
         val delta = loopDeltaMgDl5m?.takeIf { it.isFinite() } ?: (bgAfter - bgBefore)
@@ -522,9 +524,9 @@ class BasalNeuralLearner @Inject constructor(
             log.error("LEARNER_GOV", "Governance update failed: ${e.message}")
         }
 
-        // 4. Data logging (best-effort, feeds background training): a file error here never affects governance.
-        try {
-            logRecord(
+        // 4. The row for the training records (best-effort): an error here never affects governance.
+        return try {
+            recordRow(
                 nowMs = nowMs,
                 bg = bgBefore,
                 eventualBg = bgAfter,
@@ -539,47 +541,14 @@ class BasalNeuralLearner @Inject constructor(
                 cobGrams = cobGrams,
             )
         } catch (e: Exception) {
-            log.error("LEARNER_LOG", "Failed to log records: ${e.message}")
+            log.error("LEARNER_LOG", "Failed to build the record: ${e.message}")
+            null
         }
     }
 
     fun getGovernanceSnapshot(): GovernanceSnapshot = stateLock.withLock { lastGovernanceSnapshot }
 
-    /**
-     * CSV header: legacy columns, then the physio-context columns (mirror of the SMB schema), then the
-     * causal columns of [BasalCsvSchema]. New columns are always appended at the end so an old row
-     * stays readable: the parser matches by name, and a name it cannot find is "unknown", not zero.
-     */
-    private val basalCsvHeader: String =
-        "timestamp,bg,eventualBg,basal,target,accel,duraMin,duraAvg,iob,t3cAgg,basalScale," +
-            (SmbRefinementFeatureSchema.latentFeatureNames +
-                SmbRefinementFeatureSchema.modeFeatureNames +
-                SmbRefinementFeatureSchema.causalFeatureNames +
-                BasalCsvSchema.causalColumns).joinToString(",")
-
-    /**
-     * Ensure the CSV header is the current one. Fresh file → write it. Existing file with an older
-     * header → replace the header line in place. Old data rows keep their own width; the parser reads
-     * by column name, so a column they do not have is read as absent (schema versioning + backfill).
-     */
-    private fun ensureCsvSchema(file: AimiPath) {
-        if (!storage.exists(file)) {
-            storage.writeText(file, basalCsvHeader + "\n")
-            return
-        }
-        val firstLine = storage.readFirstLine(file) ?: ""
-        if (firstLine != basalCsvHeader) {
-            val lines = storage.readLines(file).toMutableList()
-            if (lines.isEmpty()) {
-                storage.writeText(file, basalCsvHeader + "\n")
-            } else {
-                lines[0] = basalCsvHeader
-                storage.writeText(file, lines.joinToString("\n") + "\n")
-            }
-        }
-    }
-
-    private fun logRecord(
+    private fun recordRow(
         nowMs: Long,
         bg: Double,
         eventualBg: Double,
@@ -592,15 +561,11 @@ class BasalNeuralLearner @Inject constructor(
         physioFeatures: FloatArray,
         bolusInsulinU: Double,
         cobGrams: Double,
-    ) {
-        val file = storage.file("basal_adaptive_records.csv")
-        ensureCsvSchema(file)
-
+    ): String {
         val physio = if (physioFeatures.size == neutralPhysioFeatures.size) physioFeatures else neutralPhysioFeatures
-        val row = "$nowMs,$bg,$eventualBg,$basal,$target,$accel,$duraMin,$duraAvg,$iob," +
+        return "$nowMs,$bg,$eventualBg,$basal,$target,$accel,$duraMin,$duraAvg,$iob," +
             "$internalAggressivenessFactor,$internalBasalScalingFactor,${physio.joinToString(",")}," +
             "$bolusInsulinU,$cobGrams\n"
-        storage.appendText(file, row)
     }
 
     private fun updateGovernanceWindow(

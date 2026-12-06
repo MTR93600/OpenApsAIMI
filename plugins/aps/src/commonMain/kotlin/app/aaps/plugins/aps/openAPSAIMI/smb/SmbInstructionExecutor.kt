@@ -13,7 +13,6 @@ import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
-import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkPdCsvLogger
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkPdLogRow
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkPdRuntime
 import app.aaps.plugins.aps.openAPSAIMI.safety.HighBgOverride
@@ -105,6 +104,8 @@ object SmbInstructionExecutor {
         /** Stages the training row of this tick. The label is NOT passed: it is stamped at the tick tail. */
         val logDataMl: (Float) -> Unit,
         val logData: (Float, Float) -> Unit,
+        /** Takes the row of the PK/PD log of this tick. The executor writes no file. */
+        val logPkpd: (PkPdLogRow) -> Unit,
         val roundBasal: (Double) -> Double,
         val roundDouble: (Double, Int) -> Double
     )
@@ -549,7 +550,7 @@ object SmbInstructionExecutor {
             val exMultLog = audit?.exerciseMult
             val lateMultLog = audit?.lateFatMult
 
-            PkPdCsvLogger.append(
+            hooks.logPkpd(
                 PkPdLogRow(
                     dateStr = dateStr,
                     epochMin = epochMin,

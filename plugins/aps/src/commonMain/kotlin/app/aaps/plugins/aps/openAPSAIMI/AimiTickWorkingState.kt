@@ -154,6 +154,9 @@ internal class AimiTickWorkingState {
     var tags180to240minAgo = ""
     var wCycleInfoForRun: WCycleInfo? = null
     var wCycleReasonLogged: Boolean = false
+
+    /** True when this tick has given back a row of the cycle log. Only the first row of a tick asks the shell to count a failed write. */
+    var cycleLogRowGiven: Boolean = false
     var normalBgThreshold = 110.0f
     var lastsmbtime = 0
     var acceleratingUp: Int = 0

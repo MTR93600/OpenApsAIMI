@@ -85,6 +85,29 @@ class AimiFailedInputSafeHoldTest {
         assertTrue(healthLines.toString(), healthLines.any { it.contains("\"kind\":\"TICK_ABORTED\",\"n\":1") })
     }
 
+    /**
+     * The safe hold notifications are effects of the tick, and the shell shows them: the notice
+     * from the third hold in a row, the alarm one time at the sixth, and both are taken away by the
+     * first normal tick. The count of holds stays in the engine.
+     */
+    @Test
+    fun `safe holds in a row give the notice then the alarm and a normal tick takes both away`() {
+        val session = AimiReplayRig.record(AimiReplayScenarios.safeHoldsThenNormalTick, recording = false)
+
+        val held = session.results.map { text(it as JsonObject, "reason").startsWith("AIMI safe hold") }
+        assertEquals(listOf(false, true, true, true, true, true, true, false), held)
+        val notice = listOf("NotificationManager.post AIMI_SAFE_HOLD")
+        assertEquals(
+            listOf(
+                emptyList(), emptyList(), emptyList(),
+                notice, notice, notice,
+                listOf("NotificationManager.post AIMI_SAFE_HOLD_ALARM"),
+                listOf("NotificationManager.dismiss AIMI_SAFE_HOLD", "NotificationManager.dismiss AIMI_SAFE_HOLD_ALARM"),
+            ),
+            session.notifications.map { it.ofTick },
+        )
+    }
+
     @Test
     fun `a failed reactivity input ends in the safe hold of the tick`() {
         val capture = firstCapture()
