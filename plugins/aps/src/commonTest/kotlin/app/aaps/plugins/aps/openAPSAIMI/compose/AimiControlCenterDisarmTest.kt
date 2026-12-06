@@ -93,7 +93,6 @@ class AimiControlCenterDisarmTest {
         BooleanKey.OApsAIMIPkpdEnabled.key,
         DoubleKey.OApsAIMIIsfFusionMaxFactor.key,
         DoubleKey.OApsAIMISmbTailDamping.key,
-        BooleanKey.OApsAIMIRecursiveBeliefShadow.key,
         BooleanKey.OApsAIMIRecursiveBeliefAuthority.key,
         BooleanKey.OApsAIMIHyperTrajectoryRelease.key,
         BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled.key,

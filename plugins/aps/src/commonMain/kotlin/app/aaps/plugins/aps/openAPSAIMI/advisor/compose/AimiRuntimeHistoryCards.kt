@@ -75,7 +75,6 @@ internal fun RecursiveBeliefUnfoldCard(
     preferences: Preferences,
     lastExport: JsonObject?,
 ) {
-    val shadowEnabled = remember { preferences.get(BooleanKey.OApsAIMIRecursiveBeliefShadow) }
     val authorityEnabled = remember { preferences.get(BooleanKey.OApsAIMIRecursiveBeliefAuthority) }
     val waveletEnabled = remember { preferences.get(BooleanKey.OApsAIMIRecursiveBeliefWavelet) }
     var showUnfoldDialog by remember { mutableStateOf(false) }
@@ -87,7 +86,6 @@ internal fun RecursiveBeliefUnfoldCard(
         Text(
             text = stringResource(
                 ApsStrings.aimi_rbt_unfold_mode,
-                shadowEnabled.toString(),
                 authorityEnabled.toString(),
                 waveletEnabled.toString(),
             ),

@@ -149,7 +149,7 @@ internal object ReplayQualityExportBuilder {
             if (predictiveHypoSuppressed) add("predictive_hypo_suppressed")
             if (authorityApplied) add("rbt_authority_active")
             else if (authorityRequested != ReleaseAuthority.NONE.name) add("rbt_authority_blocked")
-            else if (rbtPreferences.shadowEnabled) add("rbt_shadow_active")
+            else add("rbt_shadow_active")
             if (authorityGateDecision?.softLimited == true) add("rbt_authority_soft_only")
             if (!predictionAvailable) add("prediction_missing")
             if (contextIntentActive) add("user_intent_active")
@@ -371,10 +371,8 @@ internal object ReplayQualityExportBuilder {
         return when {
             authorityApplied -> "AUTHORITY_$authorityEffective"
             authorityRequested != ReleaseAuthority.NONE.name && rbtPreferences.authorityEnabled -> "GATE_BLOCKED"
-            rbtPreferences.shadowEnabled && !rbtPreferences.authorityEnabled -> "EXPORT_ONLY"
             rbtPreferences.authorityEnabled -> "AUTHORITY_PREF_ON"
-            RecursiveBeliefPreferences.isActive(rbtPreferences) -> "BUILD_ONLY"
-            else -> "OFF"
+            else -> "EXPORT_ONLY"
         }
     }
 

@@ -173,7 +173,6 @@ class AimiAutomaticWritersAuditTest {
      * listed by hand: keep the list in sync with that block.
      */
     private val advisorServiceKeys: List<PreferenceKey> = listOf(
-        BooleanKey.OApsAIMIRecursiveBeliefShadow,
         BooleanKey.OApsAIMIRecursiveBeliefAuthority,
         BooleanKey.OApsAIMIHyperTrajectoryRelease,
         BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled,

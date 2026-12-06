@@ -449,7 +449,6 @@ internal class AimiPreferenceTree(
                 addAll(
                     shown(
                         AimiSettingsSectionId.AutodriveChannel,
-                        AimiSettingsSectionId.AutodriveBeliefShadow,
                         AimiSettingsSectionId.AutodriveBeliefAuthority,
                         AimiSettingsSectionId.AutodriveBeliefWavelet,
                         AimiSettingsSectionId.AutodriveMealRise,

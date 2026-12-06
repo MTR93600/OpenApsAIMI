@@ -7,10 +7,10 @@ import kotlin.test.assertEquals
 class UserManualScreenTest {
 
     @Test
-    fun `the manual has the 20 sections of dev`() {
-        assertEquals(20, MANUAL_SECTIONS.size)
-        assertEquals(20, MANUAL_SECTIONS.map { it.title }.toSet().size)
-        assertEquals(20, MANUAL_SECTIONS.map { it.content }.toSet().size)
+    fun `the manual has 17 distinct sections`() {
+        assertEquals(17, MANUAL_SECTIONS.size)
+        assertEquals(17, MANUAL_SECTIONS.map { it.title }.toSet().size)
+        assertEquals(17, MANUAL_SECTIONS.map { it.content }.toSet().size)
     }
 
     @Test

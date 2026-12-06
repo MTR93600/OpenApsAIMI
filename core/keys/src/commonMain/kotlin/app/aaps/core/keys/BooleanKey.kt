@@ -629,18 +629,8 @@ enum class BooleanKey(
         dependency = OApsAIMIHyperTrajectoryRelease,
     ),
     /**
-     * Recursive Belief Tree — export unfold to AIMI_Decisions.jsonl (shadow). See docs/AIMI_RECURSIVE_BELIEF.md.
-     */
-    OApsAIMIRecursiveBeliefShadow(
-        key = "key_aimi_recursive_belief_shadow",
-        defaultValue = true,
-        title = KeysStrings.pref_title_aimi_recursive_belief_shadow,
-        summary = KeysStrings.pref_summary_aimi_recursive_belief_shadow,
-        dependency = OApsAIMIautoDriveActive,
-    ),
-    /**
-     * When on (requires autodrive active), RBT [DoseChannelResolution] drives SMB floor / Traj-Bridge suppression live.
-     * Independent of [OApsAIMIRecursiveBeliefShadow] (JSONL export + SHADOW_* leaves only).
+     * When on (requires autodrive active), RBT `DoseChannelResolution` drives SMB floor / Traj-Bridge suppression live.
+     * The tree itself is always built, with its SHADOW_* leaves (the old shadow switch was removed on 2026-12-06).
      */
     OApsAIMIRecursiveBeliefAuthority(
         key = "key_aimi_recursive_belief_authority",

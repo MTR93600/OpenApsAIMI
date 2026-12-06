@@ -78,6 +78,9 @@ object AimiRetiredSettings {
         PREGNANCY_DUE_DATE_MS,
         // Step D1 (owner decision 2026-11-15): the xDrip one minute switch, no reader since the port.
         "key_use_Aimi_xdripOM",
+        // Owner decision 2026-12-06: the RBT shadow switch. The tree is always built with its shadow
+        // leaves, as the default already did, so the switch only let a user change the RBT decision.
+        "key_aimi_recursive_belief_shadow",
     )
 
     /**

@@ -64,8 +64,8 @@ class AuditorAIService @Inject constructor(
      *   one place, `AimiLlmSettings`.
      */
     enum class Provider(val id: String, val displayName: String, val llmProvider: AiCoachingService.Provider) {
-        OPENAI("openai", "ChatGPT (GPT-5.2)", AiCoachingService.Provider.OPENAI),
-        GEMINI("gemini", "Gemini (3.0 Flash)", AiCoachingService.Provider.GEMINI),
+        OPENAI("openai", "OpenAI (GPT-4o)", AiCoachingService.Provider.OPENAI),
+        GEMINI("gemini", "Gemini (Flash)", AiCoachingService.Provider.GEMINI),
         DEEPSEEK("deepseek", "DeepSeek (Chat)", AiCoachingService.Provider.DEEPSEEK),
         CLAUDE("claude", "Claude (model chosen in settings)", AiCoachingService.Provider.CLAUDE);
 
