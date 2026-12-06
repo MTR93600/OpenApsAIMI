@@ -53,6 +53,23 @@ fun Modifier.aapsGlass(
 }
 
 /**
+ * Draws a glass card behind the content, [horizontal] in from each side. The content keeps its whole
+ * width, so a screen whose layout depends on its width (the top of the overview) is laid out exactly as
+ * in the Classic style. The content must leave at least [horizontal] free at each side itself.
+ */
+fun Modifier.aapsGlassInset(
+    tokens: AapsGlassTokens,
+    horizontal: Dp,
+    cornerRadius: Dp = AapsGlass.CardRadius,
+): Modifier = drawBehind {
+    val inset = horizontal.toPx()
+    val area = Size(size.width - 2f * inset, size.height)
+    if (area.width > 0f && area.height > 0f) {
+        drawAapsGlass(tokens, Offset(inset, 0f), area, cornerRadius.toPx(), tokens.cardFill, tokens.edge, shadow = true)
+    }
+}
+
+/**
  * Draws a small glass pill behind a slot of buttons (the back button or the actions of a top bar),
  * [AapsGlass.ButtonSlotInset] inside the slot on each side. One button gives a circle, several give one
  * pill around all of them. An empty slot has no size, so nothing is drawn for it.
@@ -224,6 +241,14 @@ fun AapsAmbientBackground(modifier: Modifier = Modifier, content: @Composable ()
         GlassAmbientBackground(tokens = tokens, modifier = modifier) { content() }
     }
 }
+
+/**
+ * Draws the colored Glass background of [tokens] behind the content, in any style.
+ *
+ * Only for a screen that has a fixed glass look of its own and keeps it in the Classic style too (the AIMI
+ * report). Everything else uses [AapsAmbientBackground], which draws nothing in the Classic style.
+ */
+fun Modifier.aapsGlassAmbient(tokens: AapsGlassTokens): Modifier = drawBehind { drawGlassAmbient(tokens) }
 
 /** The base gradient, nearly vertical, and the soft lights over it. */
 internal fun DrawScope.drawGlassAmbient(tokens: AapsGlassTokens) {

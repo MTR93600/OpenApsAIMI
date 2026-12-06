@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,41 +26,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import app.aaps.core.interfaces.configuration.Config
-import app.aaps.core.interfaces.configuration.InitProgress
-import app.aaps.core.interfaces.resources.TextRefValueRegistry
-import app.aaps.core.keys.KeysStringsValues
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.StringKey
-import app.aaps.core.keys.interfaces.AppPlatform
-import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
-import app.aaps.core.ui.CoreUiStringsValues
 import app.aaps.core.ui.compose.AapsCard
 import app.aaps.core.ui.compose.AapsFab
-import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.AapsTopAppBar
-import app.aaps.core.ui.compose.LocalConfig
-import app.aaps.core.ui.compose.LocalPreferences
 import app.aaps.core.ui.compose.ScreenAction
 import app.aaps.core.ui.compose.SliderWithButtons
 import app.aaps.core.ui.compose.StatusLevel
 import app.aaps.core.ui.compose.dialogs.OkCancelDialog
-import app.aaps.core.ui.compose.glass.AapsAmbientBackground
 import app.aaps.core.ui.compose.preference.AdaptivePreferenceList
 import app.aaps.core.ui.compose.preference.CollapsibleCardSectionContent
 import app.aaps.core.ui.compose.preference.ListPreference
 import app.aaps.core.ui.compose.preference.Preference
 import app.aaps.core.ui.compose.preference.PreferenceCategory
-import app.aaps.core.ui.compose.preference.ProvidePreferenceTheme
 import app.aaps.core.ui.compose.preference.SwitchPreference
 import app.aaps.core.ui.compose.pump.PumpInfoRow
 import app.aaps.core.ui.compose.pump.PumpOverviewScreen
@@ -70,13 +54,7 @@ import app.aaps.core.ui.compose.pump.StatusBanner
 import app.aaps.core.ui.compose.pump.StepProgressIndicator
 import app.aaps.core.ui.compose.pump.WizardButton
 import app.aaps.core.ui.compose.pump.WizardStepLayout
-import app.aaps.ui.UiStringsValues
 import app.aaps.ui.compose.main.MainNavigationBar
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import org.jetbrains.skia.EncodedImageFormat
-import java.io.File
-import java.lang.reflect.Proxy
 import kotlin.test.Test
 
 /**
@@ -84,30 +62,16 @@ import kotlin.test.Test
  *
  * It does nothing unless the system property or the environment variable `AAPS_SNAPSHOT_DIR` names a
  * folder, so a normal test run (and CI) writes no file. Each screen is drawn at phone size, 390 x 844
- * dp at density 2, in three looks: glass light, glass dark and classic light.
+ * dp at density 2, in four looks: glass light, glass dark, classic light and classic dark.
  *
  * Only for looking: it checks nothing. The behaviour of the components is tested elsewhere.
  */
 class GlassSnapshotTest {
 
-    private val outDir: File? = (System.getProperty(SNAPSHOT_DIR) ?: System.getenv(SNAPSHOT_DIR))
-        ?.takeIf { it.isNotBlank() }
-        ?.let { File(it) }
-
-    private enum class Look(val style: String, val dark: String) {
-        GLASS_LIGHT("glass", "light"),
-        GLASS_DARK("glass", "dark"),
-        CLASSIC("classic", "light"),
-        CLASSIC_DARK("classic", "dark"),
-    }
-
     @Test
     fun drawSnapshots() {
-        val dir = outDir ?: return
-        dir.mkdirs()
-        TextRefValueRegistry.register("coreUi") { name, locale -> CoreUiStringsValues.textOf(name, locale) }
-        TextRefValueRegistry.register("ui") { name, locale -> UiStringsValues.textOf(name, locale) }
-        TextRefValueRegistry.register("keys") { name, locale -> KeysStringsValues.textOf(name, locale) }
+        val dir = SnapshotSupport.outDir() ?: return
+        SnapshotSupport.registerStrings()
         val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
             "preferences" to { PreferencesScreen() },
             "preferences-adaptive" to { AdaptivePreferencesScreen() },
@@ -117,35 +81,7 @@ class GlassSnapshotTest {
             "pump" to { PumpScreen() },
             "wizard" to { WizardScreen() },
         )
-        for (look in Look.entries) {
-            for ((name, screen) in screens) {
-                render(File(dir, "${name}-${look.name.lowercase().replace('_', '-')}.png"), look, screen)
-            }
-        }
-    }
-
-    private fun render(file: File, look: Look, screen: @Composable () -> Unit) {
-        val scene = ImageComposeScene(width = WIDTH_DP * DENSITY, height = HEIGHT_DP * DENSITY, density = Density(DENSITY.toFloat())) {
-            CompositionLocalProvider(
-                LocalPreferences provides fakePreferences(look.style, look.dark),
-                LocalConfig provides fakeConfig(),
-            ) {
-                AapsTheme {
-                    AapsAmbientBackground(modifier = Modifier.fillMaxSize()) {
-                        ProvidePreferenceTheme { screen() }
-                    }
-                }
-            }
-        }
-        try {
-            // A second frame later, so enter animations and the first layout pass have settled.
-            scene.render(0L)
-            val image = scene.render(FRAME_NANOS)
-            val png = image.encodeToData(EncodedImageFormat.PNG) ?: error("PNG encoding failed for $file")
-            file.writeBytes(png.bytes)
-        } finally {
-            scene.close()
-        }
+        SnapshotSupport.renderAll(dir, screens)
     }
 
     @Composable
@@ -337,61 +273,5 @@ class GlassSnapshotTest {
                 }
             }
         }
-    }
-
-    /** A [Preferences] that answers the default of every key, except the style and the dark mode. */
-    private fun fakePreferences(style: String, dark: String): Preferences =
-        Proxy.newProxyInstance(Preferences::class.java.classLoader, arrayOf(Preferences::class.java)) { proxy, method, args ->
-            val key = args?.firstOrNull()
-            val value: Any? = when {
-                key == StringKey.GeneralUiStyle  -> style
-                key == StringKey.GeneralDarkMode -> dark
-                key == null                      -> null
-                else                             -> runCatching { key.javaClass.getMethod("getDefaultValue").invoke(key) }.getOrNull()
-            }
-            when {
-                method.name == "toString"                      -> "SnapshotPreferences"
-                method.name == "hashCode"                      -> System.identityHashCode(proxy)
-                method.name == "equals"                        -> proxy === key
-                method.name == "observe"                       -> MutableStateFlow(value)
-                method.returnType == Void.TYPE                 -> null
-                method.returnType == java.lang.Boolean.TYPE    -> value as? Boolean ?: false
-                method.returnType == Integer.TYPE              -> value as? Int ?: 0
-                method.returnType == java.lang.Long.TYPE       -> value as? Long ?: 0L
-                method.returnType == java.lang.Double.TYPE     -> value as? Double ?: 0.0
-                List::class.java.isAssignableFrom(method.returnType) -> emptyList<Any>()
-                else                                           -> value
-            }
-        } as Preferences
-
-    /** A master [Config] on Android with every option off. */
-    private fun fakeConfig(): Config =
-        Proxy.newProxyInstance(Config::class.java.classLoader, arrayOf(Config::class.java)) { proxy, method, _ ->
-            when (method.name) {
-                "toString"          -> "SnapshotConfig"
-                "hashCode"          -> System.identityHashCode(proxy)
-                "equals"            -> false
-                "getAPS"            -> true
-                "getPUMPDRIVERS"    -> true
-                "getPlatform"       -> AppPlatform.Android
-                "getAppName"        -> TextRef.Literal("AAPS")
-                "getInitProgressFlow" -> MutableStateFlow(InitProgress(done = true))
-                "getInitSnackbarFlow" -> MutableSharedFlow<String>()
-                else                -> when (method.returnType) {
-                    java.lang.Boolean.TYPE -> false
-                    Integer.TYPE           -> 0
-                    String::class.java     -> ""
-                    else                   -> null
-                }
-            }
-        } as Config
-
-    private companion object {
-
-        const val SNAPSHOT_DIR = "AAPS_SNAPSHOT_DIR"
-        const val WIDTH_DP = 390
-        const val HEIGHT_DP = 844
-        const val DENSITY = 2
-        const val FRAME_NANOS = 2_000_000_000L
     }
 }

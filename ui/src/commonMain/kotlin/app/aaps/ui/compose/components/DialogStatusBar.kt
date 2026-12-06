@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -12,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -25,6 +27,8 @@ import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.LocalAapsScale
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.aapsGlass
 import app.aaps.core.ui.compose.navigation.color
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.core.ui.extensions.directionToDescription
@@ -44,16 +48,13 @@ fun DialogStatusBar(
     cob: CobUiState,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        shape = MaterialTheme.shapes.small,
-        // Read the whole bar as one item instead of up to nine separate stops. No
-        // contentDescription here on purpose: merging keeps the texts of the children,
-        // including the spoken name of the trend arrow, and setting one would drop them all.
-        modifier = modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) { }
-    ) {
+    // Read the whole bar as one item instead of up to nine separate stops. No
+    // contentDescription here on purpose: merging keeps the texts of the children,
+    // including the spoken name of the trend arrow, and setting one would drop them all.
+    val barModifier = modifier
+        .fillMaxWidth()
+        .semantics(mergeDescendants = true) { }
+    val body: @Composable () -> Unit = {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -149,6 +150,24 @@ fun DialogStatusBar(
                 )
             }
         }
+    }
+    val glass = AapsTheme.glass
+    if (glass != null) {
+        // The bar shows the BG value: an opaque fill (alpha 1), so it stays fully readable.
+        Surface(
+            color = Color.Transparent,
+            contentColor = glass.text1,
+            shape = RoundedCornerShape(AapsGlass.TileRadius),
+            modifier = barModifier.aapsGlass(glass, AapsGlass.TileRadius, fill = glass.dialogFill, shadow = false),
+            content = body
+        )
+    } else {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            shape = MaterialTheme.shapes.small,
+            modifier = barModifier,
+            content = body
+        )
     }
 }
 

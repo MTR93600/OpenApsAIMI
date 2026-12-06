@@ -13,8 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,13 +34,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.AapsStateCard
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.LocalPreferences
+import app.aaps.core.ui.compose.glass.GlassSurface
 import app.aaps.core.ui.compose.preference.ProvidePreferenceTheme
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.plugins.aps.ApsStrings
@@ -236,11 +239,11 @@ private fun TpoSection(sessionUi: TpoActiveSessionUi?, onRevertNow: () -> Unit) 
         BodyText(stringResource(ApsStrings.aimi_learned_tpo_none))
         return
     }
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer,
-            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        ),
+    // A rewrite of the settings in progress: keeps its warning color in both styles.
+    AapsStateCard(
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        neutral = false,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {
         Column(
             modifier = Modifier.padding(AapsSpacing.extraLarge),
@@ -318,11 +321,7 @@ private fun RuntimeCard(
     unavailableBody: TextRef?,
     details: List<AimiRuntimeDetail>,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = MaterialTheme.shapes.medium,
-    ) {
+    val body: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -351,6 +350,18 @@ private fun RuntimeCard(
                 details.forEach { DetailRow(detail = it) }
             }
         }
+    }
+    val glass = AapsTheme.glass
+    if (glass != null) {
+        // The same traversal group as the Material Surface of the Classic style.
+        GlassSurface(tokens = glass, modifier = Modifier.semantics { isTraversalGroup = true }, content = { body() })
+    } else {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = MaterialTheme.shapes.medium,
+            content = body,
+        )
     }
 }
 

@@ -60,7 +60,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.clearFocusOnTap
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.aapsGlass
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.plugins.dexcomoneplus.OnePlusCgmDriver
 import app.aaps.plugins.dexcomoneplus.OnePlusCgmDriverReal
@@ -979,12 +982,14 @@ private fun DeviceRow(
     barcodeMismatch: Boolean,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(AapsSpacing.large)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = AapsSpacing.listRowMinHeight)
-            .alpha(if (barcodeMismatch) 0.45f else 1f)
+    val glass = AapsTheme.glass
+    val shape = if (glass != null) RoundedCornerShape(AapsGlass.TileRadius) else RoundedCornerShape(AapsSpacing.large)
+    // Glass: a row that is not selected is a small glass tile. A selected row keeps its fill and its
+    // primary border, as in Classic, so the choice stays easy to see.
+    val rowSurface = if (glass != null && !selected) {
+        Modifier.aapsGlass(glass, AapsGlass.TileRadius, fill = glass.tileFill, shadow = false)
+    } else {
+        Modifier
             .background(
                 color = if (selected) {
                     MaterialTheme.colorScheme.secondaryContainer
@@ -1002,6 +1007,13 @@ private fun DeviceRow(
                 },
                 shape = shape,
             )
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = AapsSpacing.listRowMinHeight)
+            .alpha(if (barcodeMismatch) 0.45f else 1f)
+            .then(rowSurface)
             .clickable(enabled = !barcodeMismatch, onClick = onClick)
             .padding(horizontal = AapsSpacing.extraLarge, vertical = AapsSpacing.large),
         horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium),

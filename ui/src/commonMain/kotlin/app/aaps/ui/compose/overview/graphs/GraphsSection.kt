@@ -65,6 +65,7 @@ import app.aaps.core.interfaces.overview.graph.SecondaryGraph
 import app.aaps.core.interfaces.overview.graph.SeriesType
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.LABEL_MAX_FONT_SCALE
 import app.aaps.core.ui.compose.LeftToRight
 import app.aaps.core.ui.compose.LimitFontScale
@@ -72,6 +73,8 @@ import app.aaps.core.ui.compose.LocalDateUtil
 import app.aaps.core.ui.compose.LocalDecimalFormatter
 import app.aaps.core.ui.compose.LocalProfileUtil
 import app.aaps.core.ui.compose.NumberInputRow
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.aapsGlassInset
 import app.aaps.core.ui.compose.rowAction
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.ui.UiStrings
@@ -487,9 +490,13 @@ fun GraphsSection(
     // Set by the BG graph, read by every graph
     val inspect = remember { GraphInspectState() }
 
+    // In the Glass style the graphs sit on one glass card, as in the mockup. The card is drawn behind
+    // them inside their own padding, so the graphs keep their width and their place.
+    val glass = AapsTheme.glass
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .then(if (glass != null) Modifier.aapsGlassInset(glass, AapsGlass.ScreenCardInset) else Modifier)
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .stopsBgFling(bgScrollForwarder)
             .closesInspectPillOnTouch(inspect)

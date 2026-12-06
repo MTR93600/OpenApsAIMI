@@ -5,24 +5,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import app.aaps.core.ui.compose.htmlToAnnotatedString
+import app.aaps.core.ui.compose.AapsCard
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.formatKmp
+import app.aaps.core.ui.compose.htmlToAnnotatedString
 
 /**
  * The AIMI adjustments summary: glucose, prediction, IOB, last decision, pump ages, safety and the active
@@ -46,19 +49,19 @@ fun DashboardAdjustmentComposeCard(
     val resV = state.pumpReservoirPlain.ifBlank { dash }
     val siteV = state.pumpSitePlain.ifBlank { dash }
     val sensV = state.pumpSensorPlain.ifBlank { dash }
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable { state.onOpenAdjustmentDetails?.invoke() }
-            .semantics {
-                contentDescription = buildString {
-                    append(state.glycemiaLine)
-                    append(". ")
-                    append(state.decisionLine)
-                }
-            },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
+    val cardModifier = modifier
+        .fillMaxWidth()
+        .clickable { state.onOpenAdjustmentDetails?.invoke() }
+        .semantics {
+            contentDescription = buildString {
+                append(state.glycemiaLine)
+                append(". ")
+                append(state.decisionLine)
+            }
+        }
+    // A glass card in the Glass style, with the same click and the same description
+    val glass = AapsTheme.glass
+    val adjustmentBody: @Composable ColumnScope.() -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -130,6 +133,12 @@ fun DashboardAdjustmentComposeCard(
             }
         }
     }
+    if (glass != null) AapsCard(modifier = cardModifier, content = adjustmentBody)
+    else Card(
+        modifier = cardModifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        content = adjustmentBody,
+    )
 }
 
 @Composable

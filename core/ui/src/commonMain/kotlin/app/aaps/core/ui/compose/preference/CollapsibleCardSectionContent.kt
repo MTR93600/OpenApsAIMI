@@ -26,11 +26,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import app.aaps.core.keys.interfaces.TextRef
@@ -38,6 +42,7 @@ import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.glass.AapsGlass
 import app.aaps.core.ui.compose.glass.aapsGlass
 import app.aaps.core.ui.compose.glass.aapsGlassRowDivider
+import app.aaps.core.ui.compose.glass.drawAapsGlass
 import app.aaps.core.ui.compose.glassCardElevation
 
 /**
@@ -115,6 +120,40 @@ fun CollapsibleCardSectionContent(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * A group of settings rows with no header above them, for a settings page that is opened on its own
+ * (for example an AIMI settings page).
+ *
+ * In the Classic style it draws only [content], exactly as before. In the Glass style the rows sit in one
+ * glass card with [AapsGlass.CardRadius] corners and thin lines between them, as in
+ * [CollapsibleCardSectionContent]. The content is clipped to the card: the line above the first row then
+ * lies on the top edge of the card. A group whose rows are all hidden has no height and draws nothing.
+ */
+@Composable
+fun PreferenceGroupCard(content: @Composable () -> Unit) {
+    val glass = AapsTheme.glass
+    if (glass == null) {
+        content()
+        return
+    }
+    val theme = LocalPreferenceTheme.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(theme.cardPadding)
+            .drawBehind {
+                if (size.width > 0f && size.height > 0f) {
+                    drawAapsGlass(glass, Offset.Zero, size, AapsGlass.CardRadius.toPx(), glass.cardFill, glass.edge, shadow = true)
+                }
+            }
+            .clip(RoundedCornerShape(AapsGlass.CardRadius))
+    ) {
+        CompositionLocalProvider(LocalGlassRowDividers provides true, LocalContentColor provides glass.text1) {
+            content()
         }
     }
 }

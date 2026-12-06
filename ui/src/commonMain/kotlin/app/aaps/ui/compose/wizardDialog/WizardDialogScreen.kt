@@ -33,8 +33,6 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -97,12 +95,14 @@ import app.aaps.core.interfaces.navigation.ElementType
 import app.aaps.core.interfaces.utils.DecimalFormatter
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsSolidCard
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.ExpandableNumberInputRow
 import app.aaps.core.ui.compose.ExpandableRowHeader
 import app.aaps.core.ui.compose.NumberInputRow
 import app.aaps.core.ui.compose.QuickAddButtons
 import app.aaps.core.ui.compose.TimeOffsetRow
+import app.aaps.core.ui.compose.aapsSolidCardRowColor
 import app.aaps.core.ui.compose.bottomBarSafeArea
 import app.aaps.core.ui.compose.clearFocusOnTap
 import app.aaps.core.ui.compose.consumeOverscroll
@@ -348,12 +348,12 @@ internal fun WizardDialogContent(
         ) {
             // --- Calculation Card (expandable, at top) ---
             val calculationExpandRequester = rememberBringIntoViewOnExpand(uiState.calculationExpanded)
-            Card(
+            AapsSolidCard(
+                classicContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier
                     .fillMaxWidth()
                     .bringIntoViewRequester(calculationExpandRequester)
-                    .onSizeChanged { inputScrollAnchor.updateCalculationHeight(it.height) },
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                    .onSizeChanged { inputScrollAnchor.updateCalculationHeight(it.height) }
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     // Header row with calculation result summary
@@ -653,7 +653,7 @@ internal fun WizardDialogContent(
             val itemModifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(4.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .background(aapsSolidCardRowColor())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
 
             val bgIsOld = !uiState.hasBgData || uiState.bgAgeMinutes > 9
@@ -668,9 +668,9 @@ internal fun WizardDialogContent(
             var bgExpandedByUser by remember { mutableStateOf(false) }
             var percentageExpanded by rememberSaveable { mutableStateOf(false) }
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AapsSolidCard(
+                classicContainerColor = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     // Carbs Input

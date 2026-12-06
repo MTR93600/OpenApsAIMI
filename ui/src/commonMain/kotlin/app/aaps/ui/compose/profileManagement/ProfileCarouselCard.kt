@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -33,6 +32,7 @@ import app.aaps.core.data.time.T
 import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.interfaces.navigation.ElementType
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsStateCard
 import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.LocalDateUtil
 import app.aaps.core.ui.compose.formatMinutesAsDuration
@@ -99,13 +99,15 @@ internal fun ProfileCarouselCard(
         pumpIncompatible       -> MaterialTheme.colorScheme.onTertiaryContainer
         isActive && isModified -> AapsTheme.generalColors.onInProgress
         isActive               -> MaterialTheme.colorScheme.onPrimaryContainer
-        else                   -> MaterialTheme.colorScheme.onSurfaceVariant
+        // Glass: main glass text on the see-through card. Classic: as before.
+        else                   -> AapsTheme.glass?.text1 ?: MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Card(
+    AapsStateCard(
+        containerColor = containerColor,
+        neutral = !hasErrors && !pumpIncompatible && !isActive,
         modifier = modifier.fillMaxSize(),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isActive) 8.dp else 2.dp)
+        classicElevation = CardDefaults.cardElevation(defaultElevation = if (isActive) 8.dp else 2.dp)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // Profile icon in top left corner

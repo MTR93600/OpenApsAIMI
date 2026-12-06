@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.aaps.core.interfaces.dashboard.AimiGlassDashboardData
+import app.aaps.core.ui.compose.glass.GlassColors
 import app.aaps.core.ui.compose.glass.GlassScreenBackground
 import app.aaps.core.ui.compose.glass.isGlassDarkMode
 import app.aaps.core.ui.compose.metroViewModel
@@ -48,9 +49,9 @@ import app.aaps.core.ui.compose.navigation.NavigationRequest
 import app.aaps.core.ui.compose.pump.tickerFlow
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.ui.UiStrings
+import kotlin.time.Clock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlin.time.Clock
 
 /**
  * The loop dashboard route: collects the AIMI snapshot feed, hands it to the ViewModel, and opens the
@@ -102,9 +103,9 @@ private class LoopPalette(isDark: Boolean) {
 
         val skyBlue = Color(0xFF0984E3)
         val emerald = Color(0xFF00B894)
-        val amber = Color(0xFFF59E0B)
+        val amber = GlassColors.amber
         val red = Color(0xFFF43F5E)
-        val indigo = Color(0xFF6366F1)
+        val indigo = GlassColors.indigo
     }
 }
 

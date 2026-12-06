@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +25,8 @@ import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.interfaces.navigation.ElementType
 import app.aaps.core.objects.wizard.QuickWizardEntry
 import app.aaps.core.objects.wizard.QuickWizardMode
+import app.aaps.core.ui.compose.AapsStateCard
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.LocalDateUtil
 import app.aaps.core.ui.compose.icons.IcBolus
 import app.aaps.core.ui.compose.icons.IcCarbs
@@ -60,17 +61,17 @@ fun QuickWizardCarouselCard(
     val contentColor = if (isSelected) {
         MaterialTheme.colorScheme.onSecondaryContainer
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        // Glass: main glass text on the see-through card. Classic: as before.
+        AapsTheme.glass?.text1 ?: MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Card(
+    AapsStateCard(
+        containerColor = containerColor,
+        neutral = !isSelected,
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = containerColor,
-            contentColor = contentColor
-        ),
-        elevation = CardDefaults.cardElevation(
+        contentColor = contentColor,
+        classicShape = RoundedCornerShape(16.dp),
+        classicElevation = CardDefaults.cardElevation(
             defaultElevation = if (isSelected) 4.dp else 2.dp
         )
     ) {

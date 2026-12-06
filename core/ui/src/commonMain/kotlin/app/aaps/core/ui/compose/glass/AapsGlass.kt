@@ -219,6 +219,30 @@ object AapsGlass {
     val thumb = Color(0xFFFFFFFF)
 
     val CardRadius = 24.dp
+
+    /**
+     * A glass card drawn behind content that keeps its own layout (see `aapsGlassInset`): the space
+     * from the side of that content to the card. The graphs of the overview have 16 dp of their own
+     * padding, so their card leaves 8 dp on each side of the screen and 8 dp inside.
+     */
+    val ScreenCardInset = 8.dp
+
+    /**
+     * The same for the top of the overview (BG, IOB, COB and the chips). Its rows can come as close
+     * as 4 dp to the side, so the card stays 4 dp from the side and does not run under them.
+     */
+    val HeroCardInset = 4.dp
+
+    /**
+     * The least space from the side of the screen to the BG circle on the top of the overview. The
+     * running mode arrow and its time label ("25 min") are drawn at the left of the circle, and without
+     * this space they crossed the edge of the [HeroCardInset] card.
+     */
+    val HeroContentStart = 8.dp
+
+    /** Space above and below the content of a glass card that is drawn behind content. */
+    val CardContentPadding = 12.dp
+
     val TileRadius = 20.dp
     val ButtonRadius = 16.dp
 

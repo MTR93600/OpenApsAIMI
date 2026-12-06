@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsCard
+import app.aaps.core.ui.compose.AapsStateCard
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.plugins.automation.AutomationStrings
 import app.aaps.plugins.automation.compose.triggers.TriggerEditor
@@ -261,11 +263,8 @@ private fun LeafCard(
     onChange: () -> Unit
 ) {
     @Suppress("UNUSED_EXPRESSION") tick // force re-execution when a sibling field mutates
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = CardDefaults.elevatedShape,
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    // Glass: a see-through glass card. Classic: the old Surface.
+    val triggerBody: @Composable () -> Unit = {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val icon = trigger.composeIcon()
@@ -298,6 +297,21 @@ private fun LeafCard(
                 onUseCurrentLocation = onUseCurrentLocation
             )
         }
+    }
+    val glass = AapsTheme.glass
+    if (glass != null) {
+        AapsStateCard(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            neutral = true,
+            modifier = Modifier.fillMaxWidth()
+        ) { triggerBody() }
+    } else {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = CardDefaults.elevatedShape,
+            modifier = Modifier.fillMaxWidth(),
+            content = triggerBody
+        )
     }
 }
 

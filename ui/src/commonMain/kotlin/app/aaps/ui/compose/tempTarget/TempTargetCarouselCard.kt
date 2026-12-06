@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -36,6 +35,7 @@ import app.aaps.core.data.model.TT
 import app.aaps.core.data.model.TTPreset
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsStateCard
 import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.LocalDateUtil
 import app.aaps.core.ui.compose.LocalProfileUtil
@@ -107,7 +107,8 @@ fun TempTargetCarouselCard(
     val contentColor = when {
         isActiveCard -> AapsTheme.generalColors.onInProgress
         isSelected   -> MaterialTheme.colorScheme.onSecondaryContainer
-        else         -> MaterialTheme.colorScheme.onSurfaceVariant
+        // Glass: main glass text on the see-through card. Classic: as before.
+        else         -> AapsTheme.glass?.text1 ?: MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     // TT reason badge color
@@ -116,10 +117,11 @@ fun TempTargetCarouselCard(
     // Get icon drawable resource based on reason
     val icon = getTTReasonIcon(reason)
 
-    Card(
+    AapsStateCard(
+        containerColor = containerColor,
+        neutral = !isActiveCard && !isSelected,
         modifier = modifier.fillMaxSize(),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isActiveCard) 8.dp else 2.dp)
+        classicElevation = CardDefaults.cardElevation(defaultElevation = if (isActiveCard) 8.dp else 2.dp)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // TT icon in top left corner (matches original dialog icons)
