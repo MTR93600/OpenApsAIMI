@@ -20,12 +20,18 @@ package app.aaps.core.ui.compose.preference
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import app.aaps.core.ui.compose.AapsTheme
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.AapsGlassTokens
 
 /**
  * @see SwitchPreferencePreview
@@ -69,12 +75,31 @@ fun SwitchPreference(
         summary = summary,
         widgetContainer = {
             val theme = LocalPreferenceTheme.current
+            val glass = AapsTheme.glass
             Switch(
                 checked = value,
                 onCheckedChange = null,
                 modifier = Modifier.padding(theme.padding.copy(start = theme.horizontalSpacing)),
                 enabled = enabled,
+                colors = if (glass != null) glassSwitchColors(glass) else SwitchDefaults.colors(),
             )
         },
     )
 }
+
+/**
+ * The switch of the Glass style: green when on, as in the mockup, with a white thumb. When off, the
+ * thumb and the outline use the secondary glass text color, so the switch is still easy to see on a
+ * light card.
+ */
+@Composable
+internal fun glassSwitchColors(tokens: AapsGlassTokens): SwitchColors = SwitchDefaults.colors(
+    checkedThumbColor = AapsGlass.thumb,
+    checkedTrackColor = tokens.switchOn,
+    checkedBorderColor = Color.Transparent,
+    checkedIconColor = tokens.switchOn,
+    uncheckedThumbColor = tokens.text2,
+    uncheckedTrackColor = tokens.track,
+    uncheckedBorderColor = tokens.text3,
+    uncheckedIconColor = tokens.track,
+)

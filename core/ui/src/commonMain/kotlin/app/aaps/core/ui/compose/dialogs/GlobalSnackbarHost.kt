@@ -1,10 +1,12 @@
 package app.aaps.core.ui.compose.dialogs
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
@@ -13,6 +15,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -35,6 +38,7 @@ import app.aaps.core.interfaces.ui.SnackbarHostPresence
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.SnackbarColors
+import app.aaps.core.ui.compose.glass.AapsGlass
 import app.aaps.core.ui.compose.stringResource
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -112,7 +116,13 @@ fun GlobalSnackbarHost(
         val (containerColor, contentColor, icon) = resolveBusStyle(type, colors)
         val severity = severityDescription(type)
 
+        // Glass: the same severity colors (they carry the meaning), on a rounder shape with the thin
+        // glass edge. Classic: the Material shape, as before.
+        val glass = AapsTheme.glass
+        val glassShape = RoundedCornerShape(AapsGlass.TileRadius)
         Snackbar(
+            modifier = if (glass != null) Modifier.border(AapsGlass.EdgeWidth, glass.edge, glassShape) else Modifier,
+            shape = if (glass != null) glassShape else SnackbarDefaults.shape,
             containerColor = containerColor,
             contentColor = contentColor,
             dismissAction = {

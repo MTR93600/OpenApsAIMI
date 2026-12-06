@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -26,6 +25,7 @@ import app.aaps.core.data.model.ICfg
 import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.interfaces.insulin.ConcentrationType
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsStateCard
 import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.stringResource
 
@@ -49,13 +49,15 @@ fun InsulinCarouselCard(
     val contentColor = when {
         isActive   -> AapsTheme.generalColors.onInProgress
         isSelected -> MaterialTheme.colorScheme.onSecondaryContainer
-        else       -> MaterialTheme.colorScheme.onSurfaceVariant
+        // Glass: main glass text on the see-through card. Classic: as before.
+        else       -> AapsTheme.glass?.text1 ?: MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Card(
+    AapsStateCard(
+        containerColor = containerColor,
+        neutral = !isActive && !isSelected,
         modifier = modifier.fillMaxSize(),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isActive) 8.dp else 2.dp)
+        classicElevation = CardDefaults.cardElevation(defaultElevation = if (isActive) 8.dp else 2.dp)
     ) {
         Column(
             modifier = Modifier

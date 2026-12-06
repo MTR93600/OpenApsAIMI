@@ -18,12 +18,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.AapsTheme
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.GlassButton
+import app.aaps.core.ui.compose.glass.GlassButtonKind
 import app.aaps.core.ui.compose.stringResource
 
 @Immutable
@@ -72,44 +77,75 @@ fun WizardStepLayout(
                     .padding(vertical = AapsSpacing.extraLarge),
                 horizontalArrangement = Arrangement.spacedBy(AapsSpacing.large)
             ) {
+                val glass = AapsTheme.glass
                 secondaryButton?.let { btn ->
-                    OutlinedButton(
-                        onClick = btn.onClick,
-                        enabled = btn.enabled && !btn.loading,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(btn.text)
+                    if (glass != null) {
+                        GlassButton(
+                            onClick = btn.onClick,
+                            tokens = glass,
+                            enabled = btn.enabled && !btn.loading,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(btn.text)
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = btn.onClick,
+                            enabled = btn.enabled && !btn.loading,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(btn.text)
+                        }
                     }
                 }
                 primaryButton?.let { btn ->
                     // While busy only a spinner is drawn, so a screen reader heard "Button, disabled"
                     // with no name. It keeps its name and says it is busy.
                     val busy = stringResource(CoreUiStrings.please_wait)
-                    Button(
-                        onClick = btn.onClick,
-                        enabled = btn.enabled && !btn.loading,
-                        modifier = Modifier
-                            .weight(1f)
-                            .then(
-                                if (btn.loading) Modifier.semantics {
-                                    contentDescription = btn.text
-                                    stateDescription = busy
-                                }
-                                else Modifier
-                            )
-                    ) {
-                        if (btn.loading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        } else {
-                            Text(btn.text)
+                    val primaryModifier = Modifier
+                        .weight(1f)
+                        .then(
+                            if (btn.loading) Modifier.semantics {
+                                contentDescription = btn.text
+                                stateDescription = busy
+                            }
+                            else Modifier
+                        )
+                    if (glass != null) {
+                        GlassButton(
+                            onClick = btn.onClick,
+                            tokens = glass,
+                            kind = GlassButtonKind.PRIMARY,
+                            enabled = btn.enabled && !btn.loading,
+                            modifier = primaryModifier
+                        ) {
+                            PrimaryButtonContent(btn, spinnerColor = AapsGlass.onAccent)
+                        }
+                    } else {
+                        Button(
+                            onClick = btn.onClick,
+                            enabled = btn.enabled && !btn.loading,
+                            modifier = primaryModifier
+                        ) {
+                            PrimaryButtonContent(btn, spinnerColor = MaterialTheme.colorScheme.onPrimary)
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** While busy only a spinner, else the label: the same in both styles. */
+@Composable
+private fun PrimaryButtonContent(btn: WizardButton, spinnerColor: Color) {
+    if (btn.loading) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(20.dp),
+            strokeWidth = 2.dp,
+            color = spinnerColor
+        )
+    } else {
+        Text(btn.text)
     }
 }

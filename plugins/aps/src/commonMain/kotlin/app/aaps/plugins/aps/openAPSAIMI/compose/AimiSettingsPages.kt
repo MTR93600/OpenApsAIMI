@@ -3,9 +3,9 @@ package app.aaps.plugins.aps.openAPSAIMI.compose
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -23,7 +23,9 @@ import androidx.compose.ui.Modifier
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.IntKey
 import app.aaps.core.keys.interfaces.BooleanPreferenceKey
+import app.aaps.core.ui.compose.AapsFilledCard
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.AapsStateCard
 import app.aaps.core.ui.compose.ComposeScreenContent
 import app.aaps.core.ui.compose.LocalPreferences
 import app.aaps.core.ui.compose.preference.LocalNavigateToCompose
@@ -199,19 +201,10 @@ private fun SearchResults(
 /** A card above the rows of a page: the card sentence, or the Expert warning. */
 @Composable
 private fun PageNote(text: String, secondText: String?, warning: Boolean) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = AapsSpacing.extraLarge, vertical = AapsSpacing.medium),
-        colors = if (warning) {
-            CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-            )
-        } else {
-            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest)
-        },
-    ) {
+    val modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = AapsSpacing.extraLarge, vertical = AapsSpacing.medium)
+    val body: @Composable ColumnScope.() -> Unit = {
         Column(
             modifier = Modifier.padding(AapsSpacing.extraLarge),
             verticalArrangement = Arrangement.spacedBy(AapsSpacing.small),
@@ -219,5 +212,21 @@ private fun PageNote(text: String, secondText: String?, warning: Boolean) {
             Text(text = text, style = MaterialTheme.typography.bodyMedium)
             secondText?.let { Text(text = it, style = MaterialTheme.typography.bodySmall) }
         }
+    }
+    // The Expert warning keeps its warning color in both styles; the card sentence becomes glass.
+    if (warning) {
+        AapsStateCard(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            neutral = false,
+            modifier = modifier,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            content = body,
+        )
+    } else {
+        AapsFilledCard(
+            modifier = modifier,
+            classicColors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+            content = body,
+        )
     }
 }

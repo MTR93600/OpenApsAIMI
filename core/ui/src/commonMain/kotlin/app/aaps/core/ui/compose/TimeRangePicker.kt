@@ -3,6 +3,7 @@ package app.aaps.core.ui.compose
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,9 +59,9 @@ fun TimeRangePicker(
         )
         Spacer(modifier = Modifier.height(8.dp))
 
-        OutlinedCard(
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        // A glass card in the Glass style
+        val glass = AapsTheme.glass
+        val rangeBody: @Composable ColumnScope.() -> Unit = {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -112,6 +113,11 @@ fun TimeRangePicker(
                 }
             }
         }
+        if (glass != null) AapsCard(modifier = Modifier.fillMaxWidth(), content = rangeBody)
+        else OutlinedCard(
+            modifier = Modifier.fillMaxWidth(),
+            content = rangeBody,
+        )
     }
 
     // Start time picker dialog

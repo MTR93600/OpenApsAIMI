@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +37,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,7 +52,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.aaps.core.interfaces.rx.events.AdaptiveSmoothingQualityTier
+import app.aaps.core.ui.compose.AapsCard
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.AapsTheme
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.aapsGlass
 import kotlinx.coroutines.delay
 
 /**
@@ -212,14 +218,9 @@ fun DashboardCircleTopCompose(
     val cardPaddingH = if (simpleOneScreen) 10.dp else 12.dp
     val cardPaddingV = if (simpleOneScreen) 6.dp else 10.dp
     val cardBottomPadding = if (simpleOneScreen) 4.dp else 8.dp
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = cardBottomPadding),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-    ) {
+    // A glass card in the Glass style. BG, the arrow and the delta keep their own colours.
+    val glass = AapsTheme.glass
+    val heroBody: @Composable ColumnScope.() -> Unit = {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -523,6 +524,16 @@ fun DashboardCircleTopCompose(
             )
         }
     }
+    if (glass != null) AapsCard(modifier = modifier.fillMaxWidth().padding(bottom = cardBottomPadding), content = heroBody)
+    else Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = cardBottomPadding),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        content = heroBody,
+    )
 }
 
 @Composable
@@ -676,10 +687,13 @@ private fun CompactMetricRow(
 
 @Composable
 private fun MetricPill(label: String, value: String, modifier: Modifier = Modifier) {
+    // A small glass tile in the Glass style
+    val glass = AapsTheme.glass
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-        modifier = modifier,
+        shape = RoundedCornerShape(if (glass != null) AapsGlass.ButtonRadius else 16.dp),
+        color = if (glass != null) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+        contentColor = glass?.text1 ?: contentColorFor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
+        modifier = if (glass != null) modifier.aapsGlass(glass, AapsGlass.ButtonRadius, fill = glass.tileFill, shadow = false) else modifier,
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),

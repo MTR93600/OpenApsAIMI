@@ -68,6 +68,7 @@ class MealLinkItemTest {
         whenever(profile.iCfg).thenReturn(activeInsulin)
         // AapsTheme reads the dark mode preference
         whenever(preferences.observe(StringKey.GeneralDarkMode)).thenReturn(MutableStateFlow("light"))
+        whenever(preferences.observe(StringKey.GeneralUiStyle)).thenReturn(MutableStateFlow("glass"))
     }
 
     @Test

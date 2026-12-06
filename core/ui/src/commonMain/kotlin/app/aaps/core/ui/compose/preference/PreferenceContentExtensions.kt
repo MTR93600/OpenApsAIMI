@@ -116,6 +116,7 @@ private fun RenderPreferenceItems(
                         summaryItems = item.effectiveSummaryItems(),
                         expanded = isSubExpanded,
                         onToggle = { sectionState?.toggle(subSectionKey, SectionLevel.SUB_SECTION, parentKey = parentKey) },
+                        modifier = Modifier.glassRowDivider(),
                         insideCard = true
                     )
 
@@ -229,6 +230,7 @@ private fun HighlightablePreference(
         modifier = Modifier
             .fillMaxWidth()
             .bringIntoViewRequester(bringIntoViewRequester)
+            .glassRowDivider()
             .background(highlightColor)
     ) {
         content()

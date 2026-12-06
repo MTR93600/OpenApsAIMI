@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +41,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsFilledCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.clearFocusOnTap
 import app.aaps.core.ui.compose.dialogs.OkCancelDialog
@@ -230,7 +230,7 @@ private const val TAB_ACTIVE = 2
 private fun PinSetupCard(onSavePin: (String, String) -> Unit) {
     var newPin by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AapsFilledCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(AapsSpacing.extraLarge),
             verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
@@ -266,7 +266,7 @@ private fun ModeList(modes: List<ModePreset>, onSend: (ModePreset, String) -> Un
 @Composable
 private fun ModeRow(mode: ModePreset, onSend: (ModePreset, String) -> Unit) {
     var duration by rememberSaveable(mode.id) { mutableStateOf(mode.defaultDurationMin.toString()) }
-    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = AapsSpacing.extraLarge)) {
+    AapsFilledCard(modifier = Modifier.fillMaxWidth().padding(horizontal = AapsSpacing.extraLarge)) {
         Row(
             modifier = Modifier.padding(AapsSpacing.large),
             horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium),
@@ -319,7 +319,7 @@ private fun ActiveModeRow(item: ActiveModeItem, now: Long) {
         minutes > 0   -> stringResource(SyncStrings.aimi_rc_remaining_minutes, minutes)
         else          -> stringResource(SyncStrings.aimi_rc_expired)
     }
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AapsFilledCard(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(AapsSpacing.large),
             horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium),

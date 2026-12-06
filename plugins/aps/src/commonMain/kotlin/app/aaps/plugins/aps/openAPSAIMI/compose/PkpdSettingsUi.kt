@@ -11,7 +11,6 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -46,6 +45,7 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.stringResource
+import app.aaps.core.ui.compose.AapsFilledCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.SliderWithButtons
 import app.aaps.core.ui.compose.preference.AdaptiveDoublePreferenceItem
@@ -346,11 +346,11 @@ fun PkpdSimpleStatusCard(
     val pkpdOn = preferences.get(BooleanKey.OApsAIMIPkpdEnabled)
     val fasterInsulin = learnedDia < profileDia - 0.15 || learnedPeak < profilePeak - 8.0
 
-    Card(
+    AapsFilledCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { showTechnical = !showTechnical },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        classicColors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Column(Modifier.padding(AapsSpacing.medium)) {
             Text(

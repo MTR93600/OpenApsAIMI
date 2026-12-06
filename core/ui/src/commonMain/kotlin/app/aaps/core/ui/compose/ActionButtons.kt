@@ -1,12 +1,14 @@
 package app.aaps.core.ui.compose
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -18,6 +20,10 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.GlassButton
+import app.aaps.core.ui.compose.glass.GlassButtonKind
 
 /**
  * An action of a screen, shown as a button by [ActionButtons]: refresh, pair, full sync, clear log.
@@ -28,6 +34,11 @@ data class ScreenAction(
     val icon: ImageVector? = null,
     val enabled: Boolean = true,
     val visible: Boolean = true,
+    /**
+     * True for an action that stops or removes something, for example "Deactivate pod". Only the look
+     * uses it: the Glass style draws the button red. The Classic style ignores it.
+     */
+    val destructive: Boolean = false,
     val onClick: () -> Unit
 )
 
@@ -48,6 +59,9 @@ data class ScreenAction(
 fun ActionButtons(actions: List<ScreenAction>, modifier: Modifier = Modifier) {
     val visible = actions.filter { it.visible }
     if (visible.isEmpty()) return
+    // A glass button is a filled tile as high as its touch target, so rows of them need a gap. The
+    // Classic buttons get their gap from the space around their touch target, so they need none.
+    val rowGapDp = if (AapsTheme.glass != null) AapsGlass.ButtonGap else 0.dp
 
     Layout(
         content = { visible.forEach { ActionButton(it) } },
@@ -56,6 +70,7 @@ fun ActionButtons(actions: List<ScreenAction>, modifier: Modifier = Modifier) {
         check(constraints.hasBoundedWidth) { "ActionButtons needs a bounded width" }
         val width = constraints.maxWidth
         val gap = AapsSpacing.large.roundToPx()
+        val rowGap = rowGapDp.roundToPx()
         val halfWidth = (width - gap) / 2
         // The max intrinsic width is the width of the label on one line, with the icon and the padding
         val fitsHalf = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) <= halfWidth }
@@ -84,7 +99,7 @@ fun ActionButtons(actions: List<ScreenAction>, modifier: Modifier = Modifier) {
         val placeables: List<List<Placeable>> = rows.map { row ->
             row.map { index -> measurables[index].measure(Constraints.fixedWidth(if (fitsHalf[index]) halfWidth else width)) }
         }
-        val height = placeables.sumOf { row -> row.maxOf { it.height } }
+        val height = placeables.sumOf { row -> row.maxOf { it.height } } + rowGap * (placeables.size - 1)
         layout(width, height) {
             var y = 0
             placeables.forEach { row ->
@@ -93,7 +108,7 @@ fun ActionButtons(actions: List<ScreenAction>, modifier: Modifier = Modifier) {
                     placeable.placeRelative(x, y)
                     x += placeable.width + gap
                 }
-                y += row.maxOf { it.height }
+                y += row.maxOf { it.height } + rowGap
             }
         }
     }
@@ -101,26 +116,51 @@ fun ActionButtons(actions: List<ScreenAction>, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ActionButton(action: ScreenAction) {
-    FilledTonalButton(
-        onClick = action.onClick,
-        enabled = action.enabled,
-        contentPadding = PaddingValues(horizontal = AapsSpacing.large, vertical = AapsSpacing.medium)
-    ) {
-        action.icon?.let {
-            Icon(
-                imageVector = it,
-                // The text beside it names the button; naming the icon too read "Refresh Refresh".
-                contentDescription = null,
-                modifier = Modifier.size(ButtonDefaults.IconSize),
-                tint = Color.Unspecified
-            )
-            Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
+    val glass = AapsTheme.glass
+    val padding = PaddingValues(horizontal = AapsSpacing.large, vertical = AapsSpacing.medium)
+    if (glass != null) {
+        GlassButton(
+            onClick = action.onClick,
+            tokens = glass,
+            kind = if (action.destructive) GlassButtonKind.DESTRUCTIVE else GlassButtonKind.SECONDARY,
+            enabled = action.enabled,
+            contentPadding = padding
+        ) {
+            // Glass: the icon takes the button's text color. Most actions use Material icons, which are
+            // black when not tinted, and black does not show on the dark glass tile.
+            ActionButtonContent(action, iconTint = LocalContentColor.current)
         }
-        Text(
-            text = action.label,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
+    } else {
+        FilledTonalButton(
+            onClick = action.onClick,
+            enabled = action.enabled,
+            contentPadding = padding
+        ) {
+            ActionButtonContent(action)
+        }
     }
+}
+
+/**
+ * The icon and the label of an [ActionButton]. Classic keeps the icon's own colors
+ * ([Color.Unspecified]), as it always did.
+ */
+@Composable
+private fun RowScope.ActionButtonContent(action: ScreenAction, iconTint: Color = Color.Unspecified) {
+    action.icon?.let {
+        Icon(
+            imageVector = it,
+            // The text beside it names the button; naming the icon too read "Refresh Refresh".
+            contentDescription = null,
+            modifier = Modifier.size(ButtonDefaults.IconSize),
+            tint = iconTint
+        )
+        Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
+    }
+    Text(
+        text = action.label,
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+    )
 }

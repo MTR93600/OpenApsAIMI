@@ -37,6 +37,7 @@ import app.aaps.core.ui.compose.preference.AdaptivePreferenceList
 import app.aaps.core.ui.compose.preference.LocalHighlightKey
 import app.aaps.core.ui.compose.preference.LocalNavigateToCompose
 import app.aaps.core.ui.compose.preference.LocalVisibilityContext
+import app.aaps.core.ui.compose.preference.PreferenceGroupCard
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.core.ui.compose.preference.ProvidePreferenceTheme
 import app.aaps.core.ui.compose.preference.verticalScrollIndicators
@@ -226,11 +227,14 @@ internal fun AimiPreferenceSubScreen(
                     // Draws keys and link rows. The PreferenceSubScreenDef after each link is skipped
                     // here, exactly as in the shared renderer, so nothing shows twice.
                     item {
-                        AdaptivePreferenceList(
-                            items = visibleItems(screen.items),
-                            onShowMessage = onShowMessage,
-                            visibilityContext = visibilityContext,
-                        )
+                        // Glass: the rows sit in one glass card, as in the shared settings. Classic: unchanged.
+                        PreferenceGroupCard {
+                            AdaptivePreferenceList(
+                                items = visibleItems(screen.items),
+                                onShowMessage = onShowMessage,
+                                visibilityContext = visibilityContext,
+                            )
+                        }
                     }
                 }
             }

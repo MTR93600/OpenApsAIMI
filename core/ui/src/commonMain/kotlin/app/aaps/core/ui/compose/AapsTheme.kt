@@ -1,6 +1,7 @@
 package app.aaps.core.ui.compose
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -26,6 +27,11 @@ import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.interfaces.ClientRole
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.ui.UiMode
+import app.aaps.core.ui.UiStyle
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.AapsGlassTokens
+import app.aaps.core.ui.compose.glass.LocalAapsGlass
+import app.aaps.core.ui.compose.glass.LocalGlassAmbientDrawn
 import app.aaps.core.ui.compose.navigation.DarkElementColors
 import app.aaps.core.ui.compose.navigation.ElementColors
 import app.aaps.core.ui.compose.navigation.LightElementColors
@@ -281,7 +287,70 @@ object AapsTheme {
      * @see AapsSpacing for available values
      */
     val spacing: AapsSpacing get() = AapsSpacing
+
+    /**
+     * The Glass tokens (colors of the light or dark variant) when the Glass style is on, and null in
+     * the Classic style. A component that has a glass look draws it only when this is not null, so
+     * Classic stays exactly as it was.
+     *
+     * @see AapsGlass for the values and the sizes
+     */
+    val glass: AapsGlassTokens?
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalAapsGlass.current
 }
+
+/**
+ * The single source of "is the app dark": the app's own GeneralDarkMode setting, and the system
+ * setting only when the user chose to follow it. [AapsTheme] and every Glass screen read this.
+ */
+@Composable
+fun isAapsDarkMode(): Boolean {
+    val darkModeValue by LocalPreferences.current.observe(StringKey.GeneralDarkMode).collectAsState()
+    return when (UiMode.fromString(darkModeValue)) {
+        UiMode.LIGHT  -> false
+        UiMode.DARK   -> true
+        UiMode.SYSTEM -> isSystemInDarkTheme()
+    }
+}
+
+/** The Material colors of the Classic style: exactly the colors the app always had. */
+fun classicColorScheme(isDark: Boolean): ColorScheme =
+    if (isDark) darkColorScheme(secondaryContainer = Color(0xFF635F6A)) else lightColorScheme()
+
+/**
+ * The Material colors for [style] and dark mode.
+ *
+ * Classic returns [classicColorScheme] unchanged. Glass keeps the classic accent colors and tints the
+ * neutral ones from [AapsGlass]: text in the glass text colors, menus, text fields, dialogs and sheets
+ * on opaque tinted containers, so they always stay readable. Only `background` and `surface` let the
+ * colored background show, and only when it is really drawn under them ([overAmbient]); otherwise they
+ * are opaque, so a screen shown outside the app root never shows through to an empty window.
+ */
+fun aapsColorScheme(style: UiStyle, isDark: Boolean, overAmbient: Boolean): ColorScheme {
+    val classic = classicColorScheme(isDark)
+    if (style == UiStyle.CLASSIC) return classic
+    val glass = AapsGlass.tokens(isDark)
+    return classic.copy(
+        background = if (overAmbient) Color.Transparent else glass.ambientMiddle,
+        onBackground = glass.text1,
+        surface = if (overAmbient) glass.surfaceOverAmbient else glass.surfaceContainerLow,
+        onSurface = glass.text1,
+        surfaceVariant = glass.surfaceContainerHighest,
+        onSurfaceVariant = glass.text2,
+        surfaceContainerLowest = glass.surfaceContainerLowest,
+        surfaceContainerLow = glass.surfaceContainerLow,
+        surfaceContainer = glass.surfaceContainer,
+        surfaceContainerHigh = glass.surfaceContainerHigh,
+        surfaceContainerHighest = glass.surfaceContainerHighest,
+        outlineVariant = glass.divider,
+    )
+}
+
+/** The Glass tokens for [style] and dark mode: null in the Classic style. */
+fun aapsGlassTokens(style: UiStyle, isDark: Boolean): AapsGlassTokens? =
+    if (style == UiStyle.GLASS) AapsGlass.tokens(isDark) else null
 
 /**
  * Main AAPS theme wrapper that applies Material 3 theming with custom extensions.
@@ -292,6 +361,7 @@ object AapsTheme {
  * - User preference-based theme selection (Light, Dark, System)
  * - Reactive theme switching (listens to preference changes via Flow)
  * - Custom AAPS color schemes (ProfileHelperColors)
+ * - The Classic or Glass style (GeneralUiStyle), see [AapsTheme.glass] and [aapsColorScheme]
  *
  * **Theme Modes:**
  * - LIGHT: Always use light theme
@@ -315,27 +385,16 @@ object AapsTheme {
 fun AapsTheme(
     content: @Composable () -> Unit
 ) {
-    val preferences = LocalPreferences.current
-    val darkModeValue by preferences.observe(StringKey.GeneralDarkMode).collectAsState()
-    val uiMode = UiMode.fromString(darkModeValue)
-
-    val lightColors = lightColorScheme()
-    val darkColors = darkColorScheme(
-        secondaryContainer = Color(0xFF635F6A)
-    )
-
-    val isDark = when (uiMode) {
-        UiMode.LIGHT  -> false
-        UiMode.DARK   -> true
-        UiMode.SYSTEM -> isSystemInDarkTheme()
-    }
+    val styleValue by LocalPreferences.current.observe(StringKey.GeneralUiStyle).collectAsState()
+    val style = UiStyle.fromString(styleValue)
+    val isDark = isAapsDarkMode()
 
     // Keep system bar icon color in sync with the AAPS-effective theme so
     // status/nav bar icons stay legible against the bar scrims (which use
     // colorScheme.surface). Reactive — no activity recreate needed.
     SystemBarAppearance(isDark)
 
-    val scheme = if (isDark) darkColors else lightColors
+    val scheme = aapsColorScheme(style, isDark, overAmbient = LocalGlassAmbientDrawn.current)
     val profileViewerColors = if (isDark) DarkProfileHelperColors else LightProfileHelperColors
     val treatmentIconColors = if (isDark) DarkElementColors else LightElementColors
     val generalColors = if (isDark) DarkGeneralColors else LightGeneralColors
@@ -351,6 +410,7 @@ fun AapsTheme(
         LocalGeneralColors provides generalColors,
         LocalSnackbarColors provides snackbarColors,
         LocalAapsScale provides typographyScale,
+        LocalAapsGlass provides aapsGlassTokens(style, isDark),
     ) {
         MaterialTheme(
             colorScheme = scheme,

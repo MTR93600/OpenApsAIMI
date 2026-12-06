@@ -5,8 +5,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.dialogs.OkDialog
+import app.aaps.core.ui.compose.glass.AapsAmbientBackground
 
 /** Where the application protection stands for the screen on show. */
 enum class AppLockState {
@@ -42,7 +45,15 @@ fun AppLockGate(
         Box(if (open) Modifier.fillMaxSize() else Modifier.fillMaxSize().clearAndSetSemantics {}) {
             content()
         }
-        if (!open) Surface(Modifier.fillMaxSize()) {}
+        if (!open) {
+            // In the Glass style Material `surface` is a little see-through, so BG would show faintly
+            // through the cover. There the cover is the colored background, which is opaque.
+            if (AapsTheme.glass != null) {
+                Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
+                    AapsAmbientBackground(Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize()) }
+                }
+            } else Surface(Modifier.fillMaxSize()) {}
+        }
     }
     if (state == AppLockState.REFUSED) {
         OkDialog(title = "", message = refusedMessage, onDismiss = onRefused)

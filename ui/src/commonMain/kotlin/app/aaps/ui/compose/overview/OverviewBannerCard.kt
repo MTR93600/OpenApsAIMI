@@ -2,6 +2,7 @@ package app.aaps.ui.compose.overview
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import app.aaps.core.ui.compose.AapsCard
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.AapsTheme
 
 /**
  * The full-width card at the top of the overview, for something running now: the active scene and the
@@ -39,11 +42,10 @@ fun OverviewBannerCard(
     trailing: @Composable () -> Unit = {},
     actions: (@Composable RowScope.() -> Unit)? = null
 ) {
-    ElevatedCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = AapsSpacing.medium, vertical = AapsSpacing.small)
-    ) {
+    val cardModifier = modifier
+        .fillMaxWidth()
+        .padding(horizontal = AapsSpacing.medium, vertical = AapsSpacing.small)
+    val body: @Composable ColumnScope.() -> Unit = {
         Column(modifier = Modifier.padding(AapsSpacing.large)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -92,4 +94,7 @@ fun OverviewBannerCard(
             }
         }
     }
+    // A glass card in the Glass style. The title keeps its own colour (a warning stays a warning).
+    if (AapsTheme.glass != null) AapsCard(modifier = cardModifier, content = body)
+    else ElevatedCard(modifier = cardModifier, content = body)
 }

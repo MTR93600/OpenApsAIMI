@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.glass.aapsGlass
 import app.aaps.core.ui.compose.preference.ProvidePreferenceTheme
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.core.utils.glucosestats.GlucoseBand
@@ -231,7 +232,7 @@ private fun GlassTopBar(onBack: () -> Unit, pdfState: PdfExportState?, pdfEnable
             onClick = onBack,
             modifier = Modifier
                 .size(ReportGlass.buttonSize)
-                .glass(ReportGlass.pillRadius, fill = SolidColor(ReportGlass.buttonFill), borderColor = ReportGlass.buttonBorder, shadow = false),
+                .aapsGlass(ReportGlass.tokens, ReportGlass.pillRadius, fill = SolidColor(ReportGlass.buttonFill), edge = ReportGlass.buttonBorder, shadow = false),
         ) {
             Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(CoreUiStrings.back), tint = ReportGlass.text)
         }
@@ -255,7 +256,7 @@ private fun PdfButton(writing: Boolean, enabled: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .heightIn(min = ReportGlass.buttonSize)
             .alpha(if (enabled || writing) 1f else DISABLED_ALPHA)
-            .glass(ReportGlass.pillRadius, fill = SolidColor(ReportGlass.pdfFill), borderColor = ReportGlass.pdfBorder)
+            .aapsGlass(ReportGlass.tokens, ReportGlass.pillRadius, fill = SolidColor(ReportGlass.pdfFill), edge = ReportGlass.pdfBorder)
             .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = AapsSpacing.large + AapsSpacing.extraSmall),
@@ -288,7 +289,7 @@ private fun PdfOptions(pdfState: PdfExportState, includeAi: Boolean?, onIncludeA
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(ReportGlass.tileRadius, fill = ReportGlass.tileFill, borderColor = ReportGlass.tileBorder)
+            .aapsGlass(ReportGlass.tokens, ReportGlass.tileRadius, fill = ReportGlass.tileFill, edge = ReportGlass.tileBorder)
             .padding(horizontal = AapsSpacing.large, vertical = AapsSpacing.small),
         verticalArrangement = Arrangement.spacedBy(AapsSpacing.extraSmall),
     ) {
@@ -322,7 +323,7 @@ private fun PeriodSelector(selected: ReportPeriod, onSelect: (ReportPeriod) -> U
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(ReportGlass.pillRadius, fill = SolidColor(ReportGlass.selectorFill), borderColor = ReportGlass.selectorBorder)
+            .aapsGlass(ReportGlass.tokens, ReportGlass.pillRadius, fill = SolidColor(ReportGlass.selectorFill), edge = ReportGlass.selectorBorder)
             .padding(AapsSpacing.extraSmall + AapsSpacing.extraSmall / 2)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(AapsSpacing.extraSmall),
@@ -977,7 +978,7 @@ private fun ColumnScope.AiInterpretation(result: ReportAiResult, format: ReportF
         color = ReportGlass.warnText,
         modifier = Modifier
             .fillMaxWidth()
-            .glass(ReportGlass.boxRadius, fill = SolidColor(ReportGlass.warnFill), borderColor = ReportGlass.warnBorder, shadow = false)
+            .aapsGlass(ReportGlass.tokens, ReportGlass.boxRadius, fill = SolidColor(ReportGlass.warnFill), edge = ReportGlass.warnBorder, shadow = false)
             .padding(horizontal = AapsSpacing.large, vertical = AapsSpacing.medium),
     )
     SubTitle(ApsStrings.aimi_report_ai_summary)
@@ -1015,7 +1016,7 @@ private fun AiReference(cause: ReportAiCause, format: ReportFormat) {
             fontWeight = FontWeight.SemiBold,
             color = ReportGlass.refText,
             modifier = Modifier
-                .glass(ReportGlass.refRadius, fill = SolidColor(ReportGlass.refFill), borderColor = ReportGlass.refBorder, shadow = false)
+                .aapsGlass(ReportGlass.tokens, ReportGlass.refRadius, fill = SolidColor(ReportGlass.refFill), edge = ReportGlass.refBorder, shadow = false)
                 .padding(horizontal = AapsSpacing.medium, vertical = AapsSpacing.extraSmall),
         )
     }
@@ -1028,7 +1029,7 @@ private fun AiNumberedItem(number: Int, text: String) {
         Box(
             modifier = Modifier
                 .size(ReportGlass.numberSize)
-                .glass(ReportGlass.pillRadius, fill = SolidColor(ReportGlass.buttonFill), borderColor = ReportGlass.buttonBorder, shadow = false),
+                .aapsGlass(ReportGlass.tokens, ReportGlass.pillRadius, fill = SolidColor(ReportGlass.buttonFill), edge = ReportGlass.buttonBorder, shadow = false),
             contentAlignment = Alignment.Center,
         ) {
             // A plain number, the same in every language.
@@ -1060,7 +1061,7 @@ private fun GlassButton(text: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .heightIn(min = ReportGlass.buttonSize)
-            .glass(ReportGlass.pillRadius, fill = SolidColor(ReportGlass.pdfFill), borderColor = ReportGlass.pdfBorder)
+            .aapsGlass(ReportGlass.tokens, ReportGlass.pillRadius, fill = SolidColor(ReportGlass.pdfFill), edge = ReportGlass.pdfBorder)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = AapsSpacing.extraLarge),

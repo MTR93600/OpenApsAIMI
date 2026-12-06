@@ -30,8 +30,11 @@ import app.aaps.core.interfaces.overview.PluginStatusBadge
 import app.aaps.core.interfaces.overview.graph.TbrState
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.LocalAapsScale
 import app.aaps.core.ui.compose.LocalClientRole
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.aapsGlassInset
 import app.aaps.core.ui.compose.navigation.NavigationRequest
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.ui.compose.main.TempTargetChipState
@@ -160,12 +163,17 @@ internal fun gapPositions(total: Int, bgWidth: Int, valuesWidth: Int, bgStart: I
     return bgX to bgX + bgWidth - bgEnd + gap.roundToInt()
 }
 
-/** [gapPositions] for a row of BG and the values beside it. Mirrored for a right-to-left language. */
-private class VisibleGaps(private val bgStart: Dp, private val bgEnd: Dp) : Arrangement.Horizontal {
+/**
+ * [gapPositions] for a row of BG and the values beside it. Mirrored for a right-to-left language.
+ *
+ * BG starts at least [minBgX] from the edge. Only the Glass style sets it, so the arrow and the time
+ * label of the running mode stay inside the glass card; the values keep their place.
+ */
+private class VisibleGaps(private val bgStart: Dp, private val bgEnd: Dp, private val minBgX: Dp = 0.dp) : Arrangement.Horizontal {
 
     override fun Density.arrange(totalSize: Int, sizes: IntArray, layoutDirection: LayoutDirection, outPositions: IntArray) {
         val (bgX, valuesX) = gapPositions(totalSize, sizes[0], sizes[1], bgStart.roundToPx(), bgEnd.roundToPx())
-        outPositions[0] = bgX
+        outPositions[0] = maxOf(bgX, minBgX.roundToPx())
         outPositions[1] = valuesX
         if (layoutDirection == LayoutDirection.Rtl) {
             for (i in outPositions.indices) outPositions[i] = totalSize - outPositions[i] - sizes[i]
@@ -181,7 +189,9 @@ private class VisibleGaps(private val bgStart: Dp, private val bgEnd: Dp) : Arra
  *   that wraps when it does not fit. See [HeaderLayout].
  *
  * BG and the values reach from window edge to window edge, with the gaps of [gapPositions]. The
- * pill and the chips keep [horizontalPadding] from the edges.
+ * pill and the chips keep [horizontalPadding] from the edges. In the Glass style a glass card is drawn
+ * behind all of it, `AapsGlass.HeroCardInset` from the edges, and the pill and the chips move in by
+ * that much more.
  *
  * @param bg the BG circle
  * @param clock the large clock of a tablet: beside BG over IOB and COB, which then stand side by side, or
@@ -255,11 +265,27 @@ internal fun OverviewHeader(
         )
     }
     val sensitivityChip: @Composable () -> Unit = { SensitivityChipBlock(state = sensitivityUiState) }
-    BoxWithConstraints(modifier = modifier) {
+    // In the Glass style the header sits on a glass card, as in the mockup. The card is drawn behind it,
+    // so the header keeps its whole width and its layout does not change. Only the pill and the chips
+    // move in by the space of the card, and the card gets some space above and below.
+    val glass = AapsTheme.glass
+    val sidePadding = if (glass != null) horizontalPadding + AapsGlass.HeroCardInset else horizontalPadding
+    // The least space left of BG: none in Classic, inside the card in Glass
+    val minBgX = if (glass != null) AapsGlass.HeroContentStart else 0.dp
+    val boxModifier = if (glass != null) {
+        modifier
+            .aapsGlassInset(glass, AapsGlass.HeroCardInset)
+            .padding(vertical = AapsGlass.CardContentPadding)
+    } else modifier
+    // The usual gap left of BG, and how much more minBgX asks for (always 0 in Classic). The values
+    // beside BG get that much less width, so they still fit when BG moves in.
+    val bgLeftGap = (minGap * LEFT_GAP_WEIGHT - runningModeRingVisibleStart(circle)).coerceAtLeast(0.dp)
+    val bgLeftExtra = (minBgX - bgLeftGap).coerceAtLeast(0.dp)
+    BoxWithConstraints(modifier = boxModifier) {
         // The numbers as large as fit in the place they get, see largestValueSize
-        val beside = besideBgWidth(maxWidth)
+        val beside = besideBgWidth(maxWidth) - bgLeftExtra
         val valueSize = when {
-            compact                                                      -> largestValueSize(maxWidth - horizontalPadding * 2, sideBySide = true)
+            compact                                                      -> largestValueSize(maxWidth - sidePadding * 2, sideBySide = true)
             clock != null || layout == HeaderLayout.CHIPS_BESIDE_BG -> largestValueSize(beside, sideBySide = true)
             else                                                         -> largestValueSize(beside, sideBySide = false)
         }
@@ -268,10 +294,10 @@ internal fun OverviewHeader(
             verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (compact && clock != null) Box(Modifier.padding(horizontal = horizontalPadding)) { clock() }
+            if (compact && clock != null) Box(Modifier.padding(horizontal = sidePadding)) { clock() }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = horizontalPadding)
+                modifier = Modifier.padding(horizontal = sidePadding)
             ) {
                 if (onMenuClick != null) CompactMenuButton(onClick = onMenuClick, modifier = Modifier.padding(end = AapsSpacing.small))
                 OverviewPill(
@@ -311,7 +337,7 @@ internal fun OverviewHeader(
                         onIobClick = onIobChipClick,
                         stacked = false,
                         size = valueSize,
-                        modifier = Modifier.padding(horizontal = horizontalPadding)
+                        modifier = Modifier.padding(horizontal = sidePadding)
                     )
                 }
 
@@ -319,7 +345,7 @@ internal fun OverviewHeader(
                     // The tablet: the clock beside BG, IOB and COB side by side under it. The clock fits its text to
                     // the width it gets, so it takes the rest of the row.
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Spacer(Modifier.width((minGap * LEFT_GAP_WEIGHT - runningModeRingVisibleStart(circle)).coerceAtLeast(0.dp)))
+                        Spacer(Modifier.width(bgLeftGap + bgLeftExtra))
                         ring()
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -343,7 +369,7 @@ internal fun OverviewHeader(
                     val columnWidth = maxOf(iobCobValuesWidth(valueSize) * 2 + AapsSpacing.medium, chipLinesWidth())
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = VisibleGaps(runningModeRingVisibleStart(circle), runningModeRingVisibleEnd(circle)),
+                        horizontalArrangement = VisibleGaps(runningModeRingVisibleStart(circle), runningModeRingVisibleEnd(circle), minBgX),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         ring()
@@ -368,7 +394,7 @@ internal fun OverviewHeader(
                     // wide as they are now.
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = VisibleGaps(runningModeRingVisibleStart(circle), runningModeRingVisibleEnd(circle)),
+                        horizontalArrangement = VisibleGaps(runningModeRingVisibleStart(circle), runningModeRingVisibleEnd(circle), minBgX),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         ring()
@@ -388,7 +414,7 @@ internal fun OverviewHeader(
                     gap = AapsSpacing.small,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = horizontalPadding),
+                        .padding(horizontal = sidePadding),
                     start = tempTargetChip,
                     middle = tbrChip,
                     end = sensitivityChip
@@ -396,7 +422,7 @@ internal fun OverviewHeader(
             }
             // Only when a plugin contributes one; see ChipsViewModel.pluginStatusBadgeSource.
             pluginBadge?.let { badge ->
-                Box(Modifier.padding(horizontal = horizontalPadding)) {
+                Box(Modifier.padding(horizontal = sidePadding)) {
                     PluginStatusChip(badge = badge, onClick = onPluginBadgeClick)
                 }
             }

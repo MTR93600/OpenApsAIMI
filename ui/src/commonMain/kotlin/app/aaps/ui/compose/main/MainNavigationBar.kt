@@ -1,7 +1,9 @@
 package app.aaps.ui.compose.main
 
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fastfood
 import androidx.compose.material.icons.filled.GppMaybe
@@ -12,25 +14,31 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.aaps.core.interfaces.navigation.ElementType
 import app.aaps.core.interfaces.plugin.PluginBase
 import app.aaps.core.ui.CoreUiStrings
-import app.aaps.core.interfaces.navigation.ElementType
 import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.LABEL_MAX_FONT_SCALE
 import app.aaps.core.ui.compose.LimitFontScale
 import app.aaps.core.ui.compose.LocalClientRole
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.AapsGlassTokens
+import app.aaps.core.ui.compose.glass.aapsGlass
 import app.aaps.core.ui.compose.icons.IcAutomation
 import app.aaps.core.ui.compose.icons.Pump
 import app.aaps.core.ui.compose.navigation.NavigationRequest
@@ -66,21 +74,25 @@ fun MainNavigationBar(
     loopActionAvailable: Boolean = false,
     onLoopActionClick: () -> Unit = {}
 ) {
+    // Glass: a floating, nearly opaque glass bar, as in the mockup. Icons in the main text color and
+    // labels in the secondary one. No item is ever selected in this bar, so there is no active pill.
+    val glass = AapsTheme.glass
     val navColors = NavigationBarItemDefaults.colors(
         selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
         selectedTextColor = MaterialTheme.colorScheme.onSurface,
         indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+        unselectedIconColor = glass?.text1 ?: MaterialTheme.colorScheme.onSurfaceVariant,
+        unselectedTextColor = glass?.text2 ?: MaterialTheme.colorScheme.onSurfaceVariant
     )
 
     // A client whose role cannot use what a button opens does not get the button: the master would refuse it.
     val role = LocalClientRole.current
     NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        containerColor = if (glass != null) Color.Transparent else MaterialTheme.colorScheme.surface,
+        contentColor = glass?.text1 ?: MaterialTheme.colorScheme.onSurface,
+        tonalElevation = if (glass != null) 0.dp else NavigationBarDefaults.Elevation,
         windowInsets = WindowInsets(0),
-        modifier = modifier
+        modifier = if (glass != null) modifier.glassNavigationBar(glass) else modifier
     ) {
         // Treatment action button (opens bottom sheet) — hidden on an unpaired client (its bolus/carbs
         // ride the Client-Control channel and would be dropped); always shown on a master.
@@ -317,3 +329,15 @@ private fun NavLabel(text: String) {
  */
 internal fun Modifier.badgeState(state: String?): Modifier =
     if (state != null) semantics { stateDescription = state } else this
+
+/**
+ * The floating glass bar: away from the screen sides, with [AapsGlass.CardRadius] corners and the nearly
+ * opaque [AapsGlassTokens.navBar] fill, so text under it never shows through the labels.
+ */
+private fun Modifier.glassNavigationBar(glass: AapsGlassTokens): Modifier {
+    val shape = RoundedCornerShape(AapsGlass.CardRadius)
+    return this
+        .padding(start = AapsGlass.NavBarSideMargin, end = AapsGlass.NavBarSideMargin, bottom = AapsGlass.NavBarBottomMargin)
+        .aapsGlass(glass, AapsGlass.CardRadius, fill = SolidColor(glass.navBar))
+        .clip(shape)
+}

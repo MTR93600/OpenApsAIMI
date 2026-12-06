@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -30,6 +31,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.Role
@@ -40,6 +42,8 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.aapsGlass
 
 /**
  * How a plugin category lets the user choose plugins.
@@ -95,15 +99,24 @@ fun ConfigPluginCard(
 
     // Not an AapsCard: it is a checkbox or radio button with its own semantics, a border and an enabled
     // state. The same container colour as AapsCard, so it stands out from the background as much.
-    val colors = if (selected) {
-        CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-    } else {
-        CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+    // In the Glass style a plugin that is off is a glass card (its edge is the glass edge). A plugin that
+    // is on keeps the filled colour and the border, so on and off are as easy to tell apart as in Classic.
+    val glass = AapsTheme.glass
+    val glassCard = glass != null && !selected
+    val colors = when {
+        selected  -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+        glassCard -> CardDefaults.cardColors(
+            containerColor = Color.Transparent,
+            contentColor = glass.text1,
+            disabledContainerColor = Color.Transparent
+        )
+
+        else      -> CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
     }
-    val border = if (selected) {
-        BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-    } else {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    val border = when {
+        selected  -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        glassCard -> null
+        else      -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     }
 
     Card(
@@ -137,10 +150,11 @@ fun ConfigPluginCard(
                     }
                 }
             }
-            .padding(horizontal = AapsSpacing.medium, vertical = AapsSpacing.small),
+            .padding(horizontal = AapsSpacing.medium, vertical = AapsSpacing.small)
+            .then(if (glassCard && glass != null) Modifier.aapsGlass(glass, AapsGlass.CardRadius) else Modifier),
         colors = colors,
         border = border,
-        shape = MaterialTheme.shapes.medium
+        shape = if (glass != null) RoundedCornerShape(AapsGlass.CardRadius) else MaterialTheme.shapes.medium
     ) {
         Column(modifier = Modifier.padding(AapsSpacing.large)) {
             Row(verticalAlignment = Alignment.Top) {

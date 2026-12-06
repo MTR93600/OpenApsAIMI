@@ -2,6 +2,7 @@ package app.aaps.core.graph.profile
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +25,8 @@ import app.aaps.core.graph.TargetBgProfileGraphCompose
 import app.aaps.core.interfaces.insulin.ConcentrationType
 import app.aaps.core.interfaces.profile.Profile
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsCard
+import app.aaps.core.ui.compose.AapsElevatedCard
 import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.stringResource
 
@@ -59,13 +62,7 @@ fun ProfileSingleContent(
     ) {
         // ICfg Card if running. No units card: ISF and target lines already carry the units.
         profile.iCfg?.let { iCfg ->
-            ElevatedCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
-                onClick = onInsulinManager
-            ) {
+            val insulinBody: @Composable ColumnScope.() -> Unit = {
                 Column(modifier = Modifier.padding(16.dp)) {
                     ProfileRow(
                         label = stringResource(CoreUiStrings.insulin_label),
@@ -73,14 +70,28 @@ fun ProfileSingleContent(
                     )
                 }
             }
+            val insulinModifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+            // Glass: the same glass card as AapsCard, still a button. Classic: the old ElevatedCard.
+            if (AapsTheme.glass != null) {
+                AapsCard(modifier = insulinModifier, onClick = onInsulinManager, content = insulinBody)
+            } else {
+                ElevatedCard(
+                    modifier = insulinModifier,
+                    elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                    onClick = onInsulinManager,
+                    content = insulinBody
+                )
+            }
         }
 
         // IC Card
-        ElevatedCard(
+        AapsElevatedCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+            classicElevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 ProfileRow(
@@ -99,11 +110,11 @@ fun ProfileSingleContent(
         }
 
         // ISF Card
-        ElevatedCard(
+        AapsElevatedCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+            classicElevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 ProfileRow(
@@ -122,11 +133,11 @@ fun ProfileSingleContent(
         }
 
         // Basal Card
-        ElevatedCard(
+        AapsElevatedCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+            classicElevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 ProfileRow(
@@ -155,11 +166,11 @@ fun ProfileSingleContent(
         }
 
         // Target Card
-        ElevatedCard(
+        AapsElevatedCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+            classicElevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 ProfileRow(
@@ -205,11 +216,11 @@ fun ProfileCompareContent(
     ) {
         // Profile names header Card
         if (profileName1.isNotEmpty() || profileName2.isNotEmpty()) {
-            ElevatedCard(
+            AapsElevatedCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+                classicElevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -244,11 +255,11 @@ fun ProfileCompareContent(
 
         // ICfg Card if running profile
         profile1.iCfg?.let { iCfg ->
-            ElevatedCard(
+            AapsElevatedCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+                classicElevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     ProfileInlineRow(
@@ -272,11 +283,11 @@ fun ProfileCompareContent(
         }
 
         // IC Card
-        ElevatedCard(
+        AapsElevatedCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+            classicElevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
@@ -305,11 +316,11 @@ fun ProfileCompareContent(
         }
 
         // ISF Card
-        ElevatedCard(
+        AapsElevatedCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+            classicElevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
@@ -338,11 +349,11 @@ fun ProfileCompareContent(
         }
 
         // Basal Card
-        ElevatedCard(
+        AapsElevatedCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+            classicElevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
@@ -371,11 +382,11 @@ fun ProfileCompareContent(
         }
 
         // Target Card
-        ElevatedCard(
+        AapsElevatedCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+            classicElevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(

@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import app.aaps.core.data.model.Scene
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsCard
+import app.aaps.core.ui.compose.AapsStateCard
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.navigation.color
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.plugins.automation.AutomationStrings
@@ -200,12 +202,8 @@ private fun ConditionSection(
             }
         }
         if (state.preconditionsDescription.isNotEmpty()) {
-            Surface(
-                tonalElevation = 2.dp,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = CardDefaults.elevatedShape,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            // Glass: a see-through glass card. Classic: the old tonal Surface.
+            val preconditionsBody: @Composable () -> Unit = {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = stringResource(AutomationStrings.preconditions).trimEnd(':'),
@@ -218,6 +216,22 @@ private fun ConditionSection(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+            val glass = AapsTheme.glass
+            if (glass != null) {
+                AapsStateCard(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    neutral = true,
+                    modifier = Modifier.fillMaxWidth()
+                ) { preconditionsBody() }
+            } else {
+                Surface(
+                    tonalElevation = 2.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = CardDefaults.elevatedShape,
+                    modifier = Modifier.fillMaxWidth(),
+                    content = preconditionsBody
+                )
             }
         }
     }
@@ -288,11 +302,8 @@ private fun InlineActionCard(
     val containerColor =
         if (actionUi.valid) MaterialTheme.colorScheme.surfaceContainer
         else MaterialTheme.colorScheme.errorContainer
-    Surface(
-        color = containerColor,
-        shape = CardDefaults.elevatedShape,
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    // Glass: a valid action is a see-through glass card, an invalid one keeps its error color.
+    val actionBody: @Composable () -> Unit = {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 val icon = actionUi.icon
@@ -332,6 +343,21 @@ private fun InlineActionCard(
                 )
             }
         }
+    }
+    val glass = AapsTheme.glass
+    if (glass != null) {
+        AapsStateCard(
+            containerColor = containerColor,
+            neutral = actionUi.valid,
+            modifier = Modifier.fillMaxWidth()
+        ) { actionBody() }
+    } else {
+        Surface(
+            color = containerColor,
+            shape = CardDefaults.elevatedShape,
+            modifier = Modifier.fillMaxWidth(),
+            content = actionBody
+        )
     }
 }
 

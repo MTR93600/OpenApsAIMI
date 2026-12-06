@@ -17,7 +17,6 @@ import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -49,6 +48,7 @@ import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsFilledCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.AapsTopAppBar
@@ -635,7 +635,7 @@ private fun TuningContextCard(
     onPreview: () -> Unit,
     onApply: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AapsFilledCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(AapsSpacing.extraLarge),
             verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium),
@@ -694,7 +694,7 @@ private fun MetricsCard(metrics: AdvisorMetrics) {
     val percent = CoreUiStrings.units_format_percent
     // A metric that was not measured shows this text. It is never shown as a number.
     val missing = stringResource(ApsStrings.aimi_adv_metric_value_missing)
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AapsFilledCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(AapsSpacing.extraLarge),
             verticalArrangement = Arrangement.spacedBy(AapsSpacing.large),

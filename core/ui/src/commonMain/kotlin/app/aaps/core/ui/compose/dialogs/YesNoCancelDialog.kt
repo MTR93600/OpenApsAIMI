@@ -1,16 +1,18 @@
 package app.aaps.core.ui.compose.dialogs
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.DialogProperties
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsTheme
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.GlassButtonKind
 import app.aaps.core.ui.compose.htmlToAnnotatedString
 import app.aaps.core.ui.compose.stringResource
 
@@ -33,7 +35,7 @@ fun YesNoCancelDialog(
     onNo: () -> Unit,
     onCancel: () -> Unit
 ) {
-    AlertDialog(
+    AapsAlertDialog(
         onDismissRequest = onCancel,
         title = {
             Text(
@@ -46,18 +48,13 @@ fun YesNoCancelDialog(
             Text(text = message.htmlToAnnotatedString())
         },
         confirmButton = {
-            TextButton(onClick = onYes) {
-                Text(stringResource(CoreUiStrings.yes))
-            }
+            AapsDialogButton(text = stringResource(CoreUiStrings.yes), onClick = onYes, kind = GlassButtonKind.PRIMARY)
         },
         dismissButton = {
-            Row {
-                TextButton(onClick = onCancel) {
-                    Text(stringResource(CoreUiStrings.cancel))
-                }
-                TextButton(onClick = onNo) {
-                    Text(stringResource(CoreUiStrings.no))
-                }
+            // Glass buttons are filled tiles, so they need a gap; Classic text buttons stay as they were.
+            Row(horizontalArrangement = if (AapsTheme.glass != null) Arrangement.spacedBy(AapsGlass.ButtonGap) else Arrangement.Start) {
+                AapsDialogButton(text = stringResource(CoreUiStrings.cancel), onClick = onCancel)
+                AapsDialogButton(text = stringResource(CoreUiStrings.no), onClick = onNo)
             }
         },
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
@@ -75,7 +72,7 @@ fun YesNoCancelDialog(
     onNo: () -> Unit,
     onCancel: () -> Unit
 ) {
-    AlertDialog(
+    AapsAlertDialog(
         onDismissRequest = onCancel,
         title = {
             Text(
@@ -88,18 +85,13 @@ fun YesNoCancelDialog(
             Text(text = message)
         },
         confirmButton = {
-            TextButton(onClick = onYes) {
-                Text(stringResource(CoreUiStrings.yes))
-            }
+            AapsDialogButton(text = stringResource(CoreUiStrings.yes), onClick = onYes, kind = GlassButtonKind.PRIMARY)
         },
         dismissButton = {
-            Row {
-                TextButton(onClick = onCancel) {
-                    Text(stringResource(CoreUiStrings.cancel))
-                }
-                TextButton(onClick = onNo) {
-                    Text(stringResource(CoreUiStrings.no))
-                }
+            // Glass buttons are filled tiles, so they need a gap; Classic text buttons stay as they were.
+            Row(horizontalArrangement = if (AapsTheme.glass != null) Arrangement.spacedBy(AapsGlass.ButtonGap) else Arrangement.Start) {
+                AapsDialogButton(text = stringResource(CoreUiStrings.cancel), onClick = onCancel)
+                AapsDialogButton(text = stringResource(CoreUiStrings.no), onClick = onNo)
             }
         },
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)

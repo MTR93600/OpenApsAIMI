@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,8 +22,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +33,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.aaps.core.interfaces.overview.graph.BgType
+import app.aaps.core.ui.compose.AapsCard
+import app.aaps.core.ui.compose.AapsTheme
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -146,12 +149,9 @@ fun DashboardGraphComposeCard(
     val graphMinHeight = 180.dp
     val graphCorner = 16.dp
 
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.52f),
-        ),
-    ) {
+    // A glass card in the Glass style. The graph and its colours do not change.
+    val glass = AapsTheme.glass
+    val graphBody: @Composable ColumnScope.() -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -426,6 +426,14 @@ fun DashboardGraphComposeCard(
             }
         }
     }
+    if (glass != null) AapsCard(modifier = modifier.fillMaxWidth(), content = graphBody)
+    else Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.52f),
+        ),
+        content = graphBody,
+    )
 }
 
 @Composable

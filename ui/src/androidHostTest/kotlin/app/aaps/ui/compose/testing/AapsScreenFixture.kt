@@ -42,7 +42,7 @@ import kotlin.math.round
  *  - `TextRefIdRegistry.register("ui")`. `MainApp` does this in production. Without it every
  *    `TextRef.Named` from this module renders as its raw name, and the assertion reads
  *    "the component ... is not displayed".
- *  - a `Preferences` that answers `observe(GeneralDarkMode)`. `AapsTheme` collects it, and
+ *  - a `Preferences` that answers `observe(GeneralDarkMode)` and `observe(GeneralUiStyle)`. `AapsTheme` collects both, and
  *    `LocalPreferences` has no default, so the composition throws "No Preferences provided".
  *  - a `Config`. `masterEditingEnabled()` reads `LocalConfig`, which also has no default.
  *
@@ -63,6 +63,7 @@ class AapsScreenFixture(
     init {
         TextRefIdRegistry.register("ui") { name -> UiStringIds.idOf(name) }
         whenever(preferences.observe(StringKey.GeneralDarkMode)).thenReturn(MutableStateFlow("light"))
+        whenever(preferences.observe(StringKey.GeneralUiStyle)).thenReturn(MutableStateFlow("glass"))
         whenever(config.AAPSCLIENT).thenReturn(false)
         // ProfileUtil.units is non-null in the contract, so nothing guards against a mock's null.
         // The spoken description of the BG graph reads it to decide how many decimals a reading

@@ -17,8 +17,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -48,6 +46,7 @@ import app.aaps.core.data.model.ICfg
 import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.interfaces.navigation.ElementType
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsSolidCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.DateTimeSection
@@ -306,9 +305,9 @@ internal fun InsulinDialogContent(
             DialogStatusBar(bgInfo = bgInfo, iob = iob, cob = cob)
 
             // --- Card 1: Switches ---
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            AapsSolidCard(
+                classicContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -331,9 +330,9 @@ internal fun InsulinDialogContent(
             }
 
             // --- Card 2: Insulin amount ---
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            AapsSolidCard(
+                classicContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     NumberInputRow(
@@ -357,9 +356,9 @@ internal fun InsulinDialogContent(
 
             // --- Card 3: Insulin type selection (visible when recordOnly) ---
             if (uiState.timeLayoutVisible) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                AapsSolidCard(
+                    classicContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                         Text(
@@ -380,9 +379,9 @@ internal fun InsulinDialogContent(
             // --- Card 4: Time Selection (visible when recordOnly) ---
             // Folded at "Now" like the carb time: most doses are recorded when they are given.
             if (uiState.timeLayoutVisible) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                AapsSolidCard(
+                    classicContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     TimeOffsetRow(
                         labelRef = CoreUiStrings.time,
@@ -406,9 +405,9 @@ internal fun InsulinDialogContent(
 
             // --- Notes ---
             if (uiState.showNotesFromPreferences) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                AapsSolidCard(
+                    classicContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     TextField(
                         value = uiState.notes,

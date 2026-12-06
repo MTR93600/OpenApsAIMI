@@ -12,7 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -45,6 +45,7 @@ import app.aaps.core.keys.IntKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsSolidCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.preference.ProvidePreferenceTheme
@@ -220,7 +221,11 @@ fun AimiModeSettingsScreen(
                     }
                 }
 
-                Card(modifier = Modifier.fillMaxWidth()) {
+                // The prebolus amounts of a meal mode: opaque in the Glass style, like every card that sets a dose.
+                AapsSolidCard(
+                    classicContainerColor = CardDefaults.cardColors().containerColor,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Column(
                         modifier = Modifier.padding(AapsSpacing.medium),
                         verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium),

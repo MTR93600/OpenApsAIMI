@@ -15,12 +15,18 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.aaps.core.interfaces.plugin.PluginBase
 import app.aaps.core.interfaces.plugin.PluginDescription
 import app.aaps.core.interfaces.resources.TextRefIdRegistry
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.UiStyle
+import app.aaps.core.ui.compose.aapsColorScheme
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.LocalAapsGlass
 import app.aaps.core.ui.compose.icons.IcPluginObjectives
 import app.aaps.ui.R
 import app.aaps.ui.UiStringIds
@@ -36,6 +42,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import app.aaps.core.ui.R as CoreUiR
 
 /**
  * What the badges in [MainNavigationBar] say to a screen reader.
@@ -160,6 +167,24 @@ class MainNavigationBarTest {
             }
         }
         assertThat(problems).isEmpty()
+    }
+
+    @Test
+    fun theGlassBarKeepsItsButtons() {
+        var treatments = 0
+        var manage = 0
+        val app = RuntimeEnvironment.getApplication()
+        compose.setContent {
+            MaterialTheme(colorScheme = aapsColorScheme(UiStyle.GLASS, isDark = true, overAmbient = true)) {
+                CompositionLocalProvider(LocalAapsGlass provides AapsGlass.Dark) {
+                    MainNavigationBar(onManageClick = { manage++ }, onTreatmentClick = { treatments++ })
+                }
+            }
+        }
+        compose.onNodeWithText(app.getString(CoreUiR.string.treatments)).performClick()
+        compose.onNodeWithText(app.getString(CoreUiR.string.manage)).performClick()
+        assertThat(treatments).isEqualTo(1)
+        assertThat(manage).isEqualTo(1)
     }
 
     private fun hasAnyStateDescription() = SemanticsMatcher("has a state description") { it.config.contains(SemanticsProperties.StateDescription) }

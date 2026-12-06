@@ -19,6 +19,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
@@ -28,7 +30,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import app.aaps.core.data.model.RM
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.LocalAapsScale
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.aapsGlass
 import app.aaps.ui.compose.overview.chips.CHIP_PROBLEM_FILL_ALPHA
 import app.aaps.ui.compose.overview.chips.ProfileChip
 import app.aaps.ui.compose.overview.chips.isNormal
@@ -59,12 +64,18 @@ internal fun OverviewPill(
     profileMaxLines: Int = 1
 ) {
     val showMode = runningMode == null || !runningMode.isNormal()
+    // In the Glass style the pill is a small glass pill, as in the mockup
+    val glass = AapsTheme.glass
     // As high as the other chips: the clickable mode part would otherwise ask for Material's 48 dp
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         Surface(
             shape = RoundedCornerShape(percent = 50),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = modifier.fillMaxWidth()
+            color = if (glass != null) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+            modifier = if (glass != null) {
+                modifier
+                    .fillMaxWidth()
+                    .aapsGlass(glass, AapsGlass.PillRadius, fill = glass.tileFill, shadow = false)
+            } else modifier.fillMaxWidth()
         ) {
             BoxWithConstraints {
                 val modeMaxWidth = maxWidth * MODE_PART_MAX_SHARE
@@ -116,7 +127,16 @@ private fun ModePart(
     modifier: Modifier
 ) {
     val color = mode?.toColor() ?: MaterialTheme.colorScheme.onSurfaceVariant
-    val fill = if (mode?.isProblem() == true) color.copy(alpha = CHIP_PROBLEM_FILL_ALPHA) else MaterialTheme.colorScheme.surfaceContainerHigh
+    // A problem keeps its fill in the mode's colour in both styles. In the Glass style that fill is laid
+    // on an opaque surface: over the light glass pill of the dark variant, the red word lost its contrast.
+    // Otherwise, in the Glass style, a faint tint on the glass pill instead of an opaque grey.
+    val glass = AapsTheme.glass
+    val fill = when {
+        mode?.isProblem() == true && glass != null -> color.copy(alpha = CHIP_PROBLEM_FILL_ALPHA).compositeOver(glass.surfaceContainer)
+        mode?.isProblem() == true -> color.copy(alpha = CHIP_PROBLEM_FILL_ALPHA)
+        glass != null             -> glass.track
+        else                      -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
     val haptic = LocalHapticFeedback.current
     Surface(
         onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onClick() },

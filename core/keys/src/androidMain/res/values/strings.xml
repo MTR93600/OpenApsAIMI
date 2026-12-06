@@ -394,6 +394,10 @@
     <string name="pref_dark_theme">Dark theme</string>
     <string name="pref_light_theme">Light theme</string>
     <string name="pref_follow_system_theme">Use device theme</string>
+    <string name="pref_title_ui_style">Style</string>
+    <string name="pref_summary_ui_style">Glass shows see-through cards on a soft colored background. Classic is the look of earlier versions.</string>
+    <string name="pref_ui_style_classic">Classic</string>
+    <string name="pref_ui_style_glass">Glass</string>
 
     <!-- StringKey: Safety preferences -->
     <string name="pref_title_patient_age">Patient age</string>

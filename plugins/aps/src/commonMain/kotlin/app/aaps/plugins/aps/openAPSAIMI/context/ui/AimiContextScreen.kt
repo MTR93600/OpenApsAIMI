@@ -16,7 +16,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,6 +52,7 @@ import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsFilledCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.preference.ProvidePreferenceTheme
@@ -399,7 +399,7 @@ private fun IntentRow(
     onRemove: () -> Unit,
     onExtend: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AapsFilledCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(AapsSpacing.medium)) {
             Text(text = intentSummary(intent), fontWeight = FontWeight.Medium)
             Row(
@@ -464,7 +464,7 @@ private fun ExtendDurationDialog(onDismiss: () -> Unit, onPick: (Int) -> Unit) {
 @Composable
 private fun PhysioNarrativePanel(narrative: String) {
     if (narrative.isBlank()) return
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AapsFilledCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .padding(AapsSpacing.medium)
@@ -486,7 +486,7 @@ private fun PhysioNarrativePanel(narrative: String) {
 
 @Composable
 private fun PatientStatePanel(presentation: PatientStatePresentation?) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AapsFilledCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .padding(AapsSpacing.medium)

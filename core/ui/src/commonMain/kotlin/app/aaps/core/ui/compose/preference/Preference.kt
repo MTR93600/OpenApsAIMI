@@ -27,10 +27,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.aaps.core.ui.compose.AapsTheme
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.GlassIconTile
 
 /**
+ * One settings row. In the Glass style an [icon] sits on a tinted rounded square; a row without an
+ * icon gets none.
+ *
  * @see PreferencePreview
  * @see PreferenceDisabledPreview
  */
@@ -79,7 +86,17 @@ fun Preference(
         modifier = modifier,
         enabled = enabled,
         iconContainer = {
-            if (icon != null) {
+            val glass = AapsTheme.glass
+            if (icon != null && glass != null) {
+                // Glass: the row's own icon on a tinted rounded square, as in the mockup.
+                val theme = LocalPreferenceTheme.current
+                Box(
+                    modifier = Modifier.padding(theme.padding.copy(end = AapsGlass.IconTileGap)),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    GlassIconTile(glass, modifier = Modifier.alpha(if (enabled) 1f else theme.disabledOpacity), content = icon)
+                }
+            } else if (icon != null) {
                 val theme = LocalPreferenceTheme.current
                 Box(
                     modifier =

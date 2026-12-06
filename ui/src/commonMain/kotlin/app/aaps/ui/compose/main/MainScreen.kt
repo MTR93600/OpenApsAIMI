@@ -59,10 +59,12 @@ import app.aaps.core.interfaces.notifications.AapsNotification
 import app.aaps.core.interfaces.plugin.PluginBase
 import app.aaps.core.interfaces.pump.BolusProgressState
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.LocalDateUtil
 import app.aaps.core.ui.compose.LocalSnackbarHostState
 import app.aaps.core.ui.compose.dialogs.OkCancelDialog
 import app.aaps.core.ui.compose.dialogs.ThreeButtonDialog
+import app.aaps.core.ui.compose.glass.GlassAmbientStatusBarBand
 import app.aaps.core.ui.compose.navigation.NavigationRequest
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.core.ui.compose.pump.PumpActivityDialog
@@ -512,18 +514,25 @@ fun MainScreen(
                     }
 
                     // Status bar protection scrim — keeps system icons legible
-                    // against the floating search bar / graph content
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .windowInsetsTopHeight(WindowInsets.statusBars)
-                            .background(MaterialTheme.colorScheme.surface)
-                    )
+                    // against the floating search bar / graph content. In the Glass style the band shows
+                    // the colored background itself, so it is not a solid strip across the lights.
+                    val glass = AapsTheme.glass
+                    if (glass != null) {
+                        GlassAmbientStatusBarBand(tokens = glass)
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .windowInsetsTopHeight(WindowInsets.statusBars)
+                                .background(MaterialTheme.colorScheme.surface)
+                        )
+                    }
 
-                    // Navigation bar protection scrim. Not under the floating Glass bar: there the content
-                    // runs to the screen edge behind the bar, as on iOS, and a solid strip would show.
-                    if (!useGlassChrome) {
+                    // Navigation bar protection scrim. Not under a floating bar (the Glass home, or any home
+                    // in the Glass style): there the content runs to the screen edge behind the bar, as on
+                    // iOS, and a solid strip would show.
+                    if (!useGlassChrome && glass == null) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)

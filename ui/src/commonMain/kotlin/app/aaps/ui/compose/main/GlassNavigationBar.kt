@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -42,7 +43,10 @@ import androidx.compose.ui.unit.sp
 import app.aaps.core.interfaces.navigation.ElementType
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsTheme
+import app.aaps.core.ui.compose.glass.AapsGlass
 import app.aaps.core.ui.compose.glass.GlassColors
+import app.aaps.core.ui.compose.glass.aapsGlass
 import app.aaps.core.ui.compose.glass.isGlassDarkMode
 import app.aaps.core.ui.compose.icons.IcAutomation
 import app.aaps.core.ui.compose.icons.Pump
@@ -110,14 +114,25 @@ fun GlassNavigationBar(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (loopActionAvailable) LoopAcceptButton(isDark = isDark, onClick = onLoopActionClick)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(BAR_HEIGHT)
+        // The Glass style draws the bar of the mockup (corners of a card, glass edge, top line and soft
+        // shadow). The Glass home in the Classic style keeps the bar it always had.
+        val glass = AapsTheme.glass
+        val barSurface = if (glass != null) {
+            Modifier
+                .aapsGlass(glass, AapsGlass.CardRadius, fill = SolidColor(glass.navBar))
+                .clip(RoundedCornerShape(AapsGlass.CardRadius))
+        } else {
+            Modifier
                 .shadow(elevation = 8.dp, shape = BAR_SHAPE)
                 .clip(BAR_SHAPE)
                 .background(Brush.verticalGradient(listOf(GlassColors.navBarBgStart(isDark), GlassColors.navBarBgEnd(isDark))))
                 .border(1.dp, GlassColors.borderCard(isDark), BAR_SHAPE)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(BAR_HEIGHT)
+                .then(barSurface)
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

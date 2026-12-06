@@ -345,6 +345,7 @@ class ErosOverviewViewModel(
                 // activation can only be removed here: when deactivation fails, the wizard offers "Discard" (#1217).
                 visible = podStateManager.activationProgress.isAtLeast(ActivationProgress.PAIRING_COMPLETED),
                 enabled = rlReady,
+                destructive = true,
                 onClick = { _events.tryEmit(OmnipodOverviewEvent.StartDeactivation) }
             ),
             ScreenAction(
@@ -386,6 +387,7 @@ class ErosOverviewViewModel(
                 label = rh.gs(CommonR.string.omnipod_common_pod_management_button_discard_pod),
                 icon = Icons.Filled.Delete,
                 visible = podStateManager.hasPodState() && (!podStateManager.isPodInitialized || config.isEngineeringMode()),
+                destructive = true,
                 onClick = { onDiscardPodClicked() }
             )
         )

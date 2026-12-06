@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.aaps.core.ui.compose.glass.GlassColors
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.ui.UiStrings
 
@@ -136,8 +137,8 @@ internal fun GlassActionPill(
         else -> RoundedCornerShape(50)
     }
     val bgBrush = when {
-        isSelected && isDark -> Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF0284C7)))
-        isSelected -> Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF0284C7)))
+        isSelected && isDark -> Brush.verticalGradient(listOf(GlassColors.skyBlue, GlassColors.skyBlueDark))
+        isSelected -> Brush.verticalGradient(listOf(GlassColors.skyBlue, GlassColors.skyBlueDark))
         isDark -> Brush.verticalGradient(listOf(Color(0x24FFFFFF), Color(0x0EFFFFFF)))
         else -> Brush.verticalGradient(listOf(Color(0xF5FFFFFF), Color(0xE0EEF2FA)))
     }

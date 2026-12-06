@@ -19,8 +19,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +47,7 @@ import app.aaps.core.data.ui.ConfirmationLine
 import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.interfaces.navigation.ElementType
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsSolidCard
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.DateTimeSection
 import app.aaps.core.ui.compose.ExpandableNumberInputRow
@@ -56,6 +55,7 @@ import app.aaps.core.ui.compose.LabeledSwitch
 import app.aaps.core.ui.compose.NumberInputRow
 import app.aaps.core.ui.compose.QuickAddButtons
 import app.aaps.core.ui.compose.TimeOffsetRow
+import app.aaps.core.ui.compose.aapsSolidCardRowColor
 import app.aaps.core.ui.compose.bottomBarSafeArea
 import app.aaps.core.ui.compose.clearFocusOnTap
 import app.aaps.core.ui.compose.consumeOverscroll
@@ -287,7 +287,7 @@ internal fun CarbsDialogContent(
         val itemModifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(4.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(aapsSolidCardRowColor())
             .padding(horizontal = 16.dp, vertical = 8.dp)
 
         Column(
@@ -304,9 +304,9 @@ internal fun CarbsDialogContent(
             DialogStatusBar(bgInfo = bgInfo, iob = iob, cob = cob)
 
             // --- Card 1: TT switches (left out for a role that may enter carbs but not set a target) ---
-            if (uiState.canSetTempTarget) Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            if (uiState.canSetTempTarget) AapsSolidCard(
+                classicContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 TempTargetCheckboxes(
                     hypoChecked = uiState.hypoTtChecked,
@@ -320,9 +320,9 @@ internal fun CarbsDialogContent(
             }
 
             // --- Card 2: Carbs + Duration + Bolus Reminder + Carb Time ---
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AapsSolidCard(
+                classicContainerColor = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     // Carbs + Quick add

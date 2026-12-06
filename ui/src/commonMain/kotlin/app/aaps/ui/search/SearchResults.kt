@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import app.aaps.core.interfaces.plugin.PluginBase
 import app.aaps.core.keys.interfaces.ClientRole
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.glass.AapsAmbientBackground
 import app.aaps.core.ui.compose.masterEditingEnabled
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.core.ui.search.SearchableItem
@@ -82,74 +83,79 @@ fun SearchResults(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            when {
-                isSearching                              -> {
-                    CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.Center)
-                    )
-                }
+        // The results lie over the home screen. In the Glass style `background` is see-through, so the
+        // colored background is drawn here again (it is opaque) and the home does not show through.
+        // In the Classic style this draws nothing.
+        AapsAmbientBackground(Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                when {
+                    isSearching                              -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                    }
 
-                query.isBlank() && history.isNotEmpty()  -> {
-                    SearchHistoryList(
-                        history = history,
-                        onHistoryClick = onHistoryClick,
-                        onHistoryRemove = onHistoryRemove
-                    )
-                }
+                    query.isBlank() && history.isNotEmpty()  -> {
+                        SearchHistoryList(
+                            history = history,
+                            onHistoryClick = onHistoryClick,
+                            onHistoryRemove = onHistoryRemove
+                        )
+                    }
 
-                allResults.isEmpty() && !isSearchingWiki -> {
-                    Text(
-                        text = stringResource(CoreUiStrings.no_search_results),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(16.dp)
-                    )
-                }
+                    allResults.isEmpty() && !isSearchingWiki -> {
+                        Text(
+                            text = stringResource(CoreUiStrings.no_search_results),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(16.dp)
+                        )
+                    }
 
-                else                                     -> {
-                    // Group results by category
-                    val groupedResults = allResults.groupBy { it.category }
+                    else                                     -> {
+                        // Group results by category
+                        val groupedResults = allResults.groupBy { it.category }
 
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 8.dp)
-                    ) {
-                        // Show each category with its results
-                        SearchCategory.entries.forEach { category ->
-                            val categoryResults = groupedResults[category]
-                            if (!categoryResults.isNullOrEmpty()) {
-                                item(key = "header_${category.name}") {
-                                    CategoryHeader(category = category)
-                                }
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(vertical = 8.dp)
+                        ) {
+                            // Show each category with its results
+                            SearchCategory.entries.forEach { category ->
+                                val categoryResults = groupedResults[category]
+                                if (!categoryResults.isNullOrEmpty()) {
+                                    item(key = "header_${category.name}") {
+                                        CategoryHeader(category = category)
+                                    }
 
-                                items(
-                                    items = categoryResults,
-                                    // Stable key (no revision): a toggle re-reads the live enabled state via the `revision`
-                                    // input passed INTO the row, not by re-keying — this keeps the row's composition alive
-                                    // so its Switch animates instead of being torn down and rebuilt.
-                                    key = { "${category.name}_${it.item.key}" }
-                                ) { entry ->
-                                    SearchResultItem(
-                                        entry = entry,
-                                        revision = revision,
-                                        onResultClick = onResultClick,
-                                        onPluginToggle = onPluginToggle
-                                    )
+                                    items(
+                                        items = categoryResults,
+                                        // Stable key (no revision): a toggle re-reads the live enabled state via the `revision`
+                                        // input passed INTO the row, not by re-keying — this keeps the row's composition alive
+                                        // so its Switch animates instead of being torn down and rebuilt.
+                                        key = { "${category.name}_${it.item.key}" }
+                                    ) { entry ->
+                                        SearchResultItem(
+                                            entry = entry,
+                                            revision = revision,
+                                            onResultClick = onResultClick,
+                                            onPluginToggle = onPluginToggle
+                                        )
+                                    }
                                 }
                             }
-                        }
 
-                        // Show wiki loading indicator or offline notice
-                        if (isSearchingWiki) {
-                            item(key = "wiki_loading") {
-                                WikiLoadingIndicator()
-                            }
-                        } else if (wikiOffline) {
-                            item(key = "wiki_offline") {
-                                WikiOfflineIndicator()
+                            // Show wiki loading indicator or offline notice
+                            if (isSearchingWiki) {
+                                item(key = "wiki_loading") {
+                                    WikiLoadingIndicator()
+                                }
+                            } else if (wikiOffline) {
+                                item(key = "wiki_offline") {
+                                    WikiOfflineIndicator()
+                                }
                             }
                         }
                     }

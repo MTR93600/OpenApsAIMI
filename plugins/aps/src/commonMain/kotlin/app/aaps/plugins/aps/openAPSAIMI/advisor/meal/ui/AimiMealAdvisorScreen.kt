@@ -54,7 +54,10 @@ import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.core.ui.compose.AapsFilledCard
+import app.aaps.core.ui.compose.AapsSolidCard
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.preference.ProvidePreferenceTheme
 import app.aaps.core.ui.compose.stringResource
@@ -289,7 +292,7 @@ fun AimiMealAdvisorScreen(
 
 @Composable
 private fun PhotoPreview(bitmap: ImageBitmap?) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AapsFilledCard(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -315,6 +318,26 @@ private fun PhotoPreview(bitmap: ImageBitmap?) {
 
 @Composable
 private fun MealAdvisorResultSection(
+    result: EstimationResult,
+    carbsText: String,
+    onCarbsChange: (String) -> Unit,
+) {
+    // Glass: the result sets the carbs and the dose, so it sits in an opaque card, never on the see-through
+    // background. Classic: no card, as before.
+    val glass = AapsTheme.glass
+    if (glass != null) {
+        AapsSolidCard(classicContainerColor = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(AapsSpacing.extraLarge)) {
+                MealAdvisorResultContent(result, carbsText, onCarbsChange)
+            }
+        }
+    } else {
+        MealAdvisorResultContent(result, carbsText, onCarbsChange)
+    }
+}
+
+@Composable
+private fun MealAdvisorResultContent(
     result: EstimationResult,
     carbsText: String,
     onCarbsChange: (String) -> Unit,

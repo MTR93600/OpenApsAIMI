@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -61,6 +62,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsCard
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.plugins.constraints.ConstraintsStrings
 
@@ -453,10 +456,8 @@ private fun ActiveObjectiveContent(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Task card
-        OutlinedCard(
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        // Task card. Glass: the same glass card as AapsCard; Classic: the old outlined card.
+        val taskCardBody: @Composable ColumnScope.() -> Unit = {
             Column(modifier = Modifier.padding(12.dp)) {
                 objective.tasks.forEachIndexed { index, task ->
                     TaskRow(
@@ -528,6 +529,11 @@ private fun ActiveObjectiveContent(
                     }
                 }
             }
+        }
+        if (AapsTheme.glass != null) {
+            AapsCard(modifier = Modifier.fillMaxWidth(), content = taskCardBody)
+        } else {
+            OutlinedCard(modifier = Modifier.fillMaxWidth(), content = taskCardBody)
         }
     }
 }

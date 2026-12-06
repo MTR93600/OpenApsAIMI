@@ -5,11 +5,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +30,7 @@ import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.formatMinutesAsDuration
+import app.aaps.core.ui.compose.glass.GlassButtonKind
 import app.aaps.core.ui.compose.isMinutesUnit
 import app.aaps.core.ui.compose.stringResource
 import kotlin.math.roundToInt
@@ -144,7 +143,7 @@ fun ValueInputDialog(
         focusRequester.requestFocus()
     }
 
-    AlertDialog(
+    AapsAlertDialog(
         onDismissRequest = onDismiss,
         title = label?.let { { Text(it) } },
         text = {
@@ -211,14 +210,10 @@ fun ValueInputDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { confirm() }) {
-                Text(stringResource(CoreUiStrings.ok))
-            }
+            AapsDialogButton(text = stringResource(CoreUiStrings.ok), onClick = { confirm() }, kind = GlassButtonKind.PRIMARY)
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(CoreUiStrings.cancel))
-            }
+            AapsDialogButton(text = stringResource(CoreUiStrings.cancel), onClick = onDismiss)
         }
     )
 }
