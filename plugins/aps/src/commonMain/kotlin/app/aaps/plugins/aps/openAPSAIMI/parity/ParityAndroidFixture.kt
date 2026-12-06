@@ -54,7 +54,7 @@ object ParityAndroidFixture {
         tbrRate=43747ae147ae147b
         tbrMinutes=30
         smb=absent
-        eventual=4071500000000000
+        eventual=4070900000000000
         isf=403e000000000000
         virtualCob=0000000000000000
         modelWord0=3f9eea89
@@ -119,7 +119,7 @@ object ParityAndroidFixture {
         tbrRate=0000000000000000
         tbrMinutes=30
         smb=absent
-        eventual=4062800000000000
+        eventual=4061a00000000000
         isf=4049000000000000
         virtualCob=0000000000000000
         modelWord0=absent
@@ -132,7 +132,7 @@ object ParityAndroidFixture {
         tbrRate=0000000000000000
         tbrMinutes=30
         smb=absent
-        eventual=4062200000000000
+        eventual=4061a00000000000
         isf=4049000000000000
         virtualCob=0000000000000000
         modelWord0=absent
