@@ -11,10 +11,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.aapsGlass
 
 /** Same as the default elevation of [AapsFab], so the toolbar and the FAB beside it cast the same shadow. */
 private val toolbarElevation = 6.dp
@@ -55,12 +60,16 @@ fun AapsFloatingToolbar(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
 ) {
+    // In the Glass style a glass pill, filled like the floating navigation bar: nearly opaque, because
+    // the toolbar floats over a list and the list must not show through its buttons.
+    val glass = AapsTheme.glass
     Surface(
         shape = RoundedCornerShape(percent = 50),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = toolbarElevation,
-        tonalElevation = toolbarElevation,
-        modifier = modifier
+        color = if (glass != null) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = glass?.text1 ?: contentColorFor(MaterialTheme.colorScheme.surfaceContainerHigh),
+        shadowElevation = if (glass != null) 0.dp else toolbarElevation,
+        tonalElevation = if (glass != null) 0.dp else toolbarElevation,
+        modifier = if (glass != null) modifier.aapsGlass(glass, AapsGlass.PillRadius, fill = SolidColor(glass.navBar)) else modifier
     ) {
         Row(
             modifier = Modifier.padding(horizontal = AapsSpacing.small),

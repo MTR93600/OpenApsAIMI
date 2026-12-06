@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsElevatedCard
 import app.aaps.core.ui.compose.AapsFab
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.MasterOfflineBanner
@@ -214,11 +214,12 @@ private fun AutomationEventCard(
     val nameColor = if (!event.actionsValid) MaterialTheme.colorScheme.error
     else MaterialTheme.colorScheme.onSurface
 
-    ElevatedCard(
+    // Glass: the same glass card as AapsCard. Classic: the old ElevatedCard with the drag elevation.
+    AapsElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (editingEnabled) Modifier else Modifier.alpha(DISABLED_ROW_ALPHA)),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = elevation)
+        classicElevation = CardDefaults.elevatedCardElevation(defaultElevation = elevation)
     ) {
         Row(
             modifier = Modifier

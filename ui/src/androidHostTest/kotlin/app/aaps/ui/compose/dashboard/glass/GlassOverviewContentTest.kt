@@ -76,6 +76,7 @@ class GlassOverviewContentTest {
     private val preferences: Preferences = mock {
         on { observe(StringKey.GeneralDashboardSkin) } doReturn MutableStateFlow("glass")
         on { observe(StringKey.GeneralDarkMode) } doReturn MutableStateFlow("dark")
+        on { observe(StringKey.GeneralUiStyle) } doReturn MutableStateFlow("glass")
     }
 
     private val urgent = AapsNotification(

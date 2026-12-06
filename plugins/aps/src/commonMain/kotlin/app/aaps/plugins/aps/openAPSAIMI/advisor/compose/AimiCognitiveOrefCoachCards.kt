@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -21,6 +20,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.aaps.core.interfaces.resources.TextResolver
+import app.aaps.core.ui.compose.AapsFilledCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.stringResource
@@ -85,7 +85,7 @@ internal fun CognitiveBrainCard(reactivityFactor: Double) {
             AapsTheme.generalColors.bgInRange,
         )
     }
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AapsFilledCard(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(AapsSpacing.extraLarge),
             horizontalArrangement = Arrangement.spacedBy(AapsSpacing.large),
@@ -119,7 +119,7 @@ internal fun OrefAnalysisCard(oref: OrefAnalysisReport, textResolver: TextResolv
     var showChart by remember { mutableStateOf(false) }
     val canShowChart = oref.timeBelow70Pct != null || oref.timeInRange70180Pct != null || oref.timeAbove180Pct != null
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AapsFilledCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(AapsSpacing.extraLarge),
             verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium),
@@ -268,7 +268,7 @@ private fun OrefCgmRangeChart(oref: OrefAnalysisReport) {
  */
 @Composable
 internal fun AiCoachCard(loading: Boolean, advice: String?, error: String?) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    AapsFilledCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(AapsSpacing.extraLarge),
             verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium),

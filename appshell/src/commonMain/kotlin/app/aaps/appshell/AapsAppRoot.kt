@@ -71,6 +71,7 @@ import app.aaps.core.ui.compose.ProtectionHost
 import app.aaps.core.ui.compose.dialogs.GlobalDialogHost
 import app.aaps.core.ui.compose.dialogs.GlobalSnackbarHost
 import app.aaps.core.ui.compose.dialogs.PasswordCheckHost
+import app.aaps.core.ui.compose.glass.AapsAmbientBackground
 import app.aaps.core.ui.compose.preference.LocalCheckPassword
 import app.aaps.core.ui.compose.preference.LocalClearExportPasswordStore
 import app.aaps.core.ui.compose.preference.LocalHashPassword
@@ -225,82 +226,86 @@ fun AapsAppRoot(
                     }
                 }
 
-                Box(modifier = Modifier.fillMaxSize()) {
-                    AnimatedVisibility(
-                        visible = !initProgress.done,
-                        exit = fadeOut()
-                    ) {
-                        LaunchedEffect(Unit) {
-                            config.initSnackbarFlow.collect { message ->
-                                rootSnackbarHostState.showSnackbar(message)
+                // The colored background of the Glass style, drawn once under every screen. In the
+                // Classic style this draws nothing, so Classic stays as it was.
+                AapsAmbientBackground(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AnimatedVisibility(
+                            visible = !initProgress.done,
+                            exit = fadeOut()
+                        ) {
+                            LaunchedEffect(Unit) {
+                                config.initSnackbarFlow.collect { message ->
+                                    rootSnackbarHostState.showSnackbar(message)
+                                }
                             }
+                            SplashScreen(initProgress, splashLogo, onClose)
                         }
-                        SplashScreen(initProgress, splashLogo, onClose)
-                    }
 
-                    AnimatedVisibility(
-                        visible = initProgress.done,
-                        enter = fadeIn()
-                    ) {
-                        content(navController)
-                    }
+                        AnimatedVisibility(
+                            visible = initProgress.done,
+                            enter = fadeIn()
+                        ) {
+                            content(navController)
+                        }
 
-                    BolusProgressOverlay(
-                        bolusState = bolusState,
-                        pumpStatus = pumpStatusBanner?.text ?: "",
-                        queueStatus = pumpQueueStatus,
-                        onStop = {
-                            // A client does not own the pump: ask the master to abort and show the press
-                            // locally. Only a master talks to its own queue.
-                            if (config.AAPSCLIENT) {
-                                clientControlActionDispatcher.stopBolus()
-                                bolusProgressData.stopPressed()
-                            } else {
-                                commandQueue.cancelAllBoluses(null)
-                            }
-                        },
-                        // Only reachable from the stalled-state Dismiss button on a client: hides the
-                        // local mirror. Delivery belongs to the master, so this touches no pump.
-                        onDismiss = { bolusProgressData.clear() }
-                    )
+                        BolusProgressOverlay(
+                            bolusState = bolusState,
+                            pumpStatus = pumpStatusBanner?.text ?: "",
+                            queueStatus = pumpQueueStatus,
+                            onStop = {
+                                // A client does not own the pump: ask the master to abort and show the press
+                                // locally. Only a master talks to its own queue.
+                                if (config.AAPSCLIENT) {
+                                    clientControlActionDispatcher.stopBolus()
+                                    bolusProgressData.stopPressed()
+                                } else {
+                                    commandQueue.cancelAllBoluses(null)
+                                }
+                            },
+                            // Only reachable from the stalled-state Dismiss button on a client: hides the
+                            // local mirror. Delivery belongs to the master, so this touches no pump.
+                            onDismiss = { bolusProgressData.clear() }
+                        )
 
-                    // Root-level snackbar host — subscribes to EventShowSnackbar
-                    // and is the single visible SnackbarHost across every screen.
-                    GlobalSnackbarHost(
-                        rxBus = rxBus,
-                        snackbarHostPresence = snackbarHostPresence,
-                        hostState = rootSnackbarHostState,
-                        modifier = Modifier.align(Alignment.BottomCenter)
-                    )
+                        // Root-level snackbar host — subscribes to EventShowSnackbar
+                        // and is the single visible SnackbarHost across every screen.
+                        GlobalSnackbarHost(
+                            rxBus = rxBus,
+                            snackbarHostPresence = snackbarHostPresence,
+                            hostState = rootSnackbarHostState,
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
 
-                    // Root-level dialog host — subscribes to EventShowDialog and
-                    // renders one modal dialog at a time.
-                    GlobalDialogHost(rxBus = rxBus)
+                        // Root-level dialog host — subscribes to EventShowDialog and
+                        // renders one modal dialog at a time.
+                        GlobalDialogHost(rxBus = rxBus)
 
-                    // Root-level password prompt. Any caller can ask for a password from plain
-                    // Kotlin; the dialog appears here, so PasswordCheck needs no Context.
-                    PasswordCheckHost(passwordCheck = passwordCheck)
+                        // Root-level password prompt. Any caller can ask for a password from plain
+                        // Kotlin; the dialog appears here, so PasswordCheck needs no Context.
+                        PasswordCheckHost(passwordCheck = passwordCheck)
 
-                    // Root-level protection prompt, for the same reason. ProtectionCheck publishes
-                    // a request and waits for an answer, so a platform without this host would
-                    // leave every protected action waiting rather than granting or refusing it.
-                    ProtectionHost(
-                        protectionCheck = protectionCheck,
-                        checkPassword = passwordHasher::checkPassword,
-                        showBiometricSimple = showBiometricSimple
-                    )
+                        // Root-level protection prompt, for the same reason. ProtectionCheck publishes
+                        // a request and waits for an answer, so a platform without this host would
+                        // leave every protected action waiting rather than granting or refusing it.
+                        ProtectionHost(
+                            protectionCheck = protectionCheck,
+                            checkPassword = passwordHasher::checkPassword,
+                            showBiometricSimple = showBiometricSimple
+                        )
 
-                    // The single app-level pending modal for ANY client-control round-trip
-                    // (insulin / scenes / synced-preference edits). Hosted once here, feature-
-                    // independent; round-trips are single-in-flight so at most one shows. Applied is
-                    // cleared by the dispatcher (silent); Rejected/Unconfirmed stay until dismissed.
-                    val pendingAction by clientControlActionDispatcher.pendingAction.collectAsStateWithLifecycle()
-                    pendingAction?.let { pending ->
-                        if (pending.progress !is ActionProgress.Applied)
-                            ClientControlPendingDialog(
-                                pending = pending,
-                                onDismiss = { clientControlActionDispatcher.dismissActionProgress() }
-                            )
+                        // The single app-level pending modal for ANY client-control round-trip
+                        // (insulin / scenes / synced-preference edits). Hosted once here, feature-
+                        // independent; round-trips are single-in-flight so at most one shows. Applied is
+                        // cleared by the dispatcher (silent); Rejected/Unconfirmed stay until dismissed.
+                        val pendingAction by clientControlActionDispatcher.pendingAction.collectAsStateWithLifecycle()
+                        pendingAction?.let { pending ->
+                            if (pending.progress !is ActionProgress.Applied)
+                                ClientControlPendingDialog(
+                                    pending = pending,
+                                    onDismiss = { clientControlActionDispatcher.dismissActionProgress() }
+                                )
+                        }
                     }
                 }
             }

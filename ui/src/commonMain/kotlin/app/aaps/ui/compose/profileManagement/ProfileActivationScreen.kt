@@ -49,6 +49,7 @@ import app.aaps.core.data.configuration.Constants
 import app.aaps.core.data.model.ICfg
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsSolidCard
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.DateTimeSection
 import app.aaps.core.ui.compose.EventTimeRow
@@ -56,6 +57,7 @@ import app.aaps.core.ui.compose.ExpandableNumberInputRow
 import app.aaps.core.ui.compose.InsulinSelector
 import app.aaps.core.ui.compose.LocalDateUtil
 import app.aaps.core.ui.compose.NumberInputRow
+import app.aaps.core.ui.compose.aapsSolidCardRowColor
 import app.aaps.core.ui.compose.bottomBarSafeArea
 import app.aaps.core.ui.compose.clearFocusOnTap
 import app.aaps.core.ui.compose.dialogs.DatePickerModal
@@ -209,7 +211,7 @@ fun ProfileActivationScreen(
         val itemModifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(4.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(aapsSolidCardRowColor())
             .padding(horizontal = 16.dp, vertical = 8.dp)
 
         Column(
@@ -241,9 +243,9 @@ fun ProfileActivationScreen(
             // The switch must record one, and we never substitute from the catalogue, so ask here instead
             // of letting the master refuse the batch.
             if (insulinChoices.isNotEmpty()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                AapsSolidCard(
+                    classicContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
@@ -261,9 +263,9 @@ fun ProfileActivationScreen(
             }
 
             // Single card with all inputs
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            AapsSolidCard(
+                classicContainerColor = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     // Percentage

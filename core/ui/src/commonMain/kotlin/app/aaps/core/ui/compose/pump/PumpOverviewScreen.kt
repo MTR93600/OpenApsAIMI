@@ -1,13 +1,18 @@
 package app.aaps.core.ui.compose.pump
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -16,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -26,8 +32,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.aaps.core.ui.compose.AapsCard
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.ActionButtons
 import app.aaps.core.ui.compose.StatusLevel
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.AapsGlassTokens
+import app.aaps.core.ui.compose.glass.GlassSurface
 import app.aaps.core.ui.compose.statusLevelToColor
 import app.aaps.core.ui.compose.statusLevelToDescription
 import app.aaps.core.ui.compose.stringResourceOrNull
@@ -102,34 +112,105 @@ private fun CommunicationStatusCard(banner: StatusBanner?, queueStatus: Annotate
         null                 -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurface
     }
 
+    val glass = AapsTheme.glass
+    if (glass != null) {
+        GlassCommunicationStatusCard(banner, queueStatus, glass, bgColor, fgColor)
+        return
+    }
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = bgColor
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-            banner?.let {
-                // Critical / warning was only the card colour, and a change (Connecting → Connected)
-                // was silent. The level is said after the text, and the text is a live region.
-                val severity = stringResourceOrNull(statusLevelToDescription(it.level))
-                Text(
-                    text = it.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = fgColor,
-                    modifier = Modifier.semantics {
-                        liveRegion = LiveRegionMode.Polite
-                        severity?.let { level -> stateDescription = level }
-                    }
-                )
+        StatusTexts(banner, queueStatus, fgColor, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+    }
+}
+
+/**
+ * The Glass look of the status card: a status dot in the level color, then the texts.
+ *
+ * Normal and unknown states sit on a glass card. A warning and a critical state keep their colored card,
+ * so a problem stands out as much as in Classic; only the corners become the glass corners.
+ */
+@Composable
+private fun GlassCommunicationStatusCard(
+    banner: StatusBanner?,
+    queueStatus: AnnotatedString?,
+    glass: AapsGlassTokens,
+    levelBgColor: Color,
+    levelFgColor: Color
+) {
+    val colors = AapsTheme.generalColors
+    val dotColor = when (banner?.level) {
+        StatusLevel.CRITICAL -> colors.statusCritical
+        StatusLevel.WARNING  -> colors.statusWarning
+        StatusLevel.NORMAL   -> colors.statusNormal
+        StatusLevel.UNSPECIFIED,
+        null                 -> glass.text3
+    }
+    val alarming = banner?.level == StatusLevel.CRITICAL || banner?.level == StatusLevel.WARNING
+    val content: @Composable (Color) -> Unit = { fgColor ->
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (banner != null) {
+                StatusDot(dotColor)
+                Spacer(modifier = Modifier.width(AapsGlass.IconTileGap))
             }
-            queueStatus?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = fgColor.copy(alpha = 0.7f)
-                )
-            }
+            StatusTexts(banner, queueStatus, fgColor, Modifier.weight(1f))
+        }
+    }
+    if (alarming) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(AapsGlass.CardRadius),
+            color = levelBgColor
+        ) {
+            content(levelFgColor)
+        }
+    } else {
+        GlassSurface(tokens = glass, modifier = Modifier.fillMaxWidth()) {
+            content(glass.text1)
+        }
+    }
+}
+
+/** A small round light with a soft ring around it. Only a picture: the level is said by the text. */
+@Composable
+private fun StatusDot(color: Color) {
+    Canvas(modifier = Modifier.size(AapsGlass.StatusDotSize + AapsGlass.StatusDotRing * 2)) {
+        drawCircle(color = color.copy(alpha = AapsGlass.STATUS_DOT_RING_ALPHA), radius = size.minDimension / 2f)
+        drawCircle(color = color, radius = AapsGlass.StatusDotSize.toPx() / 2f)
+    }
+}
+
+/** The banner text and the queue status of the status card, in both styles. */
+@Composable
+private fun StatusTexts(banner: StatusBanner?, queueStatus: AnnotatedString?, fgColor: Color, modifier: Modifier) {
+    Column(modifier = modifier) {
+        banner?.let {
+            // Critical / warning was only the card colour, and a change (Connecting → Connected)
+            // was silent. The level is said after the text, and the text is a live region.
+            val severity = stringResourceOrNull(statusLevelToDescription(it.level))
+            Text(
+                text = it.text,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = fgColor,
+                modifier = Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    severity?.let { level -> stateDescription = level }
+                }
+            )
+        }
+        queueStatus?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = fgColor.copy(alpha = 0.7f)
+            )
         }
     }
 }

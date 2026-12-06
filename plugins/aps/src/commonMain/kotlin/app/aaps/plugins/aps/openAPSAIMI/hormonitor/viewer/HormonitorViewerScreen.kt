@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -41,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsFilledCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.preference.ProvidePreferenceTheme
@@ -244,7 +244,7 @@ private fun DayDetailSections(d: HormonitorDayDetail, dateFormatter: AimiDateFor
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
     Spacer(Modifier.height(AapsSpacing.medium))
-    Card(Modifier.fillMaxWidth()) {
+    AapsFilledCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(AapsSpacing.large)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             HorizontalDivider(Modifier.padding(vertical = AapsSpacing.small))

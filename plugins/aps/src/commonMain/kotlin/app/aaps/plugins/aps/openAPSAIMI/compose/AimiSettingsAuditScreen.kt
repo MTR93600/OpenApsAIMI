@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +33,7 @@ import androidx.compose.ui.Modifier
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsFilledCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.LocalPreferences
@@ -144,8 +144,8 @@ internal fun AimiSettingsAuditScreen(
 
 @Composable
 private fun AimiSettingsAuditSummaryCard(report: AimiSettingsAuditReport) {
-    Card(
-        colors = CardDefaults.cardColors(
+    AapsFilledCard(
+        classicColors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         ),
@@ -168,7 +168,7 @@ private fun AimiSettingsAuditRowCard(
     strings: AimiSettingsAuditStrings,
     onResetRequested: () -> Unit,
 ) {
-    Card {
+    AapsFilledCard {
         Column(
             modifier = Modifier.padding(AapsSpacing.extraLarge),
             verticalArrangement = Arrangement.spacedBy(AapsSpacing.small),

@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,6 +61,7 @@ import app.aaps.core.keys.KeysStrings
 import app.aaps.core.keys.PushedWatchfaceId
 import app.aaps.core.keys.StringKey
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsFilledCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.LocalSnackbarHostState
 import app.aaps.core.ui.compose.ToolbarConfig
@@ -249,9 +249,9 @@ internal fun WearMainContent(
         verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
     ) {
         // Connection Card
-        Card(
+        AapsFilledCard(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            classicColors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
         ) {
             Column(
                 modifier = Modifier
@@ -276,9 +276,9 @@ internal fun WearMainContent(
         // Pushed Watchface Card: only on a watch that reported Watch Face Push (Wear OS 6+). Below
         // that the pushed faces cannot exist, and a choice that does nothing would only mislead.
         if (uiState.isDeviceConnected && uiState.watchFacePushSupported) {
-            Card(
+            AapsFilledCard(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                classicColors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
             ) {
                 Column(
                     modifier = Modifier
@@ -332,9 +332,9 @@ internal fun WearMainContent(
         // watch below Wear OS 6 runs the code-based face, a watch like the Galaxy Watch 5 runs it
         // beside the pushed faces, and a zip can be loaded before switching
         if (uiState.isDeviceConnected) {
-            Card(
+            AapsFilledCard(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                classicColors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
             ) {
                 Column(
                     modifier = Modifier

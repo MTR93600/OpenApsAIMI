@@ -9,34 +9,26 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalInspectionMode
-import app.aaps.core.keys.StringKey
-import app.aaps.core.ui.UiMode
-import app.aaps.core.ui.compose.LocalPreferences
+import app.aaps.core.ui.compose.isAapsDarkMode
 
 /**
- * The single source of "is this screen in dark mode" for every Glass-styled screen: the app's own
- * GeneralDarkMode preference, never the raw OS theme. Uses the same rule as [app.aaps.core.ui.compose.AapsTheme],
- * so a Glass screen is dark exactly when the rest of the app is dark.
+ * "Is this screen in dark mode" for every Glass-styled screen: [isAapsDarkMode], the same rule as
+ * [app.aaps.core.ui.compose.AapsTheme], so a Glass screen is dark exactly when the rest of the app is
+ * dark. In a preview, where there are no preferences, it follows the system.
  */
 @Composable
-fun isGlassDarkMode(): Boolean {
-    if (LocalInspectionMode.current) return isSystemInDarkTheme()
-    val preferences = LocalPreferences.current
-    val darkModeValue by preferences.observe(StringKey.GeneralDarkMode).collectAsState()
-    return when (UiMode.fromString(darkModeValue)) {
-        UiMode.LIGHT  -> false
-        UiMode.DARK   -> true
-        UiMode.SYSTEM -> isSystemInDarkTheme()
-    }
-}
+fun isGlassDarkMode(): Boolean =
+    if (LocalInspectionMode.current) isSystemInDarkTheme() else isAapsDarkMode()
 
 /**
- * The vertical gradient background every Glass screen uses, wrapping the screen's scrollable content.
+ * The background every Glass screen uses, wrapping the screen's scrollable content.
+ *
+ * In the Glass style the app root already draws the colored background under every screen, so this
+ * draws nothing and lets it show. Elsewhere (Classic style, or a screen shown outside the app root) it
+ * draws the plain vertical gradient of the Glass background.
  */
 @Composable
 fun GlassScreenBackground(
@@ -44,14 +36,19 @@ fun GlassScreenBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val background = if (LocalGlassAmbientDrawn.current) {
+        Modifier
+    } else {
+        Modifier.background(
+            Brush.verticalGradient(
+                listOf(GlassColors.screenBgTop(isDark), GlassColors.screenBgBottom(isDark), GlassColors.screenBgTop(isDark))
+            )
+        )
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(GlassColors.screenBgTop(isDark), GlassColors.screenBgBottom(isDark), GlassColors.screenBgTop(isDark))
-                )
-            )
+            .then(background)
     ) {
         Box(
             modifier = Modifier

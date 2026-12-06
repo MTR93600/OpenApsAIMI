@@ -1,10 +1,8 @@
 package app.aaps.core.ui.compose.dialogs
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -14,6 +12,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.DialogProperties
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.glass.GlassButtonKind
 import app.aaps.core.ui.compose.htmlToAnnotatedString
 import app.aaps.core.ui.compose.stringResource
 
@@ -34,7 +33,7 @@ fun OkDialog(
     onDismiss: () -> Unit,
     icon: ImageVector? = null
 ) {
-    AlertDialog(
+    AapsAlertDialog(
         onDismissRequest = onDismiss,
         icon = icon?.let { { Icon(imageVector = it, contentDescription = null) } },
         title = {
@@ -51,9 +50,7 @@ fun OkDialog(
             Text(text = message.htmlToAnnotatedString())
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(CoreUiStrings.ok))
-            }
+            AapsDialogButton(text = stringResource(CoreUiStrings.ok), onClick = onDismiss, kind = GlassButtonKind.PRIMARY)
         },
         properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true)
     )
@@ -69,7 +66,7 @@ fun OkDialog(
     onDismiss: () -> Unit,
     icon: ImageVector? = null
 ) {
-    AlertDialog(
+    AapsAlertDialog(
         onDismissRequest = onDismiss,
         icon = icon?.let { { Icon(imageVector = it, contentDescription = null) } },
         title = {
@@ -86,9 +83,7 @@ fun OkDialog(
             Text(text = message)
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(CoreUiStrings.ok))
-            }
+            AapsDialogButton(text = stringResource(CoreUiStrings.ok), onClick = onDismiss, kind = GlassButtonKind.PRIMARY)
         },
         properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true)
     )

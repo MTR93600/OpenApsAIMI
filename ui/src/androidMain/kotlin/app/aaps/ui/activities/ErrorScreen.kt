@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,11 +27,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.aaps.core.interfaces.alerts.EatReminder
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsTheme
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.aapsGlass
 import app.aaps.core.ui.compose.stringResource
 
 /**
@@ -71,13 +76,10 @@ fun ErrorScreen(
         contentAlignment = Alignment.Center
     ) {
         // Dialog-style card
-        Card(
-            modifier = Modifier
-                .padding(horizontal = 24.dp)
-                .fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
-        ) {
+        val cardModifier = Modifier
+            .padding(horizontal = 24.dp)
+            .fillMaxWidth()
+        val body: @Composable ColumnScope.() -> Unit = {
             Column(
                 modifier = Modifier
                     .padding(24.dp),
@@ -167,6 +169,23 @@ fun ErrorScreen(
                     Text(stringResource(CoreUiStrings.alarm_silence_and_close))
                 }
             }
+        }
+        val glass = AapsTheme.glass
+        if (glass != null) {
+            // An alarm: the glass dialog look, with a fully opaque fill (alpha 1), so it stays fully readable.
+            Card(
+                modifier = cardModifier.aapsGlass(glass, AapsGlass.DialogRadius, fill = glass.dialogFill),
+                shape = RoundedCornerShape(AapsGlass.DialogRadius),
+                colors = CardDefaults.cardColors(containerColor = Color.Transparent, contentColor = glass.text1),
+                content = body
+            )
+        } else {
+            Card(
+                modifier = cardModifier,
+                shape = RoundedCornerShape(16.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                content = body
+            )
         }
     }
 }

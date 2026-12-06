@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +44,7 @@ import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.AapsStateCard
 import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.SelectableListToolbar
 import app.aaps.core.ui.compose.ToolbarConfig
@@ -225,23 +227,19 @@ private fun GlucoseValueItem(
     // A duplicate and a selected reading were only a background colour; both are said. The long
     // press is the only way into remove mode, so it is named too.
     val duplicateState = if (isDuplicate) stringResource(SourceStrings.a11y_bg_duplicate) else null
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = AapsSpacing.extraSmall)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongPress,
-                onLongClickLabel = stringResource(CoreUiStrings.remove)
-            )
-            .semantics {
-                if (isSelected) selected = true
-                duplicateState?.let { stateDescription = it }
-            },
-        colors = CardDefaults.cardColors(
-            containerColor = backgroundColor
+    val itemModifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = AapsSpacing.extraSmall)
+        .combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongPress,
+            onLongClickLabel = stringResource(CoreUiStrings.remove)
         )
-    ) {
+        .semantics {
+            if (isSelected) selected = true
+            duplicateState?.let { stateDescription = it }
+        }
+    val itemBody: @Composable ColumnScope.() -> Unit = {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -331,5 +329,23 @@ private fun GlucoseValueItem(
                 )
             }
         }
+    }
+    // Glass: a plain reading is see-through glass; a selected or duplicate reading keeps its color.
+    val glass = AapsTheme.glass
+    if (glass != null) {
+        AapsStateCard(
+            containerColor = backgroundColor,
+            neutral = !isSelected && !isDuplicate,
+            modifier = itemModifier,
+            content = itemBody
+        )
+    } else {
+        Card(
+            modifier = itemModifier,
+            colors = CardDefaults.cardColors(
+                containerColor = backgroundColor
+            ),
+            content = itemBody
+        )
     }
 }

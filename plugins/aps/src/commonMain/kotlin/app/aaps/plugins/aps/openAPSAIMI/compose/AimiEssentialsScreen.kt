@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -21,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -35,13 +35,16 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.StringPreferenceKey
 import app.aaps.core.keys.interfaces.UnitDoublePreferenceKey
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsFilledCard
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.ComposeScreenContent
 import app.aaps.core.ui.compose.LocalProfileUtil
 import app.aaps.core.ui.compose.MasterOfflineBanner
 import app.aaps.core.ui.compose.masterEditingEnabled
 import app.aaps.core.ui.compose.preference.LocalPreferenceTheme
+import app.aaps.core.ui.compose.preference.PreferenceGroupCard
 import app.aaps.core.ui.compose.preference.ProvidePreferenceTheme
 import app.aaps.core.ui.compose.preference.verticalScrollIndicators
 import app.aaps.core.ui.compose.stringResource
@@ -133,6 +136,8 @@ internal fun AimiEssentialsScreen(
             val rows = AimiEssentials.rows.filter { row ->
                 row.key != AimiStringKey.PregnancyDueDateString || pregnancyOn
             }
+            // Glass: the rows of a group sit in one glass card. Classic: one list item per row, as before.
+            val glass = AapsTheme.glass
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -144,8 +149,19 @@ internal fun AimiEssentialsScreen(
                 item { AimiEssentialsDisclaimer() }
                 AimiEssentialsGroup.entries.forEach { group ->
                     item(key = "header_${group.name}") { AimiEssentialsHeader(group) }
-                    items(rows.filter { it.group == group }, key = { it.key.key }) { row ->
-                        AimiEssentialsRowItem(preferences = preferences, row = row, live = live)
+                    val groupRows = rows.filter { it.group == group }
+                    if (glass != null) {
+                        item(key = "group_${group.name}") {
+                            PreferenceGroupCard {
+                                groupRows.forEach { row ->
+                                    key(row.key.key) { AimiEssentialsRowItem(preferences = preferences, row = row, live = live) }
+                                }
+                            }
+                        }
+                    } else {
+                        items(groupRows, key = { it.key.key }) { row ->
+                            AimiEssentialsRowItem(preferences = preferences, row = row, live = live)
+                        }
                     }
                 }
                 item(key = "targets") { AimiEssentialsTargets(live, onOpenProfile) }
@@ -209,16 +225,16 @@ private fun AimiNightGrowthState(preferences: Preferences) {
 
 @Composable
 private fun AimiEssentialsDisclaimer() {
-    Card(
+    AapsFilledCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(AapsSpacing.medium),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+        classicColors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
     ) {
         Text(
             text = stringResource(ApsStrings.aimi_essentials_disclaimer),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            color = AapsTheme.glass?.text1 ?: MaterialTheme.colorScheme.onSecondaryContainer,
             modifier = Modifier.padding(AapsSpacing.large),
         )
     }
@@ -235,7 +251,7 @@ private fun AimiEssentialsHeader(group: AimiEssentialsGroup) {
             }
         ),
         style = theme.categoryTextStyle,
-        color = theme.categoryColor,
+        color = AapsTheme.glass?.text3 ?: theme.categoryColor,
         modifier = Modifier.padding(theme.categoryPadding),
     )
 }
@@ -252,7 +268,7 @@ internal fun AimiEssentialsTargets(live: AimiEssentialsLive, onOpenProfile: (() 
         Text(
             text = stringResource(ApsStrings.aimi_essentials_group_targets),
             style = theme.categoryTextStyle,
-            color = theme.categoryColor,
+            color = AapsTheme.glass?.text3 ?: theme.categoryColor,
             modifier = Modifier.padding(theme.categoryPadding),
         )
         val openLabel = stringResource(ApsStrings.aimi_essentials_targets_open)

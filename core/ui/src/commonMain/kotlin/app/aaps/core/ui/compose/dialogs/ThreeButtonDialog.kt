@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +22,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsTheme
+import app.aaps.core.ui.compose.glass.GlassButton
+import app.aaps.core.ui.compose.glass.GlassButtonKind
 import app.aaps.core.ui.compose.htmlToAnnotatedString
 import app.aaps.core.ui.compose.stringResource
 
@@ -66,7 +69,7 @@ fun ThreeButtonDialog(
     onDismiss: () -> Unit
 ) {
     val resolvedCancel = cancelLabel ?: stringResource(CoreUiStrings.cancel)
-    AlertDialog(
+    AapsAlertDialog(
         onDismissRequest = onDismiss,
         icon = icon?.let {
             {
@@ -116,23 +119,42 @@ fun ThreeButtonDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                FilledTonalButton(
-                    onClick = onPrimary,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(primaryLabel)
-                }
-                OutlinedButton(
-                    onClick = onSecondary,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(secondaryLabel)
-                }
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(resolvedCancel)
+                val glass = AapsTheme.glass
+                if (glass == null) {
+                    FilledTonalButton(
+                        onClick = onPrimary,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(primaryLabel)
+                    }
+                    OutlinedButton(
+                        onClick = onSecondary,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(secondaryLabel)
+                    }
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(resolvedCancel)
+                    }
+                } else {
+                    // The same order and the same hierarchy: violet main action, glass tile for the
+                    // other one, and Cancel as plain text in the secondary text color.
+                    GlassButton(onClick = onPrimary, tokens = glass, modifier = Modifier.fillMaxWidth(), kind = GlassButtonKind.PRIMARY) {
+                        Text(primaryLabel)
+                    }
+                    GlassButton(onClick = onSecondary, tokens = glass, modifier = Modifier.fillMaxWidth()) {
+                        Text(secondaryLabel)
+                    }
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.textButtonColors(contentColor = glass.text2)
+                    ) {
+                        Text(resolvedCancel)
+                    }
                 }
             }
         },

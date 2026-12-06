@@ -4,6 +4,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -35,12 +36,16 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsTheme
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.aapsGlass
 import app.aaps.core.ui.compose.stringResource
 
 /**
  * M3-style pill-shaped search bar.
  * When inactive: shows "Search" placeholder with search icon.
  * When active: shows text input with back and clear buttons.
+ * In the Glass style ([AapsTheme.glass]) the field is drawn as glass; it works the same way.
  *
  * @param query Current search query
  * @param isActive Whether search is active (focused with input)
@@ -83,12 +88,19 @@ fun M3SearchBar(
         }
     )
 
+    // Glass: a glass field with the button corners, as the search field of the mockup.
+    val glass = AapsTheme.glass
+    val fieldModifier = modifier
+        .fillMaxWidth()
+        .height(48.dp)
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(48.dp),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = if (glass != null) {
+            fieldModifier.aapsGlass(glass, AapsGlass.ButtonRadius, fill = glass.tileFill, shadow = false)
+        } else {
+            fieldModifier
+        },
+        shape = if (glass != null) RoundedCornerShape(AapsGlass.ButtonRadius) else MaterialTheme.shapes.extraLarge,
+        color = if (glass != null) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         BasicTextField(

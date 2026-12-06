@@ -1,18 +1,24 @@
 package app.aaps.core.ui.compose
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +33,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -47,6 +59,8 @@ import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.dialogs.ValueInputDialog
+import app.aaps.core.ui.compose.glass.AapsGlass
+import app.aaps.core.ui.compose.glass.AapsGlassTokens
 import kotlinx.coroutines.delay
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -79,6 +93,8 @@ import kotlin.math.roundToLong
  * @see SliderWithButtonsIntPreview
  * @see SliderWithButtonsNonLinearPreview
  */
+// The Slider with a thumb and a track of its own is still marked experimental in Material 3.
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SliderWithButtons(
     value: Double,
@@ -243,43 +259,62 @@ fun SliderWithButtons(
 
             if (showSlider) {
                 // Non-Linear Slider
-                Slider(
-                    value = dragValue?.let { valueToPosition(it) } ?: currentPosition,
-                    onValueChange = { newPos ->
-                        val newValue = positionToValue(newPos)
-                        val rounded = roundToStep(newValue, step).coerceIn(minValue, maxValue)
-                        if (commitOnRelease) dragValue = rounded
-                        else onValueChange(rounded)
-                    },
-                    onValueChangeFinished = {
-                        dragValue?.let { onValueChange(it) }
-                        dragValue = null
-                    },
-                    enabled = enabled,
-                    valueRange = 0f..1f,
-                    modifier = Modifier
-                        .weight(1f)
-                        // Replaces the Slider's own semantics with one node. Adding a name with
-                        // `semantics` did not work: on a device the name landed on a separate node
-                        // next to the SeekBar, merged or not, and TalkBack focused the bare SeekBar
-                        // ("37 percent"). A Robolectric test did not show that.
-                        // The progress action uses the same 0..1 position as a drag, mapped to a
-                        // value through the control points and rounded to the step.
-                        .clearAndSetSemantics {
-                            dialogLabel?.let { contentDescription = it }
-                            stateDescription = spokenValue
-                            progressBarRangeInfo = ProgressBarRangeInfo(
-                                current = dragValue?.let { valueToPosition(it) } ?: currentPosition,
-                                range = 0f..1f
-                            )
-                            if (enabled) {
-                                setProgress { targetPosition ->
-                                    onValueChange(roundToStep(positionToValue(targetPosition), step).coerceIn(minValue, maxValue))
-                                    true
-                                }
-                            } else disabled()
-                        }
-                )
+                val sliderPosition = dragValue?.let { valueToPosition(it) } ?: currentPosition
+                val onSliderChange: (Float) -> Unit = { newPos ->
+                    val newValue = positionToValue(newPos)
+                    val rounded = roundToStep(newValue, step).coerceIn(minValue, maxValue)
+                    if (commitOnRelease) dragValue = rounded
+                    else onValueChange(rounded)
+                }
+                val onSliderChangeFinished: () -> Unit = {
+                    dragValue?.let { onValueChange(it) }
+                    dragValue = null
+                }
+                val sliderModifier = Modifier
+                    .weight(1f)
+                    // Replaces the Slider's own semantics with one node. Adding a name with
+                    // `semantics` did not work: on a device the name landed on a separate node
+                    // next to the SeekBar, merged or not, and TalkBack focused the bare SeekBar
+                    // ("37 percent"). A Robolectric test did not show that.
+                    // The progress action uses the same 0..1 position as a drag, mapped to a
+                    // value through the control points and rounded to the step.
+                    .clearAndSetSemantics {
+                        dialogLabel?.let { contentDescription = it }
+                        stateDescription = spokenValue
+                        progressBarRangeInfo = ProgressBarRangeInfo(
+                            current = dragValue?.let { valueToPosition(it) } ?: currentPosition,
+                            range = 0f..1f
+                        )
+                        if (enabled) {
+                            setProgress { targetPosition ->
+                                onValueChange(roundToStep(positionToValue(targetPosition), step).coerceIn(minValue, maxValue))
+                                true
+                            }
+                        } else disabled()
+                    }
+                val glass = AapsTheme.glass
+                if (glass != null) {
+                    // Glass: a thin violet track and a white round thumb, as in the mockup.
+                    Slider(
+                        value = sliderPosition,
+                        onValueChange = onSliderChange,
+                        modifier = sliderModifier,
+                        enabled = enabled,
+                        onValueChangeFinished = onSliderChangeFinished,
+                        thumb = { GlassSliderThumb(enabled) },
+                        track = { state -> GlassSliderTrack(glass, state.value, enabled) },
+                        valueRange = 0f..1f
+                    )
+                } else {
+                    Slider(
+                        value = sliderPosition,
+                        onValueChange = onSliderChange,
+                        onValueChangeFinished = onSliderChangeFinished,
+                        enabled = enabled,
+                        valueRange = 0f..1f,
+                        modifier = sliderModifier
+                    )
+                }
             } else {
                 Spacer(modifier = Modifier.weight(1f))
             }
@@ -340,6 +375,47 @@ fun SliderWithButtons(
         )
     }
 }
+
+/** The thumb of the Glass slider: a white circle with a soft shadow. */
+@Composable
+private fun GlassSliderThumb(enabled: Boolean) {
+    Box(
+        modifier = Modifier
+            .size(AapsGlass.SliderThumbSize)
+            .alpha(if (enabled) 1f else DISABLED_ALPHA)
+            .shadow(AapsGlass.ThumbShadow, CircleShape)
+            .background(AapsGlass.thumb, CircleShape)
+    )
+}
+
+/**
+ * The track of the Glass slider: [AapsGlassTokens.track] for the empty part and a violet gradient up
+ * to [fraction] (0..1, the slider runs on a 0..1 position).
+ */
+@Composable
+private fun GlassSliderTrack(tokens: AapsGlassTokens, fraction: Float, enabled: Boolean) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(AapsGlass.SliderTrackHeight)
+            .alpha(if (enabled) 1f else DISABLED_ALPHA)
+            .drawBehind {
+                val radius = CornerRadius(size.height / 2f)
+                drawRoundRect(color = tokens.track, cornerRadius = radius)
+                val filled = size.width * fraction.coerceIn(0f, 1f)
+                if (filled > 0f) {
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(listOf(AapsGlass.accentStart, AapsGlass.sliderActiveEnd), endX = filled),
+                        size = Size(filled, size.height),
+                        cornerRadius = radius
+                    )
+                }
+            }
+    )
+}
+
+/** Material's opacity for a control that is turned off. */
+private const val DISABLED_ALPHA = 0.38f
 
 internal fun roundToStep(value: Double, step: Double): Double {
     val scaled = (value / step).roundToInt() * step

@@ -14,9 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +29,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.aaps.core.interfaces.profile.Profile
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsElevatedCard
+import app.aaps.core.ui.compose.AapsStateCard
 import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.stringResource
 
@@ -103,11 +103,11 @@ fun ProfileViewerScreen(
             // Only shown in tab mode (showHeader=true)
             // Hidden in activity mode where parent provides TopAppBar
             if (showHeader) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    )
+                // Glass: a see-through glass card. Classic: the old primaryContainer card.
+                AapsStateCard(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    neutral = true,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
@@ -197,11 +197,11 @@ fun ProfileViewerScreen(
 
                     // Date card - shows when the profile was activated/created
                     if (data.showDate && data.date != null) {
-                        ElevatedCard(
+                        AapsElevatedCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp),
-                            elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+                            classicElevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Row(

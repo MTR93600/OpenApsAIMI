@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsFilledCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.stringResource
@@ -180,7 +180,7 @@ internal fun ConsentStep(authUrl: String) {
         Spacer(Modifier.height(AapsSpacing.extraLarge))
 
         // Terms of use
-        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        AapsFilledCard(modifier = Modifier.fillMaxWidth(), classicColors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
             Column(modifier = Modifier.padding(AapsSpacing.extraLarge)) {
                 Text(
                     text = stringResource(SyncStrings.terms_of_use),
@@ -198,7 +198,7 @@ internal fun ConsentStep(authUrl: String) {
         Spacer(Modifier.height(AapsSpacing.large))
 
         // Data uploaded
-        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        AapsFilledCard(modifier = Modifier.fillMaxWidth(), classicColors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
             Column(modifier = Modifier.padding(AapsSpacing.extraLarge)) {
                 Text(
                     text = stringResource(SyncStrings.data_uploaded),
@@ -230,7 +230,7 @@ internal fun ConsentStep(authUrl: String) {
         Spacer(Modifier.height(AapsSpacing.large))
 
         // Data NOT uploaded
-        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        AapsFilledCard(modifier = Modifier.fillMaxWidth(), classicColors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
             Column(modifier = Modifier.padding(AapsSpacing.extraLarge)) {
                 Text(
                     text = stringResource(SyncStrings.data_not_uploaded),

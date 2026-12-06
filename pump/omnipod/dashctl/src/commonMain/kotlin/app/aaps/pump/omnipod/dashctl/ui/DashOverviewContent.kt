@@ -197,6 +197,8 @@ class DashOverviewContent(
                     label = rh.gs(button.action.label),
                     enabled = button.enabled,
                     visible = button.visible,
+                    // Drawn red in the Glass style. Look only: the click is the same.
+                    destructive = button.action == DashOverviewAction.DEACTIVATE_POD || button.action == DashOverviewAction.DISCARD_POD,
                     onClick = {
                         when (button.action) {
                             DashOverviewAction.REFRESH         -> scope.launch { commandQueue.readStatus(rh.gs(CoreUiStrings.refresh)) }

@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.AapsStateCard
+import app.aaps.core.ui.compose.AapsTheme
 import app.aaps.core.ui.compose.StatusLevel
 import app.aaps.core.ui.compose.statusLevelToColor
 import app.aaps.core.ui.compose.stringResource
@@ -46,6 +48,8 @@ import app.aaps.plugins.source.SourceStrings
  *
  * The original screens were a flat run of `Text` lines, so "which sensor does this line describe?"
  * had no visual answer once there were two sensors on screen. A card gives each subject a boundary.
+ *
+ * In the Glass style ([AapsTheme.glass]) it is drawn by [AapsStateCard]; the Classic style is unchanged.
  *
  * @param accent true for the card that describes the sensor currently feeding the loop, so it can
  *   be told apart from the pre-soak sensor without reading either heading.
@@ -62,14 +66,28 @@ fun CgmCard(
         accent                          -> MaterialTheme.colorScheme.secondaryContainer
         else                            -> MaterialTheme.colorScheme.surfaceContainerLow
     }
-    ElevatedCard(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.elevatedCardColors(containerColor = container),
-    ) {
+    val body: @Composable ColumnScope.() -> Unit = {
         Column(
             modifier = Modifier.padding(AapsSpacing.extraLarge),
             verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium),
             content = content,
+        )
+    }
+    // Glass: a neutral card is see-through glass. A warning or the accent card keeps its color as an
+    // opaque fill, so a warning is as easy to see as in Classic.
+    val glass = AapsTheme.glass
+    if (glass != null) {
+        AapsStateCard(
+            containerColor = container,
+            neutral = tone == CgmCardTone.Neutral && !accent,
+            modifier = modifier.fillMaxWidth(),
+            content = body,
+        )
+    } else {
+        ElevatedCard(
+            modifier = modifier.fillMaxWidth(),
+            colors = CardDefaults.elevatedCardColors(containerColor = container),
+            content = body,
         )
     }
 }

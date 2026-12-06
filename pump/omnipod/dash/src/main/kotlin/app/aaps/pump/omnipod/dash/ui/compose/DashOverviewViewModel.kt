@@ -393,6 +393,7 @@ class DashOverviewViewModel(
                 // As soon as a pod is paired, not only after activation. A pod that faults part way through
                 // activation can only be removed here: when deactivation fails, the wizard offers "Discard" (#1217).
                 visible = podStateManager.bluetoothAddress != null || podStateManager.ltk != null,
+                destructive = true,
                 onClick = { _events.tryEmit(OmnipodOverviewEvent.StartDeactivation) }
             ),
             ScreenAction(
@@ -411,6 +412,7 @@ class DashOverviewViewModel(
                 label = rh.gs(CommonR.string.omnipod_common_pod_management_button_discard_pod),
                 icon = Icons.Filled.Delete,
                 visible = podStateManager.uniqueId != null && podStateManager.activationProgress.isBefore(ActivationProgress.SET_UNIQUE_ID),
+                destructive = true,
                 onClick = { onDiscardPodClicked() }
             )
         )

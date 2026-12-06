@@ -14,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -42,6 +41,7 @@ import app.aaps.core.data.model.TT
 import app.aaps.core.data.model.TTPreset
 import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.ui.CoreUiStrings
+import app.aaps.core.ui.compose.AapsElevatedCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.NumberInputRow
 import app.aaps.core.ui.compose.stringResource
@@ -302,7 +302,7 @@ internal fun SceneIconPicker(
     var expanded by rememberSaveable { mutableStateOf(false) }
     val selected = remember(selectedKey) { SceneIcons.fromKey(selectedKey) }
 
-    ElevatedCard(
+    AapsElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { expanded = !expanded }
