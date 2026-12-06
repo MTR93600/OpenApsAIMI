@@ -847,13 +847,13 @@
 
 <string name="aimi_prefs_provider_dialog_title">Select AI Provider</string>
 
-<string name="aimi_prefs_provider_openai">OpenAI (GPT-5.2)</string>
+<string name="aimi_prefs_provider_openai">OpenAI</string>
 
-<string name="aimi_prefs_provider_gemini">Gemini (2.5 Flash)</string>
+<string name="aimi_prefs_provider_gemini">Gemini</string>
 
-<string name="aimi_prefs_provider_deepseek">DeepSeek (Chat)</string>
+<string name="aimi_prefs_provider_deepseek">DeepSeek</string>
 
-<string name="aimi_prefs_provider_claude">Claude (3.5 Sonnet)</string>
+<string name="aimi_prefs_provider_claude">Claude</string>
 
 <string name="aimi_prefs_openai_key_title">OpenAI API Key</string>
 
