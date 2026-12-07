@@ -49,6 +49,7 @@ internal object AimiBrPrefsStore {
     private var metricsCache: List<String>? = null
     private var sideBtnsCache: List<String>? = null
     private var immersiveCache: Boolean = false
+    private var flatBorderlessCache: Boolean = false
     private var graphHoursCache: Int = 6
     private var graphPredictionsCache: Boolean = true
     private var graphSecondaryCache: Boolean = true
@@ -68,6 +69,9 @@ internal object AimiBrPrefsStore {
     fun isImmersive(): Boolean = immersiveCache
     fun setImmersive(enabled: Boolean) { immersiveCache = enabled }
 
+    fun getFlatBorderless(): Boolean = flatBorderlessCache
+    fun setFlatBorderless(enabled: Boolean) { flatBorderlessCache = enabled }
+
     fun getGraphHours(): Int = graphHoursCache
     fun setGraphHours(hours: Int) { graphHoursCache = hours }
 
@@ -83,29 +87,43 @@ internal fun Modifier.aimiBrSurface(
     style: AimiBrVisualStyle,
     zoneAccent: Color,
     radius: Dp = 18.dp,
+    flatBorderless: Boolean = false,
+    keepBorderWhenFlat: Boolean = false,
 ): Modifier {
     val shape = RoundedCornerShape(radius)
     val neutralTint = if (isDark) Color(0xFF334155) else Color(0xFF94A3B8)
 
+    if (flatBorderless && !keepBorderWhenFlat) {
+        return this
+            .clip(shape)
+            .background(Color.Transparent)
+    }
+
     if (style != AimiBrVisualStyle.LIQUID_GLASS) {
-        val tint = if (style == AimiBrVisualStyle.DYNAMIC_BG) zoneAccent else neutralTint
-        val bg = if (style == AimiBrVisualStyle.NEUTRAL) {
-            if (isDark) {
-                listOf(Color(0xFF16191F).copy(alpha = 0.82f), Color(0xFF0E1116).copy(alpha = 0.88f))
-            } else {
-                listOf(Color.White.copy(alpha = 0.82f), Color(0xFFF1F5F9).copy(alpha = 0.88f))
+        val isDynamic = style == AimiBrVisualStyle.DYNAMIC_BG
+        val tint = if (isDynamic) zoneAccent else neutralTint
+        val bg = when {
+            flatBorderless && keepBorderWhenFlat -> {
+                listOf(Color.Transparent, Color.Transparent)
             }
-        } else {
-            if (isDark) {
-                listOf(tint.copy(alpha = 0.16f), Color(0xFF14171D).copy(alpha = 0.86f))
-            } else {
-                listOf(tint.copy(alpha = 0.14f), Color.White.copy(alpha = 0.88f))
+            !isDynamic -> {
+                if (isDark) {
+                    listOf(Color(0xFF16191F).copy(alpha = 0.82f), Color(0xFF0E1116).copy(alpha = 0.88f))
+                } else {
+                    listOf(Color.White.copy(alpha = 0.82f), Color(0xFFF1F5F9).copy(alpha = 0.88f))
+                }
+            }
+            isDark -> {
+                listOf(tint.copy(alpha = 0.12f), tint.copy(alpha = 0.08f))
+            }
+            else -> {
+                listOf(tint.copy(alpha = 0.08f), tint.copy(alpha = 0.05f))
             }
         }
         val border = if (isDark) {
-            listOf(tint.copy(alpha = 0.32f), Color.White.copy(alpha = 0.08f))
+            listOf(tint.copy(alpha = if (isDynamic) 0.34f else 0.32f), tint.copy(alpha = if (isDynamic) 0.16f else 0.10f))
         } else {
-            listOf(tint.copy(alpha = 0.36f), Color.White.copy(alpha = 0.75f))
+            listOf(tint.copy(alpha = if (isDynamic) 0.22f else 0.36f), Color.White.copy(alpha = 0.78f))
         }
         return this
             .clip(shape)
@@ -113,7 +131,13 @@ internal fun Modifier.aimiBrSurface(
             .border(BorderStroke(1.dp, Brush.verticalGradient(border)), shape)
     }
 
-    val glassFill = if (isDark) {
+    val glassFill = if (flatBorderless && keepBorderWhenFlat) {
+        Brush.linearGradient(
+            colors = listOf(Color.Transparent, Color.Transparent),
+            start = Offset(0f, 0f),
+            end = Offset(400f, 500f)
+        )
+    } else if (isDark) {
         Brush.linearGradient(
             colors = listOf(
                 Color.White.copy(alpha = 0.12f),
@@ -150,26 +174,28 @@ internal fun Modifier.aimiBrSurface(
         .background(glassFill)
         .drawWithContent {
             drawContent()
-            val rPx = radius.toPx()
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (isDark) 0.12f else 0.36f),
-                        Color.Transparent
+            if (!flatBorderless) {
+                val rPx = radius.toPx()
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (isDark) 0.12f else 0.36f),
+                            Color.Transparent
+                        ),
+                        startY = 0f,
+                        endY = size.height * 0.36f
                     ),
-                    startY = 0f,
-                    endY = size.height * 0.36f
-                ),
-                size = Size(size.width, size.height * 0.36f),
-                cornerRadius = CornerRadius(rPx, rPx)
-            )
-            drawRoundRect(
-                color = Color.White.copy(alpha = if (isDark) 0.08f else 0.30f),
-                topLeft = Offset(1.5.dp.toPx(), 1.5.dp.toPx()),
-                size = Size(size.width - 3.dp.toPx(), size.height - 3.dp.toPx()),
-                cornerRadius = CornerRadius((rPx - 1.5.dp.toPx()).coerceAtLeast(0f)),
-                style = Stroke(width = 1.dp.toPx())
-            )
+                    size = Size(size.width, size.height * 0.36f),
+                    cornerRadius = CornerRadius(rPx, rPx)
+                )
+                drawRoundRect(
+                    color = Color.White.copy(alpha = if (isDark) 0.08f else 0.30f),
+                    topLeft = Offset(1.5.dp.toPx(), 1.5.dp.toPx()),
+                    size = Size(size.width - 3.dp.toPx(), size.height - 3.dp.toPx()),
+                    cornerRadius = CornerRadius((rPx - 1.5.dp.toPx()).coerceAtLeast(0f)),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
         }
         .border(BorderStroke(1.1.dp, specularBorder), shape)
 }

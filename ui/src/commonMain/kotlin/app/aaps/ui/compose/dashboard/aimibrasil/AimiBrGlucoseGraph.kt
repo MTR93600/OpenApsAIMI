@@ -10,18 +10,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +42,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -60,10 +66,12 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-private val WINDOW_HOURS_OPTIONS = listOf(2, 4, 6, 12, 24)
-private const val MIN_WINDOW_HOURS = 1f
-private const val MAX_WINDOW_HOURS = 36f
-private const val MAX_PAST_SCROLL_MS = 48 * 3_600_000L
+private const val DEFAULT_WINDOW_HOURS = 6f
+private const val MIN_WINDOW_HOURS = 0.5f // Permite dar zoom até 30 minutos
+private const val MAX_WINDOW_HOURS = 72f  // Permite afastar até 72 horas na tela
+private const val MAX_PAST_SCROLL_MS = 72 * 3_600_000L
+private const val MAX_FUTURE_SCROLL_MS = 6 * 3_600_000L // Até 6h à frente para previsões
+private val GRAPH_EXTRA_TOUCH_SIDE = 75.dp
 
 @Composable
 internal fun AimiBrGlucoseGraphCard(
@@ -73,14 +81,22 @@ internal fun AimiBrGlucoseGraphCard(
     zoneAccent: Color,
     nowMs: Long,
     modifier: Modifier = Modifier,
+    fillAvailableHeight: Boolean = false,
+    flatBorderless: Boolean = false,
 ) {
     val profileUtil = LocalProfileUtil.current
     val dateUtil = LocalDateUtil.current
     val decimalFormatter = LocalDecimalFormatter.current
     val textMeasurer = rememberTextMeasurer()
     val isMmol = profileUtil.units == GlucoseUnit.MMOL
+    val density = LocalDensity.current
+    var graphWidthPx by remember { mutableIntStateOf(0) }
 
-    var windowHoursFloat by remember { mutableFloatStateOf(AimiBrPrefsStore.getGraphHours().toFloat()) }
+    var windowHoursFloat by remember {
+        mutableFloatStateOf(
+            AimiBrPrefsStore.getGraphHours().toFloat().coerceIn(MIN_WINDOW_HOURS, MAX_WINDOW_HOURS)
+        )
+    }
     var panOffsetMs by remember { mutableLongStateOf(0L) }
     var showPredictions by remember { mutableStateOf(AimiBrPrefsStore.getGraphShowPredictions()) }
     var showSecondary by remember { mutableStateOf(AimiBrPrefsStore.getGraphShowSecondary()) }
@@ -97,24 +113,31 @@ internal fun AimiBrGlucoseGraphCard(
     val chartConfig by graphViewModel.chartConfigFlow.collectAsStateWithLifecycle()
 
     val readings = remember(bucketedData, rawReadings) {
-        (bucketedData.ifEmpty { rawReadings }).sortedBy { it.timestamp }
-    }
-
-    val futureHorizonMs = if (showPredictions && predictions.isNotEmpty()) {
-        when {
-            windowHoursFloat <= 3f -> 90 * 60_000L
-            windowHoursFloat <= 6f -> 120 * 60_000L
-            else -> 150 * 60_000L
-        }
-    } else {
-        15 * 60_000L
+        val oldestBucket = bucketedData.minOfOrNull { it.timestamp } ?: Long.MAX_VALUE
+        val olderRaw = rawReadings.filter { it.timestamp < oldestBucket }
+        (olderRaw + bucketedData).sortedBy { it.timestamp }
     }
 
     val windowSpanMs = (windowHoursFloat * 3_600_000L).toLong()
-    val liveEndMs = nowMs + futureHorizonMs
-    val endMs = (liveEndMs + panOffsetMs).coerceIn(nowMs - MAX_PAST_SCROLL_MS + windowSpanMs, liveEndMs)
+
+    val seventyFivePercentOffsetMs = remember(windowSpanMs, showPredictions) {
+        if (showPredictions) (windowSpanMs * 0.25).toLong() else 15 * 60_000L
+    }
+
+    val minEndMs = (nowMs - MAX_PAST_SCROLL_MS + windowSpanMs).coerceAtMost(nowMs + MAX_FUTURE_SCROLL_MS)
+    val maxEndMs = nowMs + MAX_FUTURE_SCROLL_MS
+    val endMs = (nowMs + seventyFivePercentOffsetMs + panOffsetMs).coerceIn(minEndMs, maxEndMs)
     val startMs = endMs - windowSpanMs
-    val isScrolledBack = panOffsetMs < -5 * 60_000L
+
+    val currentNowOffsetMs = endMs - nowMs
+    val isAwayFromShortcut = abs(currentNowOffsetMs - seventyFivePercentOffsetMs) > 5 * 60_000L
+
+    val currentStartMs by rememberUpdatedState(startMs)
+    val currentEndMs by rememberUpdatedState(endMs)
+    val currentNowMs by rememberUpdatedState(nowMs)
+    val currentWindowHours by rememberUpdatedState(windowHoursFloat)
+    val currentPanOffsetMs by rememberUpdatedState(panOffsetMs)
+    val currentSeventyFiveOffset by rememberUpdatedState(seventyFivePercentOffsetMs)
 
     val visibleReadings = remember(readings, startMs, endMs) {
         readings.filter { it.timestamp in startMs..endMs }
@@ -173,50 +196,19 @@ internal fun AimiBrGlucoseGraphCard(
     }
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .aimiBrSurface(isDark = isDark, style = visualStyle, zoneAccent = zoneAccent, radius = 20.dp)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        modifier = modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                WINDOW_HOURS_OPTIONS.forEach { hours ->
-                    val selected = abs(windowHoursFloat - hours) < 0.4f
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (selected) zoneAccent.copy(alpha = if (isDark) 0.32f else 0.22f)
-                                else Color.White.copy(alpha = if (isDark) 0.06f else 0.45f)
-                            )
-                            .border(
-                                width = 1.dp,
-                                color = if (selected) zoneAccent.copy(alpha = 0.70f) else Color.White.copy(alpha = 0.12f),
-                                shape = RoundedCornerShape(8.dp)
-                            )
-                            .clickable {
-                                windowHoursFloat = hours.toFloat()
-                                AimiBrPrefsStore.setGraphHours(hours)
-                                inspectTimestamp = null
-                            }
-                            .padding(horizontal = 6.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = "${hours}h",
-                            fontSize = 10.5.sp,
-                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                            color = if (selected) txtPrimary else txtMuted
-                        )
-                    }
-                }
-
-                if (isScrolledBack) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isAwayFromShortcut) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -227,7 +219,7 @@ internal fun AimiBrGlucoseGraphCard(
                                 panOffsetMs = 0L
                                 inspectTimestamp = null
                             }
-                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = "Agora ➔",
@@ -237,6 +229,25 @@ internal fun AimiBrGlucoseGraphCard(
                         )
                     }
                 }
+                val zoomLabel = if (windowHoursFloat < 1f) {
+                    "${(windowHoursFloat * 60).roundToInt()}m"
+                } else {
+                    "${windowHoursFloat.roundToInt()}h"
+                }
+                Text(
+                    text = zoomLabel,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = txtMuted,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            windowHoursFloat = DEFAULT_WINDOW_HOURS
+                            panOffsetMs = 0L
+                            AimiBrPrefsStore.setGraphHours(DEFAULT_WINDOW_HOURS.roundToInt())
+                        }
+                        .padding(horizontal = 5.dp, vertical = 3.dp)
+                )
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -310,369 +321,438 @@ internal fun AimiBrGlucoseGraphCard(
             }
         }
 
-        Canvas(
-            modifier = Modifier
+        val graphBoxModifier = if (fillAvailableHeight) {
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        } else {
+            Modifier
                 .fillMaxWidth()
                 .height(215.dp)
-                .pointerInput(startMs, endMs) {
-                    detectTapGestures(
-                        onTap = { offset ->
-                            val leftPad = 32.dp.toPx()
-                            val rightPad = 8.dp.toPx()
-                            val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
-                            val frac = ((offset.x - leftPad) / plotW).coerceIn(0f, 1f)
-                            val tappedTs = startMs + ((endMs - startMs) * frac).toLong()
-                            inspectTimestamp = if (inspectTimestamp != null && abs(tappedTs - inspectTimestamp!!) < 8 * 60_000L) {
-                                null
-                            } else {
-                                tappedTs
+        }
+
+        Box(
+            modifier = graphBoxModifier.onSizeChanged { graphWidthPx = it.width }
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val plotLeft = 32.dp.toPx()
+                val plotRight = size.width - 8.dp.toPx()
+                val plotTop = 14.dp.toPx()
+                val plotBottom = size.height - 20.dp.toPx()
+                val plotW = (plotRight - plotLeft).coerceAtLeast(1f)
+                val plotH = (plotBottom - plotTop).coerceAtLeast(1f)
+                val spanMs = (endMs - startMs).coerceAtLeast(1L).toDouble()
+                val ySpan = (yMax - yMin).coerceAtLeast(1.0)
+
+                val safeTop = minOf(plotTop, plotBottom)
+                val safeBottom = maxOf(plotTop, plotBottom)
+
+                fun xOf(ts: Long): Float = plotLeft + (((ts - startMs) / spanMs) * plotW).toFloat()
+                fun yOf(v: Double): Float = (plotBottom - (((v - yMin) / ySpan) * plotH).toFloat()).coerceIn(safeTop, safeBottom)
+
+                val yHigh = yOf(highMark)
+                val yLow = yOf(lowMark)
+                if (yLow > yHigh) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF10B981).copy(alpha = 0.08f),
+                                Color(0xFF10B981).copy(alpha = 0.18f),
+                                Color(0xFF10B981).copy(alpha = 0.08f),
+                            ),
+                            startY = yHigh,
+                            endY = yLow
+                        ),
+                        topLeft = Offset(plotLeft, yHigh),
+                        size = Size(plotW, yLow - yHigh)
+                    )
+                }
+
+                val axisTextStyle = TextStyle(
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = txtMuted
+                )
+                val gridStep = if (isMmol) 2.0 else 50.0
+                var gridVal = gridStep
+                while (gridVal < yMax) {
+                    val gy = yOf(gridVal)
+                    if (gy in safeTop..safeBottom) {
+                        drawLine(
+                            color = txtMuted.copy(alpha = 0.14f),
+                            start = Offset(plotLeft, gy),
+                            end = Offset(plotRight, gy),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+                        )
+                        val labelStr = if (isMmol) decimalFormatter.to1Decimal(gridVal) else gridVal.roundToInt().toString()
+                        val measured = textMeasurer.measure(labelStr, axisTextStyle)
+                        drawText(
+                            textLayoutResult = measured,
+                            topLeft = Offset(
+                                x = (plotLeft - 5.dp.toPx() - measured.size.width).coerceAtLeast(0f),
+                                y = gy - measured.size.height / 2f
+                            )
+                        )
+                    }
+                    gridVal += gridStep
+                }
+
+                drawLine(
+                    color = Color(0xFFEF4444).copy(alpha = 0.50f),
+                    start = Offset(plotLeft, yLow),
+                    end = Offset(plotRight, yLow),
+                    strokeWidth = 1.1.dp.toPx()
+                )
+                drawLine(
+                    color = Color(0xFFF59E0B).copy(alpha = 0.50f),
+                    start = Offset(plotLeft, yHigh),
+                    end = Offset(plotRight, yHigh),
+                    strokeWidth = 1.1.dp.toPx()
+                )
+
+                val targets = targetData.targets.filter { it.timestamp in startMs..endMs }.sortedBy { it.timestamp }
+                if (targets.size >= 2) {
+                    val targetPath = Path()
+                    targets.forEachIndexed { idx, pt ->
+                        val px = xOf(pt.timestamp).coerceIn(plotLeft, plotRight)
+                        val py = yOf(pt.value)
+                        if (idx == 0) targetPath.moveTo(px, py) else targetPath.lineTo(px, py)
+                    }
+                    drawPath(
+                        path = targetPath,
+                        color = txtPrimary.copy(alpha = 0.25f),
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                }
+
+                val maxBasal = basalData.maxBasal.coerceAtLeast(0.1)
+                val basalCeilingY = yOf(lowMark * 0.85)
+                val basalHeightPx = (safeBottom - basalCeilingY).coerceAtLeast(24.dp.toPx())
+
+                drawStepSeries(
+                    points = basalData.actualBasal,
+                    startMs = startMs,
+                    endMs = nowMs.coerceAtMost(endMs),
+                    xOf = ::xOf,
+                    yOfRate = { rate -> (safeBottom - ((rate / maxBasal).coerceIn(0.0, 1.0).toFloat() * basalHeightPx)).coerceIn(safeTop, safeBottom) },
+                    baseY = safeBottom,
+                    strokeColor = Color(0xFF38BDF8).copy(alpha = 0.92f),
+                    fillColor = Color(0xFF38BDF8).copy(alpha = 0.28f),
+                    strokeWidthPx = 2.dp.toPx(),
+                    dashed = false
+                )
+                drawStepSeries(
+                    points = basalData.profileBasal,
+                    startMs = startMs,
+                    endMs = nowMs.coerceAtMost(endMs),
+                    xOf = ::xOf,
+                    yOfRate = { rate -> (safeBottom - ((rate / maxBasal).coerceIn(0.0, 1.0).toFloat() * basalHeightPx)).coerceIn(safeTop, safeBottom) },
+                    baseY = safeBottom,
+                    strokeColor = if (isDark) Color(0xFF93C5FD).copy(alpha = 0.80f) else Color(0xFF0284C7).copy(alpha = 0.75f),
+                    fillColor = null,
+                    strokeWidthPx = 1.5.dp.toPx(),
+                    dashed = true
+                )
+
+                val timeTextStyle = TextStyle(
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = txtMuted
+                )
+                val hourStepMs = when {
+                    windowHoursFloat <= 1.2f -> 15 * 60_000L
+                    windowHoursFloat <= 2.5f -> 30 * 60_000L
+                    windowHoursFloat <= 6.5f -> 3_600_000L
+                    windowHoursFloat <= 14f -> 2 * 3_600_000L
+                    windowHoursFloat <= 28f -> 4 * 3_600_000L
+                    windowHoursFloat <= 48f -> 6 * 3_600_000L
+                    else -> 12 * 3_600_000L
+                }
+                val firstHour = ((startMs / hourStepMs) + 1) * hourStepMs
+                var tickMs = firstHour
+                while (tickMs < endMs) {
+                    val tx = xOf(tickMs)
+                    if (tx in plotLeft..plotRight) {
+                        drawLine(
+                            color = txtMuted.copy(alpha = 0.14f),
+                            start = Offset(tx, safeTop),
+                            end = Offset(tx, safeBottom),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                        val fullTime = dateUtil.timeString(tickMs)
+                        val hrLabel = if (hourStepMs < 3_600_000L) fullTime else fullTime.substringBefore(":") + "h"
+                        val measured = textMeasurer.measure(hrLabel, timeTextStyle)
+                        drawText(
+                            textLayoutResult = measured,
+                            topLeft = Offset(
+                                x = (tx - measured.size.width / 2f).coerceIn(plotLeft, (plotRight - measured.size.width).coerceAtLeast(plotLeft)),
+                                y = safeBottom + 3.dp.toPx()
+                            )
+                        )
+                    }
+                    tickMs += hourStepMs
+                }
+
+                val nowX = xOf(nowMs)
+                if (nowX in plotLeft..plotRight) {
+                    drawLine(
+                        color = txtPrimary.copy(alpha = 0.65f),
+                        start = Offset(nowX, safeTop),
+                        end = Offset(nowX, safeBottom),
+                        strokeWidth = 1.4.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))
+                    )
+                }
+
+                if (showPredictions && visiblePredictions.isNotEmpty()) {
+                    val predStyles = listOf(
+                        BgType.IOB_PREDICTION to Color(0xFF38BDF8),
+                        BgType.COB_PREDICTION to Color(0xFFFB923C),
+                        BgType.A_COB_PREDICTION to Color(0xFFFBBF24),
+                        BgType.UAM_PREDICTION to Color(0xFFA78BFA),
+                        BgType.ZT_PREDICTION to Color(0xFF2DD4BF),
+                    )
+                    predStyles.forEach { (type, color) ->
+                        val pts = visiblePredictions.filter { it.type == type }.sortedBy { it.timestamp }
+                        pts.forEach { pt ->
+                            val px = xOf(pt.timestamp)
+                            val py = yOf(pt.value)
+                            if (px in plotLeft..plotRight) {
+                                drawCircle(
+                                    color = color.copy(alpha = 0.85f),
+                                    radius = 2.dp.toPx(),
+                                    center = Offset(px, py)
+                                )
                             }
                         }
-                    )
-                }
-                .pointerInput(nowMs, futureHorizonMs) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        if (zoom != 1f && zoom.isFinite()) {
-                            windowHoursFloat = (windowHoursFloat / zoom).coerceIn(MIN_WINDOW_HOURS, MAX_WINDOW_HOURS)
-                        }
-                        val leftPad = 32.dp.toPx()
-                        val rightPad = 8.dp.toPx()
-                        val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
-                        val currentSpanMs = (windowHoursFloat * 3_600_000L).toLong()
-                        val deltaMs = -((pan.x / plotW) * currentSpanMs).toLong()
-                        val minOffset = -MAX_PAST_SCROLL_MS + currentSpanMs
-                        panOffsetMs = (panOffsetMs + deltaMs).coerceIn(minOffset.coerceAtMost(0L), 0L)
                     }
                 }
-        ) {
-            val leftPad = 32.dp.toPx()
-            val rightPad = 8.dp.toPx()
-            val topPad = 14.dp.toPx()
-            val bottomPad = 20.dp.toPx()
-            val plotLeft = leftPad
-            val plotRight = size.width - rightPad
-            val plotTop = topPad
-            val plotBottom = size.height - bottomPad
-            val plotW = (plotRight - plotLeft).coerceAtLeast(1f)
-            val plotH = (plotBottom - plotTop).coerceAtLeast(1f)
-            val spanMs = (endMs - startMs).coerceAtLeast(1L).toDouble()
-            val ySpan = (yMax - yMin).coerceAtLeast(1.0)
 
-            fun xOf(ts: Long): Float = plotLeft + (((ts - startMs) / spanMs) * plotW).toFloat()
-            fun yOf(v: Double): Float = plotBottom - (((v - yMin) / ySpan) * plotH).toFloat()
-
-            val yHigh = yOf(highMark).coerceIn(plotTop, plotBottom)
-            val yLow = yOf(lowMark).coerceIn(plotTop, plotBottom)
-            if (yLow > yHigh) {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF10B981).copy(alpha = 0.08f),
-                            Color(0xFF10B981).copy(alpha = 0.18f),
-                            Color(0xFF10B981).copy(alpha = 0.08f),
-                        ),
-                        startY = yHigh,
-                        endY = yLow
-                    ),
-                    topLeft = Offset(plotLeft, yHigh),
-                    size = Size(plotW, yLow - yHigh)
-                )
-            }
-
-            val axisTextStyle = TextStyle(
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = txtMuted
-            )
-            val gridStep = if (isMmol) 2.0 else 50.0
-            var gridVal = gridStep
-            while (gridVal < yMax) {
-                val gy = yOf(gridVal)
-                if (gy in plotTop..plotBottom) {
-                    drawLine(
-                        color = txtMuted.copy(alpha = 0.14f),
-                        start = Offset(plotLeft, gy),
-                        end = Offset(plotRight, gy),
-                        strokeWidth = 1.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
-                    )
-                    val labelStr = if (isMmol) decimalFormatter.to1Decimal(gridVal) else gridVal.roundToInt().toString()
-                    val measured = textMeasurer.measure(labelStr, axisTextStyle)
-                    drawText(
-                        textLayoutResult = measured,
-                        topLeft = Offset(
-                            x = (plotLeft - 5.dp.toPx() - measured.size.width).coerceAtLeast(0f),
-                            y = gy - measured.size.height / 2f
-                        )
-                    )
-                }
-                gridVal += gridStep
-            }
-
-            drawLine(
-                color = Color(0xFFEF4444).copy(alpha = 0.50f),
-                start = Offset(plotLeft, yLow),
-                end = Offset(plotRight, yLow),
-                strokeWidth = 1.1.dp.toPx()
-            )
-            drawLine(
-                color = Color(0xFFF59E0B).copy(alpha = 0.50f),
-                start = Offset(plotLeft, yHigh),
-                end = Offset(plotRight, yHigh),
-                strokeWidth = 1.1.dp.toPx()
-            )
-
-            val targets = targetData.targets.filter { it.timestamp in startMs..endMs }.sortedBy { it.timestamp }
-            if (targets.size >= 2) {
-                val targetPath = Path()
-                targets.forEachIndexed { idx, pt ->
-                    val px = xOf(pt.timestamp).coerceIn(plotLeft, plotRight)
-                    val py = yOf(pt.value).coerceIn(plotTop, plotBottom)
-                    if (idx == 0) targetPath.moveTo(px, py) else targetPath.lineTo(px, py)
-                }
-                drawPath(
-                    path = targetPath,
-                    color = txtPrimary.copy(alpha = 0.25f),
-                    style = Stroke(width = 2.dp.toPx())
-                )
-            }
-
-            // Insulina basal bem destacada na base do gráfico
-            val maxBasal = basalData.maxBasal.coerceAtLeast(0.1)
-            val basalCeilingY = yOf(lowMark * 0.85)
-            val basalHeightPx = (plotBottom - basalCeilingY).coerceAtLeast(24.dp.toPx())
-
-            drawStepSeries(
-                points = basalData.actualBasal,
-                startMs = startMs,
-                endMs = nowMs.coerceAtMost(endMs),
-                xOf = ::xOf,
-                yOfRate = { rate -> plotBottom - ((rate / maxBasal).coerceIn(0.0, 1.0).toFloat() * basalHeightPx) },
-                baseY = plotBottom,
-                strokeColor = Color(0xFF38BDF8).copy(alpha = 0.92f),
-                fillColor = Color(0xFF38BDF8).copy(alpha = 0.28f),
-                strokeWidthPx = 2.dp.toPx(),
-                dashed = false
-            )
-            drawStepSeries(
-                points = basalData.profileBasal,
-                startMs = startMs,
-                endMs = nowMs.coerceAtMost(endMs),
-                xOf = ::xOf,
-                yOfRate = { rate -> plotBottom - ((rate / maxBasal).coerceIn(0.0, 1.0).toFloat() * basalHeightPx) },
-                baseY = plotBottom,
-                strokeColor = if (isDark) Color(0xFF93C5FD).copy(alpha = 0.80f) else Color(0xFF0284C7).copy(alpha = 0.75f),
-                fillColor = null,
-                strokeWidthPx = 1.5.dp.toPx(),
-                dashed = true
-            )
-
-            val timeTextStyle = TextStyle(
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = txtMuted
-            )
-            val hourStepMs = when {
-                windowHoursFloat <= 2.5f -> 30 * 60_000L
-                windowHoursFloat <= 6.5f -> 3_600_000L
-                windowHoursFloat <= 14f -> 2 * 3_600_000L
-                else -> 4 * 3_600_000L
-            }
-            val firstHour = ((startMs / hourStepMs) + 1) * hourStepMs
-            var tickMs = firstHour
-            while (tickMs < endMs) {
-                val tx = xOf(tickMs)
-                if (tx in plotLeft..plotRight) {
-                    drawLine(
-                        color = txtMuted.copy(alpha = 0.14f),
-                        start = Offset(tx, plotTop),
-                        end = Offset(tx, plotBottom),
-                        strokeWidth = 1.dp.toPx()
-                    )
-                    val fullTime = dateUtil.timeString(tickMs)
-                    val hrLabel = if (hourStepMs < 3_600_000L) fullTime else fullTime.substringBefore(":") + "h"
-                    val measured = textMeasurer.measure(hrLabel, timeTextStyle)
-                    drawText(
-                        textLayoutResult = measured,
-                        topLeft = Offset(
-                            x = (tx - measured.size.width / 2f).coerceIn(plotLeft, (plotRight - measured.size.width).coerceAtLeast(plotLeft)),
-                            y = plotBottom + 3.dp.toPx()
-                        )
-                    )
-                }
-                tickMs += hourStepMs
-            }
-
-            val nowX = xOf(nowMs)
-            if (nowX in plotLeft..plotRight) {
-                drawLine(
-                    color = txtPrimary.copy(alpha = 0.65f),
-                    start = Offset(nowX, plotTop),
-                    end = Offset(nowX, plotBottom),
-                    strokeWidth = 1.4.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))
-                )
-            }
-
-            if (showPredictions && visiblePredictions.isNotEmpty()) {
-                val predStyles = listOf(
-                    BgType.IOB_PREDICTION to Color(0xFF38BDF8),
-                    BgType.COB_PREDICTION to Color(0xFFFB923C),
-                    BgType.A_COB_PREDICTION to Color(0xFFFBBF24),
-                    BgType.UAM_PREDICTION to Color(0xFFA78BFA),
-                    BgType.ZT_PREDICTION to Color(0xFF2DD4BF),
-                )
-                predStyles.forEach { (type, color) ->
-                    val pts = visiblePredictions.filter { it.type == type }.sortedBy { it.timestamp }
-                    pts.forEach { pt ->
-                        val px = xOf(pt.timestamp)
-                        val py = yOf(pt.value).coerceIn(plotTop, plotBottom)
-                        if (px in plotLeft..plotRight) {
+                val dotRadius = if (windowHoursFloat > 36f) 1.8.dp.toPx() else 2.7.dp.toPx()
+                visibleReadings.forEach { pt ->
+                    val px = xOf(pt.timestamp)
+                    val py = yOf(pt.value)
+                    if (px in plotLeft..plotRight) {
+                        val dotColor = when (pt.range) {
+                            BgRange.LOW -> Color(0xFFFF5252)
+                            BgRange.HIGH -> Color(0xFFFFB300)
+                            BgRange.IN_RANGE -> Color(0xFF00E676)
+                        }
+                        if (windowHoursFloat <= 36f) {
                             drawCircle(
-                                color = color.copy(alpha = 0.85f),
-                                radius = 2.dp.toPx(),
+                                color = dotColor.copy(alpha = 0.28f),
+                                radius = 4.6.dp.toPx(),
                                 center = Offset(px, py)
                             )
                         }
+                        drawCircle(
+                            color = dotColor,
+                            radius = dotRadius,
+                            center = Offset(px, py)
+                        )
+                    }
+                }
+
+                fun bgAt(ts: Long): Double {
+                    val nearest = visibleReadings.minByOrNull { abs(it.timestamp - ts) }
+                    return if (nearest != null && abs(nearest.timestamp - ts) <= 15 * 60_000L) nearest.value
+                    else (lowMark + highMark) / 2.0
+                }
+
+                // Insulina (SMB / Bolus): destaque reforçado para permanecer legível mesmo sem fundo
+                treatmentData.boluses.filter { it.isValid && it.bolusType == BolusType.SMB && it.timestamp in startMs..endMs }.forEach { smb ->
+                    val px = xOf(smb.timestamp)
+                    if (px in plotLeft..plotRight) {
+                        val r = 5.4.dp.toPx()
+                        val path = Path().apply {
+                            moveTo(px, safeBottom - r * 1.85f)
+                            lineTo(px + r, safeBottom)
+                            lineTo(px - r, safeBottom)
+                            close()
+                        }
+                        drawCircle(
+                            color = Color(0xFF38BDF8).copy(alpha = 0.28f),
+                            radius = r * 1.5f,
+                            center = Offset(px, safeBottom - r * 0.65f)
+                        )
+                        drawPath(path, Color(0xFF38BDF8))
+                        drawPath(path, Color.White.copy(alpha = 0.9f), style = Stroke(width = 1.2.dp.toPx(), join = StrokeJoin.Round))
+                    }
+                }
+
+                val bolusLabelStyle = TextStyle(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    color = if (isDark) Color(0xFFF0F9FF) else Color(0xFF075985)
+                )
+                treatmentData.boluses.filter { it.isValid && it.bolusType == BolusType.NORMAL && it.timestamp in startMs..endMs }.forEach { bolus ->
+                    val px = xOf(bolus.timestamp)
+                    if (px in plotLeft..plotRight) {
+                        val anchorY = yOf(bgAt(bolus.timestamp))
+                        val tipY = anchorY - 6.dp.toPx()
+                        val baseY = tipY - 11.dp.toPx()
+                        val halfW = 7.dp.toPx()
+                        val path = Path().apply {
+                            moveTo(px - halfW, baseY)
+                            lineTo(px + halfW, baseY)
+                            lineTo(px, tipY)
+                            close()
+                        }
+                        drawCircle(
+                            color = Color(0xFF0EA5E9).copy(alpha = 0.24f),
+                            radius = 11.dp.toPx(),
+                            center = Offset(px, (tipY + baseY) / 2f)
+                        )
+                        drawPath(path, Color(0xFF0EA5E9))
+                        drawPath(path, Color.White.copy(alpha = 0.95f), style = Stroke(width = 1.3.dp.toPx(), join = StrokeJoin.Round))
+
+                        val lbl = "${decimalFormatter.to2Decimal(bolus.amount).trimEnd('0').trimEnd('.').trimEnd(',')}U"
+                        val measured = textMeasurer.measure(lbl, bolusLabelStyle)
+                        val labelX = (px - measured.size.width / 2f).coerceIn(plotLeft, (plotRight - measured.size.width).coerceAtLeast(plotLeft))
+                        val labelY = (baseY - measured.size.height - 3.dp.toPx()).coerceAtLeast(0f)
+
+                        drawRoundRect(
+                            color = if (isDark) Color(0xFF0C4A6E).copy(alpha = 0.96f) else Color(0xFFE0F2FE).copy(alpha = 0.98f),
+                            topLeft = Offset(labelX - 3.dp.toPx(), labelY - 1.dp.toPx()),
+                            size = Size(measured.size.width + 6.dp.toPx(), measured.size.height + 2.dp.toPx()),
+                            cornerRadius = CornerRadius(4.dp.toPx())
+                        )
+                        drawRoundRect(
+                            color = Color(0xFF38BDF8).copy(alpha = 0.85f),
+                            topLeft = Offset(labelX - 3.dp.toPx(), labelY - 1.dp.toPx()),
+                            size = Size(measured.size.width + 6.dp.toPx(), measured.size.height + 2.dp.toPx()),
+                            cornerRadius = CornerRadius(4.dp.toPx()),
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                        drawText(
+                            textLayoutResult = measured,
+                            topLeft = Offset(x = labelX, y = labelY)
+                        )
+                    }
+                }
+
+                // Carboidratos: destaque reforçado para permanecer legível mesmo sem fundo
+                val carbLabelStyle = TextStyle(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    color = if (isDark) Color(0xFFFFFBEB) else Color(0xFF78350F)
+                )
+                treatmentData.carbs.filter { it.isValid && it.timestamp in startMs..endMs }.forEach { carb ->
+                    val px = xOf(carb.timestamp)
+                    if (px in plotLeft..plotRight) {
+                        val anchorY = yOf(bgAt(carb.timestamp))
+                        val tipY = anchorY + 6.dp.toPx()
+                        val baseY = tipY + 11.dp.toPx()
+                        val halfW = 7.dp.toPx()
+                        val path = Path().apply {
+                            moveTo(px, tipY)
+                            lineTo(px + halfW, baseY)
+                            lineTo(px - halfW, baseY)
+                            close()
+                        }
+                        drawCircle(
+                            color = Color(0xFFF59E0B).copy(alpha = 0.24f),
+                            radius = 11.dp.toPx(),
+                            center = Offset(px, (tipY + baseY) / 2f)
+                        )
+                        drawPath(path, Color(0xFFF59E0B))
+                        drawPath(path, Color.White.copy(alpha = 0.95f), style = Stroke(width = 1.3.dp.toPx(), join = StrokeJoin.Round))
+
+                        val lbl = "${decimalFormatter.to0Decimal(carb.amount)}g"
+                        val measured = textMeasurer.measure(lbl, carbLabelStyle)
+                        val labelX = (px - measured.size.width / 2f).coerceIn(plotLeft, (plotRight - measured.size.width).coerceAtLeast(plotLeft))
+                        val labelY = (baseY + 3.dp.toPx()).coerceAtLeast(0f)
+
+                        drawRoundRect(
+                            color = if (isDark) Color(0xFF78350F).copy(alpha = 0.96f) else Color(0xFFFEF3C7).copy(alpha = 0.98f),
+                            topLeft = Offset(labelX - 3.dp.toPx(), labelY - 1.dp.toPx()),
+                            size = Size(measured.size.width + 6.dp.toPx(), measured.size.height + 2.dp.toPx()),
+                            cornerRadius = CornerRadius(4.dp.toPx())
+                        )
+                        drawRoundRect(
+                            color = Color(0xFFFBBF24).copy(alpha = 0.90f),
+                            topLeft = Offset(labelX - 3.dp.toPx(), labelY - 1.dp.toPx()),
+                            size = Size(measured.size.width + 6.dp.toPx(), measured.size.height + 2.dp.toPx()),
+                            cornerRadius = CornerRadius(4.dp.toPx()),
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                        drawText(
+                            textLayoutResult = measured,
+                            topLeft = Offset(x = labelX, y = labelY)
+                        )
+                    }
+                }
+
+                inspectedSummary?.let { info ->
+                    val ix = xOf(info.timestamp)
+                    if (ix in plotLeft..plotRight) {
+                        drawLine(
+                            color = zoneAccent,
+                            start = Offset(ix, safeTop),
+                            end = Offset(ix, safeBottom),
+                            strokeWidth = 1.8.dp.toPx()
+                        )
                     }
                 }
             }
 
-            visibleReadings.forEach { pt ->
-                val px = xOf(pt.timestamp)
-                val py = yOf(pt.value).coerceIn(plotTop, plotBottom)
-                if (px in plotLeft..plotRight) {
-                    val dotColor = when (pt.range) {
-                        BgRange.LOW -> Color(0xFFFF5252)
-                        BgRange.HIGH -> Color(0xFFFFB300)
-                        BgRange.IN_RANGE -> Color(0xFF00E676)
+            val extraTouchDp = GRAPH_EXTRA_TOUCH_SIDE
+            val totalTouchWidthDp = with(density) {
+                val baseDp = if (graphWidthPx > 0) graphWidthPx.toDp() else 360.dp
+                baseDp + (extraTouchDp * 2)
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxHeight()
+                    .requiredWidth(totalTouchWidthDp)
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val nextHours = if (zoom != 1f && zoom.isFinite() && zoom > 0f) {
+                                (currentWindowHours / zoom).coerceIn(MIN_WINDOW_HOURS, MAX_WINDOW_HOURS)
+                            } else {
+                                currentWindowHours
+                            }
+                            if (nextHours != currentWindowHours) {
+                                windowHoursFloat = nextHours
+                                AimiBrPrefsStore.setGraphHours(nextHours.roundToInt().coerceAtLeast(1))
+                            }
+
+                            val extraPx = extraTouchDp.toPx()
+                            val graphW = (size.width.toFloat() - extraPx * 2f).coerceAtLeast(1f)
+                            val nextSpanMs = (nextHours * 3_600_000L).toLong()
+                            val deltaMs = -((pan.x / graphW) * nextSpanMs).toLong()
+
+                            val baseTargetEndMs = currentNowMs + currentSeventyFiveOffset
+                            val minAllowedEndMs = (currentNowMs - MAX_PAST_SCROLL_MS + nextSpanMs)
+                                .coerceAtMost(currentNowMs + MAX_FUTURE_SCROLL_MS)
+                            val maxAllowedEndMs = currentNowMs + MAX_FUTURE_SCROLL_MS
+
+                            val candidateEndMs = (baseTargetEndMs + currentPanOffsetMs + deltaMs)
+                                .coerceIn(minAllowedEndMs, maxAllowedEndMs)
+                            panOffsetMs = candidateEndMs - baseTargetEndMs
+                        }
                     }
-                    drawCircle(
-                        color = dotColor.copy(alpha = 0.28f),
-                        radius = 4.6.dp.toPx(),
-                        center = Offset(px, py)
-                    )
-                    drawCircle(
-                        color = dotColor,
-                        radius = 2.7.dp.toPx(),
-                        center = Offset(px, py)
-                    )
-                }
-            }
-
-            fun bgAt(ts: Long): Double {
-                val nearest = visibleReadings.minByOrNull { abs(it.timestamp - ts) }
-                return if (nearest != null && abs(nearest.timestamp - ts) <= 15 * 60_000L) nearest.value
-                else (lowMark + highMark) / 2.0
-            }
-
-            // SMBs na base com contorno
-            treatmentData.boluses.filter { it.isValid && it.bolusType == BolusType.SMB && it.timestamp in startMs..endMs }.forEach { smb ->
-                val px = xOf(smb.timestamp)
-                if (px in plotLeft..plotRight) {
-                    val r = 4.8.dp.toPx()
-                    val path = Path().apply {
-                        moveTo(px, plotBottom - r * 1.8f)
-                        lineTo(px + r, plotBottom)
-                        lineTo(px - r, plotBottom)
-                        close()
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = { offset ->
+                                val extraPx = extraTouchDp.toPx()
+                                val graphW = (size.width.toFloat() - extraPx * 2f).coerceAtLeast(1f)
+                                val frac = ((offset.x - extraPx) / graphW).coerceIn(0f, 1f)
+                                val sMs = currentStartMs
+                                val eMs = currentEndMs
+                                val tappedTs = sMs + ((eMs - sMs) * frac).toLong()
+                                inspectTimestamp = if (inspectTimestamp != null && abs(tappedTs - inspectTimestamp!!) < 8 * 60_000L) {
+                                    null
+                                } else {
+                                    tappedTs
+                                }
+                            }
+                        )
                     }
-                    drawPath(path, Color(0xFF38BDF8))
-                    drawPath(path, Color.Black.copy(alpha = 0.6f), style = Stroke(width = 1.dp.toPx()))
-                }
-            }
-
-            // Aplicações de Bolus com setas maiores e badge legível
-            val bolusLabelStyle = TextStyle(
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Black,
-                color = if (isDark) Color(0xFFE0F2FE) else Color(0xFF0369A1)
             )
-            treatmentData.boluses.filter { it.isValid && it.bolusType == BolusType.NORMAL && it.timestamp in startMs..endMs }.forEach { bolus ->
-                val px = xOf(bolus.timestamp)
-                if (px in plotLeft..plotRight) {
-                    val anchorY = yOf(bgAt(bolus.timestamp)).coerceIn(plotTop + 24.dp.toPx(), plotBottom - 12.dp.toPx())
-                    val tipY = anchorY - 6.dp.toPx()
-                    val baseY = tipY - 11.dp.toPx()
-                    val halfW = 6.5.dp.toPx()
-                    val path = Path().apply {
-                        moveTo(px - halfW, baseY)
-                        lineTo(px + halfW, baseY)
-                        lineTo(px, tipY)
-                        close()
-                    }
-                    drawPath(path, Color(0xFF0EA5E9))
-                    drawPath(path, Color.White.copy(alpha = 0.85f), style = Stroke(width = 1.2.dp.toPx(), join = StrokeJoin.Round))
-
-                    val lbl = "${decimalFormatter.to2Decimal(bolus.amount).trimEnd('0').trimEnd('.').trimEnd(',')}U"
-                    val measured = textMeasurer.measure(lbl, bolusLabelStyle)
-                    val labelX = (px - measured.size.width / 2f).coerceIn(plotLeft, (plotRight - measured.size.width).coerceAtLeast(plotLeft))
-                    val labelY = (baseY - measured.size.height - 3.dp.toPx()).coerceAtLeast(0f)
-
-                    drawRoundRect(
-                        color = if (isDark) Color(0xFF0C4A6E).copy(alpha = 0.90f) else Color(0xFFE0F2FE).copy(alpha = 0.95f),
-                        topLeft = Offset(labelX - 3.dp.toPx(), labelY - 1.dp.toPx()),
-                        size = Size(measured.size.width + 6.dp.toPx(), measured.size.height + 2.dp.toPx()),
-                        cornerRadius = CornerRadius(4.dp.toPx())
-                    )
-                    drawText(
-                        textLayoutResult = measured,
-                        topLeft = Offset(x = labelX, y = labelY)
-                    )
-                }
-            }
-
-            // Carboidratos com setas maiores e badge legível
-            val carbLabelStyle = TextStyle(
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Black,
-                color = if (isDark) Color(0xFFFEF3C7) else Color(0xFF92400E)
-            )
-            treatmentData.carbs.filter { it.isValid && it.timestamp in startMs..endMs }.forEach { carb ->
-                val px = xOf(carb.timestamp)
-                if (px in plotLeft..plotRight) {
-                    val anchorY = yOf(bgAt(carb.timestamp)).coerceIn(plotTop + 12.dp.toPx(), plotBottom - 26.dp.toPx())
-                    val tipY = anchorY + 6.dp.toPx()
-                    val baseY = tipY + 11.dp.toPx()
-                    val halfW = 6.5.dp.toPx()
-                    val path = Path().apply {
-                        moveTo(px, tipY)
-                        lineTo(px + halfW, baseY)
-                        lineTo(px - halfW, baseY)
-                        close()
-                    }
-                    drawPath(path, Color(0xFFF59E0B))
-                    drawPath(path, Color.White.copy(alpha = 0.85f), style = Stroke(width = 1.2.dp.toPx(), join = StrokeJoin.Round))
-
-                    val lbl = "${decimalFormatter.to0Decimal(carb.amount)}g"
-                    val measured = textMeasurer.measure(lbl, carbLabelStyle)
-                    val labelX = (px - measured.size.width / 2f).coerceIn(plotLeft, (plotRight - measured.size.width).coerceAtLeast(plotLeft))
-                    val labelY = (baseY + 3.dp.toPx()).coerceAtMost((plotBottom - measured.size.height).coerceAtLeast(plotTop))
-
-                    drawRoundRect(
-                        color = if (isDark) Color(0xFF78350F).copy(alpha = 0.90f) else Color(0xFFFEF3C7).copy(alpha = 0.95f),
-                        topLeft = Offset(labelX - 3.dp.toPx(), labelY - 1.dp.toPx()),
-                        size = Size(measured.size.width + 6.dp.toPx(), measured.size.height + 2.dp.toPx()),
-                        cornerRadius = CornerRadius(4.dp.toPx())
-                    )
-                    drawText(
-                        textLayoutResult = measured,
-                        topLeft = Offset(x = labelX, y = labelY)
-                    )
-                }
-            }
-
-            inspectedSummary?.let { info ->
-                val ix = xOf(info.timestamp)
-                if (ix in plotLeft..plotRight) {
-                    drawLine(
-                        color = zoneAccent,
-                        start = Offset(ix, plotTop),
-                        end = Offset(ix, plotBottom),
-                        strokeWidth = 1.8.dp.toPx()
-                    )
-                }
-            }
         }
 
         if (showSecondary) {
@@ -686,6 +766,7 @@ internal fun AimiBrGlucoseGraphCard(
                 isDark = isDark,
                 txtMuted = txtMuted,
                 zoneAccent = zoneAccent,
+                flatBorderless = flatBorderless,
             )
         }
     }
@@ -702,6 +783,7 @@ private fun AimiBrSecondaryIobCobStrip(
     isDark: Boolean,
     txtMuted: Color,
     zoneAccent: Color,
+    flatBorderless: Boolean = false,
 ) {
     val textMeasurer = rememberTextMeasurer()
     val visIob = remember(iobPoints, startMs, endMs) {
@@ -711,36 +793,42 @@ private fun AimiBrSecondaryIobCobStrip(
         cobPoints.filter { it.timestamp in startMs..endMs }.sortedBy { it.timestamp }
     }
 
-    Box(
-        modifier = Modifier
+    val stripModifier = if (flatBorderless) {
+        Modifier
             .fillMaxWidth()
-            .height(58.dp)
+            .height(52.dp)
+            .clip(RoundedCornerShape(12.dp))
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .height(52.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(Color.Black.copy(alpha = if (isDark) 0.22f else 0.04f))
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-    ) {
+    }
+
+    Box(modifier = stripModifier) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val leftPad = 32.dp.toPx()
-            val rightPad = 8.dp.toPx()
-            val topPad = 6.dp.toPx()
-            val bottomPad = 6.dp.toPx()
-            val plotLeft = leftPad
-            val plotRight = size.width - rightPad
-            val plotTop = topPad
-            val plotBottom = size.height - bottomPad
+            val plotLeft = 32.dp.toPx()
+            val plotRight = size.width - 8.dp.toPx()
+            val plotTop = 6.dp.toPx()
+            val plotBottom = size.height - 6.dp.toPx()
             val plotW = (plotRight - plotLeft).coerceAtLeast(1f)
             val plotH = (plotBottom - plotTop).coerceAtLeast(1f)
             val spanMs = (endMs - startMs).coerceAtLeast(1L).toDouble()
+
+            val safeTop = minOf(plotTop, plotBottom)
+            val safeBottom = maxOf(plotTop, plotBottom)
 
             fun xOf(ts: Long): Float = plotLeft + (((ts - startMs) / spanMs) * plotW).toFloat()
 
             val maxIob = (visIob.maxOfOrNull { abs(it.value) } ?: 2.0).coerceAtLeast(1.0)
             val minIob = (visIob.minOfOrNull { it.value } ?: 0.0).coerceAtMost(0.0)
             val iobSpan = (maxIob - minIob).coerceAtLeast(1.0)
-            val zeroY = plotBottom - (((0.0 - minIob) / iobSpan) * plotH).toFloat()
+            val zeroY = (plotBottom - (((0.0 - minIob) / iobSpan) * plotH).toFloat()).coerceIn(safeTop, safeBottom)
 
             drawLine(
-                color = txtMuted.copy(alpha = 0.20f),
+                color = txtMuted.copy(alpha = if (flatBorderless) 0.30f else 0.20f),
                 start = Offset(plotLeft, zeroY),
                 end = Offset(plotRight, zeroY),
                 strokeWidth = 1.dp.toPx()
@@ -752,7 +840,7 @@ private fun AimiBrSecondaryIobCobStrip(
                 textLayoutResult = measuredMax,
                 topLeft = Offset(
                     x = (plotLeft - 5.dp.toPx() - measuredMax.size.width).coerceAtLeast(0f),
-                    y = plotTop
+                    y = safeTop
                 )
             )
 
@@ -761,7 +849,7 @@ private fun AimiBrSecondaryIobCobStrip(
                 val fillPath = Path()
                 visIob.forEachIndexed { idx, pt ->
                     val px = xOf(pt.timestamp).coerceIn(plotLeft, plotRight)
-                    val py = plotBottom - (((pt.value - minIob) / iobSpan) * plotH).toFloat().coerceIn(0f, plotH)
+                    val py = (plotBottom - (((pt.value - minIob) / iobSpan) * plotH).toFloat()).coerceIn(safeTop, safeBottom)
                     if (idx == 0) {
                         linePath.moveTo(px, py)
                         fillPath.moveTo(px, zeroY)
@@ -778,15 +866,15 @@ private fun AimiBrSecondaryIobCobStrip(
                 drawPath(
                     path = fillPath,
                     brush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFF38BDF8).copy(alpha = 0.26f), Color.Transparent),
-                        startY = plotTop,
-                        endY = plotBottom
+                        colors = listOf(Color(0xFF38BDF8).copy(alpha = if (flatBorderless) 0.34f else 0.26f), Color.Transparent),
+                        startY = safeTop,
+                        endY = safeBottom
                     )
                 )
                 drawPath(
                     path = linePath,
                     color = Color(0xFF38BDF8),
-                    style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
+                    style = Stroke(width = if (flatBorderless) 2.dp.toPx() else 1.5.dp.toPx(), cap = StrokeCap.Round)
                 )
             }
 
@@ -796,32 +884,32 @@ private fun AimiBrSecondaryIobCobStrip(
                 val cobFill = Path()
                 visCob.forEachIndexed { idx, pt ->
                     val px = xOf(pt.timestamp).coerceIn(plotLeft, plotRight)
-                    val py = plotBottom - ((pt.value / maxCob).coerceIn(0.0, 1.0).toFloat() * plotH)
+                    val py = (plotBottom - ((pt.value / maxCob).coerceIn(0.0, 1.0).toFloat() * plotH)).coerceIn(safeTop, safeBottom)
                     if (idx == 0) {
                         cobLine.moveTo(px, py)
-                        cobFill.moveTo(px, plotBottom)
+                        cobFill.moveTo(px, safeBottom)
                         cobFill.lineTo(px, py)
                     } else {
                         cobLine.lineTo(px, py)
                         cobFill.lineTo(px, py)
                     }
                     if (idx == visCob.lastIndex) {
-                        cobFill.lineTo(px, plotBottom)
+                        cobFill.lineTo(px, safeBottom)
                         cobFill.close()
                     }
                 }
                 drawPath(
                     path = cobFill,
                     brush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFFF59E0B).copy(alpha = 0.22f), Color.Transparent),
-                        startY = plotTop,
-                        endY = plotBottom
+                        colors = listOf(Color(0xFFF59E0B).copy(alpha = if (flatBorderless) 0.30f else 0.22f), Color.Transparent),
+                        startY = safeTop,
+                        endY = safeBottom
                     )
                 )
                 drawPath(
                     path = cobLine,
                     color = Color(0xFFF59E0B),
-                    style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                    style = Stroke(width = if (flatBorderless) 1.9.dp.toPx() else 1.4.dp.toPx(), cap = StrokeCap.Round)
                 )
             }
 
@@ -829,8 +917,8 @@ private fun AimiBrSecondaryIobCobStrip(
             if (nowX in plotLeft..plotRight) {
                 drawLine(
                     color = txtMuted.copy(alpha = 0.45f),
-                    start = Offset(nowX, plotTop),
-                    end = Offset(nowX, plotBottom),
+                    start = Offset(nowX, safeTop),
+                    end = Offset(nowX, safeBottom),
                     strokeWidth = 1.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
                 )
@@ -841,8 +929,8 @@ private fun AimiBrSecondaryIobCobStrip(
                 if (ix in plotLeft..plotRight) {
                     drawLine(
                         color = zoneAccent,
-                        start = Offset(ix, plotTop),
-                        end = Offset(ix, plotBottom),
+                        start = Offset(ix, safeTop),
+                        end = Offset(ix, safeBottom),
                         strokeWidth = 1.5.dp.toPx()
                     )
                 }
@@ -877,11 +965,11 @@ private fun GraphToggleChip(
             .clip(RoundedCornerShape(8.dp))
             .background(
                 if (active) accent.copy(alpha = if (isDark) 0.24f else 0.18f)
-                else Color.White.copy(alpha = if (isDark) 0.05f else 0.40f)
+                else Color.White.copy(alpha = if (isDark) 0.08f else 0.40f)
             )
             .border(
                 width = 1.dp,
-                color = if (active) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.10f),
+                color = if (active) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.12f),
                 shape = RoundedCornerShape(8.dp)
             )
             .clickable(onClick = onClick)

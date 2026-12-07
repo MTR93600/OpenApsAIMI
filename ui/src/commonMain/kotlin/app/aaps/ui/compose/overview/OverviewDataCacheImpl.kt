@@ -870,10 +870,10 @@ class OverviewDataCacheImpl(
     private fun graphTimeRange(): Pair<Long, Long>? {
         val range = timeRangeFlow.value ?: return null
         val toTime = range.endTime // upper bound may include prediction horizon
-        // History width is always anchored on toTime so secondary graphs (basal, HR, steps)
-        // cover the same 24h of history as the BG graph, not endTime - 24h (which would shift
-        // the start forward by the prediction horizon).
-        val fromTime = range.toTime - T.hours(Constants.GRAPH_TIME_RANGE_HOURS.toLong()).msecs()
+        val isAimiBrasil = observeDatabase &&
+            preferences.get(StringKey.GeneralDashboardSkin).equals("aimibrasil", ignoreCase = true)
+        val historyHours = if (isAimiBrasil) 72L else Constants.GRAPH_TIME_RANGE_HOURS.toLong()
+        val fromTime = range.toTime - T.hours(historyHours).msecs()
         return fromTime to toTime
     }
 

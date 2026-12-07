@@ -944,5 +944,7 @@
     <string name="aimibr_algo_autosens">Algorithm Autosens</string>
     <string name="aimibr_average_isf">Average ISF</string>
     <string name="aimibr_graph_predictions">Predictions</string>
+    <string name="aimibr_menu_borderless">Borderless / Clean look</string>
+    <string name="aimibr_menu_borderless_sub">Removes card boxes and borders across the skin</string>
 
 </resources>

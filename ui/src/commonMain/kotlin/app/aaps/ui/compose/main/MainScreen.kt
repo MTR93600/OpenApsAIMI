@@ -613,15 +613,23 @@ fun MainScreen(
                         LaunchedEffect(showDashboardPumpFab) {
                             if (!showDashboardPumpFab) dashboardPumpDialog = false
                         }
+
+                        val fabBottomMargin = when {
+                            immersiveAimiBr && hasToolbar -> WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 72.dp
+                            immersiveAimiBr -> WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+                            else -> 16.dp
+                        }
+
                         PumpActivityFab(
-                            visible = showDashboardPumpFab && showChrome,
+                            visible = if (immersiveAimiBr) showDashboardPumpFab else (showDashboardPumpFab && showChrome),
                             bolusState = bolusState,
                             onClick = { dashboardPumpDialog = true },
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(contentPadding)
-                                .padding(end = 16.dp, bottom = 16.dp)
+                                .padding(end = 16.dp, bottom = fabBottomMargin)
                         )
+
                         if (dashboardPumpDialog) {
                             PumpActivityDialog(
                                 bolusState = bolusState,

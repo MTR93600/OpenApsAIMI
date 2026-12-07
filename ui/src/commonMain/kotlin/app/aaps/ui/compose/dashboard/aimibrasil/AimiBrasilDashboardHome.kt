@@ -50,7 +50,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 
-private val NOTIFICATION_FAB_BOTTOM = 64.dp
+private val NOTIFICATION_FAB_BOTTOM = 68.dp
 private val NOTIFICATION_FAB_CLEARANCE = 124.dp
 
 @Composable
@@ -168,6 +168,7 @@ fun AimiBrasilDashboardHome(
         )
     }
 }
+
 @Composable
 internal fun AimiBrasilOverviewContent(
     graphViewModel: GraphViewModel,
@@ -199,9 +200,9 @@ internal fun AimiBrasilOverviewContent(
         val initial = if (savedIds == null) {
             AimiBrMetricItem.defaultOrder
         } else {
-            savedIds.mapNotNull { id -> AimiBrMetricItem.entries.firstOrNull { it.id == id } }
+            savedIds.mapNotNull { id -> AimiBrMetricItem.fromId(id) }
         }
-        mutableStateOf(initial)
+        mutableStateOf(initial.take(8))
     }
     var activeSideButtons: List<AimiBrSideActionItem> by remember {
         val savedIds = AimiBrPrefsStore.getActiveSideButtonIds()
@@ -215,26 +216,68 @@ internal fun AimiBrasilOverviewContent(
     var isImmersive: Boolean by remember {
         mutableStateOf(AimiBrPrefsStore.isImmersive())
     }
-
-    LaunchedEffect(isImmersive) {
-        AimiBrImmersiveState.value = isImmersive
-    }
-    DisposableEffect(Unit) {
-        onDispose { AimiBrImmersiveState.value = false }
+    var flatBorderless: Boolean by remember {
+        mutableStateOf(AimiBrPrefsStore.getFlatBorderless())
     }
 
     val stale: Boolean = isBgStale(state.isGlucoseActual, state.glucoseTimestampMs, nowMs)
     val zone: AimiBrGlucoseZone = classifyAimiBrZone(currentBgValue, stale, lowLine, highLine, isMmol)
     val zonePalette: AimiBrZoneColors = zone.zoneColors()
 
-    val screenBg = if (isDark) {
-        Brush.verticalGradient(listOf(Color(0xFF0E121A), Color(0xFF080A0F), Color(0xFF0D1118)))
-    } else {
-        Brush.verticalGradient(listOf(Color(0xFFE2E8F0), Color(0xFFCBD5E1), Color(0xFFF1F5F9)))
+    LaunchedEffect(isImmersive) {
+        AimiBrImmersiveState.value = isImmersive
+    }
+    LaunchedEffect(zonePalette.glow, visualStyle) {
+        AimiBrActiveZoneGlowState.value = zonePalette.glow
+        AimiBrActiveStyleNameState.value = visualStyle.name
+    }
+    DisposableEffect(Unit) {
+        onDispose { AimiBrImmersiveState.value = false }
+    }
+
+    val screenBg = when (visualStyle) {
+        AimiBrVisualStyle.NEUTRAL -> if (isDark) {
+            Brush.verticalGradient(listOf(Color(0xFF101318), Color(0xFF0A0C10), Color(0xFF12151C)))
+        } else {
+            Brush.verticalGradient(listOf(Color(0xFFE8ECF2), Color(0xFFDDE3EC), Color(0xFFF1F4F8)))
+        }
+
+        AimiBrVisualStyle.DYNAMIC_BG -> {
+            val ringTint = zonePalette.core
+            if (isDark) {
+                Brush.verticalGradient(
+                    listOf(
+                        ringTint.copy(alpha = 0.11f),
+                        Color(0xFF0A0D13),
+                        ringTint.copy(alpha = 0.07f),
+                    )
+                )
+            } else {
+                Brush.verticalGradient(
+                    listOf(
+                        ringTint.copy(alpha = 0.09f),
+                        Color(0xFFF8FAFC),
+                        ringTint.copy(alpha = 0.06f),
+                    )
+                )
+            }
+        }
+
+        AimiBrVisualStyle.LIQUID_GLASS -> if (isDark) {
+            Brush.verticalGradient(listOf(Color(0xFF0C1220), Color(0xFF070B14), Color(0xFF101729)))
+        } else {
+            Brush.verticalGradient(listOf(Color(0xFFE0F2FE), Color(0xFFDBEAFE), Color(0xFFF0F9FF)))
+        }
     }
 
     val statusBarTopInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    val columnScrollModifier = if (isImmersive) {
+        Modifier
+    } else {
+        Modifier.verticalScroll(rememberScrollState())
+    }
 
     Box(modifier = modifier.fillMaxSize().background(screenBg)) {
         if (visualStyle == AimiBrVisualStyle.LIQUID_GLASS) {
@@ -248,14 +291,14 @@ internal fun AimiBrasilOverviewContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .then(columnScrollModifier)
                 .padding(
                     start = 8.dp,
                     end = 8.dp,
                     top = statusBarTopInset + (if (isImmersive) 6.dp else 10.dp),
-                    bottom = navBarBottomInset + (if (isImmersive) 68.dp else 10.dp),
+                    bottom = navBarBottomInset + (if (isImmersive) 62.dp else 10.dp),
                 ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isImmersive) 6.dp else 8.dp),
         ) {
             AimiBrasilStatusCard(
                 state = state,
@@ -282,8 +325,9 @@ internal fun AimiBrasilOverviewContent(
                 },
                 activeMetrics = activeMetrics,
                 onChangeActiveMetrics = {
-                    activeMetrics = it
-                    AimiBrPrefsStore.setActiveMetricIds(it.map { m -> m.id })
+                    val limited = it.take(8)
+                    activeMetrics = limited
+                    AimiBrPrefsStore.setActiveMetricIds(limited.map { m -> m.id })
                 },
                 activeSideButtons = activeSideButtons,
                 onChangeActiveSideButtons = {
@@ -296,7 +340,25 @@ internal fun AimiBrasilOverviewContent(
                     isImmersive = next
                     AimiBrPrefsStore.setImmersive(next)
                 },
+                flatBorderless = flatBorderless,
+                onToggleBorderless = {
+                    val next = !flatBorderless
+                    flatBorderless = next
+                    AimiBrPrefsStore.setFlatBorderless(next)
+                },
             )
+
+            val graphSurfaceModifier = Modifier
+                .fillMaxWidth()
+                .then(if (isImmersive) Modifier.weight(1f) else Modifier)
+                .aimiBrSurface(
+                    isDark = isDark,
+                    style = visualStyle,
+                    zoneAccent = zonePalette.core,
+                    radius = 20.dp,
+                    flatBorderless = flatBorderless
+                )
+                .padding(6.dp)
 
             AimiBrGlucoseGraphCard(
                 graphViewModel = graphViewModel,
@@ -304,10 +366,14 @@ internal fun AimiBrasilOverviewContent(
                 visualStyle = visualStyle,
                 zoneAccent = zonePalette.glow,
                 nowMs = nowMs,
-                modifier = Modifier.fillMaxWidth()
+                fillAvailableHeight = isImmersive,
+                flatBorderless = flatBorderless,
+                modifier = graphSurfaceModifier
             )
 
-            if (notifications.isNotEmpty()) Spacer(modifier = Modifier.height(NOTIFICATION_FAB_CLEARANCE))
+            if (!isImmersive && notifications.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(NOTIFICATION_FAB_CLEARANCE))
+            }
         }
 
         NotificationFab(

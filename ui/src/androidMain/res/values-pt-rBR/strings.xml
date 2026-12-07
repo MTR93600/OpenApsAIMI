@@ -937,5 +937,7 @@
     <string name="aimibr_loop_pump_suspended">Suspenso pela bomba</string>
     <string name="aimibr_loop_suspended">Loop suspenso</string>
     <string name="aimibr_loop_disabled">Loop desativado</string>
+    <string name="aimibr_menu_borderless">Sem bordas / Visual limpo</string>
+    <string name="aimibr_menu_borderless_sub">Remove caixas e bordas dos blocos da skin</string>
 
 </resources>

@@ -177,6 +177,8 @@ internal object NoopAimiBrHeroCommands : AimiBrHeroCommands {
 internal val LocalAimiBrHeroCommands = compositionLocalOf<AimiBrHeroCommands> { NoopAimiBrHeroCommands }
 
 val AimiBrImmersiveState = mutableStateOf(false)
+val AimiBrActiveZoneGlowState = mutableStateOf(Color(0xFF00E676))
+val AimiBrActiveStyleNameState = mutableStateOf("NEUTRAL")
 
 internal class AimiBrNavigationCommands(
     private val onNavigate: (NavigationRequest) -> Unit,
