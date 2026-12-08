@@ -135,6 +135,7 @@ class AimiTickCarryOverTest {
         lastUamHypothesisState = UamHypothesisState(mealProb = 1.0 / 3.0)
         lastAutodriveState = AutodriveState.ENGAGED
         pendingLegacyPrebolusUnit = 0.35f
+        prebolusLatch.missAlertedAt["BF_P2"] = 1_700_000_300_000L
     }
 
     private fun roundTrip(json: JsonObject): JsonObject = Json.parseToJsonElement(json.toString()).jsonObject
@@ -196,7 +197,7 @@ class AimiTickCarryOverTest {
     }
 
     @Test
-    fun `the causal state snapshot has all 27 fields of the causal state`() {
+    fun `the causal state snapshot has all 28 fields of the causal state`() {
         val topLevelNames = AimiCausalState().exactSnapshot().fields.values.keys.map { it.substringBefore('.') }.distinct()
 
         assertEquals(
@@ -205,7 +206,7 @@ class AimiTickCarryOverTest {
                 "lastHypoBelow70At", "lastBgRiseFastNightMs", "hyperDwellAboveHighBgSinceMs", "lastWCycleBelief",
                 "riseFloorSpentU", "lastRiseFloorContributionMs", "lastEffortMemory", "lastPhysioLatentState",
                 "lastUamHypothesisState", "slowCarbBudgetWindowMs", "slowCarbBudgetDeliveredU", "lastPostHypoOrdinal",
-                "lastAutodriveState", "zeroBasalAccumulatedMinutes", "adaptiveMult", "lastSmbMillis",
+                "lastAutodriveState", "zeroBasalAccumulatedMinutes", "adaptiveMult", "prebolusLatch", "lastSmbMillis",
                 "lastLegacyPrebolusMillis", "pendingLegacyPrebolusUnit", "pendingLegacyPrebolusExpiry",
                 "mealAdvisorTrigger", "lastEstimatedCarbTimeMs", "lastEstimatedCarbsG", "reportMealModesActive",
             ),
@@ -235,6 +236,14 @@ class AimiTickCarryOverTest {
 
         val otherPrebolus = causalState().apply { pendingLegacyPrebolusUnit = 0.36f }
         assertEquals("pendingLegacyPrebolusUnit", base.firstDifference(otherPrebolus.exactSnapshot()))
+
+        // The latch is a part of the state: a stamp it holds only in memory is seen.
+        val otherLatch = causalState().apply { prebolusLatch.firedAt["LUNCH_P1"] = 1_700_000_000_000L }
+        assertEquals("prebolusLatch.firedAt.size", base.firstDifference(otherLatch.exactSnapshot()))
+        // A copy of the state has its own latch: a change of the copy does not reach the state.
+        val copied = otherLatch.snapshot().apply { prebolusLatch.firedAt.clear() }
+        assertEquals(1, otherLatch.prebolusLatch.firedAt.size)
+        assertNull(base.firstDifference(copied.exactSnapshot()))
 
         val otherAutodrive = causalState().apply { lastAutodriveState = AutodriveState.WATCHING }
         assertEquals("lastAutodriveState", base.firstDifference(otherAutodrive.exactSnapshot()))

@@ -1936,9 +1936,13 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 aapsLogger.error(LTag.APS, "AIMI: the look-up of the UAM model failed, this tick is not counted as 'model missing'", failed)
             }
 
+            // The meal advisor command of the user and the last carb estimate are an input of the tick
+            // too: read here one time, as the last step before the tick. A command the screen writes
+            // after this read is seen by the next tick, whole.
+            val mealAdvisor = determineBasalaimiSMB2.mealAdvisorInputForTick()
+
             // The replay recorder watches this one call. It must stay the only thing in the block,
-            // and `endTick` must be the first thing after it (only the list of effects of the tick
-            // is taken before it: that reads nothing the recorder watches). See AimiReplayRecorder.
+            // and `endTick` must be the first thing after it. See AimiReplayRecorder.
             // The tick changes the profile and the meal data in place. A replay needs the arguments
             // as they were before the tick, so they are copied, but only when this tick is recorded.
             replayRecorder.recordTick(
@@ -1963,6 +1967,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                         reactivity = reactivity,
                         physio = physio,
                         glucose = glucoseInput,
+                        mealAdvisor = mealAdvisor,
                         uamModelPresent = uamModelPresent,
                     )
                 },
@@ -1983,6 +1988,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     reactivity = reactivity,
                     physio = physio,
                     glucose = glucoseInput,
+                    mealAdvisor = mealAdvisor,
                     uamModelPresent = uamModelPresent,
                     pkpd_iob_data_array = pkpdIobDataArray,
                     effective_dia_hours = kineticsView.effective.diaHours,
@@ -1991,21 +1997,20 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     kinetics_view = kineticsView,
                     mlTick = mlTick,
                 )
-            }.let { tickResult ->
-                // The effects of the tick: taken here one time, and applied by this shell, not by the tick.
-                val tickOutput = determineBasalaimiSMB2.effectsAfterTick()
+            }.let { outcome ->
+                // The effects of the tick came back with its result. They are applied by this shell, not by the tick.
                 // Replay capture (version 2): the same tick with everything it read. Null when the
                 // preference is off, and then nothing was recorded.
                 replayRecorder.endTick(
                     preferences = preferences,
                     kineticsView = kineticsView,
                     extraDebug = physioMults.detailedReason,
-                    rt = tickResult,
-                    tickEffects = tickOutput,
+                    rt = outcome.result,
+                    tickEffects = outcome.effects,
                 )?.let { replayCapture -> tickCaptureHook.writeReplayCapture(storage, replayCapture) }
                 // An effect of a kind or version this shell does not know refuses the whole output:
                 // no effect is applied and the decision becomes the safe hold of the tick.
-                val checked = determineBasalaimiSMB2.checkedTickOutput(tickResult, tickOutput)
+                val checked = determineBasalaimiSMB2.checkedTickOutput(outcome)
                 effectsTickTimeMs = now
                 // Step 1 of the effects, before the decision is given to the loop: what the next tick must see.
                 tickEffectApplier.applyBeforeResult(checked.effects)

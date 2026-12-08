@@ -670,8 +670,9 @@ class AppRepository internal constructor(
     suspend fun getLastTherapyEventId(): Long? =
         database.therapyEventDao.getLastId()
 
+    /** Deletes the newest note (a therapy event of the type `NOTE`) whose text holds [noteKeyword]. No row of another type. */
     suspend fun deleteLastEventMatchingKeyword(noteKeyword: String) {
-        database.therapyEventDao.deleteLastEventMatchingKeyword(noteKeyword)
+        database.therapyEventDao.deleteLastEventOfTypeMatchingKeyword(TherapyEvent.Type.NOTE, noteKeyword)
     }
 
     // FOOD

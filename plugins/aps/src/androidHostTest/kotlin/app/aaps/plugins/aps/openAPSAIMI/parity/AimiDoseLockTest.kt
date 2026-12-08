@@ -189,9 +189,7 @@ class AimiDoseLockTest {
         val writes = locked.session.preferenceWrites[tick]
         writes.ofTick.forEachIndexed { index, (key, value) -> lines += "preferenceWrite[$index]" to "$key <- ${writeText(value)}" }
         writes.ofOtherThreads.forEachIndexed { index, (key, value) -> lines += "preferenceWriteOfOtherThread[$index]" to "$key <- ${writeText(value)}" }
-        locked.session.captures[tick].effects.forEachIndexed { index, effect ->
-            lines += "databaseWrite[$index]" to "${effect.target}.${effect.method}(${effect.arguments.joinToString()})"
-        }
+        locked.session.databaseWrites[tick].forEachIndexed { index, write -> lines += "databaseWrite[$index]" to write }
         locked.session.sideEffects[tick].forEachIndexed { index, call -> lines += "sideEffect[$index]" to call }
         writeLines("fileWrite", locked.session.fileWrites[tick], lines)
         writeLines("keyValueWrite", locked.session.keyValueWrites[tick], lines)
@@ -234,7 +232,10 @@ class AimiDoseLockTest {
         /** The fields of the result that hold a time. They are locked as a distance from the time of the tick. */
         val TIME_FIELDS: Set<String> = setOf("result.timestamp", "result.deliverAt")
 
-        /** Every scenario, recorded once for both tests. Recording is on, because the database writes come from the capture. */
+        /**
+         * Every scenario, recorded once for both tests. The database writes come from the database of
+         * the scenario. Recording is on, so that the rig also checks them against the effects of the capture.
+         */
         val sessions: List<LockedSession> by lazy { AimiReplayScenarios.all.map { LockedSession(it, AimiReplayRig.record(it, recording = true)) } }
     }
 }

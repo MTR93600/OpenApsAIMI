@@ -207,8 +207,10 @@ class AimiG1ReplayTest {
          *
          * "clock reads of other threads during the tick: some" is not a difference of the replay:
          * the background jobs of a tick read the clock while the tick runs.
+         *
+         * @param clockReadsOfOtherThreads "some", or "none" for a scenario in which no tick starts a background job.
          */
-        fun exactFindings(ticks: Int): String {
+        fun exactFindings(ticks: Int, clockReadsOfOtherThreads: String = "some"): String {
             val zeros = List(ticks) { "0" }.joinToString(" ")
             return """
                 ticks $ticks, exact $ticks, safe holds 0
@@ -223,7 +225,7 @@ class AimiG1ReplayTest {
                 recorded reads the replay did not ask for:
                 clock reads, recorded minus replayed, per tick: $zeros
                 clock reads past the end of the record, per tick: $zeros
-                clock reads of other threads during the tick: some
+                clock reads of other threads during the tick: $clockReadsOfOtherThreads
                 DateUtil.now reads of the engine, recorded minus replayed, per tick: $zeros
                 DateUtil.now reads of the engine past the end of the record, per tick: $zeros
                 DateUtil.now reads of the engine on other threads during the tick, per tick: $zeros
@@ -253,12 +255,16 @@ class AimiG1ReplayTest {
             "lunch mode by note" to exactFindings(ticks = 10),
             "sport mode by note" to exactFindings(ticks = 6),
             "stop note ends a meal mode" to exactFindings(ticks = 7),
+            "stop note does not delete a cannula change" to exactFindings(ticks = 6),
+            "stop note expires inside the session" to exactFindings(ticks = 7),
             "walk with raised heart rate" to exactFindings(ticks = 8),
             "small child profile" to exactFindings(ticks = 8),
             "large adult profile" to exactFindings(ticks = 8),
             "meal advisor automatic window" to exactFindings(ticks = 12),
             "meal advisor explicit run then refractory" to exactFindings(ticks = 8),
             "meal advisor stale estimate" to exactFindings(ticks = 6),
+            "meal advisor trigger with a stale estimate" to exactFindings(ticks = 6),
+            "meal advisor commands written during ticks" to exactFindings(ticks = 6),
             "context activity ends" to exactFindings(ticks = 10),
             "context slow carb meal passes its delay" to exactFindings(ticks = 10),
             "T3C legacy way, rise to the hyper floor" to exactFindings(ticks = 10),
@@ -283,6 +289,13 @@ class AimiG1ReplayTest {
             "table status, new sensor with few rows" to exactFindings(ticks = 8),
             "table status, values of 39 or below" to exactFindings(ticks = 10),
             "table status, one reading per minute" to exactFindings(ticks = 12),
+            // Every tick of these two ends in the meal mode, before the tick starts a background job.
+            // So no other thread reads the clock. The first one is replayed over its restart.
+            "restart inside the prebolus window" to exactFindings(ticks = 4, clockReadsOfOtherThreads = "none"),
+            "no restart inside the prebolus window" to exactFindings(ticks = 4, clockReadsOfOtherThreads = "none"),
+            "restart inside the prebolus window, prebolus not delivered" to exactFindings(ticks = 4, clockReadsOfOtherThreads = "none"),
+            "restart after the second prebolus" to exactFindings(ticks = 5, clockReadsOfOtherThreads = "none"),
+            "no restart after the second prebolus" to exactFindings(ticks = 5, clockReadsOfOtherThreads = "none"),
         )
     }
 }

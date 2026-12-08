@@ -34,6 +34,7 @@ import org.mockito.stubbing.Answer
 import java.lang.reflect.Method
 import java.security.MessageDigest
 import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -101,8 +102,9 @@ internal class RigGate {
     /**
      * True when the coroutine of [context] was started by a `runBlocking` call of the tick thread.
      * The tick waits for such a coroutine, also when it runs on another thread, so its calls are
-     * calls of the tick. The deletes after a stop note are such calls
-     * (`DetermineBasalaimiSMB2.deleteModeNotesOnStop`): `runBlocking(aapsIoDispatcher)`.
+     * calls of the tick. The deletes after a stop note are such calls: the rig, as the shell, makes
+     * them on the tick thread while the gate is still closed (`AimiTickDbCommandRunner`), with
+     * `runBlocking(aapsIoDispatcher)`.
      *
      * The thread a `runBlocking` call blocks is a private field of the coroutines library, so it
      * is read by reflection. When the library changes that, this answers false, and the gate then
@@ -130,13 +132,22 @@ internal class RigGate {
      * waits for. A call with no [context] is a call of a function that does not suspend. On
      * another thread the gate cannot tell where such a call comes from, so it is let through.
      *
+     * A background call that waits looks at the tick thread from time to time. A tick that runs, or
+     * that stands at another place than at the last look, is only slow (a machine under full load),
+     * and the call keeps waiting. A tick thread that does not run and stands at the same place for
+     * `BLOCKED_SECONDS` waits for a background read: the gate stops the session. `LIMIT_SECONDS`
+     * is the upper limit for a tick that still moves.
+     *
      * @param context the coroutine context of a suspend call, or null for a function that does not suspend.
      */
     fun <T> pass(context: CoroutineContext?, answer: () -> T): T {
         busy.incrementAndGet()
         try {
             val forTick = lock.withLock {
-                var leftNanos = TimeUnit.SECONDS.toNanos(WAIT_SECONDS)
+                val startNanos = System.nanoTime()
+                // The tick thread has not run, and has stood at `stillStack`, since `stillSinceNanos`.
+                var stillSinceNanos = startNanos
+                var stillStack: List<StackTraceElement>? = null
                 var belongsToTick = false
                 while (true) {
                     val tick = tickThread ?: break
@@ -145,13 +156,29 @@ internal class RigGate {
                         belongsToTick = true
                         break
                     }
-                    if (leftNanos <= 0) {
-                        val message = "replay rig: a background read waited $WAIT_SECONDS s for the tick to end, so the tick waits for a background read. " +
-                            "The tick is at:\n" + tick.stackTrace.take(STACK_FRAMES).joinToString("\n") { "    $it" }
+                    val nowNanos = System.nanoTime()
+                    val stack = tick.stackTrace.toList()
+                    val state = tick.state
+                    // A tick that runs, or that moved since the last look, is slow and not blocked.
+                    if (state == Thread.State.RUNNABLE || stack != stillStack) {
+                        stillSinceNanos = nowNanos
+                        stillStack = stack
+                    }
+                    val blocked = nowNanos - stillSinceNanos >= TimeUnit.SECONDS.toNanos(BLOCKED_SECONDS)
+                    val tooLong = nowNanos - startNanos >= TimeUnit.SECONDS.toNanos(LIMIT_SECONDS)
+                    if (blocked || tooLong) {
+                        val cause = if (blocked) {
+                            "the tick thread did not move for $BLOCKED_SECONDS s (state $state) while a background read waited for the tick to end, " +
+                                "so the tick waits for a background read"
+                        } else {
+                            "a background read waited $LIMIT_SECONDS s for the tick to end. The tick thread still moved (state $state), " +
+                                "so the tick is very slow or runs in a loop"
+                        }
+                        val message = "replay rig: $cause. The tick is at:\n" + stack.take(STACK_FRAMES).joinToString("\n") { "    $it" }
                         if (blockedTick == null) blockedTick = message
                         error(message)
                     }
-                    leftNanos = opened.awaitNanos(leftNanos)
+                    opened.awaitNanos(TimeUnit.MILLISECONDS.toNanos(LOOK_MILLIS))
                 }
                 belongsToTick
             }
@@ -169,7 +196,14 @@ internal class RigGate {
 
     private companion object {
 
-        const val WAIT_SECONDS = 5L
+        /** A tick thread that does not run and stands at the same place for this long is blocked. */
+        const val BLOCKED_SECONDS = 5L
+
+        /** The longest a background read waits for a tick that still moves. A machine under full load makes a tick slow, not this slow. */
+        const val LIMIT_SECONDS = 60L
+
+        /** How often a waiting read looks at the tick thread. */
+        const val LOOK_MILLIS = 100L
         const val STACK_FRAMES = 16
         const val BLOCKING_COROUTINE_CLASS = "kotlinx.coroutines.BlockingCoroutine"
     }
@@ -710,15 +744,58 @@ internal fun rigNotificationId(arguments: List<Any?>): String? = arguments.first
     }
 }
 
-/** Answers the database reads of a recorded scenario. Only shows what exists at the time of the tick. */
+/**
+ * The database of a recorded scenario. It answers the reads, and only shows what exists at the time
+ * of the tick. It notes the four writes the recorder knows, see [drainWrites].
+ *
+ * One write is really done: `deleteLastEventMatchingKeyword` takes a therapy event away, so a later
+ * read does not show it. The three other writes are noted and change nothing, as before.
+ */
 internal class ScenarioDatabase(private val scenario: AimiReplayScenario, private val clock: RigClock) {
+
+    private val writes = Collections.synchronizedList(mutableListOf<AimiRecordedEffect>())
+
+    /** The therapy events a delete took away. By identity: two notes of a scenario can hold the same values. */
+    private val deletedEvents: MutableSet<TE> = Collections.synchronizedSet(Collections.newSetFromMap(IdentityHashMap<TE, Boolean>()))
+
+    private val deletedNow = Collections.synchronizedList(mutableListOf<String>())
 
     private fun <T> ordered(items: List<T>, ascending: Boolean, time: (T) -> Long): List<T> =
         if (ascending) items.sortedBy(time) else items.sortedByDescending(time)
 
     private fun visibleBoluses(): List<BS> = scenario.boluses.filter { it.timestamp <= clock.tickTimeMs }
 
-    private fun visibleEvents(): List<TE> = scenario.therapyEvents.filter { it.timestamp <= clock.tickTimeMs }
+    private fun visibleEvents(): List<TE> = scenario.therapyEvents.filter { it.timestamp <= clock.tickTimeMs && it !in deletedEvents }
+
+    /** Gives the writes noted so far, in the order they came, and forgets them. */
+    fun drainWrites(): List<AimiRecordedEffect> = synchronized(writes) {
+        val result = writes.toList()
+        writes.clear()
+        result
+    }
+
+    /**
+     * The same rule as `TherapyEventDao.deleteLastEventOfTypeMatchingKeyword` with the type `NOTE`:
+     * `DELETE ... WHERE id IN (SELECT id ... WHERE type = :type AND note LIKE '%' || :noteKeyword || '%' ORDER BY timestamp DESC LIMIT 1)`.
+     * So one row for each call: the newest note (type `NOTE`, the type the tick reads its modes
+     * from, see `Therapy`) whose text holds [keyword]. A row of another type is never deleted.
+     * It does not look at the valid flag of the row. `LIKE` does not tell upper
+     * case from lower case for the letters a to z. Only the rows that exist at the time of the tick
+     * can be deleted: on a phone the table holds no row of the future.
+     */
+    private fun deleteLastEventMatchingKeyword(keyword: String) {
+        visibleEvents().filter { it.type == TE.Type.NOTE && it.note?.contains(keyword, ignoreCase = true) == true }.maxByOrNull { it.timestamp }?.let {
+            deletedEvents += it
+            deletedNow += "${it.type.name}: ${it.note}"
+        }
+    }
+
+    /** The therapy events the deletes took away since the last call, in order, each as its type and its note. */
+    fun drainDeleted(): List<String> = synchronized(deletedNow) {
+        val result = deletedNow.toList()
+        deletedNow.clear()
+        result
+    }
 
     /**
      * The glucose table of the IOB calculator at the time of the tick, newest first: the rows the
@@ -733,7 +810,15 @@ internal class ScenarioDatabase(private val scenario: AimiReplayScenario, privat
 
     fun answer(invocation: InvocationOnMock): Any? {
         val arguments = invocation.callArguments()
+        persistenceEffectArguments(invocation.method.name, arguments)?.let { texts ->
+            writes += AimiRecordedEffect(AIMI_SEAM_PERSISTENCE_LAYER, invocation.method.name, texts)
+        }
         return when (invocation.method.name) {
+            "deleteLastEventMatchingKeyword"  -> {
+                deleteLastEventMatchingKeyword(arguments[0] as String)
+                NO_RIG_ANSWER
+            }
+
             "getBgReadingsDataFromTimeToTime" -> {
                 val from = arguments[0] as Long
                 val to = minOf(arguments[1] as Long, clock.tickTimeMs)

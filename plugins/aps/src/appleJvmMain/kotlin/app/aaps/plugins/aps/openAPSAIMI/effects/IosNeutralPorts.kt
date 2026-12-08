@@ -11,6 +11,8 @@ import app.aaps.core.interfaces.aps.Predictions
 import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.interfaces.notifications.AlarmSound
 import app.aaps.core.interfaces.ui.UiInteraction
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorInput
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorState
 import app.aaps.plugins.aps.openAPSAIMI.AsyncDataState
 import app.aaps.plugins.aps.openAPSAIMI.Therapy
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiAutonomyMode
@@ -402,8 +404,6 @@ internal fun iosNeutralFastingMealHyper(log: MutableList<String>): AimiMealHyper
  */
 fun iosNeutralMealAdvisor(effortFactor: Double, log: MutableList<String>): DecisionResult.Applied {
     val preferences = IosNeutralMealPreferences().apply {
-        doubles[DoubleKey.OApsAIMILastEstimatedCarbs.key] = 40.0
-        doubles[DoubleKey.OApsAIMILastEstimatedCarbTime.key] = aimiWallClockMs().toDouble()
         doubles[DoubleKey.meal_modes_MaxBasal.key] = 2.0
     }
     val result = decideTryMealAdvisor(
@@ -416,6 +416,9 @@ fun iosNeutralMealAdvisor(effortFactor: Double, log: MutableList<String>): Decis
         isExplicitTrigger = true,
         hasRecentBolus45m = false,
         preferences = preferences,
+        mealAdvisor = AimiMealAdvisorState(AimiMealAdvisorInput.of(triggerPending = false, estimatedCarbsG = 40.0, estimatedAtRaw = aimiWallClockMs().toDouble())),
+        // This scene has no shell: an Ack of the tick has nowhere to go.
+        tickEffects = mutableListOf(),
         consoleLog = log,
         logger = PortLogLogger(log),
         nowMs = aimiWallClockMs(),

@@ -42,6 +42,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.inOrder
+import org.mockito.kotlin.timeout
 import org.mockito.kotlin.any
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -149,7 +151,7 @@ class AimiMealAdvisorScreenTest {
 
         val carbs = org.mockito.kotlin.argumentCaptor<CA>()
         runBlocking {
-            verify(persistence, org.mockito.kotlin.timeout(5_000)).insertOrUpdateCarbs(
+            verify(persistence, timeout(5_000)).insertOrUpdateCarbs(
                 carbs.capture(),
                 eq(Action.TREATMENT),
                 eq(Sources.CarbDialog),
@@ -157,9 +159,11 @@ class AimiMealAdvisorScreenTest {
             )
         }
         assertEquals(45.0, carbs.firstValue.amount, 0.0)
-        verify(preferences).put(BooleanKey.OApsAIMIMealAdvisorTrigger, true)
-        verify(preferences).put(DoubleKey.OApsAIMILastEstimatedCarbs, 45.0)
-        verify(preferences).put(eq(DoubleKey.OApsAIMILastEstimatedCarbTime), org.mockito.kotlin.any())
+        // The order is a rule of the loop: the carbs, then the time, and the trigger last.
+        val order = inOrder(preferences)
+        order.verify(preferences, timeout(5_000)).put(DoubleKey.OApsAIMILastEstimatedCarbs, 45.0)
+        order.verify(preferences, timeout(5_000)).put(eq(DoubleKey.OApsAIMILastEstimatedCarbTime), any())
+        order.verify(preferences, timeout(5_000)).put(BooleanKey.OApsAIMIMealAdvisorTrigger, true)
     }
 
     private fun showScreen(

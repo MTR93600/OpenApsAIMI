@@ -8,6 +8,7 @@ import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorState
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
 import app.aaps.plugins.aps.openAPSAIMI.model.DecisionResult
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.AimiTickContext
@@ -124,12 +125,13 @@ internal fun decideAdvancedPredictionsAndPredPipePrep(
     restingHeartRateBpm: Int,
     combinedDelta: Float,
     preferences: Preferences,
+    mealAdvisor: AimiMealAdvisorState,
     consoleLog: MutableList<String>,
     consoleError: MutableList<String>,
     calls: AimiPredPipeCalls,
 ): AimiPredPipePrep {
-    val advisorTime = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong()
-    val advisorCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
+    val advisorTime = mealAdvisor.estimatedAtMs
+    val advisorCarbs = mealAdvisor.estimatedCarbsG
     val isFreshAdvisor = (calls.nowMs() - advisorTime) < 60 * 60_000L
     val effectiveCob = if (ctx.mealData.mealCOB > 0) ctx.mealData.mealCOB
     else if (isFreshAdvisor) advisorCarbs else 0.0

@@ -6,9 +6,9 @@ import app.aaps.core.interfaces.aps.OapsProfileAimi
 import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
-import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorState
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
@@ -41,20 +41,21 @@ internal fun decideTryMealAdvisor(
     isExplicitTrigger: Boolean,
     hasRecentBolus45m: Boolean,
     preferences: Preferences,
+    mealAdvisor: AimiMealAdvisorState,
+    tickEffects: MutableList<AimiTickEffect.Output>,
     consoleLog: MutableList<String>,
     logger: AAPSLogger,
     nowMs: Long,
 ): DecisionResult {
-    var estimatedCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
-    val estimatedCarbsTime = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong()
+    var estimatedCarbs = mealAdvisor.estimatedCarbsG
+    val estimatedCarbsTime = mealAdvisor.estimatedAtMs
     val timeSinceEstimateMin = if (estimatedCarbsTime > 0L) {
         (nowMs - estimatedCarbsTime) / 60000.0
     } else {
         Double.POSITIVE_INFINITY
     }
     if (estimatedCarbs > 0.0 && timeSinceEstimateMin > MEAL_ADVISOR_STALE_ESTIMATE_MAX_MIN) {
-        preferences.put(DoubleKey.OApsAIMILastEstimatedCarbs, 0.0)
-        preferences.put(DoubleKey.OApsAIMILastEstimatedCarbTime, 0.0)
+        tickEffects += mealAdvisor.dropEstimate()
         logger.debug(
             LTag.APS,
             "MEAL_ADVISOR_TRACE cleared stale estimate carbs=$estimatedCarbs ageMin=${aimiFmt0(timeSinceEstimateMin)}",
@@ -95,7 +96,7 @@ internal fun decideTryMealAdvisor(
             consoleLog.add("ADVISOR_CALC TOTAL delivery: SMB ${aimiFmt2(netNeeded)}U + TBR ${aimiFmt2(tbrCoverage)}U = ${aimiFmt2(netNeeded + tbrCoverage)}U delta=$delta modesOK=true")
 
             if (isExplicitTrigger) {
-                preferences.put(BooleanKey.OApsAIMIMealAdvisorTrigger, false)
+                tickEffects += mealAdvisor.consumeTrigger()
                 consoleLog.add("🚀 MEAL ADVISOR: Trigger Consumed.")
             }
 
@@ -134,6 +135,8 @@ internal fun decideMealAdvisorOrReturn(
     rT: RT,
     currentTemp: CurrentTemp,
     preferences: Preferences,
+    mealAdvisor: AimiMealAdvisorState,
+    tickEffects: MutableList<AimiTickEffect.Output>,
     consoleLog: MutableList<String>,
     logger: AAPSLogger,
     effects: AimiEffectSink,
@@ -155,6 +158,8 @@ internal fun decideMealAdvisorOrReturn(
         isExplicitTrigger = isExplicitAdvisorRun,
         hasRecentBolus45m = hasRecentBolus45m,
         preferences = preferences,
+        mealAdvisor = mealAdvisor,
+        tickEffects = tickEffects,
         consoleLog = consoleLog,
         logger = logger,
         nowMs = nowMs,

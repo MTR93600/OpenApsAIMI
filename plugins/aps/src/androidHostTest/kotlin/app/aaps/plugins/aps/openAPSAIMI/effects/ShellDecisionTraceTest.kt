@@ -47,6 +47,7 @@ import app.aaps.plugins.aps.openAPSAIMI.context.ContextManager
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.AimiDecisionContext
 import app.aaps.plugins.aps.openAPSAIMI.AimiGlucoseInput
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorInput
 import app.aaps.plugins.aps.openAPSAIMI.AimiMlTick
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.aimiEpochAtLocalTime
@@ -235,10 +236,10 @@ class ShellDecisionTraceTest {
     /**
      * Process singletons survive from one test method to the next. Each trace starts from the
      * same clean hold the production tick would see on a fresh process, except a test that arms
-     * a hold itself.
+     * a hold itself. The prebolus latch is not in this list: it belongs to the engine, and each
+     * test builds a new engine.
      */
     private fun resetTraceSingletons() {
-        DetermineBasalaimiSMB2.resetLegacyPrebolusMemoryForTrace()
         MealAbsorptionMemory.reset()
         MealAbsorptionPhaseHysteresis.reset()
         EndogenousPhaseHysteresis.reset()
@@ -452,6 +453,7 @@ class ShellDecisionTraceTest {
             bools = mapOf(BooleanKey.OApsAIMIT3cBrittleMode to false),
         )
         setField(tick, "preferences", prefs)
+        tick.useMealAdvisor(AimiMealAdvisorInput.of(triggerPending = false, estimatedCarbsG = 5.0, estimatedAtRaw = 0.0))
         setField(tick, "bg", 110.0)
         setField(tick, "targetBg", 90.0f)
         setField(tick, "hourOfDay", 12)
@@ -658,6 +660,7 @@ class ShellDecisionTraceTest {
             ),
         )
         setField(tick, "preferences", prefs)
+        tick.useMealAdvisor(AimiMealAdvisorInput.of(triggerPending = false, estimatedCarbsG = 40.0, estimatedAtRaw = carbTime))
         setField(tick, "adaptiveMult", 1.0)
         val profile = profileStub()
         whenever(profile.carb_ratio).thenReturn(10.0)
@@ -1849,7 +1852,7 @@ class ShellDecisionTraceTest {
     /**
      * A tick that throws in the middle still gives back the training rows that were ready: the tail
      * of the tick runs in a `finally`, and the rows it takes out of the buffer are records in the
-     * list of effects, which the shell also gets from a failed tick (`effectsAfterTick`).
+     * list of effects, which the shell also gets from a failed tick (`AimiTickOutcome.effects`).
      *
      * Before, the tick wrote these rows to the corpus itself, in the same `finally`: the request to
      * move the old corpus aside first, then one row per line, in the order of the buffer.
@@ -1937,6 +1940,7 @@ class ShellDecisionTraceTest {
             bools = mapOf(BooleanKey.OApsAIMIMealAdvisorTrigger to true),
         )
         setField(tick, "preferences", prefs)
+        tick.useMealAdvisor(AimiMealAdvisorInput.of(triggerPending = true, estimatedCarbsG = 0.0, estimatedAtRaw = 0.0))
         setField(tick, "maxSMB", 0.5)
         setField(tick, "maxSMBHB", 0.5)
         setField(tick, "predictedSMB", 0.0f)
@@ -1988,6 +1992,9 @@ class ShellDecisionTraceTest {
         }
         assertEquals(30.0, getField(tick, "maxSMB") as Double, 0.001)
         assertEquals(SMB_ONESHOT_TRACE, trace)
+        // The tick does not clear the trigger preference: it gives the shell an Ack with the id of the command.
+        val effects = (getField(tick, "work") as AimiTickWorkingState).effects
+        assertEquals(listOf<AimiTickEffect.Output>(AimiTickEffect.Ack("mealAdvisor.trigger:0")), effects.filterIsInstance<AimiTickEffect.Ack>())
     }
 
     @Test
@@ -3701,6 +3708,8 @@ class ShellDecisionTraceTest {
         tick = newTick(prefs)
         armShell()
         armPrefix(glucose = glucose, delta = delta, sport = false, localHour = localHour)
+        // The estimate is an input of the tick: given here as the shell would read it from these preferences.
+        tick.useMealAdvisor(AimiMealAdvisorInput.of(triggerPending = false, estimatedCarbsG = carbs, estimatedAtRaw = carbTime))
         // The status the tick would work out from its glucose rows, given here as it is.
         setField(
             tick,
@@ -4433,6 +4442,7 @@ class ShellDecisionTraceTest {
             bools = mapOf(BooleanKey.OApsAIMIT3cBrittleMode to brittle),
         )
         setField(tick, "preferences", prefs)
+        tick.useMealAdvisor(AimiMealAdvisorInput.of(triggerPending = false, estimatedCarbsG = 5.0, estimatedAtRaw = 0.0))
         setField(tick, "bg", bg)
         setField(tick, "delta", delta)
         setField(tick, "shortAvgDelta", shortAvg)
@@ -5274,8 +5284,6 @@ class ShellDecisionTraceTest {
     companion object {
 
         private val POST_HYPO_DAY_TRACE = """
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIpregnancy value=false
             READ key=BooleanKey.OApsAIMIT3cAdaptiveBasalEnabled value=false
@@ -5323,17 +5331,8 @@ class ShellDecisionTraceTest {
             READ key=StringKey.OApsAIMINightGrowthEnd value=
             READ key=DoubleKey.OApsAIMINightGrowthMaxIobExtra value=0.00
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=BooleanKey.OApsAIMIContextEnabled value=false
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=DoubleKey.meal_modes_MaxBasal value=0.00
             READ key=AimiLongKey.PendingLegacyPrebolusUnitMilli value=0
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
@@ -5350,14 +5349,10 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdEnabled value=false
             READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             READ key=BooleanKey.OApsAIMIContextEnabled value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
@@ -5384,32 +5379,14 @@ class ShellDecisionTraceTest {
             READ key=StringKey.AimiTuningContextSelection value=
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=DoubleKey.autodriveMaxBasal value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=AimiLongKey.LastPrebolusTime value=0
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=BooleanKey.OApsAIMIEnableStepsFromWatch value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=BooleanKey.OApsAIMIPredictionAuthorityShadow value=false
             READ key=BooleanKey.OApsAIMIMealConfirmedEarlyRelease value=false
             READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=false
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
@@ -5418,8 +5395,6 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=BooleanKey.OApsAIMISensorConfidenceCgmFirst value=false
@@ -5462,8 +5437,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIIobSurveillanceGuard value=false
             READ key=DoubleKey.OApsAIMIT3cAnticipationStrength value=0.00
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=IntKey.OApsAIMINightGrowthAgeYears value=null
             READ key=BooleanKey.OApsAIMINightGrowthEnabled value=null
             READ key=StringKey.OApsAIMINightGrowthStart value=
@@ -5493,7 +5466,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIhoneymoon value=false
             READ key=BooleanKey.OApsAIMIHyperDroppingExemptEnabled value=false
             READ key=BooleanKey.OApsAIMIhoneymoon value=false
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled value=false
             READ key=DoubleKey.OApsAIMIPkpdPragmaticReliefMinFactor value=0.00
             READ key=BooleanKey.OApsAIMIhoneymoon value=false
@@ -5605,8 +5577,6 @@ class ShellDecisionTraceTest {
         """.trimIndent()
 
         private val POST_HYPO_NIGHT_TRACE = """
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIpregnancy value=false
             READ key=BooleanKey.OApsAIMIT3cAdaptiveBasalEnabled value=false
@@ -5654,17 +5624,8 @@ class ShellDecisionTraceTest {
             READ key=StringKey.OApsAIMINightGrowthEnd value=
             READ key=DoubleKey.OApsAIMINightGrowthMaxIobExtra value=0.00
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=BooleanKey.OApsAIMIContextEnabled value=false
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=DoubleKey.meal_modes_MaxBasal value=0.00
             READ key=AimiLongKey.PendingLegacyPrebolusUnitMilli value=0
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
@@ -5681,14 +5642,10 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdEnabled value=false
             READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             READ key=BooleanKey.OApsAIMIContextEnabled value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
@@ -5715,32 +5672,14 @@ class ShellDecisionTraceTest {
             READ key=StringKey.AimiTuningContextSelection value=
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=DoubleKey.autodriveMaxBasal value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=AimiLongKey.LastPrebolusTime value=0
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=BooleanKey.OApsAIMIEnableStepsFromWatch value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=BooleanKey.OApsAIMIPredictionAuthorityShadow value=false
             READ key=BooleanKey.OApsAIMIMealConfirmedEarlyRelease value=false
             READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=false
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
@@ -5749,8 +5688,6 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=BooleanKey.OApsAIMISensorConfidenceCgmFirst value=false
@@ -5793,8 +5730,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIIobSurveillanceGuard value=false
             READ key=DoubleKey.OApsAIMIT3cAnticipationStrength value=0.00
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=IntKey.OApsAIMINightGrowthAgeYears value=null
             READ key=BooleanKey.OApsAIMINightGrowthEnabled value=null
             READ key=StringKey.OApsAIMINightGrowthStart value=
@@ -5833,13 +5768,8 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIMealConfirmedEarlyRelease value=false
             READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=false
             READ key=BooleanKey.OApsAIMIIobSurveillanceGuard value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=DoubleKey.ApsSmbMaxIob value=10.00
             READ key=BooleanKey.OApsAIMIUnifiedReactivityEnabled value=false
             READ key=BooleanKey.OApsAIMIMLtraining value=false
@@ -5853,7 +5783,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIhoneymoon value=false
             READ key=BooleanKey.OApsAIMIHyperDroppingExemptEnabled value=false
             READ key=BooleanKey.OApsAIMIhoneymoon value=false
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled value=false
             READ key=DoubleKey.OApsAIMIPkpdPragmaticReliefMinFactor value=0.00
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
@@ -6027,8 +5956,6 @@ class ShellDecisionTraceTest {
         private val LATE_FAT_PROTEIN_RISE_TRACE = ""
 
         private val SIGNAL_MEAL_TRACE = """
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIpregnancy value=false
             READ key=BooleanKey.OApsAIMIT3cAdaptiveBasalEnabled value=false
@@ -6076,17 +6003,8 @@ class ShellDecisionTraceTest {
             READ key=StringKey.OApsAIMINightGrowthEnd value=
             READ key=DoubleKey.OApsAIMINightGrowthMaxIobExtra value=0.00
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=40.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=BooleanKey.OApsAIMIContextEnabled value=false
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=40.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=40.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=40.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=DoubleKey.meal_modes_MaxBasal value=2.00
             READ key=AimiLongKey.PendingLegacyPrebolusUnitMilli value=0
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
@@ -6103,14 +6021,10 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdEnabled value=false
             READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             READ key=BooleanKey.OApsAIMIContextEnabled value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=40.00
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=40.00
             READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=false
@@ -6135,15 +6049,7 @@ class ShellDecisionTraceTest {
             READ key=StringKey.AimiTuningContextSelection value=
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=DoubleKey.autodriveMaxBasal value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=40.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=40.00
             READ key=AimiLongKey.LastPrebolusTime value=0
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=40.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=40.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=DoubleKey.meal_modes_MaxBasal value=2.00
             EFFECT SetTbr rate=2.00 dur=30 override=true forceExact=false adaptive=1.00
             EFFECT Smb units=3.30 owner=MealAdvisor
@@ -6214,8 +6120,6 @@ class ShellDecisionTraceTest {
         """.trimIndent()
 
         private val SIGNAL_BRAKE_TRACE = """
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIpregnancy value=false
             READ key=BooleanKey.OApsAIMIT3cAdaptiveBasalEnabled value=false
@@ -6263,17 +6167,8 @@ class ShellDecisionTraceTest {
             READ key=StringKey.OApsAIMINightGrowthEnd value=
             READ key=DoubleKey.OApsAIMINightGrowthMaxIobExtra value=0.00
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=BooleanKey.OApsAIMIContextEnabled value=false
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             READ key=DoubleKey.meal_modes_MaxBasal value=0.00
             READ key=AimiLongKey.PendingLegacyPrebolusUnitMilli value=0
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
@@ -6290,14 +6185,10 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdEnabled value=false
             READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             READ key=BooleanKey.OApsAIMIContextEnabled value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=false
@@ -6322,15 +6213,7 @@ class ShellDecisionTraceTest {
             READ key=StringKey.AimiTuningContextSelection value=
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=DoubleKey.autodriveMaxBasal value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=AimiLongKey.LastPrebolusTime value=0
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
             EFFECT SetTbr rate=0.00 dur=30 override=true forceExact=false adaptive=1.00
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
             READ key=BooleanKey.OApsAIMIT3cAdaptiveBasalEnabled value=false
@@ -6391,8 +6274,6 @@ class ShellDecisionTraceTest {
         """.trimIndent()
 
         private val PREFIX_EXERCISE_TRACE = """
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIpregnancy value=false
             READ key=BooleanKey.OApsAIMIT3cAdaptiveBasalEnabled value=false
@@ -6440,11 +6321,8 @@ class ShellDecisionTraceTest {
             READ key=StringKey.OApsAIMINightGrowthEnd value=
             READ key=DoubleKey.OApsAIMINightGrowthMaxIobExtra value=0.00
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
             READ key=BooleanKey.OApsAIMIContextEnabled value=false
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
             EFFECT SetTbr rate=0.00 dur=30 override=false forceExact=false adaptive=1.00
             --
@@ -6477,8 +6355,6 @@ class ShellDecisionTraceTest {
         """.trimIndent()
 
         private val PREFIX_BRITTLE_TRACE = """
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIpregnancy value=false
             READ key=BooleanKey.OApsAIMIT3cAdaptiveBasalEnabled value=false
@@ -6526,17 +6402,8 @@ class ShellDecisionTraceTest {
             READ key=StringKey.OApsAIMINightGrowthEnd value=
             READ key=DoubleKey.OApsAIMINightGrowthMaxIobExtra value=0.00
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=true
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
             READ key=BooleanKey.OApsAIMIContextEnabled value=false
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=true
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
             READ key=DoubleKey.meal_modes_MaxBasal value=3.00
             READ key=AimiLongKey.PendingLegacyPrebolusUnitMilli value=0
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=true
@@ -6559,20 +6426,14 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMITreeMealRiseFrontLoad value=false
             READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=BooleanKey.OApsAIMIT3cAutodriveBasalAuthority value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
             READ key=BooleanKey.OApsAIMISensorConfidenceCgmFirst value=false
             READ key=BooleanKey.OApsAIMIEffortActivityProtection value=false
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=true
             READ key=StringKey.AimiTuningContextSelection value=
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=DoubleKey.autodriveMaxBasal value=3.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
             READ key=DoubleKey.OApsAIMIweight value=0.00
             READ key=AimiLongKey.LastPrebolusTime value=0
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=BooleanKey.OApsAIMIUndeclaredCobEnabled value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
@@ -6668,8 +6529,6 @@ class ShellDecisionTraceTest {
         """.trimIndent()
 
         private val EARLY_TICK_TDD_TRACE = """
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=DoubleKey.OApsAIMITDD7 value=35.00
         """.trimIndent()
 
@@ -6683,7 +6542,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIhoneymoon value=false
             READ key=BooleanKey.OApsAIMIHyperDroppingExemptEnabled value=false
             READ key=BooleanKey.OApsAIMIhoneymoon value=false
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled value=false
             READ key=DoubleKey.OApsAIMIPkpdPragmaticReliefMinFactor value=0.00
             READ key=BooleanKey.OApsAIMIhoneymoon value=false
@@ -6756,8 +6614,6 @@ class ShellDecisionTraceTest {
         """.trimIndent()
 
         private val VIRTUAL_COB_NINE_GRAM_CURVE_TRACE = """
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=BooleanKey.OApsAIMIUndeclaredCobEnabled value=true
             READ key=BooleanKey.OApsAIMIT3cCfrdMode value=false
             READ key=DoubleKey.OApsAIMIweight value=70.00
@@ -6773,8 +6629,6 @@ class ShellDecisionTraceTest {
         """.trimIndent()
 
         private val VIRTUAL_COB_HR_GATE_CURVE_TRACE = """
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=BooleanKey.OApsAIMIUndeclaredCobEnabled value=true
             READ key=BooleanKey.OApsAIMIT3cCfrdMode value=false
             READ key=DoubleKey.OApsAIMIweight value=70.00
@@ -6790,8 +6644,6 @@ class ShellDecisionTraceTest {
         """.trimIndent()
 
         private val ADVANCED_PREDICTION_COB_TRACE = """
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=BooleanKey.OApsAIMIUndeclaredCobEnabled value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
@@ -6870,12 +6722,9 @@ class ShellDecisionTraceTest {
         """.trimIndent()
 
         private val THERAPY_EXERCISE_LOCKOUT_TRACE = """
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
             READ key=BooleanKey.OApsAIMIContextEnabled value=false
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             LOG 🏃 EXERCISE_LOCKOUT[therapy]: SMB off (sportTime=true aimiActivity=false) | basale autorisée seulement si BG>220 (T3c PI ou flux standard)
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
             LOG 🏃 EXERCISE_LOCKOUT: flux standard interrompu → 0 U/h (BG=100)
             LOG DECISION_FINAL[EXERCISE_LOCKOUT]: smb=0.00U tbr=0.00U/h dur=0m bg=100 Δ=0.0 reason=🏃 Sport / contexte AIMI activité : basale & SMB arrêtés (BG≤220). | 
@@ -6940,7 +6789,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIHyperDroppingExemptEnabled value=false
             LOG SPORT_GUARD ACTIVITY_NOW manual=true burst=false steps5=0 steps10=0 steps30=0 steps60=0 steps180=0 hr=0 hr10=0 target=100
             READ key=BooleanKey.OApsAIMIhoneymoon value=false
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             READ key=BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled value=false
             READ key=DoubleKey.OApsAIMIPkpdPragmaticReliefMinFactor value=0.00
         """.trimIndent()
@@ -6953,15 +6801,11 @@ class ShellDecisionTraceTest {
         """.trimIndent()
 
         private val LOW_PREDICTION_TBR_TRACE = """
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             LOG PKPD_SOFT_FLOOR: raw=39 soft=39 hybT=39 hitFloor=true applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=false
@@ -6993,11 +6837,7 @@ class ShellDecisionTraceTest {
             LOG SCENARIO: floorT=39 bestT=43 floorMin=39 bestMin=39 gap=4 contrib=[PKPD_IOB_FLOOR,TARGET_BLEND]
             LOG PRED_PIPE: bg=100 delta=0.0 bestT=44 floorT=39 floorMin=39 min=44 th=70 noise=0.0 dataAge=1.0m pumpReachable=true sanity=ok
             LOG RISK_EARLY: compositeMin=39 hypoTh=70 predT=39 evT=43 pathRaw=n/a pathClamp=n/a
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=AimiLongKey.LastPrebolusTime value=0
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
             LOG RISK_SAFETY_EARLY: compositeMin=39 predT=39 evT=39 bestT=43 floorT=39 mealRise=false suppressed=false
             LOG 🟠 SAFETY_LGS_TIER2 LGS_PRED_LOW: pred=39 <= Th=70 (BG actuel=100 OK) — Basale réduite 25%
             LOG SAFETY_APPLIED_TBR intent=0.25 haltPipeline=false
@@ -7026,8 +6866,6 @@ class ShellDecisionTraceTest {
             LOG ⚡ T3c Brittle Mode Active: Bypassing standard AIMI algorithm.
             READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=BooleanKey.OApsAIMIT3cAutodriveBasalAuthority value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
             READ key=BooleanKey.OApsAIMISensorConfidenceCgmFirst value=false
             READ key=BooleanKey.OApsAIMIEffortActivityProtection value=false
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=true
@@ -7041,8 +6879,6 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.OApsAIMIweight value=0.00
             LOG 👻 [T3c_SHADOW] DataLake tick fired for V3 ML continuity.
             READ key=AimiLongKey.LastPrebolusTime value=0
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=BooleanKey.OApsAIMIUndeclaredCobEnabled value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
@@ -7105,8 +6941,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIIobSurveillanceGuard value=false
             READ key=DoubleKey.OApsAIMIT3cAnticipationStrength value=0.00
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
             READ key=IntKey.OApsAIMINightGrowthAgeYears value=null
             READ key=BooleanKey.OApsAIMINightGrowthEnabled value=null
             READ key=StringKey.OApsAIMINightGrowthStart value=
@@ -7145,8 +6979,6 @@ class ShellDecisionTraceTest {
         """.trimIndent()
 
         private val SMB_ONESHOT_TRACE = """
-            READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=true
-            WRITE key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
             LOG 🚀 MEAL ADVISOR ONE-SHOT: Forcing Aggression. MaxSMB raised to 30U.
             LOG SMB Decision: BG=180, Delta=2.0, IOB=1.00, HasPred=true, HyperKicker=true, UAM=0.00, Proposed=0.00
             LOG AUTODRIVE_V3_AUTHORITATIVE: SMB 1.50 U from V3 (legacy blender skipped)
@@ -7194,10 +7026,6 @@ class ShellDecisionTraceTest {
             LOG PRED_AUTHORITY: src=PKPD_ONLY predT=195 evT=195 pkpd=195 best=- mealSupp=false uplift=false no_scenario_projection [late_pkpd]
             LOG DOSE_TERMINAL_SNAPSHOT: ev=195 minPred=180 src=PKPD_RAW auth=false clamp=false plateauLift=false curves=false [late_pkpd]
             READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
             READ key=AimiLongKey.LastPrebolusTime value=0
             LOG RISK_DECISION: compositeMin=180 hypoTh=110 predT=195 evT=195 pathRaw=180 pathClamp=180 iob=1.00→1.00(AAPS_DEFAULT) src=PKPD_ONLY pkpd=195
             LOG phrase
@@ -7417,8 +7245,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIIobSurveillanceGuard value=false
             READ key=DoubleKey.OApsAIMIT3cAnticipationStrength value=0.00
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
             READ key=IntKey.OApsAIMINightGrowthAgeYears value=null
             READ key=BooleanKey.OApsAIMINightGrowthEnabled value=null
             READ key=StringKey.OApsAIMINightGrowthStart value=
@@ -7460,8 +7286,6 @@ READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
 READ key=BooleanKey.OApsAIMIIobSurveillanceGuard value=false
 READ key=DoubleKey.OApsAIMIT3cAnticipationStrength value=0.00
 READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
-READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
 READ key=IntKey.OApsAIMINightGrowthAgeYears value=null
 READ key=BooleanKey.OApsAIMINightGrowthEnabled value=null
 READ key=StringKey.OApsAIMINightGrowthStart value=
@@ -7497,7 +7321,6 @@ READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
 READ key=BooleanKey.OApsAIMIhoneymoon value=false
 READ key=BooleanKey.OApsAIMIHyperDroppingExemptEnabled value=false
 READ key=BooleanKey.OApsAIMIhoneymoon value=false
-READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
 READ key=BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled value=false
 READ key=DoubleKey.OApsAIMIPkpdPragmaticReliefMinFactor value=0.00
 LOG Safety Precautions reduced SMB: 3.0 -> 0.5 (BaseLimit=0.50)
@@ -7529,8 +7352,6 @@ READ key=BooleanKey.OApsAIMIIobSurveillanceGuard value=false
 """.trimIndent()
 
         private val MEAL_ADVISOR_TRACE = """
-READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=40.00
-READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=<clock>
 READ key=DoubleKey.meal_modes_MaxBasal value=2.00
 LOG ADVISOR_CALC carbs=40g IC=10.0 → 4.00U
 LOG ADVISOR_CALC IOB_raw=1.00U × discount=0.7 → IOB_effective=0.70U
@@ -7588,8 +7409,6 @@ READ key=BooleanKey.OApsAIMIDiaGovernorEnabled value=false
 
         private val HYPO_MEAL_ENGINE_TRACE = """
 READ key=BooleanKey.OApsAIMIautoDriveActive value=true
-READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
 READ key=DoubleKey.OApsAIMITDD7 value=0.00
 READ key=BooleanKey.OApsAIMIautoDriveActive value=true
 READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
@@ -7598,8 +7417,6 @@ READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
-READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
-READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
 READ key=AimiLongKey.LastPrebolusTime value=0
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=BooleanKey.OApsAIMISensorConfidenceCgmFirst value=false
@@ -7693,16 +7510,12 @@ LOG TICK ts=<clock> bg=54 d=0.4 iob=1.00 act=0.000 th=0.188 cob=0.0 mode=Meal au
 
         private val GATE_CLOSED_TRACE = """
 READ key=BooleanKey.OApsAIMIautoDriveActive value=true
-READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
 READ key=DoubleKey.OApsAIMIweight value=70.00
 LOG 🍽️ RA_OBSERVE[gate_disengaged]: Ra=0.40
 """.trimIndent()
 
         private val MEAL_RISE_TRACE = """
 READ key=BooleanKey.OApsAIMIautoDriveActive value=true
-READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
 READ key=DoubleKey.OApsAIMITDD7 value=0.00
 READ key=BooleanKey.OApsAIMIautoDriveActive value=true
 READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
@@ -7711,8 +7524,6 @@ READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
-READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
-READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
 READ key=AimiLongKey.LastPrebolusTime value=0
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 LOG 🍽️ MEAL_ABSORPTION: FIRST_WAVE B=0.68 pri=true waves=1 (FIRST_WAVE B=0.68 π=0.85 K=0.50 T=0.00 P=0.00)
@@ -7773,7 +7584,6 @@ LOG 🍽️ MEAL_PRIORITY_CONTEXT ON (BG=160 Δ=3.0 sΔ=2.0 COB=0.0 UAM=0.00 pha
 READ key=BooleanKey.OApsAIMIhoneymoon value=false
 READ key=BooleanKey.OApsAIMIHyperDroppingExemptEnabled value=false
 READ key=BooleanKey.OApsAIMIhoneymoon value=false
-READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
 READ key=BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled value=false
 READ key=DoubleKey.OApsAIMIPkpdPragmaticReliefMinFactor value=0.00
 READ key=BooleanKey.OApsAIMIhoneymoon value=false
@@ -7812,8 +7622,6 @@ READ key=BooleanKey.OApsAIMIautoDriveAuthoritative value=false
 
         private val ACTIVITY_CEILING_TRACE = """
 READ key=BooleanKey.OApsAIMIautoDriveActive value=true
-READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
-READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
 READ key=DoubleKey.OApsAIMITDD7 value=0.00
 READ key=BooleanKey.OApsAIMIautoDriveActive value=true
 READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
@@ -7822,8 +7630,6 @@ READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
-READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
-READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=0.00
 READ key=AimiLongKey.LastPrebolusTime value=0
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 LOG 🍽️ MEAL_ABSORPTION: FIRST_WAVE B=0.68 pri=true waves=1 (FIRST_WAVE B=0.68 π=0.85 K=0.50 T=0.00 P=0.00)
@@ -7886,7 +7692,6 @@ LOG 🍽️ MEAL_PRIORITY_CONTEXT ON (BG=160 Δ=3.0 sΔ=2.0 COB=0.0 UAM=0.00 pha
 READ key=BooleanKey.OApsAIMIhoneymoon value=false
 READ key=BooleanKey.OApsAIMIHyperDroppingExemptEnabled value=false
 READ key=BooleanKey.OApsAIMIhoneymoon value=false
-READ key=BooleanKey.OApsAIMIMealAdvisorTrigger value=false
 READ key=BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled value=false
 READ key=DoubleKey.OApsAIMIPkpdPragmaticReliefMinFactor value=0.00
 READ key=BooleanKey.OApsAIMIhoneymoon value=false
@@ -7926,8 +7731,6 @@ READ key=BooleanKey.OApsAIMIautoDriveAuthoritative value=false
         private val UAM_TRACE = """
 READ key=DoubleKey.OApsAIMIT3cAnticipationStrength value=0.40
 READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
-READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=5.00
-READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
 READ key=IntKey.OApsAIMINightGrowthAgeYears value=null
 READ key=BooleanKey.OApsAIMINightGrowthEnabled value=null
 READ key=StringKey.OApsAIMINightGrowthStart value=
@@ -7953,8 +7756,6 @@ SIGNAL ngrMember=1.00
         private val BRITTLE_HYPO_TRACE = """
             READ key=DoubleKey.OApsAIMIT3cAnticipationStrength value=0.40
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=true
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=5.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
             READ key=IntKey.OApsAIMINightGrowthAgeYears value=null
             READ key=BooleanKey.OApsAIMINightGrowthEnabled value=null
             READ key=StringKey.OApsAIMINightGrowthStart value=
@@ -7982,8 +7783,6 @@ SIGNAL ngrMember=1.00
         private val BRITTLE_CEILING_TRACE = """
             READ key=DoubleKey.OApsAIMIT3cAnticipationStrength value=0.40
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=true
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbs value=5.00
-            READ key=DoubleKey.OApsAIMILastEstimatedCarbTime value=0.00
             READ key=IntKey.OApsAIMINightGrowthAgeYears value=null
             READ key=BooleanKey.OApsAIMINightGrowthEnabled value=null
             READ key=StringKey.OApsAIMINightGrowthStart value=

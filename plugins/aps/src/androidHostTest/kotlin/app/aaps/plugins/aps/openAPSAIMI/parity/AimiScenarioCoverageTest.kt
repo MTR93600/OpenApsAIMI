@@ -57,8 +57,17 @@ class AimiScenarioCoverageTest {
         File(TPO_REPORT_FILE).writeText(evidence.values.joinToString("\n") { it.tpoReport() })
 
         assertTrue("there are ${evidence.size} scenarios", evidence.size >= 10)
+        val restartScenarios = setOf(
+            AimiReplayScenarios.restartInsidePrebolusWindow,
+            AimiReplayScenarios.noRestartInsidePrebolusWindow,
+            AimiReplayScenarios.restartWithPrebolusNotDelivered,
+            AimiReplayScenarios.restartAfterSecondPrebolus,
+            AimiReplayScenarios.noRestartAfterSecondPrebolus,
+        )
         for (one in evidence.values) {
-            assertTrue("${one.scenario.name} has ${one.ticks.size} ticks", one.ticks.size in 6..12)
+            // The restart scenarios are about one tick, the one after the restart, and are short.
+            val wantedTicks = if (one.scenario in restartScenarios) 4..5 else 6..12
+            assertTrue("${one.scenario.name} has ${one.ticks.size} ticks", one.ticks.size in wantedTicks)
             one.ticks.forEachIndexed { index, tick ->
                 assertFalse("${one.scenario.name}, tick $index did not run to its end: ${tick.reason}", tick.reason.startsWith("AIMI safe"))
                 assertFalse("${one.scenario.name}, tick $index left early: ${tick.reason}", tick.reason == "no GS")
@@ -147,19 +156,98 @@ class AimiScenarioCoverageTest {
             check("the lunch mode is on", hasMarker("LEGACY_MODE_LUNCH"))
             check("the first tick gives the prebolus", ticks.first().smb)
         }
+        with(evidence.getValue(AimiReplayScenarios.noRestartInsidePrebolusWindow)) {
+            check("the first tick gives the lunch prebolus of 2.5 U", ticks[0].units == 2.5 && ticks[0].says("LEGACY_MODE_LUNCH P1=2.50U"))
+            check(
+                "the second tick sees the delivered bolus and clears the pending prebolus",
+                ticks[1].says("PREBOLUS_DELIVERED_CONFIRMED: clearing pending 2.5U") && wrote(1, "oa_aimi_pending_legacy_prebolus_unit_milli", 0L),
+            )
+            check(
+                "with no restart the latch holds: the second tick gives no second prebolus",
+                ticks[1].units == 0.0 && ticks[1].says("LEGACY prebolus tag=LUNCH_P1 déjà délivré cette activation") && !ticks[1].says("LEGACY_MODE_LUNCH P1"),
+            )
+        }
+        with(evidence.getValue(AimiReplayScenarios.restartInsidePrebolusWindow)) {
+            // The fired-at stamp of the prebolus lives only in memory. Until 2026-12-08 a restart inside
+            // the 0..7 min window of the mode made the mode give its prebolus again, also when the
+            // first one was in the database. Now the stamp of a first prebolus is put back from the
+            // time the preferences hold (`LegacyPrebolusLatch.restoreFirstPrebolusFromStore`).
+            val twin = evidence.getValue(AimiReplayScenarios.noRestartInsidePrebolusWindow)
+            check("the first tick gives the lunch prebolus of 2.5 U", ticks[0].units == 2.5 && ticks[0].says("LEGACY_MODE_LUNCH P1=2.50U"))
+            check(
+                "after the restart the second tick sees the delivered bolus and clears the pending prebolus",
+                ticks[1].says("PREBOLUS_DELIVERED_CONFIRMED: clearing pending 2.5U") && wrote(1, "oa_aimi_pending_legacy_prebolus_unit_milli", 0L),
+            )
+            check(
+                "after the restart the latch is put back from the stored time: the second tick gives no second prebolus",
+                ticks[1].units == 0.0 && ticks[1].says("LEGACY prebolus tag=LUNCH_P1: asked 5 min ago, before the restart of the app") &&
+                    ticks[1].says("LEGACY prebolus tag=LUNCH_P1 déjà délivré cette activation") && !ticks[1].says("LEGACY_MODE_LUNCH P1") &&
+                    !wrote(1, "oa_aimi_pending_legacy_prebolus_unit_milli", 2500L),
+            )
+            check("no tick after the restart asks for the first prebolus again", ticks.drop(1).none { it.says("LEGACY_PB1_PRIORITY_CARRY") || it.says("LEGACY_MODE_LUNCH P1") })
+            check("the second prebolus of 2.0 U comes on the fourth tick", ticks[3].units == 2.0 && ticks[3].says("LEGACY_MODE_LUNCH P2=2.00U"))
+            assertEquals(
+                "scenario '${scenario.name}': the bolus and the temp basal of every tick against the twin with no restart",
+                twin.ticks.map { listOf(it.units, it.rate, it.duration) },
+                ticks.map { listOf(it.units, it.rate, it.duration) },
+            )
+        }
+        with(evidence.getValue(AimiReplayScenarios.restartWithPrebolusNotDelivered)) {
+            check("the first tick gives the lunch prebolus of 2.5 U", ticks[0].units == 2.5 && ticks[0].says("LEGACY_MODE_LUNCH P1=2.50U"))
+            check("no tick sees a delivered bolus", ticks.none { it.says("PREBOLUS_DELIVERED_CONFIRMED") })
+            check(
+                "the prebolus is not in the database, so every tick after the restart asks for the pending 2.5 U again",
+                ticks.drop(1).all { it.units == 2.5 && it.says("LEGACY_PB1_PRIORITY_CARRY: re-propose 2.5U") },
+            )
+            check("the latch is not put back: the carry of the pending prebolus comes first", ticks.none { it.says("before the restart of the app") })
+        }
+        with(evidence.getValue(AimiReplayScenarios.noRestartAfterSecondPrebolus)) {
+            check("the fourth tick gives the second lunch prebolus of 2.0 U", ticks[3].units == 2.0 && ticks[3].says("LEGACY_MODE_LUNCH P2=2.00U"))
+            check(
+                "with no restart the latch holds: the fifth tick gives no second prebolus again",
+                ticks[4].units == 0.0 && ticks[4].says("LEGACY prebolus tag=LUNCH_P2 déjà délivré cette activation"),
+            )
+        }
+        with(evidence.getValue(AimiReplayScenarios.restartAfterSecondPrebolus)) {
+            // What the run of 2026-12-08 showed. It is pinned as it is, not as it should be: the latch
+            // of a second prebolus is not put back after a restart, so a restart inside its window
+            // makes the mode give the second prebolus again, also when it is in the database.
+            check("the fourth tick gives the second lunch prebolus of 2.0 U", ticks[3].units == 2.0 && ticks[3].says("LEGACY_MODE_LUNCH P2=2.00U"))
+            check(
+                "after the restart the fifth tick sees the delivered bolus and clears the pending prebolus",
+                ticks[4].says("PREBOLUS_DELIVERED_CONFIRMED: clearing pending 2.0U") && wrote(4, "oa_aimi_pending_legacy_prebolus_unit_milli", 0L),
+            )
+            check(
+                "after the restart the latch of the second prebolus is gone: the fifth tick gives 2.0 U a second time",
+                ticks[4].units == 2.0 && ticks[4].says("LEGACY_MODE_LUNCH P2=2.00U") && !ticks[4].says("déjà délivré"),
+            )
+        }
         with(evidence.getValue(AimiReplayScenarios.sportModeByNote)) {
             check("the exercise gate closes on every tick", ticks.all { "EXERCISE_LOCKOUT" in it.markers })
             check("no SMB on any tick", ticks.none { it.smb })
         }
         with(evidence.getValue(AimiReplayScenarios.stopNoteEndsMealMode)) {
-            // The database writes are in the captures, so this scenario is recorded once more.
-            val deletes = AimiReplayRig.record(scenario, recording = true).captures.map { capture ->
-                capture.effects.count { it.method == "deleteLastEventMatchingKeyword" }
-            }
+            // The tick asks with a database command, and the rig, as the shell, makes the deletes.
+            val deletes = databaseWrites.map { writes -> writes.count { it.startsWith("persistenceLayer.deleteLastEventMatchingKeyword(") } }
             check("the dinner mode is on at the first tick and gives its prebolus", "LEGACY_MODE_DINNER" in ticks.first().markers && ticks.first().smb)
             check("the dinner mode is off after the stop note", ticks.drop(3).none { "LEGACY_MODE_DINNER" in it.markers })
             check("no database write before the stop note", deletes.take(3).all { it == 0 })
             check("after the stop note every tick asks the database to delete the mode notes", deletes.drop(3).all { it > 0 })
+            check("the first tick with the stop note takes the dinner note away, and only that", deletedTherapyEvents[3] == listOf("NOTE: dinner") && deletedTherapyEvents.flatten().size == 1)
+        }
+        with(evidence.getValue(AimiReplayScenarios.stopNoteKeepsCannulaChange)) {
+            // The stop note is written 7 minutes after the first tick: it is on from tick 2.
+            check("the lunch mode is on before the stop note", "LEGACY_MODE_LUNCH" in ticks.first().markers)
+            check("the lunch mode is off with the stop note", ticks.drop(2).none { "LEGACY_MODE_LUNCH" in it.markers })
+            check("the stop note takes the lunch note away", deletedTherapyEvents[2] == listOf("NOTE: lunch"))
+            check("the cannula change with the key word \"sport\" in its note is never deleted", deletedTherapyEvents.flatten().none { it.startsWith("CANNULA_CHANGE") })
+        }
+        with(evidence.getValue(AimiReplayScenarios.stopNoteExpiresInsideSession)) {
+            // The stop note is on at ticks 2 and 3 (10 and 15 minutes) and over from tick 4.
+            check("the dinner mode is on before the stop note", "LEGACY_MODE_DINNER" in ticks.first().markers)
+            check("the stop note takes the dinner note away", deletedTherapyEvents[2] == listOf("NOTE: dinner"))
+            check("the deletes are asked for only while the stop note is on", databaseWrites.map { it.isNotEmpty() } == listOf(false, false, true, true, false, false, false))
+            check("the dinner mode does not come back when the stop note is over", ticks.drop(2).none { "LEGACY_MODE_DINNER" in it.markers })
         }
         with(evidence.getValue(AimiReplayScenarios.walkWithRaisedHeartRate)) {
             check("the steps and the heart rate reach the tick", ticks.all { it.says("PHYSIO_RT Steps=") && it.says("HR=128bpm") })
@@ -200,6 +288,35 @@ class AimiScenarioCoverageTest {
             check("the estimate is kept while it is less than 24 hours old", (0..2).none { touches(it) })
             check("the tick that sees the estimate pass 24 hours clears it", clears(3))
             check("the estimate is cleared only once", (4..5).none { touches(it) })
+        }
+        with(evidence.getValue(AimiReplayScenarios.mealAdvisorTriggerWithStaleEstimate)) {
+            check("no run of the meal advisor on any tick", ticks.none { it.says("MEAL_ADVISOR_APPLIED") })
+            check(
+                "the first tick clears the stale estimate, then the trigger, in this order",
+                preferenceWrites[0].filter { (key, _) -> key.startsWith("OApsAIMILastEstimatedCarb") || key == "aimi_meal_advisor_trigger" } ==
+                    listOf<Pair<String, Any?>>("OApsAIMILastEstimatedCarbs" to 0.0, "OApsAIMILastEstimatedCarbTime" to 0.0, "aimi_meal_advisor_trigger" to false),
+            )
+            check("nothing is cleared a second time", ticks.indices.drop(1).none { tick -> preferenceWrites[tick].any { (key, _) -> key.startsWith("OApsAIMILastEstimatedCarb") || key == "aimi_meal_advisor_trigger" } })
+        }
+        with(evidence.getValue(AimiReplayScenarios.mealAdvisorCommandsDuringTicks)) {
+            val withoutCommands = AimiReplayRig.record(scenario, recording = false, withoutScreenWrites = true)
+            fun clearsTrigger(tick: Int): Boolean = wrote(tick, "aimi_meal_advisor_trigger", false)
+            check("a command written while tick 0 runs does not change tick 0", results[0] == withoutCommands.results[0])
+            check("tick 0 does not clear the command it did not see", !clearsTrigger(0))
+            check("tick 1 gives the explicit bolus for the first command", ticks[1].says("MEAL_ADVISOR_DIRECT_SEND (Explicit)") && ticks[1].says("ADVISOR_CALC carbs=60g"))
+            check("tick 1 does not clear the second command, written while it ran", ticks[1].says("Trigger Consumed") && !clearsTrigger(1))
+            check("tick 2 gives the explicit bolus for the second command and clears it", ticks[2].says("MEAL_ADVISOR_DIRECT_SEND (Explicit)") && ticks[2].says("ADVISOR_CALC carbs=40g") && clearsTrigger(2))
+            check("no command is left after tick 2", (3..5).none { ticks[it].says("MEAL_ADVISOR_DIRECT_SEND (Explicit)") || clearsTrigger(it) })
+        }
+        with(evidence.getValue(AimiReplayScenarios.mealAdvisorExplicitThenRefractory)) {
+            // The same session run the way `DualEngineSimulator` runs a simulated tick.
+            val simulated = AimiReplayRig.record(scenario, recording = false, asSimulator = true)
+            val simulatedTicks = simulated.results.map { AimiTickEvidence(it) }
+            check("a simulated tick does not see the command or the estimate of the user", simulatedTicks.none { it.says("MEAL_ADVISOR") || it.says("COB HYDRATION") })
+            check(
+                "a simulated tick never clears the command or the estimate of the user",
+                simulated.preferenceWrites.none { writes -> writes.ofTick.any { (key, _) -> key == "aimi_meal_advisor_trigger" || key.startsWith("OApsAIMILastEstimatedCarb") } },
+            )
         }
         with(evidence.getValue(AimiReplayScenarios.contextActivityEnds)) {
             check("the activity closes the exercise gate on the first tick", "EXERCISE_LOCKOUT" in ticks[0].markers && ticks[0].zeroTemp)

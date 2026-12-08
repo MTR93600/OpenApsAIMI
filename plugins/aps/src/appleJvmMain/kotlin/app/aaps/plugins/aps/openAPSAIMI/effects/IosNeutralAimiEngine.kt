@@ -17,6 +17,8 @@ import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPSAIMI.activity.EffortActivityBelief
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorInput
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorState
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.physio.HealthContextSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.AdvancedPredictionCurves
@@ -283,6 +285,8 @@ class IosNeutralAimiEngine(
             profile = profile,
             rT = rT,
             preferences = tpoPreferences,
+            // Read where the estimate used to be read, from the same preferences.
+            mealAdvisor = AimiMealAdvisorState(AimiMealAdvisorInput.read(tpoPreferences)),
             consoleLog = log,
             calls = object : AimiAdvancedPredictionCalls {
                 override fun nowMs() = aimiWallClockMs()

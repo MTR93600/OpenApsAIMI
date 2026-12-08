@@ -2,8 +2,7 @@ package app.aaps.plugins.aps.openAPSAIMI.effects
 
 import app.aaps.core.interfaces.aps.MealData
 import app.aaps.core.interfaces.resources.TextResolver
-import app.aaps.core.keys.BooleanKey
-import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorState
 import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkPdRuntime
 import app.aaps.plugins.aps.openAPSAIMI.safety.AimiHypoSmbSafety
@@ -79,7 +78,7 @@ internal fun decideSafetyPrecautions(
     pkpdRuntime: PkPdRuntime?,
     isConfirmedHighRise: Boolean,
     ignoreSafetyConditions: Boolean,
-    preferences: Preferences,
+    mealAdvisor: AimiMealAdvisorState,
     texts: TextResolver,
     consoleLog: MutableList<String>,
     calls: AimiSafetyPrecautionsCalls,
@@ -160,7 +159,7 @@ internal fun decideSafetyPrecautions(
         calls.dinnerTime() || calls.highCarbTime() || calls.snackTime()
     val confirmedHighRiseForGuard = isConfirmedHighRise || calls.confirmedHighRiseThisTick()
     val mealAdvisorForGuard = calls.mealAdvisorOneShotThisTick() ||
-        preferences.get(BooleanKey.OApsAIMIMealAdvisorTrigger)
+        mealAdvisor.triggerPending
     val pkpdGuardApply = calls.applyPkpdGuard(
         smbIn = smbToGive,
         pkpdRuntime = pkpdRuntime,

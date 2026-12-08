@@ -78,6 +78,12 @@ internal class AimiScenarioEvidence(val scenario: AimiReplayScenario, session: A
     /** Per tick, the file writes the tick thread made through the storage, in order, see [RigRecordingStorage]. The shell step after the tick is in it. */
     val fileWrites: List<List<String>> = session.fileWrites.map { it.ofTick }
 
+    /** Per tick, the writes the database got from the tick and from the shell that applied its effects, see [AimiRigSession.databaseWrites]. */
+    val databaseWrites: List<List<String>> = session.databaseWrites
+
+    /** Per tick, the therapy events those writes really took away, each as its type and its note. */
+    val deletedTherapyEvents: List<List<String>> = session.deletedTherapyEvents
+
     /**
      * What TPO did, as text for a person: per tick the session after the tick, the notifications of
      * TPO, and the writes to the preferences TPO may write. Such a write can also come from another

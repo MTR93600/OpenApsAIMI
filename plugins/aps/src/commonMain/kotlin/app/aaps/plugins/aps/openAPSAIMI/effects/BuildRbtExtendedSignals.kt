@@ -8,6 +8,7 @@ import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorState
 import app.aaps.plugins.aps.openAPSAIMI.AimiDecisionContext
 import app.aaps.plugins.aps.openAPSAIMI.NightGrowthResistanceMode
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
@@ -120,6 +121,7 @@ internal fun buildRbtExtendedSignals(
     mpcFeedForwardRa: Double?,
     cbfShieldDeltaU: Double?,
     preferences: Preferences,
+    mealAdvisor: AimiMealAdvisorState,
     nowMs: Long,
     consoleLog: MutableList<String>,
     state: RbtExtendedTickState,
@@ -158,9 +160,9 @@ internal fun buildRbtExtendedSignals(
         shortAvgDelta = state.shortAvgDelta,
         delta = state.delta,
         slopeFromMinDeviation = 0.0,
-        estimatedCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs),
+        estimatedCarbs = mealAdvisor.estimatedCarbsG,
         estimatedCarbsAgeMs = CorrectionAggressionGate.estimatedCarbsAgeMs(
-            preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong(), nowMs
+            mealAdvisor.estimatedAtMs, nowMs
         ),
         localHour = state.hourOfDay,
         reason = StringBuilder(),

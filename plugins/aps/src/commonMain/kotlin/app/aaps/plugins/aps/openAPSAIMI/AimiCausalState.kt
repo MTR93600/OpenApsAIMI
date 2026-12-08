@@ -1,6 +1,7 @@
 package app.aaps.plugins.aps.openAPSAIMI
 
 import app.aaps.plugins.aps.openAPSAIMI.activity.EffortActivityBelief
+import app.aaps.plugins.aps.openAPSAIMI.effects.LegacyPrebolusLatch
 import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioLatentState
 import app.aaps.plugins.aps.openAPSAIMI.physio.UamHypothesisState
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleBelief
@@ -18,7 +19,8 @@ import kotlinx.serialization.json.put
  * contract: what tick N+1 needs to know about tick N.
  *
  * Fields moved here from `DetermineBasalAIMI2` are pure in-memory causal state.
- * The four `LegacyPrebolusMemory`-backed properties (`internalLastSmbMillis`,
+ * The prebolus latch ([prebolusLatch]) is held here: its memory is engine state.
+ * The four properties on top of it (`internalLastSmbMillis`,
  * `internalLastLegacyPrebolusMillis`, `pendingLegacyPrebolusUnit`,
  * `pendingLegacyPrebolusExpiry`) stay in the owning class: their custom
  * getters/setters read/write `preferences`, which is a shell concern, not
@@ -71,8 +73,14 @@ internal class AimiCausalState {
     // Learner state: grouped here, logic unchanged.
     var adaptiveMult: Double = 1.0
 
-    // Legacy prebolus latch, mirrored from the `LegacyPrebolusMemory`-backed
-    // properties on the owning class (transitional, see [syncFromLegacyPrebolus]).
+    /**
+     * The prebolus latch of the legacy meal modes. A new engine starts with an empty one, so a
+     * restart of the app loses what the latch holds only in memory (the fired-at stamps).
+     */
+    var prebolusLatch: LegacyPrebolusLatch = LegacyPrebolusLatch()
+
+    // Legacy prebolus values as the tick sees them at its start (memory and preference together),
+    // copied from the properties on the owning class (transitional, see [syncFromLegacyPrebolus]).
     // Key mapping: `AimiLongKey.LastPrebolusTime`,
     // `AimiLongKey.LastLegacyPrebolusTime`, `AimiLongKey.PendingLegacyPrebolusUnitMilli`
     // (stored as milli-units, mirrored here as units), `AimiLongKey.PendingLegacyPrebolusExpiry`.
@@ -97,7 +105,7 @@ internal class AimiCausalState {
     var reportMealModesActive: List<String> = emptyList()
 
     /**
-     * Transitional copy of the `LegacyPrebolusMemory`-backed state.
+     * Transitional copy of the prebolus values the tick sees through [prebolusLatch] and the preferences.
      *
      * The owning class keeps the custom getters/setters that read/write
      * `preferences` (shell concern). The tick calls this at the start with the
@@ -144,6 +152,7 @@ internal class AimiCausalState {
         copy.lastAutodriveState = lastAutodriveState
         copy.zeroBasalAccumulatedMinutes = zeroBasalAccumulatedMinutes
         copy.adaptiveMult = adaptiveMult
+        copy.prebolusLatch = prebolusLatch.copy()
         copy.lastSmbMillis = lastSmbMillis
         copy.lastLegacyPrebolusMillis = lastLegacyPrebolusMillis
         copy.pendingLegacyPrebolusUnit = pendingLegacyPrebolusUnit
@@ -161,7 +170,9 @@ internal class AimiCausalState {
      * It holds every field [snapshot] copies, in the same order. The five fields that are objects
      * are written out value by value under `field.value` names, for example `lastWCycleBelief.phase`.
      * An object field that can be null has its own entry first: null when the object is missing and
-     * [AimiExactFields.PRESENT] when it is there.
+     * [AimiExactFields.PRESENT] when it is there. The prebolus latch is never null and is written
+     * out value by value too; its two maps are written with their entries sorted by tag, for example
+     * `prebolusLatch.firedAt[LUNCH_P1]`.
      */
     fun exactSnapshot(): AimiCausalStateSnapshot {
         val fields = AimiExactFields.Builder()
@@ -186,6 +197,7 @@ internal class AimiCausalState {
         fields.text("lastAutodriveState", lastAutodriveState.name)
         fields.whole("zeroBasalAccumulatedMinutes", zeroBasalAccumulatedMinutes.toLong())
         fields.exact("adaptiveMult", adaptiveMult)
+        fields.prebolusLatch("prebolusLatch", prebolusLatch)
         fields.whole("lastSmbMillis", lastSmbMillis)
         fields.whole("lastLegacyPrebolusMillis", lastLegacyPrebolusMillis)
         fields.exact("pendingLegacyPrebolusUnit", pendingLegacyPrebolusUnit)
@@ -232,6 +244,17 @@ private fun AimiExactFields.Builder.cycleBelief(name: String, belief: WCycleBeli
     exact("$name.intendedIsfAmp", belief.intendedIsfAmp)
     exact("$name.effectiveIsfAmp", belief.effectiveIsfAmp)
     exact("$name.legacyDoseIsfAmp", belief.legacyDoseIsfAmp)
+}
+
+/** The latch is never null, so it has no entry of its own: only its values, under `name.value` names. */
+private fun AimiExactFields.Builder.prebolusLatch(name: String, latch: LegacyPrebolusLatch) {
+    whole("$name.lastSmbTimestampMem", latch.lastSmbTimestampMem)
+    times("$name.firedAt", latch.firedAt)
+    times("$name.missAlertedAt", latch.missAlertedAt)
+    whole("$name.lastLegacyPrebolusTimestampMem", latch.lastLegacyPrebolusTimestampMem)
+    whole("$name.lastCarryRetryFireMillis", latch.lastCarryRetryFireMillis)
+    exact("$name.pendingUnitMem", latch.pendingUnitMem)
+    whole("$name.pendingExpiryMem", latch.pendingExpiryMem)
 }
 
 private fun AimiExactFields.Builder.latentState(name: String, state: PhysioLatentState?) {
@@ -345,6 +368,12 @@ internal data class AimiExactFields(val values: Map<String, String?>) {
         fun texts(name: String, items: List<String>) {
             whole("$name.size", items.size.toLong())
             items.forEachIndexed { index, item -> text("$name[$index]", item) }
+        }
+
+        /** A map from a text to a whole number: its size under `name.size`, then each value under `name[key]`, sorted by key. */
+        fun times(name: String, entries: Map<String, Long>) {
+            whole("$name.size", entries.size.toLong())
+            entries.keys.sorted().forEach { key -> whole("$name[$key]", entries.getValue(key)) }
         }
 
         /** The entry of an object field that can be null: null when missing, [PRESENT] when there. */

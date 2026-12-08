@@ -20,6 +20,7 @@ import app.aaps.core.keys.interfaces.NonPreferenceKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPSAIMI.AimiClockSource
 import app.aaps.plugins.aps.openAPSAIMI.AimiGlucoseInput
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorInput
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.AimiTickTime
 import app.aaps.plugins.aps.openAPSAIMI.AsyncDataState
@@ -159,6 +160,7 @@ class AimiReplayRecorderTest {
         physio = AimiPhysioInput.noData(),
         // This test has no glucose table: the recorder only stores the value.
         glucose = AimiGlucoseInput.of(null),
+        mealAdvisor = AimiMealAdvisorInput.none(),
         uamModelPresent = true,
     )
 

@@ -10,6 +10,7 @@ import app.aaps.core.interfaces.aps.MealData
 import app.aaps.core.data.iob.InMemoryGlucoseValue
 import app.aaps.core.data.model.TrendArrow
 import app.aaps.plugins.aps.openAPSAIMI.AimiGlucoseInput
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorInput
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNote
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.AimiTickTime
@@ -108,6 +109,7 @@ class AimiReplayArgumentsTest {
         reactivity = reactivity,
         physio = physio,
         glucose = glucose,
+        mealAdvisor = AimiMealAdvisorInput.none(),
         uamModelPresent = true,
     )
 

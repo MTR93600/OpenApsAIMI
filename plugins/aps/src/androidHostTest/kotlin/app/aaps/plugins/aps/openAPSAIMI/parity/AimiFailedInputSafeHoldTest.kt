@@ -1,6 +1,7 @@
 package app.aaps.plugins.aps.openAPSAIMI.parity
 
 import app.aaps.plugins.aps.openAPSAIMI.AimiGlucoseInput
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorInput
 import app.aaps.plugins.aps.openAPSAIMI.learning.AimiReactivityInput
 import app.aaps.plugins.aps.openAPSAIMI.physio.AimiPhysioInput
 import kotlinx.serialization.json.JsonArray
@@ -124,6 +125,20 @@ class AimiFailedInputSafeHoldTest {
         val arguments = checkNotNull(capture.fullArguments)
         val cause = "glucose input: IllegalStateException: table down"
         val failed = capture.copy(fullArguments = arguments.copy(glucose = AimiGlucoseInput.failed(cause).toReplayDto()))
+
+        val result = replayThroughText(failed)
+
+        assertSafeHold(result, cause)
+        // The same failed capture gives the same safe hold again.
+        assertEquals(result, replayThroughText(failed))
+    }
+
+    @Test
+    fun `a failed meal advisor input ends in the safe hold of the tick`() {
+        val capture = firstCapture()
+        val arguments = checkNotNull(capture.fullArguments)
+        val cause = "meal advisor input: IllegalStateException: preferences down"
+        val failed = capture.copy(fullArguments = arguments.copy(mealAdvisor = AimiMealAdvisorInput.failed(cause)))
 
         val result = replayThroughText(failed)
 

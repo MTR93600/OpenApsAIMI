@@ -129,8 +129,11 @@ private val PERSISTENCE_DECODERS: Map<String, (JsonElement) -> Any?> = mapOf(
     "getFutureCob" to { element -> replayDecode(Double.serializer(), element) },
 )
 
-/** The four writes `RecordingPersistenceLayer` records, each with the same argument texts as there. */
-private fun persistenceEffectArguments(method: String, arguments: List<Any?>): List<String>? =
+/**
+ * The four writes `RecordingPersistenceLayer` records, each with the same argument texts as there.
+ * Null for a function that is not one of these writes.
+ */
+internal fun persistenceEffectArguments(method: String, arguments: List<Any?>): List<String>? =
     when (method) {
         "deleteLastEventMatchingKeyword"  -> listOf(arguments[0].toString())
         "invalidateTherapyEventsWithNote" -> arguments.map { if (it is Enum<*>) it.name else it.toString() }

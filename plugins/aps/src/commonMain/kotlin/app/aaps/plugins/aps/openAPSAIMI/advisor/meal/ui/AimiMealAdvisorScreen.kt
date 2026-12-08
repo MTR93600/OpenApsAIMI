@@ -168,10 +168,14 @@ fun AimiMealAdvisorScreen(
                 )
                 persistenceLayer.insertOrUpdateCarbs(ca, Action.TREATMENT, Sources.CarbDialog, ca.notes)
 
-                preferences.put(BooleanKey.OApsAIMIMealAdvisorTrigger, true)
+                // The order matters: the carbs, then the time, and the trigger last. The loop reads
+                // the trigger first, so when it sees the trigger the estimate is already whole. The
+                // time is also the id of this command (`AimiMealAdvisorInput.commandId`): a tick
+                // that handled an older command does not clear this one.
                 preferences.put(DoubleKey.OApsAIMILastEstimatedCarbs, carbs)
                 val nowMs = aimiWallClockMs()
                 preferences.put(DoubleKey.OApsAIMILastEstimatedCarbTime, nowMs.toDouble())
+                preferences.put(BooleanKey.OApsAIMIMealAdvisorTrigger, true)
                 aapsLogger.debug(
                     LTag.APS,
                     "MEAL_ADVISOR_TRACE confirmInjection carbs=${carbs}g trigger=true estimateTimeMs=$nowMs",

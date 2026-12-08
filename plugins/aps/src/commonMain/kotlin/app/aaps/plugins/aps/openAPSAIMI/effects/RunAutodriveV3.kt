@@ -7,6 +7,7 @@ import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorState
 import app.aaps.plugins.aps.openAPSAIMI.AutodriveBasalPolicy
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
@@ -92,6 +93,7 @@ internal fun runAutodriveV3MultiVariableBranch(
     hypoThresholdMgdl: Double,
     pkpdRuntime: PkPdRuntime?,
     preferences: Preferences,
+    mealAdvisor: AimiMealAdvisorState,
     nowMs: Long,
     consoleLog: MutableList<String>,
     gater: AimiAutodriveGater,
@@ -136,8 +138,8 @@ internal fun runAutodriveV3MultiVariableBranch(
     var v3AppliedAction = false
     var skipLegacySmbBlender = false
     var smbDraft = state.smbBindingDraft
-    val recentEstimateCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
-    val recentEstimateTime = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong()
+    val recentEstimateCarbs = mealAdvisor.estimatedCarbsG
+    val recentEstimateTime = mealAdvisor.estimatedAtMs
     val estimateAgeMinutes = if (recentEstimateTime > 0L) {
         (nowMs - recentEstimateTime) / 60000.0
     } else {

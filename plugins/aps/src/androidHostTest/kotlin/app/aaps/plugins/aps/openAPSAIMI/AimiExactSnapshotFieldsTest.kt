@@ -24,7 +24,7 @@ import java.lang.reflect.Modifier
 class AimiExactSnapshotFieldsTest {
 
     /**
-     * The names a writer must give for the fields of [type], each under [prefix]: a list as
+     * The names a writer must give for the fields of [type], each under [prefix]: a list or a map as
      * `name.size`, an object of the AIMI code field by field, any other field as its own name.
      */
     private fun expectedNames(type: Class<*>, prefix: String): Set<String> =
@@ -32,6 +32,7 @@ class AimiExactSnapshotFieldsTest {
             val name = if (prefix.isEmpty()) field.name else "$prefix.${field.name}"
             when {
                 List::class.java.isAssignableFrom(field.type)                   -> listOf("$name.size")
+                Map::class.java.isAssignableFrom(field.type)                    -> listOf("$name.size")
                 field.type.name.startsWith(AIMI_PACKAGE) && !field.type.isEnum -> expectedNames(field.type, name)
                 else                                                            -> listOf(name)
             }

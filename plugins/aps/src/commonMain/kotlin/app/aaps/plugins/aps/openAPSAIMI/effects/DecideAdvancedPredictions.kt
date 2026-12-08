@@ -8,6 +8,7 @@ import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorState
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
 import app.aaps.plugins.aps.openAPSAIMI.math.AimiTickPolicyMath
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.AdvancedPredictionCurves
@@ -49,13 +50,14 @@ internal fun decideApplyAdvancedPredictions(
     profile: OapsProfileAimi,
     rT: RT,
     preferences: Preferences,
+    mealAdvisor: AimiMealAdvisorState,
     consoleLog: MutableList<String>,
     calls: AimiAdvancedPredictionCalls,
 ) {
     try {
         calls.logError("🔮 PREDICT INIT: BG=$bg Delta=$delta Sens=${aimiFmt1(sens)} IOB=${iobDataArray.firstOrNull()?.iob}")
-        val advisorTime = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong()
-        val advisorCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
+        val advisorTime = mealAdvisor.estimatedAtMs
+        val advisorCarbs = mealAdvisor.estimatedCarbsG
         val isFreshAdvisor = (calls.nowMs() - advisorTime) < 60 * 60000
         val declaredOrAdvisorCob = if (mealData.mealCOB > 0) mealData.mealCOB else if (isFreshAdvisor) advisorCarbs else 0.0
         // Undeclared-meal virtual COB (TBR anticipation only; never SMB). Off by default, and

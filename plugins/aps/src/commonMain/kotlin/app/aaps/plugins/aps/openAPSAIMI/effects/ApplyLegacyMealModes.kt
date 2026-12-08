@@ -56,6 +56,7 @@ internal class LegacyMealTickState(
  * @param dateUtil only to write a time as text in a log line. No clock is read from it.
  * @param tickEffects the list of effects of the tick. The "prebolus not delivered" notification is
  * added to it; this function shows nothing itself.
+ * @param latch the prebolus latch of the engine. This function reads and changes it.
  */
 internal fun applyLegacyMealModes(
     profile: OapsProfileAimi,
@@ -72,11 +73,21 @@ internal fun applyLegacyMealModes(
     latestSmb: AimiLatestSmbCached,
     log: MutableList<String>,
     state: LegacyMealTickState,
+    latch: LegacyPrebolusLatch,
 ): RT? {
     fun rbf(key: DoubleKey) = preferences.get(key)
 
-    fun prebolusAlreadyFiredThisActivation(tag: String, runtimeMin: Long): Boolean =
-        legacyPrebolusLatchBlocks(LegacyPrebolusMemory.firedAt[tag], nowMs, runtimeMin)
+    fun prebolusAlreadyFiredThisActivation(tag: String, runtimeMin: Long): Boolean {
+        // After a restart the latch is empty. The time of a first prebolus is also in the preferences.
+        val restoredMs = latch.restoreFirstPrebolusFromStore(tag, preferences, nowMs, runtimeMin)
+        if (restoredMs != null) {
+            log.add(
+                "♻️ LEGACY prebolus tag=$tag: asked ${(nowMs - restoredMs) / 60_000L} min ago, before the restart of the app " +
+                    "(stored time) — latch restored",
+            )
+        }
+        return legacyPrebolusLatchBlocks(latch.firedAt[tag], nowMs, runtimeMin)
+    }
 
     fun markLegacyMealDecision() {
         recordSmbActionType(smbAction, if ((rT.units ?: 0.0) > 0.0) "smb" else "none")
@@ -85,11 +96,11 @@ internal fun applyLegacyMealModes(
             state.lastBolusSmbUnit = units.toFloat()
             state.lastSmbCapped = units
             state.lastSmbFinal = units
-            LegacyPrebolusMemory.setLastSmbMillis(preferences, nowMs)
-            LegacyPrebolusMemory.setPendingUnit(preferences, units.toFloat())
-            LegacyPrebolusMemory.setPendingExpiry(preferences, nowMs + LegacyPrebolusMemory.DELIVERY_TTL_MS)
-            LegacyPrebolusMemory.setLastLegacyPrebolusMillis(preferences, nowMs)
-            LegacyPrebolusMemory.lastCarryRetryFireMillis = nowMs
+            latch.setLastSmbMillis(preferences, nowMs)
+            latch.setPendingUnit(preferences, units.toFloat())
+            latch.setPendingExpiry(preferences, nowMs + LegacyPrebolusLatch.DELIVERY_TTL_MS)
+            latch.setLastLegacyPrebolusMillis(preferences, nowMs)
+            latch.lastCarryRetryFireMillis = nowMs
         }
     }
 
@@ -120,7 +131,7 @@ internal fun applyLegacyMealModes(
         }
         effects.applySmbUnits(rT, units, "LegacyMealModes")
         rT.deliverAt = nowMs
-        LegacyPrebolusMemory.firedAt[logTag] = nowMs
+        latch.firedAt[logTag] = nowMs
         onAllowed(units)
     }
 
@@ -157,10 +168,11 @@ internal fun applyLegacyMealModes(
         latestSmb = latestSmb,
         log = log,
         state = state,
+        latch = latch,
     )
 
-    if (LegacyPrebolusMemory.pendingUnit(preferences) > 0.0f &&
-        nowMs < LegacyPrebolusMemory.pendingExpiry(preferences)
+    if (latch.pendingUnit(preferences) > 0.0f &&
+        nowMs < latch.pendingExpiry(preferences)
     ) {
         val activeModeRuntime = when {
             state.mealTime -> state.mealRuntimeMin
@@ -186,15 +198,15 @@ internal fun applyLegacyMealModes(
                 rT.units = 0.0
                 return rT
             }
-            val timeSinceLastCarryRetry = nowMs - LegacyPrebolusMemory.lastCarryRetryFireMillis
-            val carryOnCooldown = LegacyPrebolusMemory.lastCarryRetryFireMillis > 0L &&
-                timeSinceLastCarryRetry < LegacyPrebolusMemory.CARRY_RETRY_COOLDOWN_MS
+            val timeSinceLastCarryRetry = nowMs - latch.lastCarryRetryFireMillis
+            val carryOnCooldown = latch.lastCarryRetryFireMillis > 0L &&
+                timeSinceLastCarryRetry < LegacyPrebolusLatch.CARRY_RETRY_COOLDOWN_MS
             if (!carryOnCooldown) {
-                effects.applySmbUnits(rT, LegacyPrebolusMemory.pendingUnit(preferences).toDouble(), "LegacyPrebolus")
+                effects.applySmbUnits(rT, latch.pendingUnit(preferences).toDouble(), "LegacyPrebolus")
                 rT.deliverAt = nowMs
-                LegacyPrebolusMemory.lastCarryRetryFireMillis = nowMs
+                latch.lastCarryRetryFireMillis = nowMs
                 log.add(
-                    "🍱 LEGACY_PB1_PRIORITY_CARRY: re-propose ${LegacyPrebolusMemory.pendingUnit(preferences)}U (non confirmé en base)",
+                    "🍱 LEGACY_PB1_PRIORITY_CARRY: re-propose ${latch.pendingUnit(preferences)}U (non confirmé en base)",
                 )
             } else {
                 log.add("⏳ LEGACY_PB1_PRIORITY_CARRY: cooldown (retry il y a ${timeSinceLastCarryRetry / 1000}s)")
@@ -349,6 +361,7 @@ private fun checkLegacyPrebolusDeliveryAndAlert(
     latestSmb: AimiLatestSmbCached,
     log: MutableList<String>,
     state: LegacyMealTickState,
+    latch: LegacyPrebolusLatch,
 ) {
     val activeModeTags: Pair<Long, List<Pair<String, DoubleKey>>> = when {
         state.mealTime && state.mealRuntimeMin in 0..29 -> state.mealRuntimeMin to listOf(
@@ -378,10 +391,10 @@ private fun checkLegacyPrebolusDeliveryAndAlert(
     val (runtimeMin, tags) = activeModeTags
     val lastSmbConfirmedMs = latestSmb.latestSmbCached()
     for ((tag, prefKey) in tags) {
-        val firedAt = LegacyPrebolusMemory.firedAt[tag] ?: continue
-        if (legacyPrebolusLatchBlocks(LegacyPrebolusMemory.missAlertedAt[tag], nowMs, runtimeMin)) continue
+        val firedAt = latch.firedAt[tag] ?: continue
+        if (legacyPrebolusLatchBlocks(latch.missAlertedAt[tag], nowMs, runtimeMin)) continue
         if (!legacyPrebolusMissedDelivery(firedAt, lastSmbConfirmedMs, nowMs, runtimeMin)) continue
-        LegacyPrebolusMemory.missAlertedAt[tag] = nowMs
+        latch.missAlertedAt[tag] = nowMs
         val requestedU = preferences.get(prefKey)
         val msg = texts.gs(
             ApsStrings.aimi_prebolus_not_delivered,

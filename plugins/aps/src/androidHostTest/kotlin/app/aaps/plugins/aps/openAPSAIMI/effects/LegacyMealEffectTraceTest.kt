@@ -53,9 +53,9 @@ class LegacyMealEffectTraceTest {
 
     @BeforeEach
     fun setUp() {
-        DetermineBasalaimiSMB2.resetLegacyPrebolusMemoryForTrace()
         dateUtil = mock(DateUtil::class.java)
         whenever(dateUtil.now()).thenReturn(now)
+        // A new engine for each test: it holds its own, empty prebolus latch.
         tick = newTick(recordingPreferences(emptyMap()))
         setField(tick, "dateUtil", dateUtil)
         // See ShellDecisionTraceTest: consoleLog lives on AimiTickWorkingState now.
@@ -65,7 +65,6 @@ class LegacyMealEffectTraceTest {
     @AfterEach
     fun tearDown() {
         AimiEffectProbe.lines.remove()
-        DetermineBasalaimiSMB2.resetLegacyPrebolusMemoryForTrace()
     }
 
     @Test
@@ -86,6 +85,7 @@ class LegacyMealEffectTraceTest {
             EFFECT SetTbr rate=2.50 dur=30 override=false forceExact=true adaptive=1.00
             LOG MEAL_TBR_MANUAL[MEAL_P1] rate=2.50U/h dur=30m rt=1m
             READ key=DoubleKey.OApsAIMIMealPrebolus value=1.50
+            READ key=AimiLongKey.LastLegacyPrebolusTime value=0
             EFFECT Smb units=1.50 owner=LegacyMealModes
             LOG 🍱 LEGACY_MODE_MEAL P1=1.50U
             WRITE key=AimiLongKey.LastPrebolusTime value=1700000000000
@@ -116,6 +116,7 @@ class LegacyMealEffectTraceTest {
             EFFECT SetTbr rate=2.50 dur=30 override=false forceExact=true adaptive=1.00
             LOG MEAL_TBR_MANUAL[MEAL_P1] rate=2.50U/h dur=30m rt=1m
             READ key=DoubleKey.OApsAIMIMealPrebolus value=1.50
+            READ key=AimiLongKey.LastLegacyPrebolusTime value=0
             LOG 🍬 CTX_HYPO_RECOVERY: legacy prebolus suppressed tag=MEAL_P1 (was 1.50U)
             """.trimIndent(),
             trace,
@@ -151,6 +152,7 @@ class LegacyMealEffectTraceTest {
             EFFECT SetTbr rate=2.50 dur=30 override=false forceExact=true adaptive=1.00
             LOG MEAL_TBR_MANUAL[MEAL_P1] rate=2.50U/h dur=30m rt=1m
             READ key=DoubleKey.OApsAIMIMealPrebolus value=1.50
+            READ key=AimiLongKey.LastLegacyPrebolusTime value=0
             LOG POST_HYPO_DELIVERY: active=true mealSupp=true smbCap=0.00 tag=severe
             LOG POST_HYPO_DELIVERY: legacy_prebolus_blocked tag=MEAL_P1
             """.trimIndent(),
@@ -176,6 +178,7 @@ class LegacyMealEffectTraceTest {
             EFFECT SetTbr rate=2.50 dur=30 override=false forceExact=true adaptive=1.00
             LOG MEAL_TBR_MANUAL[MEAL_P1] rate=2.50U/h dur=30m rt=1m
             READ key=DoubleKey.OApsAIMIMealPrebolus value=1.50
+            READ key=AimiLongKey.LastLegacyPrebolusTime value=0
             LOG 🛡️ LEGACY prebolus tag=MEAL_P1: IOB 12.00U > MaxIOB — TBR seul
             """.trimIndent(),
             trace,

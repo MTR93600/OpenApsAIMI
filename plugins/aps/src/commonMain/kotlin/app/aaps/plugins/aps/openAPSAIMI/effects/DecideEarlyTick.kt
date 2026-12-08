@@ -2,9 +2,9 @@ package app.aaps.plugins.aps.openAPSAIMI.effects
 
 import app.aaps.core.interfaces.aps.MealData
 import app.aaps.core.interfaces.aps.OapsProfileAimi
-import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorState
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.AimiTickContext
 
 /**
@@ -35,6 +35,7 @@ internal interface AimiEarlyTickCalls {
 internal fun decideEarlyDetermineBasalStages(
     ctx: AimiTickContext,
     preferences: Preferences,
+    mealAdvisor: AimiMealAdvisorState,
     calls: AimiEarlyTickCalls,
 ): AimiEarlyTickOutcome {
     calls.beginInvocation()
@@ -56,7 +57,7 @@ internal fun decideEarlyDetermineBasalStages(
 
     calls.hydrate(ctx.mealData)
 
-    val isExplicitAdvisorRun = preferences.get(BooleanKey.OApsAIMIMealAdvisorTrigger)
+    val isExplicitAdvisorRun = mealAdvisor.triggerPending
     val tdd7P = preferences.get(DoubleKey.OApsAIMITDD7)
     var tdd7Days = ctx.profile.TDD
     // `!isFinite()` first: the `tdd7Days.toFloat() != 0.0f` guards further down are TRUE for NaN,

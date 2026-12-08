@@ -6,6 +6,8 @@ import app.aaps.core.interfaces.aps.OapsProfileAimi
 import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorInput
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorState
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.physio.HealthContextSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.AdvancedPredictionCurves
@@ -59,6 +61,8 @@ class VirtualCobCurveTest {
             profile = profile,
             rT = rT,
             preferences = prefs,
+            // This test has no meal advisor estimate.
+            mealAdvisor = AimiMealAdvisorState(AimiMealAdvisorInput.none()),
             consoleLog = log,
             calls = object : AimiAdvancedPredictionCalls {
                 override fun nowMs() = aimiWallClockMs()

@@ -10,7 +10,10 @@ import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.plugins.aimicontracts.AimiTickCapture
+import app.aaps.core.keys.BooleanKey
+import app.aaps.core.keys.DoubleKey
 import app.aaps.plugins.aps.openAPSAIMI.AimiGlucoseInput
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorInput
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.AimiTickTime
 import app.aaps.plugins.aps.openAPSAIMI.aimiCurrentThread
@@ -60,7 +63,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * @property fullArguments the arguments of `determine_basal` with every field, as they were just
  * before the tick. Null in a file written before this field was added.
  * @property tickEffects the effects the tick gave back for the shell to apply, in order
- * (`DetermineBasalaimiSMB2.effectsAfterTick`). Empty in a file written before this field was added.
+ * (`AimiTickOutcome.effects`). Empty in a file written before this field was added.
  * The schema version stays 2 for it: the field has a default, so an old file still reads, as for
  * [dateUtilReads] and [fullArguments].
  */
@@ -121,6 +124,9 @@ const val AIMI_REPLAY_SCHEMA_VERSION: Int = 2
  * @property glucose the copy of the bucketed glucose table the shell took before the tick. Null in
  * a file written before this field was added: the tick then read the table itself, and the reads
  * of such a capture hold the table under the seam [AIMI_SEAM_GLUCOSE_TABLE].
+ * @property mealAdvisor the meal advisor command and estimate the shell read before the tick. Null in
+ * a file written before this field was added: the tick then read the three preferences itself, and a
+ * replay makes the input from [AimiReplayCapture.preferencesBefore], see [mealAdvisorOf].
  * @property uamModelPresent true when a UAM model could run on the phone, as the shell found before
  * the tick. Null in a file written before this field was added: the tick then looked itself, and
  * such a capture cannot give the answer back. It is for the report journal only, no dose reads it.
@@ -145,6 +151,7 @@ data class AimiReplayArguments(
     val physio: AimiPhysioInputDto? = null,
     val tickZoneId: String? = null,
     val glucose: AimiGlucoseInputDto? = null,
+    val mealAdvisor: AimiMealAdvisorInput? = null,
     val uamModelPresent: Boolean? = null,
 ) {
 
@@ -173,6 +180,7 @@ data class AimiReplayArguments(
             reactivity: AimiReactivityInput,
             physio: AimiPhysioInput,
             glucose: AimiGlucoseInput,
+            mealAdvisor: AimiMealAdvisorInput,
             uamModelPresent: Boolean,
         ): AimiReplayArguments = AimiReplayArguments(
             // All properties of the glucose status are `val`, so it needs no copy.
@@ -198,11 +206,29 @@ data class AimiReplayArguments(
             tickZoneId = tickTime.zoneId,
             // The rows of the glucose input are copies already, and the tick does not change them.
             glucose = glucose.toReplayDto(),
+            // The meal advisor input cannot be changed and can be written as it is.
+            mealAdvisor = mealAdvisor,
             uamModelPresent = uamModelPresent,
         )
 
         /** A copy of this IOB point and of the IOB points inside it. */
         private fun IobTotal.deepCopy(): IobTotal = copy(iobWithZeroTemp = iobWithZeroTemp?.deepCopy())
+
+        /**
+         * The meal advisor input of the tick of [capture]: the recorded one. For a capture written
+         * before it was recorded, the input is made from the three preferences of
+         * [AimiReplayCapture.preferencesBefore]: the old tick read them itself, the first time at its
+         * start. A preference the dump does not hold counts as its default value.
+         */
+        fun mealAdvisorOf(capture: AimiReplayCapture): AimiMealAdvisorInput {
+            capture.fullArguments?.mealAdvisor?.let { return it }
+            val before = capture.preferencesBefore
+            return AimiMealAdvisorInput.of(
+                triggerPending = before.booleans[BooleanKey.OApsAIMIMealAdvisorTrigger.key] ?: BooleanKey.OApsAIMIMealAdvisorTrigger.defaultValue,
+                estimatedCarbsG = before.doubles[DoubleKey.OApsAIMILastEstimatedCarbs.key] ?: DoubleKey.OApsAIMILastEstimatedCarbs.defaultValue,
+                estimatedAtRaw = before.doubles[DoubleKey.OApsAIMILastEstimatedCarbTime.key] ?: DoubleKey.OApsAIMILastEstimatedCarbTime.defaultValue,
+            )
+        }
     }
 }
 

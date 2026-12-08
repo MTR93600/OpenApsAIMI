@@ -86,8 +86,8 @@ class AimiScenarioPhysioFactorsTest {
                 for (factors in ticks) assertEquals("ISF x1.15 basal x0.85 SMB x0.9", factors.shell.text)
             }
         }
-        assertEquals(46, AimiReplayScenarios.all.size)
-        assertEquals(402, AimiReplayScenarios.all.sumOf { it.ticks.size })
+        assertEquals(55, AimiReplayScenarios.all.size)
+        assertEquals(449, AimiReplayScenarios.all.sumOf { it.ticks.size })
         assertEquals(listOf("walk with raised heart rate"), notNeutral)
         assertTrue(AimiReplayScenarios.all.none { scenario -> RigPreferences().also(scenario.preferences).get(BooleanKey.AimiPhysioAssistantEnable) })
     }

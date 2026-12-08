@@ -94,6 +94,13 @@ internal class AimiReplayScenarioHealth(
  * @property failedInputTicks the ticks, by their number in the session, whose physiology input the
  * shell could not prepare. Such a tick ends in the safe hold of the tick. A capture holds the failed
  * input, so the scenario can be replayed.
+ * @property restartBeforeTicks the ticks, by their number in the session, before which the app is
+ * started again: the tick runs on a new engine, and everything that lives only in memory is gone.
+ * The preferences, the database and the files are kept, as a restart of the process keeps them.
+ * @property screenWritesDuringTick what a screen writes to the preferences while a tick runs, by the
+ * number of the tick in the session. The rig makes the writes after it, as the shell, read the
+ * inputs of that tick, so the tick does not see them. A replay does not make them: the capture holds
+ * the inputs of the tick.
  */
 internal class AimiReplayScenario(
     val name: String,
@@ -112,6 +119,8 @@ internal class AimiReplayScenario(
     val seed: AimiReplayScenarioSeed? = null,
     val unwritableFiles: Set<String> = emptySet(),
     val failedInputTicks: Set<Int> = emptySet(),
+    val restartBeforeTicks: Set<Int> = emptySet(),
+    val screenWritesDuringTick: Map<Int, (Preferences) -> Unit> = emptyMap(),
 )
 
 /**
@@ -169,6 +178,17 @@ internal object AimiReplayScenarios {
         note = text,
         glucoseUnit = GlucoseUnit.MGDL,
     )
+
+    /**
+     * What the meal advisor screen writes when the person confirms an estimate
+     * (`AimiMealAdvisorScreen.confirmInjection`), in the same order: the carbs, the time, and the
+     * trigger last.
+     */
+    private fun screenConfirmsEstimate(preferences: Preferences, carbsG: Double, atMs: Long) {
+        preferences.put(DoubleKey.OApsAIMILastEstimatedCarbs, carbsG)
+        preferences.put(DoubleKey.OApsAIMILastEstimatedCarbTime, atMs.toDouble())
+        preferences.put(BooleanKey.OApsAIMIMealAdvisorTrigger, true)
+    }
 
     /**
      * For a scenario in which TPO starts a session: the confirmation by the LLM is off, so the session
@@ -441,6 +461,108 @@ internal object AimiReplayScenarios {
     )
 
     /**
+     * The lunch mode with its prebolus delivered, see [restartInsidePrebolusWindow] and
+     * [noRestartInsidePrebolusWindow]: the note "lunch" is written 2 minutes before the first tick
+     * and lasts 60 minutes, and the lunch prebolus is 2.5 U. The first tick asks for it. The pump
+     * gives it: an SMB of 2.5 U is in the database 2 minutes after the first tick, so the second
+     * tick sees it, and the insulin on board holds it from the second tick on.
+     */
+    private fun lunchPrebolusDelivered(name: String, restartBeforeTicks: Set<Int>): AimiReplayScenario = scenario(
+        name = name,
+        zoneId = "Europe/Paris",
+        tickCount = 4,
+        glucoseAt = { minutes -> if (minutes <= 10) 115.0 else 115.0 + 2.0 * (minutes - 10) },
+        iobAtStart = 0.4,
+        boluses = listOf(bolus(START_MS, 2, 2.5, BS.Type.SMB)),
+        fullArguments = true,
+        notes = listOf(note(minutes = -2, text = "lunch", durationMinutes = 60)),
+        mealAt = { minutes -> MealData(lastBolusTime = if (minutes >= 5) START_MS + 2 * MINUTE_MS else 0L) },
+        preferences = { it.put(DoubleKey.OApsAIMILunchPrebolus, 2.5) },
+        restartBeforeTicks = restartBeforeTicks,
+        iobAtTick = { index -> 0.4 * exp(-0.04 * index) + if (index >= 1) 2.5 * exp(-0.04 * (index - 1)) else 0.0 },
+    )
+
+    /**
+     * The app is started again between the first and the second tick of a lunch mode whose prebolus
+     * was delivered, see [lunchPrebolusDelivered]. The second tick is still inside the prebolus
+     * window of the mode (7 minutes after the note). Meant to pin what the prebolus latch does after
+     * a restart: the part of it that lives only in memory is gone, the part in the preferences is kept.
+     */
+    val restartInsidePrebolusWindow: AimiReplayScenario = lunchPrebolusDelivered("restart inside the prebolus window", restartBeforeTicks = setOf(1))
+
+    /** The twin of [restartInsidePrebolusWindow] with the same data and no restart. */
+    val noRestartInsidePrebolusWindow: AimiReplayScenario = lunchPrebolusDelivered("no restart inside the prebolus window", restartBeforeTicks = emptySet())
+
+    /**
+     * As [restartInsidePrebolusWindow], but the pump never gives the prebolus: there is no bolus in
+     * the database. The first tick asks for 2.5 U and keeps it as pending in the preferences. The app
+     * is started again before the second tick. Meant to show that the pending prebolus is still
+     * asked for again after a restart, when the first one is not in the database.
+     */
+    val restartWithPrebolusNotDelivered: AimiReplayScenario = scenario(
+        name = "restart inside the prebolus window, prebolus not delivered",
+        zoneId = "Europe/Paris",
+        tickCount = 4,
+        glucoseAt = { minutes -> if (minutes <= 10) 115.0 else 115.0 + 2.0 * (minutes - 10) },
+        iobAtStart = 0.4,
+        boluses = emptyList(),
+        fullArguments = true,
+        notes = listOf(note(minutes = -2, text = "lunch", durationMinutes = 60)),
+        preferences = { it.put(DoubleKey.OApsAIMILunchPrebolus, 2.5) },
+        restartBeforeTicks = setOf(1),
+    )
+
+    /**
+     * The lunch mode with both of its preboluses delivered, see [restartAfterSecondPrebolus] and
+     * [noRestartAfterSecondPrebolus]. It is [lunchPrebolusDelivered] with one tick more: the fourth
+     * tick, 17 minutes after the note, asks for the second prebolus of 2.0 U. The pump gives it: an
+     * SMB of 2.0 U is in the database 2 minutes after that tick. The fifth tick, 22 minutes after the
+     * note, is still inside the window of the second prebolus (15 to 24 minutes). The max IOB is
+     * 8 U, above the insulin on board of every tick.
+     */
+    private fun lunchSecondPrebolusDelivered(name: String, restartBeforeTicks: Set<Int>): AimiReplayScenario = scenario(
+        name = name,
+        zoneId = "Europe/Paris",
+        tickCount = 5,
+        glucoseAt = { minutes -> if (minutes <= 10) 115.0 else 115.0 + 2.0 * (minutes - 10) },
+        iobAtStart = 0.4,
+        boluses = listOf(bolus(START_MS, 2, 2.5, BS.Type.SMB), bolus(START_MS, 17, 2.0, BS.Type.SMB)),
+        fullArguments = true,
+        notes = listOf(note(minutes = -2, text = "lunch", durationMinutes = 60)),
+        mealAt = { minutes ->
+            MealData(
+                lastBolusTime = when {
+                    minutes >= 20 -> START_MS + 17 * MINUTE_MS
+                    minutes >= 5  -> START_MS + 2 * MINUTE_MS
+                    else          -> 0L
+                },
+            )
+        },
+        preferences = {
+            it.put(DoubleKey.OApsAIMILunchPrebolus, 2.5)
+            // Above the insulin on board of the fifth tick (4.56 U), so that the max IOB guard of
+            // the prebolus does not hide what the latch does.
+            it.put(DoubleKey.ApsSmbMaxIob, 8.0)
+        },
+        restartBeforeTicks = restartBeforeTicks,
+        iobAtTick = { index ->
+            0.4 * exp(-0.04 * index) +
+                (if (index >= 1) 2.5 * exp(-0.04 * (index - 1)) else 0.0) +
+                (if (index >= 4) 2.0 * exp(-0.04 * (index - 4)) else 0.0)
+        },
+    )
+
+    /**
+     * The app is started again between the fourth and the fifth tick of a lunch mode whose second
+     * prebolus was delivered, see [lunchSecondPrebolusDelivered]. Meant to pin what the second
+     * prebolus does after a restart inside its window.
+     */
+    val restartAfterSecondPrebolus: AimiReplayScenario = lunchSecondPrebolusDelivered("restart after the second prebolus", restartBeforeTicks = setOf(4))
+
+    /** The twin of [restartAfterSecondPrebolus] with the same data and no restart. */
+    val noRestartAfterSecondPrebolus: AimiReplayScenario = lunchSecondPrebolusDelivered("no restart after the second prebolus", restartBeforeTicks = emptySet())
+
+    /**
      * A sport note that lasts 60 minutes, with glucose near 140 mg/dL. Meant to reach the
      * exercise gate that the therapy notes close.
      */
@@ -470,6 +592,51 @@ internal object AimiReplayScenarios {
         boluses = listOf(bolus(START_MS, -18, 1.8, BS.Type.SMB)),
         fullArguments = true,
         notes = listOf(note(minutes = -20, text = "dinner", durationMinutes = 60), note(minutes = 12, text = "stop", durationMinutes = 30)),
+    )
+
+    /**
+     * A "stop" note next to a row that is no mode note: a cannula change 122 minutes before the
+     * first tick whose note is "left side, before sport", a note "lunch" 18 minutes before the first
+     * tick, and a note "stop" 7 minutes after it. The text of the cannula change holds the key word
+     * "sport". Meant to pin what the stop note may delete: the lunch note goes, the cannula change stays.
+     */
+    val stopNoteKeepsCannulaChange: AimiReplayScenario = scenario(
+        name = "stop note does not delete a cannula change",
+        zoneId = "Europe/Paris",
+        tickCount = 6,
+        glucoseAt = { minutes -> if (minutes <= 0) 125.0 else 125.0 + 1.4 * minutes },
+        iobAtStart = 1.6,
+        boluses = listOf(bolus(START_MS, -18, 1.8, BS.Type.SMB)),
+        fullArguments = true,
+        notes = listOf(
+            TE(
+                timestamp = START_MS - 122 * MINUTE_MS,
+                utcOffset = 0L,
+                type = TE.Type.CANNULA_CHANGE,
+                note = "left side, before sport",
+                glucoseUnit = GlucoseUnit.MGDL,
+            ),
+            note(minutes = -18, text = "lunch", durationMinutes = 60),
+            note(minutes = 7, text = "stop", durationMinutes = 30),
+        ),
+    )
+
+    /**
+     * A "stop" note that ends while the session runs: the note "dinner" is written 18 minutes
+     * before the first tick and lasts 2 hours, and the note "stop" is written 7 minutes after the
+     * first tick and lasts 10 minutes. The stop note is on at ticks 2 and 3 and over from tick 4.
+     * Meant to show that the mode does not come back when the stop note is over: the dinner note
+     * was deleted while the stop note was on.
+     */
+    val stopNoteExpiresInsideSession: AimiReplayScenario = scenario(
+        name = "stop note expires inside the session",
+        zoneId = "Europe/Paris",
+        tickCount = 7,
+        glucoseAt = { minutes -> if (minutes <= 0) 125.0 else 125.0 + 1.4 * minutes },
+        iobAtStart = 1.6,
+        boluses = listOf(bolus(START_MS, -18, 1.8, BS.Type.SMB)),
+        fullArguments = true,
+        notes = listOf(note(minutes = -18, text = "dinner", durationMinutes = 120), note(minutes = 7, text = "stop", durationMinutes = 10)),
     )
 
     /**
@@ -656,6 +823,54 @@ internal object AimiReplayScenarios {
             it.put(DoubleKey.OApsAIMILastEstimatedCarbs, 45.0)
             it.put(DoubleKey.OApsAIMILastEstimatedCarbTime, (START_MS - 24 * HOUR_MS + 12 * MINUTE_MS).toDouble())
         },
+    )
+
+    /**
+     * The explicit run asked for with an estimate of 45 g that is 24 hours and 3 minutes old, while
+     * glucose rises slowly from 112 mg/dL. Meant to reach both clears in one tick, and to pin their
+     * order: the stale estimate first (carbs to 0, then time to 0), then the trigger (to false).
+     * No bolus of the meal advisor comes: there is no estimate left to dose for.
+     */
+    val mealAdvisorTriggerWithStaleEstimate: AimiReplayScenario = scenario(
+        name = "meal advisor trigger with a stale estimate",
+        zoneId = "Europe/Paris",
+        tickCount = 6,
+        glucoseAt = { minutes -> if (minutes <= 0) 112.0 else 112.0 + 0.8 * minutes },
+        iobAtStart = 0.9,
+        boluses = emptyList(),
+        fullArguments = true,
+        preferences = {
+            it.put(DoubleKey.OApsAIMILastEstimatedCarbs, 45.0)
+            it.put(DoubleKey.OApsAIMILastEstimatedCarbTime, (START_MS - 24 * HOUR_MS - 3 * MINUTE_MS).toDouble())
+            it.put(BooleanKey.OApsAIMIMealAdvisorTrigger, true)
+        },
+    )
+
+    /**
+     * Two commands of the meal advisor screen, each written while a tick runs, with no command and
+     * no estimate before the first tick. The screen writes the carbs, then the time, then the trigger.
+     *
+     * - While tick 0 runs, the screen confirms 60 g (stamped 2 minutes after tick 0). Tick 0 must not
+     *   see it: its result is the result of a tick with no command.
+     * - Tick 1 gives the explicit bolus for 60 g. While it runs, the screen confirms 40 g (stamped 2
+     *   minutes after tick 1). The Ack of tick 1 names the first command, so the shell must not
+     *   clear the trigger of the second one.
+     * - Tick 2 gives the explicit bolus for 40 g and its Ack clears the trigger. The ticks after it have no command.
+     *
+     * No bolus comes back in the rig, so the insulin on board does not hold the first bolus.
+     */
+    val mealAdvisorCommandsDuringTicks: AimiReplayScenario = scenario(
+        name = "meal advisor commands written during ticks",
+        zoneId = "Europe/Paris",
+        tickCount = 6,
+        glucoseAt = { minutes -> if (minutes <= 0) 112.0 else 112.0 + 0.8 * minutes },
+        iobAtStart = 0.9,
+        boluses = emptyList(),
+        fullArguments = true,
+        screenWritesDuringTick = mapOf(
+            0 to { preferences -> screenConfirmsEstimate(preferences, carbsG = 60.0, atMs = START_MS + 2 * MINUTE_MS) },
+            1 to { preferences -> screenConfirmsEstimate(preferences, carbsG = 40.0, atMs = START_MS + 7 * MINUTE_MS) },
+        ),
     )
 
     /**
@@ -1195,12 +1410,16 @@ internal object AimiReplayScenarios {
         lunchModeByNote,
         sportModeByNote,
         stopNoteEndsMealMode,
+        stopNoteKeepsCannulaChange,
+        stopNoteExpiresInsideSession,
         walkWithRaisedHeartRate,
         smallChild,
         largeAdult,
         mealAdvisorAutoWindow,
         mealAdvisorExplicitThenRefractory,
         mealAdvisorStaleEstimate,
+        mealAdvisorTriggerWithStaleEstimate,
+        mealAdvisorCommandsDuringTicks,
         contextActivityEnds,
         contextSlowCarbPassesDelay,
         t3cLegacyRiseToHyperFloor,
@@ -1217,7 +1436,13 @@ internal object AimiReplayScenarios {
         tpoManualBoostRunsOut,
         tpoPostHypoSessionStarts,
         cycleDayIsLate,
-    ) + withStatusFromTable
+    ) + withStatusFromTable + listOf(
+        restartInsidePrebolusWindow,
+        noRestartInsidePrebolusWindow,
+        restartWithPrebolusNotDelivered,
+        restartAfterSecondPrebolus,
+        noRestartAfterSecondPrebolus,
+    )
 
     /**
      * @param glucoseAt glucose in mg/dL at a number of minutes from the first tick. Negative
@@ -1236,6 +1461,10 @@ internal object AimiReplayScenarios {
      * @param seed see [AimiReplayScenario.seed].
      * @param unwritableFiles see [AimiReplayScenario.unwritableFiles].
      * @param failedInputTicks see [AimiReplayScenario.failedInputTicks].
+     * @param restartBeforeTicks see [AimiReplayScenario.restartBeforeTicks].
+     * @param iobAtTick the insulin on board at a tick, by its number, or null for [iobAtStart] going
+     * down by about 4 % per 5 minutes.
+     * @param screenWritesDuringTick see [AimiReplayScenario.screenWritesDuringTick].
      */
     private fun scenario(
         name: String,
@@ -1261,6 +1490,9 @@ internal object AimiReplayScenarios {
         seed: AimiReplayScenarioSeed? = null,
         unwritableFiles: Set<String> = emptySet(),
         failedInputTicks: Set<Int> = emptySet(),
+        restartBeforeTicks: Set<Int> = emptySet(),
+        iobAtTick: ((index: Int) -> Double)? = null,
+        screenWritesDuringTick: Map<Int, (Preferences) -> Unit> = emptyMap(),
     ): AimiReplayScenario {
         val minutesOfTicks = tickMinutes ?: (0 until tickCount).map { it * 5 }
         val lastMinute = minutesOfTicks.last()
@@ -1282,7 +1514,7 @@ internal object AimiReplayScenarios {
             val shortAvgDelta = (bg - glucoseAt(minutes - 15)) / 3.0
             val longAvgDelta = (bg - glucoseAt(minutes - 40)) / 8.0
             // Insulin on board goes down by about 4 % per 5 minutes.
-            val iobNow = iobAtStart * exp(-0.04 * index)
+            val iobNow = iobAtTick?.invoke(index) ?: (iobAtStart * exp(-0.04 * index))
             AimiReplayScenarioTick(
                 timeMs = now,
                 glucoseStatus = GlucoseStatusAIMI(
@@ -1331,6 +1563,8 @@ internal object AimiReplayScenarios {
             seed = seed,
             unwritableFiles = unwritableFiles,
             failedInputTicks = failedInputTicks,
+            restartBeforeTicks = restartBeforeTicks,
+            screenWritesDuringTick = screenWritesDuringTick,
         )
     }
 

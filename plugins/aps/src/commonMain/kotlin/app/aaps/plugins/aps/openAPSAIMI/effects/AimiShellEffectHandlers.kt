@@ -16,7 +16,17 @@ internal class AimiShellEffectHandlers(
     private val records: AimiTickRecordWriter,
     private val requests: AimiTickRequestRunner,
     private val notifier: AimiTickNotifier,
+    private val acks: AimiTickAckApplier,
+    private val dbCommands: AimiTickDbCommandRunner,
 ) : AimiTickEffectHandlers {
+
+    override fun ack(effect: AimiTickEffect.Ack) {
+        if (!acks.apply(effect.id)) throw UnsupportedOperationException("nothing clears the command of the Ack ${effect.id}")
+    }
+
+    override fun dbCommand(effect: AimiTickEffect.DbCommand) {
+        if (!dbCommands.run(effect.command, effect.args)) throw UnsupportedOperationException("nothing makes the database write ${effect.command}")
+    }
 
     override fun notify(effect: AimiTickEffect.Notify) = notifier.notify(effect)
 

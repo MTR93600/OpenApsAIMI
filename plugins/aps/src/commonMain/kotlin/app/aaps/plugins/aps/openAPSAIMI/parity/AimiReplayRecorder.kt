@@ -261,7 +261,7 @@ internal class AimiReplayRecorder(
      * field, and into [AimiReplayCapture.arguments] in the version 1 shape.
      * [kineticsView] and [extraDebug] are the values that were passed to `determine_basal`. They
      * are kept as reads with the seam [AIMI_SEAM_ARGUMENT], at the start of [AimiReplayCapture.reads].
-     * [tickEffects] is the list `DetermineBasalaimiSMB2.effectsAfterTick` gave for this tick.
+     * [tickEffects] is the list of effects `determine_basal` returned for this tick (`AimiTickOutcome.effects`).
      */
     fun endTick(
         preferences: Preferences,

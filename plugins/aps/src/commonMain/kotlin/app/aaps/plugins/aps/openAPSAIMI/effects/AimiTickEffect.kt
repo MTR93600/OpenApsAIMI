@@ -1,6 +1,8 @@
 package app.aaps.plugins.aps.openAPSAIMI.effects
 
+import app.aaps.core.interfaces.aps.RT
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
+import app.aaps.plugins.aps.openAPSAIMI.orchestration.AimiTickContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -176,6 +178,25 @@ data class AimiTickEffectWire(
     val kind: Int,
     val version: Int,
     val body: JsonObject,
+)
+
+/**
+ * What one call of `DetermineBasalaimiSMB2.determine_basal` gives back. The result and the effects
+ * come back together, so the effects of a tick cannot be lost or taken by another caller.
+ *
+ * The caller must give this to `DetermineBasalaimiSMB2.checkedTickOutput` and apply what comes back
+ * with [AimiTickEffectApplier]. The effects are applied by the caller, not by the tick.
+ *
+ * @property result the decision of the tick. Use it only through `checkedTickOutput`.
+ * @property effects the effects of the tick, in the order the tick asked for them, in the form that
+ * crosses the border of the core. Empty for a call that ran no tick (the tick before it was still
+ * running). A tick that ended with an error still gives the effects it had collected before the error.
+ * @property context the arguments of the call, for the safe hold of `checkedTickOutput`.
+ */
+class AimiTickOutcome internal constructor(
+    val result: RT,
+    val effects: List<AimiTickEffectWire>,
+    internal val context: AimiTickContext,
 )
 
 /** What [aimiCheckTickEffects] found. */

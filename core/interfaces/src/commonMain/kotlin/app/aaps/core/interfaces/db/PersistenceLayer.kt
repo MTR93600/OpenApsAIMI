@@ -1617,6 +1617,11 @@ interface PersistenceLayer {
 
     suspend fun getUserEntryFilteredDataFromTime(timestamp: Long): List<UE>
 
+    /**
+     * Deletes the newest note whose text holds [noteKeyword]: a therapy event of the type `TE.Type.NOTE`.
+     * A therapy event of another type (a cannula change, a sensor change, ...) is never deleted, also
+     * when its note holds the key word.
+     */
     suspend fun deleteLastEventMatchingKeyword(noteKeyword: String)
 
     // TDD

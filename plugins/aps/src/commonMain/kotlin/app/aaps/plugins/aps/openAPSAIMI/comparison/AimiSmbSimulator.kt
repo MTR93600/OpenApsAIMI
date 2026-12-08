@@ -14,10 +14,12 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.ui.UiInteraction
 import app.aaps.core.interfaces.utils.takeWholeChars
 import app.aaps.plugins.aps.openAPSSMB.DetermineBasalSMB
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorInput
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.AimiTickTime
 import app.aaps.plugins.aps.openAPSAIMI.AimiUamHandler
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffect
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectApplier
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectWire
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectsCheck
@@ -27,6 +29,18 @@ import app.aaps.core.interfaces.utils.DateUtil
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+
+/**
+ * The effects of a simulated tick the simulator applies: all but two kinds.
+ *
+ * - An `Ack` is dropped: it would clear a command of the user (the meal advisor trigger) that only
+ *   the real loop may use up. A simulated tick gets no command, so it gives no such Ack today.
+ * - A `DbCommand` is dropped: it would change the database of the real loop (delete the mode notes
+ *   after a stop note). A simulated tick gets no therapy notes, so it gives no such command today,
+ *   and before this rule it made no such delete either.
+ */
+internal fun effectsOfSimulatedTick(effects: List<AimiTickEffect.Output>): List<AimiTickEffect.Output> =
+    effects.filterNot { it is AimiTickEffect.Ack || it is AimiTickEffect.DbCommand }
 
 /**
  * =============================================================================
@@ -174,7 +188,7 @@ class DualEngineSimulator @Inject constructor(
             // As before this step, a simulated tick runs with the glucose table of now, also for a
             // tick of last week. A simulation tick holds no glucose table of its own.
             val glucose = aimiLogic.glucoseInputForTick()
-            aimiLogic.determine_basal(
+            val outcome = aimiLogic.determine_basal(
                 glucose_status = tick.glucoseStatus,
                 currenttemp = tick.currentTemp,
                 iob_data_array = tick.iobData,
@@ -193,16 +207,20 @@ class DualEngineSimulator @Inject constructor(
                 reactivity = reactivity,
                 physio = physio,
                 glucose = glucose,
+                // A simulated tick must never see or use up the meal advisor command of the user: it
+                // gets no command and no estimate. Before, a simulated tick read the live preferences
+                // and could clear the command the real loop had not handled yet.
+                mealAdvisor = AimiMealAdvisorInput.none(),
                 uamModelPresent = AimiUamHandler.modelPresentForTick { failed ->
                     aapsLogger.error(LTag.APS, "AIMI: the look-up of the UAM model failed in a simulated tick", failed)
                 },
-            ).also {
-                applySimulatedTickEffects(aimiLogic.effectsAfterTick())
-                aimiLogic.learnReactivityAfterTick(nightHeartRateAlert = physioAdapter::nightHeartRateAlert)
-                // The trace of a simulated tick is not stored back into the adapter: it is the
-                // decision of a tick that never ran on the pump. Before, a simulation wrote its
-                // decisions into the trace of the live loop.
-            }
+            )
+            applySimulatedTickEffects(outcome.effects)
+            aimiLogic.learnReactivityAfterTick(nightHeartRateAlert = physioAdapter::nightHeartRateAlert)
+            // The trace of a simulated tick is not stored back into the adapter: it is the
+            // decision of a tick that never ran on the pump. Before, a simulation wrote its
+            // decisions into the trace of the live loop.
+            outcome.result
         } catch (e: Exception) {
             aapsLogger.error(LTag.APS, "AIMI engine error: ${e.message}")
             null
@@ -221,14 +239,16 @@ class DualEngineSimulator @Inject constructor(
      * - the notifications (`AimiTickNotifications`) are shown and taken away, as before: a simulated
      *   tick has always posted the notifications of the live loop (hypo risk, safe hold, ...).
      *
+     * - an `Ack` and a `DbCommand` are dropped, see [effectsOfSimulatedTick].
      * An effect that cannot be applied is logged and never changes the simulated decision.
      */
     private fun applySimulatedTickEffects(output: List<AimiTickEffectWire>) {
         when (val check = aimiCheckTickEffects(output)) {
             is AimiTickEffectsCheck.Refused  -> aapsLogger.error(LTag.APS, "DualEngineSimulator: the effects of a simulated tick cannot be read: ${check.reason}")
             is AimiTickEffectsCheck.Accepted -> {
-                simulatedEffectApplier.applyBeforeResult(check.effects)
-                simulatedEffectApplier.applyAfterResult(check.effects)
+                val effects = effectsOfSimulatedTick(check.effects)
+                simulatedEffectApplier.applyBeforeResult(effects)
+                simulatedEffectApplier.applyAfterResult(effects)
             }
         }
     }

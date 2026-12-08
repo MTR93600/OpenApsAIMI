@@ -59,7 +59,7 @@ import kotlinx.serialization.json.JsonObject
 internal class AimiTickWorkingState {
     /**
      * The effects of this tick, in the order the tick asked for them. The tick only adds to the
-     * list. The shell takes it after the tick (`DetermineBasalaimiSMB2.effectsAfterTick`) and
+     * list. The shell gets it with the result of the tick (`AimiTickOutcome.effects`) and
      * applies it. The list starts empty on every tick, because this object is new on every tick.
      */
     val effects: MutableList<AimiTickEffect.Output> = mutableListOf()
@@ -222,6 +222,14 @@ internal class AimiTickWorkingState {
      * test that runs one stage alone sees that value.
      */
     var glucose: AimiGlucoseInput = AimiGlucoseInput.of(null)
+
+    /**
+     * What this tick knows about the meal advisor command and estimate, set at the start of the
+     * tick from the `mealAdvisor` argument of `determine_basal`. The tick changes this copy when it
+     * uses up the command or drops a stale estimate. Until the first tick sets it, it holds no
+     * command and no estimate: only a test that runs one stage alone sees that value.
+     */
+    var mealAdvisor: AimiMealAdvisorState = AimiMealAdvisorState(AimiMealAdvisorInput.none())
 
     /**
      * The glucose status and the features the tick worked out from [glucose], or null until the

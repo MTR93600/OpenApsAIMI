@@ -4,8 +4,7 @@ import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
 import app.aaps.core.interfaces.aps.MealData
 import app.aaps.core.interfaces.aps.OapsProfileAimi
 import app.aaps.core.interfaces.aps.RT
-import app.aaps.core.keys.BooleanKey
-import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorState
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 import app.aaps.plugins.aps.openAPSAIMI.orchestration.AimiTickContext
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkPdRuntime
@@ -142,18 +141,19 @@ internal fun decideSmbAdvisorOneShot(
     combinedDelta: Float,
     skipLegacySmbBlender: Boolean,
     minBgLookbackMgdl: Double,
-    preferences: Preferences,
+    mealAdvisor: AimiMealAdvisorState,
+    tickEffects: MutableList<AimiTickEffect.Output>,
     consoleLog: MutableList<String>,
     calls: AimiSmbOneShotCalls,
 ): AimiSmbOneShotStage {
     val hasPred = predictedBg > 20
     val hyperKicker = (bg > targetBg + 30 && (delta >= 0.3 || shortAvgDelta >= 0.2))
 
-    val isMealAdvisorOneShot = preferences.get(BooleanKey.OApsAIMIMealAdvisorTrigger)
+    val isMealAdvisorOneShot = mealAdvisor.triggerPending
     calls.setMealAdvisorOneShot(isMealAdvisorOneShot)
     val advisorMealPriority = bg > SEVERE_HYPO_MEAL_OVERRIDE_MGDL
     if (isMealAdvisorOneShot && (!exerciseInsulinLockout || advisorMealPriority)) {
-        preferences.put(BooleanKey.OApsAIMIMealAdvisorTrigger, false)
+        tickEffects += mealAdvisor.consumeTrigger()
 
         calls.setMaxSmb(max(calls.maxSmb(), 30.0))
         calls.setMaxSmbHb(max(calls.maxSmbHb(), 30.0))
@@ -165,7 +165,7 @@ internal fun decideSmbAdvisorOneShot(
         }
         rT.reason.append("🚀 Advisor Trigger: MaxSMB Bypass Active. ")
     } else if (isMealAdvisorOneShot && exerciseInsulinLockout) {
-        preferences.put(BooleanKey.OApsAIMIMealAdvisorTrigger, false)
+        tickEffects += mealAdvisor.consumeTrigger()
         consoleLog.add("🚀 MEAL ADVISOR ONE-SHOT ignoré (hypo sévère sous sport / contexte activité).")
         rT.reason.append("🚀 Advisor Trigger ignoré (hypo sévère / exercice). ")
     }

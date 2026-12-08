@@ -11,7 +11,6 @@ import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
 import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.MealData
 import app.aaps.core.interfaces.aps.OapsProfileAimi
-import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.iob.IobCobCalculator
 import app.aaps.core.interfaces.logging.AAPSLogger
@@ -35,6 +34,7 @@ import app.aaps.plugins.aps.openAPS.DeltaCalculator
 import app.aaps.plugins.aps.openAPSAIMI.AIMIAdaptiveBasal
 import app.aaps.plugins.aps.openAPSAIMI.AimiClockSource
 import app.aaps.plugins.aps.openAPSAIMI.AimiGlucoseInput
+import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorInput
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotes
 import app.aaps.plugins.aps.openAPSAIMI.AimiTickTime
 import app.aaps.plugins.aps.openAPSAIMI.AimiTherapyNotesReader
@@ -72,6 +72,7 @@ import app.aaps.plugins.aps.openAPSAIMI.autodrive.safety.ControlBarrierShield
 import app.aaps.plugins.aps.openAPSAIMI.basal.BasalDecisionEngine
 import app.aaps.plugins.aps.openAPSAIMI.basal.BasalPlanner
 import app.aaps.plugins.aps.openAPSAIMI.basal.DynamicBasalController
+import app.aaps.plugins.aps.openAPSAIMI.comparison.effectsOfSimulatedTick
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiAutonomyMode
 import app.aaps.plugins.aps.openAPSAIMI.extensions.aimiTickGlucoseStatus
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiBehaviorRuntimeProfile
@@ -84,6 +85,7 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffect
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectApplier
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectHandlers
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectWire
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickOutcome
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalLearner
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalMlTrainingCoordinator
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalNeuralLearner
@@ -212,6 +214,7 @@ internal class AimiRigArguments(
     val reactivity: AimiReactivityInput,
     val physio: AimiPhysioInput,
     val glucose: AimiGlucoseInput,
+    val mealAdvisor: AimiMealAdvisorInput,
     val uamModelPresent: Boolean,
 )
 
@@ -235,6 +238,12 @@ internal class AimiRigArguments(
  * @property fileWrites per tick, the file writes through the storage, see [RigRecordingStorage].
  * @property keyValueWrites per tick, the writes to the key-value cache, see [RigKeyValueCache.writes].
  * @property notifications per tick, the calls that name a notification, see [RigSideEffects.notifications].
+ * @property databaseWrites per tick, the writes the database of the scenario got while the tick ran
+ * and then while the rig, as the shell, applied the effects of the tick (a database command),
+ * in order, each as `target.method(arguments)`, see [ScenarioDatabase.drainWrites]. With recording on
+ * the writes of the tick itself are the same as the effects of the capture: the rig checks that.
+ * @property deletedTherapyEvents per tick, the therapy events those writes really took away, each as
+ * its type and its note, see [ScenarioDatabase.drainDeleted].
  */
 internal class AimiRigSession(
     val captures: List<AimiReplayCapture>,
@@ -249,6 +258,8 @@ internal class AimiRigSession(
     val fileWrites: List<AimiRigWrites>,
     val keyValueWrites: List<AimiRigWrites>,
     val notifications: List<AimiRigWrites>,
+    val databaseWrites: List<List<String>>,
+    val deletedTherapyEvents: List<List<String>>,
 )
 
 /**
@@ -339,9 +350,11 @@ internal object AimiReplayRig {
      */
     private val RIG_LOCALE: Locale = Locale.US
 
-    /** Process-wide state that outlives an engine. A session must start from a clean one, and must leave a clean one. */
+    /**
+     * Process-wide state that outlives an engine. A session must start from a clean one, and must leave a clean one.
+     * The prebolus latch is not here: it belongs to the engine (`AimiCausalState.prebolusLatch`).
+     */
     private fun resetSingletons() {
-        DetermineBasalaimiSMB2.resetLegacyPrebolusMemoryForTrace()
         MealAbsorptionMemory.reset()
         MealAbsorptionPhaseHysteresis.reset()
         EndogenousPhaseHysteresis.reset()
@@ -558,7 +571,7 @@ internal object AimiReplayRig {
         return AimiRigEngine(engine, uiInteraction, sideEffects, nowReads, faked.sorted(), RigTpo(tpoOrchestrator, tpoHistory, aiServiceCalls), journal, effectApplier)
     }
 
-    private fun AimiRigEngine.tick(arguments: AimiRigArguments): RT = engine.determine_basal(
+    private fun AimiRigEngine.tick(arguments: AimiRigArguments): AimiTickOutcome = engine.determine_basal(
         glucose_status = arguments.glucoseStatus,
         currenttemp = arguments.currentTemp,
         iob_data_array = arguments.iobArray,
@@ -574,6 +587,7 @@ internal object AimiReplayRig {
         reactivity = arguments.reactivity,
         physio = arguments.physio,
         glucose = arguments.glucose,
+        mealAdvisor = arguments.mealAdvisor,
         uamModelPresent = arguments.uamModelPresent,
         pkpd_iob_data_array = arguments.pkpdIobArray,
         effective_dia_hours = arguments.effectiveDiaHours,
@@ -644,8 +658,20 @@ internal object AimiReplayRig {
      * @param processZoneId the time zone of the process while the session runs, or null for the zone
      * of the scenario. The tick gets the zone of the scenario as its input in both cases. A test gives
      * another zone here to show that a part of the dose path does not read the zone of the process.
+     * @param withoutScreenWrites true to leave out `AimiReplayScenario.screenWritesDuringTick`. A
+     * test uses this twin to show that a command written while a tick runs does not change that tick.
+     * @param asSimulator true to run every tick as `DualEngineSimulator` runs a simulated tick: with
+     * no meal advisor input, and without the effects a simulator leaves out (`effectsOfSimulatedTick`).
+     * A test uses it to show that a simulated tick does not use up the command of the user.
      */
-    fun record(scenario: AimiReplayScenario, recording: Boolean = true, statusWithoutFit: Boolean = false, processZoneId: String? = null): AimiRigSession {
+    fun record(
+        scenario: AimiReplayScenario,
+        recording: Boolean = true,
+        statusWithoutFit: Boolean = false,
+        processZoneId: String? = null,
+        withoutScreenWrites: Boolean = false,
+        asSimulator: Boolean = false,
+    ): AimiRigSession {
         resetSingletons()
         val previousZone = TimeZone.getDefault()
         val previousLocale = Locale.getDefault()
@@ -664,7 +690,7 @@ internal object AimiReplayRig {
             val persistenceLayer = rigFake(PersistenceLayer::class.java, gate) { database.answer(it) }
             // The rig is the shell here: it reads the therapy notes before each tick, with the
             // same reader as `OpenAPSAIMIPlugin.invoke`.
-            val therapyNotesReader = AimiTherapyNotesReader { persistenceLayer }
+            var therapyNotesReader = AimiTherapyNotesReader { persistenceLayer }
             val scenarioHealth = scenario.healthAt
             // Made here, before the first tick starts on the rig clock: the snapshot takes its time
             // from the clock, and a clock read between the start of a tick and the tick would count.
@@ -673,20 +699,20 @@ internal object AimiReplayRig {
             val files = InMemoryAimiStorage()
             scenario.unwritableFiles.forEach { name -> files.deniedPaths += files.file(name).value }
             val storage = RigRecordingStorage(files)
-            val rig = newEngine(
-                AimiRigLeaves(
-                    preferences = preferences,
-                    persistenceLayer = persistenceLayer,
-                    tddCalculator = ScenarioTddCalculator(scenario, clock, gate),
-                    tirCalculator = ScenarioTirCalculator(clock, gate),
-                    nowMs = clock::readCollaboratorDateUtil,
-                    engineNowMs = clock::readDateUtil,
-                    bucketedGlucose = { database.bucketedGlucose() },
-                    storage = storage,
-                    gate = gate,
-                )
+            val leaves = AimiRigLeaves(
+                preferences = preferences,
+                persistenceLayer = persistenceLayer,
+                tddCalculator = ScenarioTddCalculator(scenario, clock, gate),
+                tirCalculator = ScenarioTirCalculator(clock, gate),
+                nowMs = clock::readCollaboratorDateUtil,
+                engineNowMs = clock::readDateUtil,
+                bucketedGlucose = { database.bucketedGlucose() },
+                storage = storage,
+                gate = gate,
             )
+            var rig = newEngine(leaves)
             journal = rig.journal
+            // The recorder is kept over a restart and asks the engine of the tick it records.
             val recorder = AimiReplayRecorder(seams = { rig.engine.replaySeams() }, sessionId = "rig-${scenario.name}")
             val captures = mutableListOf<AimiReplayCapture>()
             val results = mutableListOf<JsonElement>()
@@ -699,6 +725,8 @@ internal object AimiReplayRig {
             val fileWrites = mutableListOf<AimiRigWrites>()
             val keyValueWrites = mutableListOf<AimiRigWrites>()
             val notifications = mutableListOf<AimiRigWrites>()
+            val databaseWrites = mutableListOf<List<String>>()
+            val deletedTherapyEvents = mutableListOf<List<String>>()
             awaitQuiet(rig, gate)
             scenario.seed?.let { seed ->
                 // The clock shows the time of the seed, on this thread too. The first tick sets it again.
@@ -708,11 +736,27 @@ internal object AimiReplayRig {
                 rig.tpo.checkNoLlmPath("the seed of '${scenario.name}'")
             }
             for (tick in scenario.ticks) {
+                if (results.size in scenario.restartBeforeTicks) {
+                    // The app is started again: what lives only in memory is gone. The preferences,
+                    // the database and the files are kept. The clock shows the time of this tick
+                    // while the new engine is built; the tick sets it again below.
+                    awaitQuiet(rig, gate)
+                    rig.journal.close()
+                    resetSingletons()
+                    clock.startTick(tick.timeMs)
+                    rig = newEngine(leaves)
+                    journal = rig.journal
+                    // The lines the journal of the engine before wrote are no lines of the next tick.
+                    rig.journal.drain()
+                    therapyNotesReader = AimiTherapyNotesReader { persistenceLayer }
+                    awaitQuiet(rig, gate)
+                }
                 rig.sideEffects.drain()
                 rig.sideEffects.notifications.drain()
                 preferences.drainWrites()
                 storage.writes.drain()
                 rig.tpo.history.writes.drain()
+                database.drainWrites()
                 clock.startTick(tick.timeMs)
                 // The glucose table is copied here, one time, as the shell does. The status of the
                 // tick is made from the same copy.
@@ -744,12 +788,19 @@ internal object AimiReplayRig {
                         rigPhysioInput(scenarioHealth?.invoke(tick.timeMs) ?: restingHealth)
                     },
                     glucose = glucoseInput,
+                    // Read here, as the shell does: the last read before the tick. A simulated
+                    // tick gets no command and no estimate, as in `DualEngineSimulator`.
+                    mealAdvisor = if (asSimulator) AimiMealAdvisorInput.none() else rig.engine.mealAdvisorInputForTick(),
                 )
+                // The screen writes a command while the tick runs: after the shell read the input.
+                // The tick reads no preference of the command, so "right after the read" is the
+                // same for it as any later moment of the tick.
+                if (!withoutScreenWrites) scenario.screenWritesDuringTick[results.size]?.invoke(preferences)
                 gate.closeForTickOn(Thread.currentThread())
                 try {
                     // The tick changes the profile and the meal data in place, so the arguments
                     // are copied before it, in the same way as in `OpenAPSAIMIPlugin.invoke`.
-                    val rt = recorder.recordTick(
+                    val outcome = recorder.recordTick(
                         preferences,
                         today = arguments.tickTime.localDate,
                         argumentsBeforeTick = {
@@ -771,24 +822,43 @@ internal object AimiReplayRig {
                                 reactivity = arguments.reactivity,
                                 physio = arguments.physio,
                                 glucose = arguments.glucose,
+                                mealAdvisor = arguments.mealAdvisor,
                                 uamModelPresent = arguments.uamModelPresent,
                             )
                         },
                     ) {
                         rig.tick(arguments)
                     }
-                    // The shell steps after the tick, as in `OpenAPSAIMIPlugin.invoke`: take the
-                    // effects, close the recording, check the output, apply the effects.
-                    val tickOutput = rig.engine.effectsAfterTick()
+                    // The shell steps after the tick, as in `OpenAPSAIMIPlugin.invoke`: close the
+                    // recording, check the output, apply the effects.
                     rig.journal.tickTimeMs = tick.timeMs
-                    val capture = recorder.endTick(preferences = preferences, kineticsView = null, extraDebug = arguments.extraDebug, rt = rt, tickEffects = tickOutput)
-                    val checked = rig.engine.checkedTickOutput(rt, tickOutput)
+                    val capture = recorder.endTick(
+                        preferences = preferences, kineticsView = null, extraDebug = arguments.extraDebug, rt = outcome.result, tickEffects = outcome.effects,
+                    )
+                    // The writes the database got while the tick ran. A tick of today makes none:
+                    // it asks the shell with a database command. The recorder saw the same writes,
+                    // so both lists must agree.
+                    val writesOfTick = database.drainWrites()
+                    if (capture != null) {
+                        check(capture.effects == writesOfTick) {
+                            "replay rig: in tick ${results.size} of '${scenario.name}' the database got ${writesOfTick.size} writes " +
+                                "and the capture holds ${capture.effects.size} effects, or they are not the same"
+                        }
+                    }
+                    val checked = rig.engine.checkedTickOutput(outcome)
+                    // A simulated tick: the simulator leaves some kinds of effects out, and so does the rig.
+                    val shellEffects = if (asSimulator) effectsOfSimulatedTick(checked.effects) else checked.effects
                     // Taken before the effects are applied: a clock read of the shell, while it
                     // applies an effect, is no read of the tick.
                     clockCallers += clock.callers()
                     timeReads += clock.timeReads()
-                    rig.effectApplier.applyBeforeResult(checked.effects)
-                    rig.effectApplier.applyAfterResult(checked.effects)
+                    rig.effectApplier.applyBeforeResult(shellEffects)
+                    rig.effectApplier.applyAfterResult(shellEffects)
+                    // The writes the shell made while it applied the effects (a database command of
+                    // the tick). The gate is still closed: they are a part of this tick for the session.
+                    val writesOfShell = database.drainWrites()
+                    databaseWrites += (writesOfTick + writesOfShell).map { "${it.target}.${it.method}(${it.arguments.joinToString()})" }
+                    deletedTherapyEvents += database.drainDeleted()
                     results += AimiReplayDiff.resultJson(checked.result)
                     glucoseStatuses += arguments.glucoseStatus
                     sideEffects += rig.sideEffects.drain() + rig.journal.drain()
@@ -821,10 +891,18 @@ internal object AimiReplayRig {
                 fileWrites += rigWrites(storage.writes.drain())
                 keyValueWrites += rigWrites(rig.tpo.history.writes.drain())
                 notifications += rigWrites(rig.sideEffects.notifications.drain())
+                // No scenario writes to the database after the effects of its tick were applied.
+                // Such a write would be in no list of the session, so it stops the session instead
+                // of being lost.
+                val writesAfterTick = database.drainWrites()
+                check(writesAfterTick.isEmpty()) {
+                    "replay rig: after the effects of tick ${results.size - 1} of '${scenario.name}' were applied, the shell or a background job wrote to the database: " +
+                        writesAfterTick.joinToString { it.method }
+                }
             }
             return AimiRigSession(
                 captures, results, sideEffects, rig.fakedCollaborators, clockCallers, preferenceWrites, timeReads, glucoseStatuses, tpoSessions,
-                fileWrites, keyValueWrites, notifications,
+                fileWrites, keyValueWrites, notifications, databaseWrites, deletedTherapyEvents,
             )
         } finally {
             gate.open()
@@ -872,6 +950,7 @@ internal object AimiReplayRig {
         reactivity: AimiReactivityInput,
         physio: AimiPhysioInput,
         glucose: AimiGlucoseInput,
+        mealAdvisor: AimiMealAdvisorInput,
     ): AimiRigArguments = AimiRigArguments(
         glucoseStatus = glucoseStatus,
         currentTemp = tick.currentTemp.copy(),
@@ -891,6 +970,7 @@ internal object AimiReplayRig {
         reactivity = reactivity,
         physio = physio,
         glucose = glucose,
+        mealAdvisor = mealAdvisor,
         // The rig is the shell: it looks the model up before the tick. The rig installs no model.
         uamModelPresent = AimiUamHandler.modelPresentForTick { failed -> throw failed },
     )
@@ -941,6 +1021,8 @@ internal object AimiReplayRig {
         if (full.physio == null) notes += "physio: not in the capture, the replay passes the input with no health data"
         val replayPhysio = full.physio?.toModel() ?: AimiPhysioInput.noData()
         val replayGlucose = full.glucose?.toModel() ?: glucoseOfOldCapture(capture, notes)
+        if (full.mealAdvisor == null) notes += "mealAdvisor: not in the capture, the replay makes the input from the preferences before the tick"
+        val replayMealAdvisor = AimiReplayArguments.mealAdvisorOf(capture)
         if (full.uamModelPresent == null) notes += "uamModelPresent: not in the capture, the replay passes 'no model', which is what the rig has"
         val replayUamModelPresent = full.uamModelPresent ?: false
         if (full.tickZoneId == null) notes += "tickZoneId: not in the capture, the replay takes the zone of the phone from the capture"
@@ -965,6 +1047,7 @@ internal object AimiReplayRig {
                 reactivity = replayReactivity,
                 physio = replayPhysio,
                 glucose = replayGlucose,
+                mealAdvisor = replayMealAdvisor,
                 uamModelPresent = replayUamModelPresent,
             )
         }
@@ -990,6 +1073,7 @@ internal object AimiReplayRig {
             reactivity = replayReactivity,
             physio = replayPhysio,
             glucose = replayGlucose,
+            mealAdvisor = replayMealAdvisor,
             uamModelPresent = replayUamModelPresent,
         )
     }
@@ -1111,6 +1195,10 @@ internal object AimiReplayRig {
      * back what each replayed tick did. The captures must be all ticks of one session, from its
      * first tick on: the engine keeps state between ticks.
      *
+     * A capture after the first one that was the first tick of its engine says that the app was
+     * started again before it (`AimiReplayScenario.restartBeforeTicks`). The replay then goes on
+     * with a new engine too, on the same files.
+     *
      * For each tick: the preferences are a `ReplayPreferences` over the dump of the tick, every
      * cache is frozen on its recorded value, the database and the calculators answer from the
      * recorded reads, the TPO files are put back as they were before the tick (see [restoreTpoState]),
@@ -1164,30 +1252,46 @@ internal object AimiReplayRig {
         }
         try {
             TimeZone.setDefault(TimeZone.getTimeZone(captures.first().zoneId))
-            val rig = newEngine(
-                AimiRigLeaves(
-                    preferences = switching.preferences,
-                    persistenceLayer = database.layer,
-                    tddCalculator = ReplayTddCalculator(reads, gate),
-                    tirCalculator = ReplayTirCalculator(reads, gate),
-                    nowMs = { engineClock.tickTimeMs },
-                    engineNowMs = engineClock::read,
-                    bucketedGlucose = bucketedGlucose,
-                    storage = storage,
-                    gate = gate,
-                )
+            val leaves = AimiRigLeaves(
+                preferences = switching.preferences,
+                persistenceLayer = database.layer,
+                tddCalculator = ReplayTddCalculator(reads, gate),
+                tirCalculator = ReplayTirCalculator(reads, gate),
+                nowMs = { engineClock.tickTimeMs },
+                engineNowMs = engineClock::read,
+                bucketedGlucose = bucketedGlucose,
+                storage = storage,
+                gate = gate,
             )
+            var rig = newEngine(leaves)
             journal = rig.journal
             awaitQuiet(rig, gate)
+            // The number of the capture that was the first tick of the engine that runs now.
+            var engineStartIndex = 0
             return captures.mapIndexed { index, shortened ->
                 val capture = shortened.copy(reads = expandRepeatedReads(shortened.reads))
                 require(capture.schemaVersion == AIMI_REPLAY_SCHEMA_VERSION) { "capture $index has schema version ${capture.schemaVersion}" }
-                require(capture.ticksSinceEngineCreated == index) {
-                    "capture $index was the tick number ${capture.ticksSinceEngineCreated} of its engine: a replay must start at the first tick"
-                }
                 TimeZone.setDefault(TimeZone.getTimeZone(capture.zoneId))
                 val preferences = if (index == 0) firstPreferences else replayPreferences(capture)
                 switching.current = preferences
+                if (index > 0 && capture.ticksSinceEngineCreated == 0) {
+                    // The recorded session started the app again before this tick (a first tick of
+                    // an engine that is not the first capture). The replay does the same: a new
+                    // engine, on the same reads and files. The capture alone says so. As for the
+                    // first engine, the preferences of the tick are in place while it is built.
+                    rig.journal.close()
+                    resetSingletons()
+                    rig = newEngine(leaves)
+                    journal = rig.journal
+                    // The lines the journal of the engine before wrote are no lines of the next tick.
+                    rig.journal.drain()
+                    awaitQuiet(rig, gate)
+                    engineStartIndex = index
+                }
+                require(capture.ticksSinceEngineCreated == index - engineStartIndex) {
+                    "capture $index was the tick number ${capture.ticksSinceEngineCreated} of its engine, and the replay engine is at its tick number " +
+                        "${index - engineStartIndex}: a replay must start at the first tick of an engine and miss none"
+                }
                 reads.load(capture)
                 val cacheNotes = mutableListOf<String>()
                 val argumentNotes = mutableListOf<String>()
@@ -1205,6 +1309,7 @@ internal object AimiReplayRig {
                 val result: JsonElement
                 val extraClockReads: Int
                 val otherThreadClockReads: Int
+                val tickDatabaseWrites: List<AimiRecordedEffect>
                 engineClock.startTick(capture.dateUtilReads, arguments.tickTime.epochMs)
                 gate.closeForTickOn(Thread.currentThread())
                 try {
@@ -1218,9 +1323,17 @@ internal object AimiReplayRig {
                         recordedClock()
                     }
                     rig.journal.tickTimeMs = arguments.tickTime.epochMs
-                    val checked = rig.tick(arguments).let { rt -> rig.engine.checkedTickOutput(rt, tamperOutput(index, rig.engine.effectsAfterTick())) }
+                    val checked = rig.tick(arguments).let { outcome -> rig.engine.checkedTickOutput(outcome, tamperOutput(index, outcome.effects)) }
+                    // The writes of the tick itself are taken here. A capture is closed before the
+                    // shell applies the effects, so it does not hold what the shell writes then (the
+                    // clear of a command after an Ack, a database command). The replay leaves these
+                    // writes of its shell out in the same way.
+                    tickDatabaseWrites = database.drainEffects()
+                    val tickPreferenceWrites = preferences.writes.size
                     rig.effectApplier.applyBeforeResult(checked.effects)
                     rig.effectApplier.applyAfterResult(checked.effects)
+                    database.drainEffects()
+                    while (preferences.writes.size > tickPreferenceWrites) preferences.writes.removeAt(preferences.writes.lastIndex)
                     result = AimiReplayDiff.resultJson(checked.result)
                     extraClockReads = AimiClockSource.extraReads
                     otherThreadClockReads = AimiClockSource.otherThreadReads
@@ -1245,7 +1358,8 @@ internal object AimiReplayRig {
                     preferences = preferences,
                     unrecordedReads = reads.drainUnrecorded(),
                     unusedReads = reads.unused(),
-                    effects = database.drainEffects(),
+                    // With a write a background job of the tick made late: it is no write of the shell, and it shows as a difference.
+                    effects = tickDatabaseWrites + database.drainEffects(),
                     clockReads = clockReads,
                     extraClockReads = extraClockReads,
                     otherThreadClockReads = otherThreadClockReads,

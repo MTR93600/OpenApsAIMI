@@ -5,7 +5,6 @@ import app.aaps.core.interfaces.aps.CurrentTemp
 import app.aaps.core.interfaces.aps.GlucoseStatusAIMI
 import app.aaps.core.interfaces.aps.IobTotal
 import app.aaps.core.interfaces.aps.MealData
-import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.ui.UiInteraction
 import app.aaps.plugins.aimicontracts.AimiDecisionTrace
@@ -153,7 +152,11 @@ class DetermineBasalAimiEngine(
         // before the tick, from the physiology adapter of this device.
         val physio = physioAdapter.inputForTick()
 
-        val tickResult: RT = plugin.determine_basal(
+        // The meal advisor command and estimate are not in the snapshot yet (see GAPS), so they are
+        // read here, one time, before the tick, from the preferences of the engine.
+        val mealAdvisor = plugin.mealAdvisorInputForTick()
+
+        val outcome = plugin.determine_basal(
             glucose_status = glucoseStatus,
             currenttemp = currentTemp,
             iob_data_array = iobData,
@@ -170,6 +173,7 @@ class DetermineBasalAimiEngine(
             reactivity = reactivity,
             physio = physio,
             glucose = glucoseInput,
+            mealAdvisor = mealAdvisor,
             // Looked up here, before the tick. A failed look-up counts nothing, and is logged.
             uamModelPresent = AimiUamHandler.modelPresentForTick { failed ->
                 plugin.aapsLogger.error(LTag.APS, "AIMI: the look-up of the UAM model failed, this tick is not counted as 'model missing'", failed)
@@ -180,7 +184,7 @@ class DetermineBasalAimiEngine(
         )
         // The effects of the tick are applied here, by the caller of the tick. An effect of a kind
         // or version that cannot be read refuses the whole output: the result is then the safe hold.
-        val checked = plugin.checkedTickOutput(tickResult, plugin.effectsAfterTick())
+        val checked = plugin.checkedTickOutput(outcome)
         val rt = checked.result
         effectsTickTimeMs = input.meta.wallClockEpochMs
         tickEffectApplier.applyBeforeResult(checked.effects)

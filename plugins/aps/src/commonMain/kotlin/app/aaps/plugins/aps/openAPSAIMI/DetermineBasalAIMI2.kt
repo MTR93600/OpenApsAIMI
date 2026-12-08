@@ -52,7 +52,11 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.decideRefreshEffortActivityBelie
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiEffectProbe
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiEffectSink
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiCheckedTickOutput
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickAckApplier
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickDbCommandRunner
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickDbCommands
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffect
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickOutcome
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickOutputRefusedException
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickRecordWriter
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickNotifications
@@ -70,7 +74,7 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.AimiLatestSmbCached
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiSingleFlightCache
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiSmbActionType
 import app.aaps.plugins.aps.openAPSAIMI.effects.LegacyMealTickState
-import app.aaps.plugins.aps.openAPSAIMI.effects.LegacyPrebolusMemory
+import app.aaps.plugins.aps.openAPSAIMI.effects.LegacyPrebolusLatch
 import app.aaps.plugins.aps.openAPSAIMI.effects.applyLegacyMealModes as decideLegacyMealModes
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiNightGrowthConfig
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiPhysioTick
@@ -944,6 +948,23 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         }
 
     /**
+     * The `mealAdvisor` argument for the next `determine_basal` call: the meal advisor command of the
+     * user and the last carb estimate, read from the preferences. Call it one time, just before the
+     * tick, on the thread of the tick.
+     */
+    fun mealAdvisorInputForTick(): AimiMealAdvisorInput =
+        try {
+            AimiMealAdvisorInput.read(preferences)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failed: Exception) {
+            // Not thrown to the caller: the loop run would then give no result. The tick gets an
+            // input marked as failed and ends in its safe hold, as when it read the preferences itself.
+            aapsLogger.error(LTag.APS, "Meal advisor: the input of the tick could not be read", failed)
+            AimiMealAdvisorInput.failed("meal advisor input: ${failed::class.simpleName ?: "Exception"}: ${failed.message.orEmpty()}")
+        }
+
+    /**
      * Runs the analysis of the reactivity learner when the last tick asked for it. Call it after
      * every `determine_basal` call, on the same thread, when the result of the tick is already
      * taken (and after the replay recorder closed the tick).
@@ -990,61 +1011,30 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     fun physioTraceAfterTick(): PhysioDecisionTraceMTR? = work.physioTrace
 
     /**
-     * What the last `determine_basal` call that really ran a tick left for its caller.
-     *
-     * @property thread the thread of that call. Only that thread may take the effects. Compared with `==`, see [aimiCurrentThread].
-     * @property context the arguments of that tick, for the safe hold of [checkedTickOutput].
-     * @property effects the effects of that tick that nobody took yet.
-     */
-    private class TickHandoff(val thread: Any?, val context: AimiTickContext, val effects: List<AimiTickEffect.Output>)
-
-    @Volatile
-    private var tickHandoff: TickHandoff? = null
-
-    /**
-     * The effects of the last tick, in the order the tick asked for them, in the form that crosses
-     * the border of the core. Call it one time after `determine_basal`, on the same thread, then
-     * give the list to [checkedTickOutput] and apply what comes back with `AimiTickEffectApplier`.
-     *
-     * The list is handed out one time only. A second call, a call from another thread, and a call
-     * after a `determine_basal` that ran no tick (the tick before it was still running) give an
-     * empty list, so no effect is ever applied twice.
-     *
-     * A tick that ended with an error still gives the effects it had collected before the error.
-     */
-    fun effectsAfterTick(): List<AimiTickEffectWire> {
-        val handoff = tickHandoff ?: return emptyList()
-        if (handoff.thread != aimiCurrentThread()) return emptyList()
-        tickHandoff = TickHandoff(handoff.thread, handoff.context, emptyList())
-        return handoff.effects.map { it.toWire() }
-    }
-
-    /**
-     * The shell step right after the tick: reads [output], the list [effectsAfterTick] gave, and
+     * The shell step right after the tick: reads [output], the list of effects of [outcome], and
      * decides what the shell may use.
      *
-     * When every effect is of a known kind and version, the answer holds [result] as it is and the
-     * effects to apply. When one is not (see [aimiCheckTickEffects]), the whole output of the tick
-     * is refused: the answer holds no effect of the tick, and its result is the safe hold of the
-     * tick, built the same way as after an error inside the tick (hold the basal, no SMB). The only
-     * effects of the answer are then those of the safe hold itself: its notification. The decision of a core the shell cannot fully read is not used.
+     * When every effect is of a known kind and version, the answer holds the result of [outcome] as
+     * it is and the effects to apply. When one is not (see [aimiCheckTickEffects]), the whole output
+     * of the tick is refused: the answer holds no effect of the tick, and its result is the safe hold
+     * of the tick, built the same way as after an error inside the tick (hold the basal, no SMB),
+     * from the arguments [outcome] holds. The only effects of the answer are then those of the safe
+     * hold itself: its notification. The decision of a core the shell cannot fully read is not used.
      *
      * Call it on the thread of the tick.
      *
-     * @throws IllegalStateException when [output] is refused and this thread ran no tick on this
-     * engine, so there is nothing to build a safe hold from. A caller that passes the list of
-     * [effectsAfterTick] never gets this.
+     * @param outcome what `determine_basal` gave back for this tick.
+     * @param output the list to check. A shell leaves the default. Only a test of this rule gives
+     * another list.
      */
-    internal fun checkedTickOutput(result: RT, output: List<AimiTickEffectWire>): AimiCheckedTickOutput =
+    internal fun checkedTickOutput(outcome: AimiTickOutcome, output: List<AimiTickEffectWire> = outcome.effects): AimiCheckedTickOutput =
         when (val check = aimiCheckTickEffects(output)) {
-            is AimiTickEffectsCheck.Accepted -> AimiCheckedTickOutput(result, check.effects, refusal = null)
+            is AimiTickEffectsCheck.Accepted -> AimiCheckedTickOutput(outcome.result, check.effects, refusal = null)
             is AimiTickEffectsCheck.Refused  -> {
-                val context = tickHandoff?.takeIf { it.thread == aimiCurrentThread() }?.context
-                    ?: error("AIMI: the output of a tick is refused (${check.reason}) and this thread ran no tick")
                 aapsLogger.error(LTag.APS, "AIMI: the output of the tick is refused, safe hold: ${check.reason}")
                 // The refused effects are not applied. The safe hold has its own: its notification.
                 val safeHoldEffects = mutableListOf<AimiTickEffect.Output>()
-                val held = safeHoldAfterError(context, AimiTickOutputRefusedException(check.reason), safeHoldEffects)
+                val held = safeHoldAfterError(outcome.context, AimiTickOutputRefusedException(check.reason), safeHoldEffects)
                 AimiCheckedTickOutput(held, safeHoldEffects, refusal = check.reason)
             }
         }
@@ -1637,6 +1627,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val out = decideEarlyDetermineBasalStages(
             ctx = ctx,
             preferences = preferences,
+            mealAdvisor = work.mealAdvisor,
             calls = object : AimiEarlyTickCalls {
                 override fun beginInvocation() {
                     determineBasalInvocationCaches.beginInvocation()
@@ -2690,6 +2681,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         rT = rT,
         currentTemp = ctx.currentTemp,
         preferences = preferences,
+        mealAdvisor = work.mealAdvisor,
+        tickEffects = work.effects,
         consoleLog = work.consoleLog,
         logger = aapsLogger,
         effects = legacyEffectSink,
@@ -3322,8 +3315,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         observeIfFresh(highCarbTime, work.highCarbrunTime, "highcarb")
         observeIfFresh(work.mealTime, work.mealruntime, "meal")
 
-        val estimatedCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
-        val estimatedCarbsTime = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong()
+        val estimatedCarbs = work.mealAdvisor.estimatedCarbsG
+        val estimatedCarbsTime = work.mealAdvisor.estimatedAtMs
         if (estimatedCarbs > 10.0 && estimatedCarbsTime > 0L) {
             val estimatedAgeMinutes = ((nowMs - estimatedCarbsTime) / 60_000L).coerceAtLeast(0L)
             if (estimatedAgeMinutes in 0L..10L) {
@@ -3420,6 +3413,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             mpcFeedForwardRa = mpcFeedForwardRa,
             cbfShieldDeltaU = cbfShieldDeltaU,
             preferences = preferences,
+            mealAdvisor = work.mealAdvisor,
             nowMs = tickMsOrWallClock(),
             consoleLog = work.consoleLog,
             state = state,
@@ -4328,6 +4322,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             hypoThresholdMgdl = hypoThresholdMgdl,
             pkpdRuntime = pkpdRuntime,
             preferences = preferences,
+            mealAdvisor = work.mealAdvisor,
             nowMs = tickMsOrDateUtil(),
             consoleLog = work.consoleLog,
             gater = AimiAutodriveGater { bg, combined, cob, uamConfidence, explicitMeal, recentMeal, minBg75, ra, mealChannel, rise ->
@@ -5364,7 +5359,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             combinedDelta = combinedDelta,
             skipLegacySmbBlender = skipLegacySmbBlender,
             minBgLookbackMgdl = minBgLookbackMgdl,
-            preferences = preferences,
+            mealAdvisor = work.mealAdvisor,
+            tickEffects = work.effects,
             consoleLog = work.consoleLog,
             calls = object : AimiSmbOneShotCalls {
                 override fun setMealAdvisorOneShot(value: Boolean) {
@@ -8825,6 +8821,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             restingHeartRateBpm = restingHeartRateBpm,
             combinedDelta = combinedDelta,
             preferences = preferences,
+            mealAdvisor = work.mealAdvisor,
             consoleLog = work.consoleLog,
             consoleError = work.consoleError,
             calls = object : AimiPredPipeCalls {
@@ -9158,7 +9155,33 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * @param reportRecord takes the records of the report journal. Null drops them (a simulated tick).
      */
     internal fun shellEffectHandlers(reportRecord: ((AimiTickEffect.Record) -> Unit)?): AimiTickEffectHandlers =
-        AimiShellEffectHandlers(reportRecord, shellRecordWriter, shellRequestRunner, shellNotifier)
+        AimiShellEffectHandlers(reportRecord, shellRecordWriter, shellRequestRunner, shellNotifier, shellAckApplier, shellDbCommandRunner)
+
+    /** Shell side, not tick side: clears a command of the user a tick has handled. The tick never calls it. */
+    private val shellAckApplier: AimiTickAckApplier by lazy { AimiTickAckApplier(preferences) }
+
+    /**
+     * Shell side, not tick side: makes the database writes a tick asked for, right after the tick.
+     * The tick never calls it.
+     *
+     * The delete after a stop note waits for the database, as when the tick made it. A failed delete
+     * is logged and nothing more: the modes of the tick that asked were all off already.
+     */
+    private val shellDbCommandRunner: AimiTickDbCommandRunner by lazy {
+        AimiTickDbCommandRunner(
+            deleteModeNotesOnStop = { keywords ->
+                try {
+                    runBlocking(aapsIoDispatcher) {
+                        for (keyword in keywords) persistenceLayer.deleteLastEventMatchingKeyword(keyword)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failed: Exception) {
+                    aapsLogger.error(LTag.APS, "Could not delete the mode notes after a stop note", failed)
+                }
+            },
+        )
+    }
 
     /** Shell side, not tick side: shows the notifications a tick gave back. The tick never calls it. */
     private val shellNotifier: AimiTickNotifier by lazy {
@@ -10010,7 +10033,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
          * un délai trop court (ex. 6,5 min) déclenchait l'alerte Option A pendant que le carry
          * retentait encore, souvent avec succès quelques minutes plus tard.
          */
-        internal const val LEGACY_PREBOLUS_CONFIRM_DELAY_MS = LegacyPrebolusMemory.CONFIRM_DELAY_MS
+        internal const val LEGACY_PREBOLUS_CONFIRM_DELAY_MS = LegacyPrebolusLatch.CONFIRM_DELAY_MS
 
         internal fun legacyPrebolusMissedDelivery(
             firedAtMs: Long?,
@@ -10024,10 +10047,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             runtimeMin,
         )
 
-        /** Clears the static prebolus latch so a trace test starts from an empty memory. */
-        internal fun resetLegacyPrebolusMemoryForTrace() {
-            LegacyPrebolusMemory.reset()
-        }
         /** Glycémie (mg/dL) au-dessus de laquelle la basale peut corriger malgré sport / contexte activité (SMB toujours off). */
         const val EXERCISE_BASAL_RESUME_BG_MGDL: Double = 220.0
 
@@ -10047,30 +10066,30 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     }
 
     private var internalLastSmbMillis: Long
-        get() = LegacyPrebolusMemory.lastSmbMillis(preferences)
+        get() = causalState.prebolusLatch.lastSmbMillis(preferences)
         set(value) {
-            LegacyPrebolusMemory.setLastSmbMillis(preferences, value)
+            causalState.prebolusLatch.setLastSmbMillis(preferences, value)
         }
 
     /** Référence du dernier prébolus legacy demandé — sert d'origine à la recherche de confirmation en base. */
     private var internalLastLegacyPrebolusMillis: Long
-        get() = LegacyPrebolusMemory.lastLegacyPrebolusMillis(preferences, tickMsOrDateUtil())
+        get() = causalState.prebolusLatch.lastLegacyPrebolusMillis(preferences, tickMsOrDateUtil())
         set(value) {
-            LegacyPrebolusMemory.setLastLegacyPrebolusMillis(preferences, value)
+            causalState.prebolusLatch.setLastLegacyPrebolusMillis(preferences, value)
         }
 
     /** Montant (U) du prébolus legacy demandé mais pas encore confirmé en base. 0 si rien en vol. */
     private var pendingLegacyPrebolusUnit: Float
-        get() = LegacyPrebolusMemory.pendingUnit(preferences)
+        get() = causalState.prebolusLatch.pendingUnit(preferences)
         set(value) {
-            LegacyPrebolusMemory.setPendingUnit(preferences, value)
+            causalState.prebolusLatch.setPendingUnit(preferences, value)
         }
 
     /** Expiration (ms epoch) de l'état pending. */
     private var pendingLegacyPrebolusExpiry: Long
-        get() = LegacyPrebolusMemory.pendingExpiry(preferences)
+        get() = causalState.prebolusLatch.pendingExpiry(preferences)
         set(value) {
-            LegacyPrebolusMemory.setPendingExpiry(preferences, value)
+            causalState.prebolusLatch.setPendingExpiry(preferences, value)
         }
     private val nightGrowthResistanceMode = NightGrowthResistanceMode()
     private val MAX_ZERO_BASAL_DURATION = 60  // Durée maximale autorisée en minutes à 0 basal
@@ -10479,8 +10498,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         cob: Double,
         postHypoHint: CorrectionAggressionGate.PostHypoHint = CorrectionAggressionGate.PostHypoHint.NONE,
     ): CorrectionAggressionGate.Input {
-        val recentEstimateCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
-        val recentEstimateTime = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong()
+        val recentEstimateCarbs = work.mealAdvisor.estimatedCarbsG
+        val recentEstimateTime = work.mealAdvisor.estimatedAtMs
         val estimateAgeMin = if (recentEstimateTime > 0L) {
             (tickMsOrWallClock() - recentEstimateTime) / 60000.0
         } else {
@@ -10628,9 +10647,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             shortAvgDelta = shortAvgDeltaAdj,
             delta = delta,
             slopeFromMinDeviation = slopeFromMinDeviation,
-            estimatedCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs),
+            estimatedCarbs = work.mealAdvisor.estimatedCarbsG,
             estimatedCarbsAgeMs = CorrectionAggressionGate.estimatedCarbsAgeMs(
-                preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong(), tickMsOrWallClock()
+                work.mealAdvisor.estimatedAtMs, tickMsOrWallClock()
             ),
             localHour = work.hourOfDay,
             reason = reason,
@@ -11616,25 +11635,25 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     }
 
     /**
-     * While a "stop" note is on, deletes the last note of every mode from the database, see
-     * [Therapy.KEYWORDS_DELETED_ON_STOP]. The tick waits for the deletes.
+     * Sets what this tick knows about the meal advisor, as the start of a tick does from the
+     * `mealAdvisor` argument of `determine_basal`. Only for a test that runs one stage of the tick alone.
+     */
+    internal fun useMealAdvisor(input: AimiMealAdvisorInput) {
+        work.mealAdvisor = AimiMealAdvisorState(input)
+    }
+
+    /**
+     * While a "stop" note is on, asks the shell on every tick to delete the last note of every mode
+     * from the database, see [Therapy.KEYWORDS_DELETED_ON_STOP]. The tick writes nothing itself: the
+     * shell makes the deletes right after the tick, before it gives the decision to the loop, and it
+     * waits for them (`AimiTickDbCommandRunner`). The next tick reads the notes after the deletes.
      *
-     * This is a write the tick still makes itself. It runs at the place where the tick used to
-     * read the notes, on every tick while the stop note is on. It does not run when the notes
-     * come from a failed read. A failed delete is logged and does not change the modes of this
-     * tick: with a stop note on they are all off.
+     * It does not ask when the notes come from a failed read. The deletes do not change the modes of
+     * this tick: with a stop note on they are all off.
      */
     private fun deleteModeNotesOnStop(therapy: Therapy) {
         if (!therapy.stopTime || therapy.readFailed) return
-        try {
-            runBlocking(aapsIoDispatcher) {
-                for (keyword in Therapy.KEYWORDS_DELETED_ON_STOP) persistenceLayer.deleteLastEventMatchingKeyword(keyword)
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failed: Exception) {
-            aapsLogger.error(LTag.APS, "Could not delete the mode notes after a stop note", failed)
-        }
+        work.effects += AimiTickDbCommands.deleteModeNotesOnStop(Therapy.KEYWORDS_DELETED_ON_STOP)
     }
 
     /**
@@ -12000,7 +12019,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             pkpdRuntime = pkpdRuntime,
             isConfirmedHighRise = isConfirmedHighRise,
             ignoreSafetyConditions = ignoreSafetyConditions,
-            preferences = preferences,
+            mealAdvisor = work.mealAdvisor,
             texts = rh,
             consoleLog = work.consoleLog,
             calls = object : AimiSafetyPrecautionsCalls {
@@ -12237,9 +12256,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         reason: StringBuilder,
     ): AimiPostAutodrivePostHypoBundle {
         val localHour = tickCivilClock().hour
-        val estimatedCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
-        val estimatedCarbsTimeDouble = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime)
-        val estimatedCarbsTime = estimatedCarbsTimeDouble.toLong()
+        val estimatedCarbs = work.mealAdvisor.estimatedCarbsG
+        val estimatedCarbsTime = work.mealAdvisor.estimatedAtMs
         val estimatedCarbsAgeMs = CorrectionAggressionGate.estimatedCarbsAgeMs(estimatedCarbsTime, tickMsOrWallClock())
         val explicitMealMode =
             mealTime || lunchTime || dinnerTime || bfastTime || highCarbTime || snackTime
@@ -12269,7 +12287,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      */
     private fun explicitMealDeliveryRequested(): Boolean =
         work.mealTime || bfastTime || lunchTime || dinnerTime || highCarbTime || work.snackTime ||
-            preferences.get(BooleanKey.OApsAIMIMealAdvisorTrigger)
+            work.mealAdvisor.triggerPending
 
     /**
      * Le repas déclaré doit primer sur les verrous (lockout exercice/activité, blocage post-hypo),
@@ -13426,6 +13444,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             latestSmb = legacyLatestSmb,
             log = work.consoleLog,
             state = state,
+            latch = causalState.prebolusLatch,
         )
         work.lastBolusSMBUnit = state.lastBolusSmbUnit
         work.lastSmbCapped = state.lastSmbCapped
@@ -13733,6 +13752,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         profile = profile,
         rT = rT,
         preferences = preferences,
+        mealAdvisor = work.mealAdvisor,
         consoleLog = work.consoleLog,
         calls = object : AimiAdvancedPredictionCalls {
             override fun nowMs() = tickMsOrDateUtil()
@@ -15118,6 +15138,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      *   [glucoseInputForTick]. The tick does not read the table itself. It has no default on purpose: a
      *   default would mean "no rows", and a caller that forgot the input would run with no glucose history
      *   (no recent low, no rise) and nothing would show it.
+     * @param mealAdvisor The meal advisor command of the user and the last carb estimate, read by the caller one time
+     *   just before the tick with [mealAdvisorInputForTick]. The tick does not read these preferences itself, and it
+     *   does not clear them: it gives back an Ack and the shell clears them. It has no default on purpose: a default
+     *   would mean "no command", and a caller that forgot the input would never give the advisor bolus.
      * @param uamModelPresent True when a UAM model can run on this phone, checked by the caller before the
      *   tick with [AimiUamHandler.modelPresentForTick]. The tick does not look for the file itself. It is for
      *   the report journal only (a tick with no model is counted) and changes no dose. It has no default on
@@ -15125,7 +15149,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * @param extraDebug Optional debug string injected from external gateways (e.g., Cosine Gate).
      * @param mlTick Connects this tick to the AIMI ML plugin (spec 7, section 2.1). Only [OpenAPSAIMIPlugin]
      *   passes one. Without it (simulations, replays, tests) the tick runs exactly as before. See [AimiMlTick].
-     * @return [RT] (Result Type) containing the finalized basal and SMB instructions.
+     * @return the [RT] (Result Type) with the finalized basal and SMB instructions, and the effects of the tick,
+     *   see [AimiTickOutcome]. The caller must give it to [checkedTickOutput] and apply the effects that come back.
      * @see runDetermineBasalTick
      * @see app.aaps.plugins.aps.openAPSAIMI.orchestration.AimiDetermineBasalTickOrchestrator
      */
@@ -15136,6 +15161,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         reactivity: AimiReactivityInput,
         physio: AimiPhysioInput,
         glucose: AimiGlucoseInput,
+        mealAdvisor: AimiMealAdvisorInput,
         uamModelPresent: Boolean,
         pkpd_iob_data_array: Array<IobTotal>? = null,
         effective_dia_hours: Double? = null,
@@ -15143,7 +15169,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         extraDebug: String = "",
         kinetics_view: InsulinKineticsView? = null,
         mlTick: AimiMlTick? = null,
-    ): RT {
+    ): AimiTickOutcome {
         ticksSinceEngineCreated++
         val currentTime = tickTime.epochMs
         // AIMI ML plugin (spec 7, section 2.1): the inputs every request needs, also on a skipped or failed tick.
@@ -15153,7 +15179,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         causalState.syncFromLegacyPrebolus(
             lastSmbMillis = internalLastSmbMillis,
             // Not the property: this runs before the tick has its time, so the time is given here.
-            lastLegacyPrebolusMillis = LegacyPrebolusMemory.lastLegacyPrebolusMillis(preferences, currentTime),
+            lastLegacyPrebolusMillis = causalState.prebolusLatch.lastLegacyPrebolusMillis(preferences, currentTime),
             pendingUnit = pendingLegacyPrebolusUnit,
             pendingExpiry = pendingLegacyPrebolusExpiry,
         )
@@ -15176,8 +15202,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             extraDebug = extraDebug,
             basalAtTickStart = profile.current_basal,
         )
-        // What this call leaves for `effectsAfterTick`. A call that runs no tick (the tick before it
-        // still holds the lock) leaves nothing, and does not touch what that other tick leaves.
+        // The effects this call gives back. A call that runs no tick (the tick before it still holds
+        // the lock) gives none.
         var tickRan = false
         var collectedEffects: List<AimiTickEffect.Output> = emptyList()
         // The effects of the end of the tick, made after the working state gave its list: of a tick
@@ -15252,10 +15278,11 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 // The tick works on its own copy of the physiology decision trace, see `physioTraceAfterTick`.
                 work.physioTrace = physio.trace
                 work.glucose = glucose
+                work.mealAdvisor = AimiMealAdvisorState(mealAdvisor)
                 work.uamModelPresent = uamModelPresent
                 // An input the caller could not prepare is a tick error: it takes the error path of
                 // the tick (safe hold), as when the tick made the failed read itself.
-                (reactivity.failure ?: physio.failure ?: glucose.failure)?.let { cause ->
+                (reactivity.failure ?: physio.failure ?: glucose.failure ?: mealAdvisor.failure)?.let { cause ->
                     throw AimiTickInputFailedException("an input of the tick could not be prepared ($cause)")
                 }
                 work.smbSwitchOnThisTick = ctx.microBolusAllowed
@@ -15272,8 +15299,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 collectedEffects = tickWork?.effects?.toList().orEmpty()
             }
         }
-        if (tickRan) tickHandoff = TickHandoff(aimiCurrentThread(), ctx, collectedEffects + abortEffects + endEffects)
-        return result
+        val effects = if (tickRan) (collectedEffects + abortEffects + endEffects).map { it.toWire() } else emptyList()
+        return AimiTickOutcome(result, effects, ctx)
     }
 
     /** See [takeCarryOverFrom]: the hour comes from the tick clock, the rest from [previous]. */
@@ -15606,8 +15633,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
 
     // Safety (LGS / hypo): [trySafetyStart] entry.
     private fun buildMealSafetyContext(isExplicitAdvisorRun: Boolean, iobData: IobTotal): MealSafetyContext {
-        val advisorTime = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong()
-        val advisorCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
+        val advisorTime = work.mealAdvisor.estimatedAtMs
+        val advisorCarbs = work.mealAdvisor.estimatedCarbsG
         val advisorFresh = advisorCarbs > 0.0 && (tickMsOrDateUtil() - advisorTime) < 60 * 60_000L
         val effectiveLastBolusMs = kotlin.math.max(iobData.lastBolusTime, internalLastSmbMillis).takeIf { it > 0L }
         val manualBolusAgeMin = effectiveLastBolusMs?.let { (tickMsOrDateUtil() - it) / 60000.0 }
@@ -15695,10 +15722,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     /** Hydrate [MealData.mealCOB] from prefs when advisor triggered and DB COB still zero (latency bypass). */
     private fun hydrateMealDataIfTriggered(mealData: MealData) {
         // We handle the read directly to keep the stack simple in the main method
-        val isExplicitAdvisorRun: Boolean = preferences.get(BooleanKey.OApsAIMIMealAdvisorTrigger)
+        val isExplicitAdvisorRun: Boolean = work.mealAdvisor.triggerPending
 
         if (isExplicitAdvisorRun) {
-            val fallbackCarbs: Double = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
+            val fallbackCarbs: Double = work.mealAdvisor.estimatedCarbsG
             // Use explicit comparison (0.0) and safe casting
             if (mealData.mealCOB < 0.1 && fallbackCarbs > 0.0) {
                  mealData.mealCOB = fallbackCarbs
@@ -15751,8 +15778,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     ): AutoDriveState? {
         return try {
             val snapshot = work.physio.snapshot
-            val recentEstCarbsT3c = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
-            val recentEstTimeT3c = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong()
+            val recentEstCarbsT3c = work.mealAdvisor.estimatedCarbsG
+            val recentEstTimeT3c = work.mealAdvisor.estimatedAtMs
             val estAgeMinT3c =
                 if (recentEstTimeT3c > 0L) (aimiWallClockMs() - recentEstTimeT3c) / 60000.0
                 else Double.MAX_VALUE

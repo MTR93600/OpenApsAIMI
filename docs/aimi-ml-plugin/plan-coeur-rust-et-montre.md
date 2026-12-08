@@ -1191,7 +1191,7 @@ toutes les doses égales au bit près) ; TPO désactivé dans « hypo puis rebon
 - **E1** : `AimiTickEffect.Output` avec huit sortes (Record 1, Notify 2, Dismiss 3,
   DbCommand 4, Ack 5, SettingsOverlay 6, Request 7, Publish 8), toutes en version 1 ;
   forme sérialisable `AimiTickEffectWire` ; collecteur dans `AimiTickWorkingState` ;
-  `effectsAfterTick()` ; applicateur `AimiTickEffectApplier` dans la coque (avant le
+  les effets reviennent avec le résultat du tick (`AimiTickOutcome`, depuis l'étape H) ; applicateur `AimiTickEffectApplier` dans la coque (avant le
   résultat : Ack, SettingsOverlay, DbCommand ; puis le reste dans l'ordre de la liste).
   Une sorte ou une version inconnue fait refuser toute la sortie : repli sûr. Champ
   `tickEffects` dans la capture, version de schéma inchangée.
@@ -1252,6 +1252,50 @@ s'enchaînent, et la seconde est le plus souvent ignorée ; un échec d'écritur
 de décision est journalisé par la coque et n'ajoute plus de ligne d'erreur dans la
 console du résultat.
 
+### Fait le 08/12/2026 : audit des retards, puis H, E6, E7, E8
+
+**Règle de l'auteur (06/12).** Un retard dans ce qui alimente une décision de dose n'est
+pas souhaité. Pour chaque écriture déplacée, on nomme ses lecteurs et on s'arrête si une
+entrée de décision arrive plus tard qu'avant.
+
+**Audit de E0 à E5 (lecture de code).** Aucune entrée de dose n'arrive un tick plus tard.
+Le compteur d'échec du CSV du cycle n'a que le rapport comme lecteur. Seuls les deux
+démarrages d'entraînement (SMB, basal) partent quelques millisecondes plus tard, après la
+publication du résultat ; ils étaient déjà asynchrones. Accepté par l'auteur. Les
+écritures restent avant la lecture du résultat par la boucle, donc avant la pompe.
+
+**H. Les effets reviennent avec le résultat.** `determine_basal` rend
+`AimiTickOutcome(result, effects, context)`. Le champ partagé `tickHandoff` et
+`effectsAfterTick` sont supprimés : un second fil ne peut plus faire perdre ses effets au
+tick réel. Aucune ligne du verrou n'a bougé.
+
+**Banc.** Une lecture de fond qui attend le tick ne conclut plus à un blocage après 5 s si
+le fil du tick travaille (échec vu une fois sous la charge de la CI complète, non
+reproduit). Le banc sait recréer le moteur au milieu d'un scénario (`restartBeforeTicks`),
+et sa base supprime et enregistre vraiment.
+
+**E6. Le verrou du prébolus dans l'état porté.** L'objet global `LegacyPrebolusMemory`
+devient `LegacyPrebolusLatch`, tenu par `AimiCausalState`. Aucune ligne du verrou n'a bougé.
+
+**E7. La commande du conseiller de repas en entrée.** `AimiMealAdvisorInput`, lue une fois
+par la coque juste avant le tick ; seize lectures du tick passent par la copie
+`work.mealAdvisor`. Le tick demande l'effacement par un `Ack` qui porte l'identifiant de
+la commande ; la coque l'applique avant de publier le résultat, seulement si la commande
+stockée est encore la même. Dans le verrou : un déplacement d'indice de deux écritures de
+préférences, dans un tick.
+
+**E8. La suppression des notes à l'arrêt en commande.** `DbCommand("deleteModeNotesOnStop")`,
+appliquée par la coque avant la publication du résultat, donc avant la lecture des notes
+du tick suivant. Aucune ligne existante du verrou n'a bougé.
+
+Verrou : 55 scénarios, 449 ticks, rejeu exact. Les changements de comportement décidés par
+l'auteur ce jour sont dans la section 13.
+
+**Reste ouvert pour l'auteur.** Garder ou non le déclencheur du conseiller quand le tick
+finit en erreur ou que la boucle annule le SMB pour l'intervalle minimal (aujourd'hui : il
+est effacé). La règle de redémarrage du premier prébolus ne couvre pas le second (P2) ;
+à décider.
+
 ### Différences sur un téléphone, à faire valider
 
 Les réglages sont écrits après le tick et non au milieu ; un déclencheur du conseiller
@@ -1274,6 +1318,11 @@ pour être reportée dans le cœur Rust.
 | 2026-12-05 | edbabe8ee6 | `wcycle` | `WCycleFacade.infoAndLog` ne remet plus les facteurs de basal et de SMB à 1,0 quand le CSV du cycle ne peut pas être écrit. Sur un téléphone où ce CSV ne s'écrivait jamais, les facteurs s'appliquent maintenant. | C2, écritures en effets | non |
 | 2026-12-06 | 68f2bd3af1 | `recursive`, `effects` | L'interrupteur d'ombre du RBT est supprimé (`BooleanKey.OApsAIMIRecursiveBeliefShadow`, retiré). `decideRbtLiveTick` et `decideRecursiveBeliefResolve` tournent toujours, `includeShadowLeaves` vaut toujours vrai. Rien ne change avec le réglage par défaut. La structure de réglages du cœur Rust ne doit pas porter cette clé. | réglages (C2.2) | non |
 | 2026-12-05 | 4703ac5bb1 et fusion 6ec364301e | `report`, `DetermineBasalAIMI2` | Pas une modification de dose, mais une nouvelle sortie du tick : le journal du rapport (`ReportJournal`) est écrit depuis le tick (intention de bolus, modes repas, compteurs de santé), avec son propre état (`MealModeEdges`, `HealthCounters`) et une vérification de fichier (`AimiUamHandler.isModelPresent`). À transformer en effets rendus par le tick. | C2, écritures en effets | non |
+| 2026-12-08 | commit « steps H, E6-E8 » (E7) | `effects`, `OpenAPSAIMIPlugin` | La commande du conseiller de repas est lue une seule fois avant le tick. Une commande écrite par l'écran pendant un tick n'est plus vue ni effacée par ce tick ; le tick suivant la traite entière. Scénario « meal advisor commands written during ticks ». | entrées du tick | non |
+| 2026-12-08 | commit « steps H, E6-E8 » (E7) | écran du conseiller | `AimiMealAdvisorScreen.confirmInjection` écrit les glucides, puis l'heure, puis le déclencheur en dernier. | hors cœur (coque) | sans objet |
+| 2026-12-08 | commit « steps H, E6-E8 » (E7) | `comparison` | Un tick simulé (`DualEngineSimulator`) ne reçoit ni le déclencheur ni l'estimation du conseiller et n'applique pas les `Ack` ni les `DbCommand`. | coque du simulateur | sans objet |
+| 2026-12-08 | commit « steps H, E6-E8 » (E8) | `database`, `effects` | La suppression à l'arrêt ne touche plus que les événements de type note (`deleteLastEventOfTypeMatchingKeyword`), et non la ligne la plus récente de n'importe quel type. Scénario « stop note does not delete a cannula change ». Aucun champ du résultat ne diffère entre les deux règles sur le verrou. | coque (commande de base) | sans objet |
+| 2026-12-08 | commit « steps H, E6-E8 » (E6) | `effects` | Après un redémarrage, le premier prébolus (P1) est tenu pour déjà tiré quand l'heure du dernier prébolus gardée dans les préférences est postérieure au début de la note (`LegacyPrebolusLatch.restoreFirstPrebolusFromStore`), seulement si ce moteur n'a encore tiré aucun prébolus. Un prébolus décidé mais non confirmé en base reste reporté comme avant. Scénario « restart inside the prebolus window ». | état porté (C2.5) | non |
 
 ### État des lieux après le rattrapage des autres branches (06/12/2026)
 
