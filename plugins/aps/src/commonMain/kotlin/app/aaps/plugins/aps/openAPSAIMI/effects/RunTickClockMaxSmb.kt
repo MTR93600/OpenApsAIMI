@@ -34,9 +34,7 @@ internal data class AimiTirWarmupView(
     val lastHourTirLow100: Double,
     val lastHourTirAbove170: Double,
     val lastHourTirAbove120: Double,
-    val tirBasal3InRange: Double?,
     val tirBasal3Below: Double?,
-    val tirBasal3Above: Double?,
     val tirBasalHourAbove: Double?,
 )
 
@@ -53,9 +51,7 @@ internal data class AimiTickClockTirCarbGlucoseBootstrap(
     val ngrConfig: NGRConfig,
     val tir1DAYIR: Double,
     val lastHourTIRAbove: Double?,
-    val tirbasal3IR: Double?,
     val tirbasal3B: Double?,
-    val tirbasal3A: Double?,
     val tirbasalhAP: Double?,
     val circadianMinute: Int,
     val circadianSecond: Int,
@@ -165,6 +161,7 @@ internal fun decideTickClockMaxSmb(
     combinedDelta: Float,
     preferences: Preferences,
     consoleLog: MutableList<String>,
+    gestationCapFactor: Double = 1.0,
     state: AimiTickClockState,
     smbCache: AimiTickSmbCache,
     prebolus: AimiLegacyPrebolusDelivered,
@@ -211,15 +208,21 @@ internal fun decideTickClockMaxSmb(
             state.setPendingLegacyPrebolusExpiry(0L)
         }
     }
-    state.setMaxIob(preferences.get(DoubleKey.ApsSmbMaxIob))
-    state.setMaxIob(state.maxIob())
+    val capFactor = gestationCapLimitFactor(gestationCapFactor)
+    val maxIobPref = preferences.get(DoubleKey.ApsSmbMaxIob)
+    state.setMaxIob(maxIobPref * capFactor)
     maxIobPhrase.append(rT, state.maxIob())
-    consoleLog.add("MAX_IOB_STATIC: Pref=${state.maxIob()} (Dynamic disabled by request)")
-    state.setMaxSmb(preferences.get(DoubleKey.OApsAIMIMaxSMB))
-    state.setMaxSmbHb(preferences.get(DoubleKey.OApsAIMIHighBGMaxSMB))
+    consoleLog.add("MAX_IOB_STATIC: Pref=$maxIobPref (Dynamic disabled by request)")
+    state.setMaxSmb(preferences.get(DoubleKey.OApsAIMIMaxSMB) * capFactor)
     @Suppress("UNUSED_VARIABLE")
     val enableUAM = profile.enableUAM
-    state.setMaxSmbHb(preferences.get(DoubleKey.OApsAIMIHighBGMaxSMB))
+    state.setMaxSmbHb(preferences.get(DoubleKey.OApsAIMIHighBGMaxSMB) * capFactor)
+    if (capFactor != 1.0) {
+        consoleLog.add(
+            "🤰 GESTATION limits x${aimiFmt2(capFactor)}: MaxIOB ${aimiFmt2(maxIobPref)}->${aimiFmt2(state.maxIob())}U | " +
+                "MaxSMB ${aimiFmt2(state.maxSmb())}U | MaxSMB high BG ${aimiFmt2(state.maxSmbHb())}U"
+        )
+    }
     state.setLastSlope(mealSlope.takeIf { it.isFinite() })
     state.setLastShortAvg(glucoseStatus.shortAvgDelta.takeIf { it.isFinite() })
     val ladder = MaxSmbLadder.decide(
@@ -305,12 +308,23 @@ internal fun decideTickClockMaxSmb(
         ngrConfig = ngrConfig,
         tir1DAYIR = tir1DAYIR,
         lastHourTIRAbove = lastHourTIRAbove,
-        tirbasal3IR = tirSnapshot.tirBasal3InRange,
         tirbasal3B = tirSnapshot.tirBasal3Below,
-        tirbasal3A = tirSnapshot.tirBasal3Above,
         tirbasalhAP = tirSnapshot.tirBasalHourAbove,
         circadianMinute = circadianMinute,
         circadianSecond = circadianSecond,
         bgAcceleration = bgAcceleration,
     )
 }
+
+/**
+ * The factor the pregnancy mode puts on the SMB and IOB limits of one tick.
+ *
+ * It is the gestation factor itself, kept inside [GESTATION_CAP_MIN, GESTATION_CAP_MAX]. A value that
+ * is not finite gives 1.0, so a broken input never moves a limit. Under 120 mg/dL the strict clamp
+ * still brings MaxSMB back to the user's own setting.
+ */
+internal fun gestationCapLimitFactor(gestationFactor: Double): Double =
+    if (gestationFactor.isFinite()) gestationFactor.coerceIn(GESTATION_CAP_MIN, GESTATION_CAP_MAX) else 1.0
+
+internal const val GESTATION_CAP_MIN = 0.85
+internal const val GESTATION_CAP_MAX = 1.8

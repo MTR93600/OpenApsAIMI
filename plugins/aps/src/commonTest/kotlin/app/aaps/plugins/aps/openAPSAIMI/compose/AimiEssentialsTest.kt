@@ -33,6 +33,7 @@ class AimiEssentialsTest {
                 BooleanKey.OApsAIMIhoneymoon.key,
                 BooleanKey.OApsAIMIpregnancy.key,
                 AimiStringKey.PregnancyDueDateString.key,
+                DoubleKey.OApsAIMIPregnancyPreTdd.key,
                 DoubleKey.ApsMaxBasal.key,
                 DoubleKey.meal_modes_MaxBasal.key,
                 DoubleKey.autodriveMaxBasal.key,

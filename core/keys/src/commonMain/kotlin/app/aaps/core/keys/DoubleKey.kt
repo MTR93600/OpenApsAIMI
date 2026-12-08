@@ -370,6 +370,8 @@ enum class DoubleKey(
     OApsAIMIMpcInsulinUPerKgPerStep("aimi_mpc_insulin_u_per_kg_per_5min", 0.065, 0.03, 0.12, title = KeysStrings.pref_title_oaps_aimi_mpc_insulin_u_per_kg_per_step),
     OApsAIMICHO("key_cho", 50.0, 1.0, 150.0, title = KeysStrings.pref_title_oaps_aimi_cho),
     OApsAIMITDD7("key_tdd7", 40.0, 1.0, 150.0, title = KeysStrings.pref_title_oaps_aimi_tdd7),
+    /** Usual total daily insulin before the pregnancy, U/day. 0 = not set. Keeps the pregnancy factor from counting twice the rise the TDD already shows. */
+    OApsAIMIPregnancyPreTdd("aimi_pregnancy_pre_tdd", 0.0, 0.0, 300.0, title = KeysStrings.pref_title_oaps_aimi_pregnancy_pre_tdd),
     OApsAIMIPkpdMaxDiaChangePerDayH("aimi_pkpd_max_dia_change_per_day_h", 2.0, 0.1, 6.0, title = KeysStrings.pref_title_oaps_aimi_pkpd_max_dia_change_per_day_h),
     OApsAIMIPkpdMaxPeakChangePerDayMin("aimi_pkpd_max_peak_change_per_day_min", 20.0, 1.0, 60.0, title = KeysStrings.pref_title_oaps_aimi_pkpd_max_peak_change_per_day_min),
     OApsAIMIPkpdStateDiaH("aimi_pkpd_state_dia_h", 6.0, 3.75, 24.0, title = KeysStrings.pref_title_oaps_aimi_pkpd_state_dia_h),

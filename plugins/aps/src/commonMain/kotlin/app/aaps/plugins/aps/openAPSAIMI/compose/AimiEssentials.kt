@@ -71,6 +71,7 @@ internal object AimiEssentials {
         AimiEssentialsRow(BooleanKey.OApsAIMIpregnancy, AimiEssentialsGroup.PATIENT, ApsStrings.aimi_essentials_hint_pregnancy, patientWarning),
         // Shown only while pregnancy is on; it keeps its place on the patient context screen.
         AimiEssentialsRow(AimiStringKey.PregnancyDueDateString, AimiEssentialsGroup.PATIENT, ApsStrings.aimi_essentials_hint_due_date, patientWarning),
+        AimiEssentialsRow(DoubleKey.OApsAIMIPregnancyPreTdd, AimiEssentialsGroup.PATIENT, ApsStrings.aimi_essentials_hint_pregnancy_pre_tdd, patientWarning, unit = ApsStrings.aimi_unit_insulin_per_day),
         AimiEssentialsRow(DoubleKey.ApsMaxBasal, AimiEssentialsGroup.DOSE_LIMITS, ApsStrings.aimi_essentials_hint_max_basal, limitWarning),
         AimiEssentialsRow(DoubleKey.meal_modes_MaxBasal, AimiEssentialsGroup.DOSE_LIMITS, ApsStrings.aimi_essentials_hint_meal_max_basal, limitWarning, unit = CoreUiStrings.units_insulin_rate),
         AimiEssentialsRow(DoubleKey.autodriveMaxBasal, AimiEssentialsGroup.DOSE_LIMITS, ApsStrings.aimi_essentials_hint_autodrive_max_basal, limitWarning, unit = CoreUiStrings.units_insulin_rate),

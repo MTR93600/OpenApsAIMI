@@ -384,6 +384,7 @@ import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorProfileTickState
 import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorTickFact
 import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorTickRing
 import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorVerdict
+import app.aaps.plugins.aps.openAPSAIMI.advisor.gestation.GestationalAutopilot
 import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.TickSafety
 import app.aaps.plugins.aps.openAPSAIMI.smb.RiseCeilingGuard
 import app.aaps.plugins.aps.openAPSAIMI.smb.MaxSmbLadder
@@ -821,7 +822,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     private val fabricPrivacy: FabricPrivacy,
     private val preferences: Preferences,
     private val pkPdLearnedState: PkPdLearnedState,
-    private val gestationalAutopilot: app.aaps.plugins.aps.openAPSAIMI.advisor.gestation.GestationalAutopilot,
+    private val gestationalAutopilot: GestationalAutopilot,
     private val auditorOrchestrator: AimiAuditor,
     private val behaviorProfileSource: AimiBehaviorProfileSource,
     private val uiInteraction: UiInteraction,
@@ -1048,9 +1049,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     lastHourTirLow100 = tirCalculator.averageTIR(tirCalculator.calculateHour(100.0, 140.0)).belowPct() ?: 0.0,
                     lastHourTirAbove170 = tirCalculator.averageTIR(tirCalculator.calculateHour(100.0, 170.0)).abovePct() ?: 0.0,
                     lastHourTirAbove120 = tirCalculator.averageTIR(tirCalculator.calculateHour(100.0, 120.0)).abovePct() ?: 0.0,
-                    tirBasal3InRange = tirBasal3.inRangePct(),
                     tirBasal3Below = tirBasal3.belowPct(),
-                    tirBasal3Above = tirBasal3.abovePct(),
                     tirBasalHourAbove = tirCalculator.averageTIR(tirCalculator.calculateHour(65.0, 100.0)).abovePct(),
                 )
             },
@@ -1119,9 +1118,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val lastHourTirLow100: Double = 0.0,
         val lastHourTirAbove170: Double = 0.0,
         val lastHourTirAbove120: Double = 0.0,
-        val tirBasal3InRange: Double? = null,
         val tirBasal3Below: Double? = null,
-        val tirBasal3Above: Double? = null,
         val tirBasalHourAbove: Double? = null,
     )
 
@@ -1453,7 +1450,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * confirmed high-rise flag, thyroid module — same order and side effects as inline sequence.
      */
     private fun bootstrapPhysiologyAfterEarlyTick(ctx: AimiTickContext, tdd7Days: Double): Boolean {
-        applyGestationalAutopilot(ctx.profile)
+        applyGestationalAutopilot(ctx.profile, tdd7Days)
         work.duraISFminutes = ctx.glucoseStatus.duraISFminutes
         work.duraISFaverage = ctx.glucoseStatus.duraISFaverage
         val iobObj = ctx.iobDataArray.firstOrNull() ?: IobTotal(ctx.currentTime)
@@ -2003,6 +2000,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         combinedDelta = combinedDelta,
         preferences = preferences,
         consoleLog = work.consoleLog,
+        gestationCapFactor = work.gestationCapFactor,
         state = object : AimiTickClockState {
             override fun nowMs() = now
             override fun setNow(ms: Long) { now = ms }
@@ -2084,9 +2082,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 lastHourTirLow100 = snapshot.lastHourTirLow100,
                 lastHourTirAbove170 = snapshot.lastHourTirAbove170,
                 lastHourTirAbove120 = snapshot.lastHourTirAbove120,
-                tirBasal3InRange = snapshot.tirBasal3InRange,
                 tirBasal3Below = snapshot.tirBasal3Below,
-                tirBasal3Above = snapshot.tirBasal3Above,
                 tirBasalHourAbove = snapshot.tirBasalHourAbove,
             )
         },
@@ -4319,6 +4315,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun targetBg() = this@DetermineBasalaimiSMB2.targetBg
             },
             manualBoostActive = work.manualBoostActive,
+            pregnancyTargetCeilingMgdl = work.gestationTargetCeilingMgdl,
         )
         return GlobalAimiBasalScheduleBootstrap(
             pumpCaps = schedule.pumpCaps,
@@ -4502,8 +4499,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         paiBaseSensitivity: Double,
         honeymoon: Boolean,
         tirbasal3B: Double?,
-        tirbasal3IR: Double?,
-        tirbasal3A: Double?,
         tirbasalhAP: Double?,
         lastHourTIRAbove: Double?,
         iobPeakMinutes: Double,
@@ -4521,8 +4516,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             paiBaseSensitivity = paiBaseSensitivity,
             honeymoon = honeymoon,
             tirbasal3B = tirbasal3B,
-            tirbasal3IR = tirbasal3IR,
-            tirbasal3A = tirbasal3A,
             tirbasalhAP = tirbasalhAP,
             lastHourTIRAbove = lastHourTIRAbove,
             iobPeakMinutes = iobPeakMinutes,
@@ -4545,6 +4538,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             },
             hour = AimiDecisionLocalHour { aimiLocalHour() },
             reactivity = AimiUnifiedReactivityFactor { unifiedReactivityLearner.globalFactor },
+            gestationApplied = work.gestationTargetCeilingMgdl != null,
         )
         return AimiBasalAimiThroughPaiStageSnapshot(
             timenowHour = stage.timenowHour,
@@ -12901,14 +12895,26 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         aapsLogger.info(LTag.APS, "╚═══════════════════════════════════════════════╝")
     }
 
-    private fun applyGestationalAutopilot(profile: OapsProfileAimi) {
+    private fun applyGestationalAutopilot(profile: OapsProfileAimi, tdd7Days: Double) {
+        // Reset every tick: the limits and the target follow only a mode that is applied now.
+        work.gestationCapFactor = 1.0
+        work.gestationTargetCeilingMgdl = null
         try {
             if (preferences.get(BooleanKey.OApsAIMIpregnancy)) {
-                val dueDateString = preferences.get(app.aaps.plugins.aps.openAPSAIMI.keys.AimiStringKey.PregnancyDueDateString)
+                val dueDateString = preferences.get(app.aaps.plugins.aps.openAPSAIMI.keys.AimiStringKey.PregnancyDueDateString).trim()
                 if (dueDateString.isNotEmpty()) {
+                    val dueDate = runCatching { KxLocalDate.parse(dueDateString) }.getOrNull()
+                    if (dueDate == null) {
+                        aapsLogger.error(LTag.APS, "Pregnancy due date is not YYYY-MM-DD: $dueDateString")
+                        work.consoleLog.add("🤰 PREGNANCY MODE ON but the due date '$dueDateString' is not YYYY-MM-DD (e.g. 2027-03-15): mode NOT applied")
+                        return
+                    }
                     try {
-                        val dueDate = KxLocalDate.parse(dueDateString)
                         val gState = gestationalAutopilot.calculateState(dueDate)
+                        if (!gState.applied) {
+                            work.consoleLog.add("🤰 PREGNANCY MODE ON but NOT applied: ${gState.description} (due date $dueDateString)")
+                            return
+                        }
                         val mult = gestationalAutopilot.getProfileMultipliers(gState)
 
                         val factorBasal = mult["basal"] ?: 1.0
@@ -12922,12 +12928,35 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                         profile.current_basal *= factorBasal
                         profile.sens *= factorISF
                         profile.carb_ratio *= factorCR
-                        profile.variable_sens *= factorISF
+                        // The dynamic ISF comes from the TDD, which already shows part of the rise:
+                        // it gets only the part of the factor that the TDD does not show yet.
+                        val tddBefore = preferences.get(DoubleKey.OApsAIMIPregnancyPreTdd)
+                        val dynIsfFactor = GestationalAutopilot.dynamicIsfFactor(factorBasal, tdd7Days, tddBefore)
+                        profile.variable_sens /= dynIsfFactor
 
                         aapsLogger.debug(LTag.APS, "🤰 Pregnancy Mode Active: Week ${gState.gestationalWeek} (${gState.description}) -> Basal*${factorBasal}, ISF*${factorISF}")
                         work.consoleLog.add("🤰 GESTATION ACTIVE: ${gState.gestationalWeek.toInt()} SA (${gState.description})")
                         work.consoleLog.add("   └ Factors: Basal x${aimiFmt2(factorBasal)} | ISF x${aimiFmt2(factorISF)} | CR x${aimiFmt2(factorCR)}")
-                        work.consoleLog.add("   └ Adjusted: Basal ${aimiFmt2(oldBasal)}->${aimiFmt2(profile.current_basal)} | ISF ${oldISF.toInt()}->${profile.sens.toInt()}")
+                        if (tddBefore > 0.0 && tdd7Days.isFinite() && tdd7Days > 0.0) {
+                            work.consoleLog.add(
+                                "   └ TDD 7d ${aimiFmt1(tdd7Days)} vs before ${aimiFmt1(tddBefore)} U/d (x${aimiFmt2(tdd7Days / tddBefore)} already) -> dynamic ISF /${aimiFmt2(dynIsfFactor)}"
+                            )
+                        } else {
+                            work.consoleLog.add("   └ Dynamic ISF /${aimiFmt2(dynIsfFactor)} (full curve: set 'Total daily insulin before pregnancy' to avoid counting the rise twice)")
+                        }
+                        work.consoleLog.add("   └ Adjusted: Basal ${aimiFmt2(oldBasal)}->${aimiFmt2(profile.current_basal)} | ISF ${oldISF.toInt()}->${profile.sens.toInt()} | CR ${aimiFmt1(oldCR)}->${aimiFmt1(profile.carb_ratio)}")
+
+                        // The SMB and IOB limits follow the same need (scaled in the tick clock), and
+                        // the target is held at or under the pregnancy ceiling (basal schedule).
+                        work.gestationCapFactor = factorBasal
+                        work.gestationTargetCeilingMgdl = GestationalAutopilot.TARGET_CEILING_MGDL
+                        work.consoleLog.add(
+                            "   └ Target <= ${GestationalAutopilot.TARGET_CEILING_MGDL.toInt()} mg/dL (no temp target) | " +
+                                "MaxSMB/MaxIOB x${aimiFmt2(factorBasal)} | Max basal ${aimiFmt2(profile.max_basal)} U/h stays your setting"
+                        )
+                        if (gState.status == GestationalAutopilot.Status.ACTIVE_PAST_DUE_DATE) {
+                            work.consoleLog.add("   ⚠️ Past the due date: turn the pregnancy mode OFF right after birth (need drops fast)")
+                        }
                     } catch (e: Exception) {
                         aapsLogger.error(LTag.APS, "Error parsing pregnancy due date: $dueDateString", e)
                     }
@@ -13887,9 +13916,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val ngrConfig = continued.ngrConfig
         val tir1DAYIR = continued.tir1DAYIR
         val lastHourTIRAbove = continued.lastHourTIRAbove
-        val tirbasal3IR = continued.tirbasal3IR
         val tirbasal3B = continued.tirbasal3B
-        val tirbasal3A = continued.tirbasal3A
         val tirbasalhAP = continued.tirbasalhAP
         val circadianMinute = continued.circadianMinute
         val circadianSecond = continued.circadianSecond
@@ -14305,8 +14332,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                         paiBaseSensitivity = paiBaseSensitivity,
                         honeymoon = honeymoon,
                         tirbasal3B = tirbasal3B,
-                        tirbasal3IR = tirbasal3IR,
-                        tirbasal3A = tirbasal3A,
                         tirbasalhAP = tirbasalhAP,
                         lastHourTIRAbove = lastHourTIRAbove,
                         iobPeakMinutes = iobPeakMinutes,

@@ -10,6 +10,7 @@ import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.ApsStrings
+import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.circadianSensitivityHourly
@@ -80,6 +81,7 @@ internal fun decideBasalSchedule(
     consoleLog: MutableList<String>,
     calls: AimiBasalScheduleCalls,
     manualBoostActive: Boolean,
+    pregnancyTargetCeilingMgdl: Double? = null,
 ): AimiBasalSchedule {
     rT.reason.append(texts.gs(ApsStrings.reason_maxsmb, calls.maxSmb()))
     var nowMinutes = calls.hourOfDay() + circadianMinute / 60.0 + circadianSecond / 3600.0
@@ -123,12 +125,15 @@ internal fun decideBasalSchedule(
     val highTemptargetRaisesSensitivity = profile.exercise_mode || profile.high_temptarget_raises_sensitivity
     val normalTarget = if (honeymoon) 130 else 100
     val halfBasalTarget = profile.half_basal_exercise_target
+    // True when the target was raised to protect: activity by steps, or BG falling under 120.
+    var protectiveTargetRaised = false
 
     when {
         !profile.temptargetSet && calls.recentSteps5() >= 0 &&
             (calls.recentSteps30() >= 500 || calls.recentSteps180() > 1500) &&
             calls.recentSteps10() > 0 && predictedBg < 140 -> {
             calls.setTargetBg(130.0f)
+            protectiveTargetRaised = true
         }
 
         !profile.temptargetSet && predictedBg >= 120 && combinedDelta > 3 -> {
@@ -153,6 +158,7 @@ internal fun decideBasalSchedule(
             val baseHypoTarget = if (honeymoon) 130.0 else 110.0
             val hypoTarget = baseHypoTarget * max(1.0, circadianSensitivity)
             calls.setTargetBg(min(hypoTarget.toFloat(), 166.0f))
+            protectiveTargetRaised = true
             targetBgLocal = calls.targetBg().toDouble()
             val c = (halfBasalTarget - normalTarget).toDouble()
             sensitivityRatioLocal = c / (c + targetBgLocal - normalTarget)
@@ -205,6 +211,15 @@ internal fun decideBasalSchedule(
         }
     }
 
+    // Pregnancy: the target stays at the pregnancy ceiling or lower (65–140 mg/dL range). It never
+    // touches a temp target, nor a target AIMI raised to protect (activity, BG falling).
+    val gestTarget = pregnancyTarget(targetBgLocal, pregnancyTargetCeilingMgdl, profile.temptargetSet, protectiveTargetRaised)
+    if (gestTarget != targetBgLocal) {
+        consoleLog.add("🤰 GESTATION target ${aimiFmt0(targetBgLocal)} -> ${aimiFmt0(gestTarget)} mg/dL")
+        targetBgLocal = gestTarget
+        calls.setTargetBg(gestTarget.toFloat())
+    }
+
     // The user's manual Boost: they have eaten and asked for more action, so the target stays at 80 at
     // most for its 60 minutes. It is the same kind of change as AIMI's own target when rising above: no
     // temp target is declared, so that branch and the meal IOB headroom (NGR) stay on. min_bg is not
@@ -228,6 +243,14 @@ internal fun decideBasalSchedule(
         maxIobLimit = maxIobLimit,
     )
 }
+
+/**
+ * The target while the pregnancy mode is applied: [target] capped at [ceilingMgdl].
+ * Unchanged when [ceilingMgdl] is null (mode not applied), when a temp target is set, or when AIMI
+ * raised the target to protect this tick.
+ */
+internal fun pregnancyTarget(target: Double, ceilingMgdl: Double?, tempTargetSet: Boolean, protectiveTargetRaised: Boolean): Double =
+    if (ceilingMgdl == null || tempTargetSet || protectiveTargetRaised) target else minOf(target, ceilingMgdl)
 
 /** The highest target during a manual Boost, mg/dL. */
 internal const val MANUAL_BOOST_TARGET_MGDL = 80.0
