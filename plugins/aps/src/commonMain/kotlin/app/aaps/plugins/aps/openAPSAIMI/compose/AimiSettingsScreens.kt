@@ -441,7 +441,7 @@ internal object AimiSettingsScreens {
         fields(
             AimiSettingsSectionId.EssentialsPatient, AimiSettingsContentId.PreferencesEssentials, AimiSettingsLevel.SIMPLE,
             DoubleKey.OApsAIMIweight, DoubleKey.OApsAIMITDD7, DoubleKey.OApsAIMICHO, IntKey.OApsAIMINightGrowthAgeYears,
-            BooleanKey.OApsAIMIhoneymoon, BooleanKey.OApsAIMIpregnancy, AimiStringKey.PregnancyDueDateString,
+            BooleanKey.OApsAIMIhoneymoon, BooleanKey.OApsAIMIpregnancy, AimiStringKey.PregnancyDueDateString, DoubleKey.OApsAIMIPregnancyPreTdd,
         ),
         fields(
             AimiSettingsSectionId.EssentialsDoseLimits, AimiSettingsContentId.PreferencesEssentials, AimiSettingsLevel.SIMPLE,
@@ -472,7 +472,7 @@ internal object AimiSettingsScreens {
             AimiSettingsSectionId.PatientBody, AimiSettingsContentId.PreferencesPatientContext, AimiSettingsLevel.SIMPLE,
             DoubleKey.OApsAIMIweight, DoubleKey.OApsAIMICHO, DoubleKey.OApsAIMITDD7, BooleanKey.OApsAIMIpregnancy,
         ),
-        fields(AimiSettingsSectionId.PatientPregnancyDueDate, AimiSettingsContentId.PreferencesPatientContext, AimiSettingsLevel.SIMPLE, AimiStringKey.PregnancyDueDateString),
+        fields(AimiSettingsSectionId.PatientPregnancyDueDate, AimiSettingsContentId.PreferencesPatientContext, AimiSettingsLevel.SIMPLE, AimiStringKey.PregnancyDueDateString, DoubleKey.OApsAIMIPregnancyPreTdd),
         fields(AimiSettingsSectionId.PatientHoneymoon, AimiSettingsContentId.PreferencesPatientContext, AimiSettingsLevel.SIMPLE, BooleanKey.OApsAIMIhoneymoon),
         // The SMB limits, on a page that search can open (the Essentials page shows them too).
         fields(

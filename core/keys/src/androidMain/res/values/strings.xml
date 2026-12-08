@@ -670,6 +670,7 @@
     <string name="pref_title_oaps_aimi_m_ltraining">AIMI ML training</string>
     <string name="pref_title_oaps_aimi_enable_steps_from_watch">AIMI enable steps from watch</string>
     <string name="pref_title_oaps_aimi_pregnancy">AIMI pregnancy</string>
+    <string name="pref_title_oaps_aimi_pregnancy_pre_tdd">Total daily insulin before pregnancy (U/day)</string>
     <string name="pref_title_oaps_aimi_night">AIMI night</string>
     <string name="pref_title_oaps_aimi_honeymoon">AIMI honeymoon</string>
     <string name="pref_title_oaps_aimi_t3c_adaptive_basal_enabled">AIMI T3C adaptive basal enabled</string>

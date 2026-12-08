@@ -188,6 +188,15 @@ internal class AimiTickWorkingState {
     /** A manual Boost runs this tick. Read once, at tick start (`applyTpoTickSmbCeiling`). */
     var manualBoostActive: Boolean = false
 
+    /**
+     * Pregnancy factor of this tick for the SMB and IOB limits; 1.0 when the mode is not applied.
+     * Written by `applyGestationalAutopilot` at tick start, read by the tick clock.
+     */
+    var gestationCapFactor: Double = 1.0
+
+    /** Highest loop target while the pregnancy mode is applied, mg/dL; null when it is not. */
+    var gestationTargetCeilingMgdl: Double? = null
+
     /** The sport guard halved the SMB for a Boost this tick (set by safety precautions, read by the finalize). */
     var sportHalvedForBoostThisTick: Boolean = false
     var tickCobGrams: Double = Double.NaN

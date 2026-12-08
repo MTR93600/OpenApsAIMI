@@ -2151,6 +2151,21 @@
 <string name="aimi_essentials_hint_honeymoon">Turn on while the pancreas still makes some insulin.</string>
 <string name="aimi_essentials_hint_pregnancy">Turn on during pregnancy.</string>
 <string name="aimi_essentials_hint_due_date">Expected date of birth. Used only while pregnancy is on.</string>
+<string name="aimi_pregnancy_card_title">Pregnancy: what AIMI applies now</string>
+<string name="aimi_pregnancy_card_no_date">No due date: the pregnancy mode is not applied. Enter the due date below.</string>
+<string name="aimi_pregnancy_card_bad_date" comment="%1$s=the due date as the user typed it. Example: 15/03/2027">The due date \"%1$s\" is not in the form YYYY-MM-DD (for example 2027-03-15). The pregnancy mode is not applied.</string>
+<string name="aimi_pregnancy_card_too_far">The due date is more than 280 days away. Check the date. The pregnancy mode is not applied.</string>
+<string name="aimi_pregnancy_card_stopped">More than 14 days after the due date: the pregnancy mode stopped by itself. Turn the switch off.</string>
+<string name="aimi_pregnancy_card_week" comment="%1$d=week of pregnancy counted from the last period (SA), %2$d=days left to the due date. Example: Week 30 of pregnancy, 70 days before the due date">Week %1$d of pregnancy, %2$d days before the due date</string>
+<string name="aimi_pregnancy_card_past_due" comment="%1$d=number of days after the due date. Example: 5">%1$d days after the due date. Turn the pregnancy mode off right after birth: the need for insulin drops fast.</string>
+<string name="aimi_pregnancy_card_factor" comment="%1$s=factor with 2 decimals. Example: Basal ×1.50, ISF and carb ratio ÷1.50">Basal ×%1$s, ISF and carb ratio ÷%1$s</string>
+<string name="aimi_pregnancy_card_target" comment="%1$s=glucose value with unit. Example: 100 mg/dL">Target at most %1$s, except with a temp target or when AIMI raises it to protect</string>
+<string name="aimi_pregnancy_card_limits" comment="%1$s=Max SMB with unit, %2$s=Max SMB at high glucose with unit, %3$s=Max IOB with unit. Example: 0.75 U, 1.80 U, 9.00 U">Limits used: Max SMB %1$s, Max SMB at high glucose %2$s, Max IOB %3$s</string>
+<string name="aimi_pregnancy_card_max_basal">Max basal is not changed by this mode: it stays your own setting.</string>
+<string name="aimi_pregnancy_card_pre_tdd" comment="%1$.1f=total daily insulin before pregnancy. Example: 40.0">Total daily insulin before pregnancy: %1$.1f U/day. The dynamic ISF gets only the rise that your daily insulin does not show yet.</string>
+<string name="aimi_pregnancy_card_no_pre_tdd">Total daily insulin before pregnancy is not set: the dynamic ISF gets the full factor. Set it below so the rise is not counted twice.</string>
+<string name="aimi_pregnancy_card_care_team">Check these settings with your care team. This is not medical advice.</string>
+<string name="aimi_essentials_hint_pregnancy_pre_tdd">Your usual total insulin per day before the pregnancy. With it, AIMI does not count twice the rise that your daily insulin already shows. Leave 0 if you do not know it.</string>
 <string name="aimi_essentials_hint_max_basal">Highest temporary basal rate the loop may set, when no meal mode is on and Autodrive does not act.</string>
 <string name="aimi_essentials_hint_meal_max_basal">Highest basal rate during a meal mode.</string>
 <string name="aimi_essentials_hint_autodrive_max_basal">Highest basal rate when Autodrive acts.</string>
