@@ -203,6 +203,13 @@ class AimiGlassDashboardSnapshotTest {
     }
 
     @Test
+    fun pregnancyIsPassedOnAndStaysNullWhenAbsent() {
+        val pregnancy = AimiGlassDashboardData.Pregnancy(applied = false, week = 0, factor = 1.0)
+        assertEquals(pregnancy, AimiGlassDashboardSnapshot.from(null, null).toSharedData(pregnancy = pregnancy).pregnancy)
+        assertNull(AimiGlassDashboardSnapshot.from(null, null).toSharedData().pregnancy)
+    }
+
+    @Test
     fun stepsTodayFromTheHealthStoreIsPassedOnAndStaysNullWhenAbsent() {
         val withSteps = AimiGlassDashboardSnapshot.from(null, null).toSharedData(
             safety = AimiGlassDashboardData.Safety(

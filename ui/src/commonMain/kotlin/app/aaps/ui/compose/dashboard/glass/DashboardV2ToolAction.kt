@@ -27,6 +27,7 @@ private const val AIMI_PLUGIN_CLASS_NAME = "OpenAPSAIMIPlugin"
 private const val AIMI_PROFILE_ADVISOR_SCREEN_KEY = "aimi_profile_advisor_compose"
 private const val AIMI_MEAL_ADVISOR_SCREEN_KEY = "aimi_meal_advisor_compose"
 private const val AIMI_CONTEXT_SCREEN_KEY = "aimi_context_compose"
+private const val AIMI_ESSENTIALS_SCREEN_KEY = "aimi_compose_essentials_link"
 
 /** The AIMI context screen. The only copy: the Tools tile and the DASHBOARD_V2 home both open it. */
 internal fun aimiContextNavigationRequest(): NavigationRequest.PluginPreferences =
@@ -34,6 +35,17 @@ internal fun aimiContextNavigationRequest(): NavigationRequest.PluginPreferences
         pluginKey = AIMI_PLUGIN_CLASS_NAME,
         composeScreenKey = AIMI_CONTEXT_SCREEN_KEY,
         requiredProtection = ProtectionCheck.Protection.BOLUS,
+    )
+
+/**
+ * The AIMI Essentials page, which holds the pregnancy card. The key is the link key of that page in the
+ * AIMI settings tree (`AimiSubScreenLink.linkKeyOf("aimi_compose_essentials")`).
+ */
+internal fun aimiEssentialsNavigationRequest(): NavigationRequest.PluginPreferences =
+    NavigationRequest.PluginPreferences(
+        pluginKey = AIMI_PLUGIN_CLASS_NAME,
+        composeScreenKey = AIMI_ESSENTIALS_SCREEN_KEY,
+        requiredProtection = ProtectionCheck.Protection.PREFERENCES,
     )
 
 enum class DashboardV2ToolSection {

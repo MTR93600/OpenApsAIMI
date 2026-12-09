@@ -20,7 +20,24 @@ data class AimiGlassDashboardData(
     val contextScreenAvailable: Boolean = false,
     /** The AIMI context the user declared (sport, illness, ...), null when none is active. */
     val activeContext: ActiveContext? = null,
+    /** The AIMI pregnancy mode, null when it is off or AIMI is not the active algorithm. */
+    val pregnancy: Pregnancy? = null,
 ) {
+
+    /**
+     * The pregnancy mode is switched on.
+     *
+     * @property applied true when the loop really applies it now. False means it is on but not applied
+     *   (no due date, a wrong date, a date too far, or stopped after term): a screen must say so and
+     *   never show it as working.
+     * @property week the week of pregnancy, only meaningful when [applied]
+     * @property factor the factor the loop uses (basal ×, ISF and carb ratio ÷), only meaningful when [applied]
+     */
+    data class Pregnancy(
+        val applied: Boolean,
+        val week: Int,
+        val factor: Double,
+    )
 
     /**
      * The context that leads now, when one or more are active.

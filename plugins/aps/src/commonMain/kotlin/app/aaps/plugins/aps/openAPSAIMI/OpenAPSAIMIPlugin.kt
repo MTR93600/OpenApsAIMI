@@ -181,6 +181,7 @@ import app.aaps.plugins.aps.openAPSAIMI.compose.isSpecialBasalMode
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiEssentialsLive
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiEssentialsContent
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiPreferenceTree
+import app.aaps.plugins.aps.openAPSAIMI.compose.aimiPregnancyDashboard
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiSettingsAuditScreen
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportRepository
 import app.aaps.plugins.aps.openAPSAIMI.report.ai.ReportAiBackend
@@ -194,6 +195,8 @@ import app.aaps.plugins.aps.openAPSAIMI.report.ui.ReportPdfActions
 import app.aaps.plugins.aps.openAPSAIMI.report.pdf.ReportPdfExport
 import app.aaps.plugins.aps.openAPSAIMI.report.pdf.ReportPdfExporter
 import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiNightGrowthStateScreen
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiPkpdSettingsScreen
 import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIPhysioContextStoreMTR
@@ -355,6 +358,13 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 aimiActive = aimiActive,
                 lastTickMs = if (aimiActive) lastAPSResult?.date else null,
                 nowMs = dateUtil.now(),
+            )
+        }
+        AimiGlassDashboardSnapshotFeed.configurePregnancyProvider {
+            aimiPregnancyDashboard(
+                preferences = preferences,
+                aimiActive = activePlugin.activeAPS === this,
+                today = Instant.fromEpochMilliseconds(dateUtil.now()).toLocalDateTime(SystemTimeZone.current()).date,
             )
         }
         AimiGlassDashboardSnapshotFeed.configureKeyFactorsProvider {
