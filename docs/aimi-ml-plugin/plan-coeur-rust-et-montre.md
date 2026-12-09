@@ -1296,6 +1296,53 @@ finit en erreur ou que la boucle annule le SMB pour l'intervalle minimal (aujour
 est effacé). La règle de redémarrage du premier prébolus ne couvre pas le second (P2) ;
 à décider.
 
+### Fait le 09/12/2026 : P2 et conseiller, relevé du banc, E9
+
+**Décisions de l'auteur (09/12).** Le second prébolus après un redémarrage et la règle du
+conseiller de repas sous l'intervalle minimal de la boucle : voir la section 13. SOS
+d'urgence : il tournera dans la coque juste avant le tick. Confirmation TPO par le modèle
+de langage : la réponse sera une entrée du tick suivant. Auditeur externe : verdict
+consultatif. Boost interrompu par une hypo et TPO évalué jusqu'à trois fois par tick :
+gardés tels quels pour le portage.
+
+**Le banc sépare les écritures du tick de celles de la coque.** Trois relevés par tick :
+avant le tick, juste après son retour, après les étapes de la coque. `AimiTickOwnWritesTest`
+tient la liste de ce que le tick écrit encore lui-même ; elle ne peut que raccourcir (un
+ajout et une entrée disparue font tous deux échouer le test).
+
+**E9. Les fichiers d'état des apprenants.** `BasalLearner`, `WCycleLearner`,
+`CircadianMealProfileStore` et `SensitivityRatioEstimator` rendent le texte de leur état ;
+le tick l'émet comme `Record` au point de l'ancienne écriture et la coque écrit le même
+fichier avant de publier le résultat (`STATE_STREAMS`, appliqués dans `applyBeforeResult`).
+La mise à jour en mémoire n'a pas bougé. Sur les 462 anciens ticks, l'ensemble des
+écritures est identique ; seuls des indices ont bougé.
+
+Reste dans le tick (liste du test, 25 entrées) : les trois fichiers de TPO, son historique,
+ses trois notifications, ses onze clés de réglage, les cinq clés du verrou du prébolus,
+`aimi_context_storage`, `aimi_pkpd_pace_migrated`. Laissés hors de cette étape :
+`ContextManager.saveToStorage` (les écrans écrivent la même préférence) et le début de
+poussée d'endométriose (relu dans le même tick, écrit aussi par un observateur).
+
+Verrou : 60 scénarios, 493 ticks, rejeu exact.
+
+**La garde du rejeu, vérifiée et corrigée (09/12).** Le rejeu ne comparait pas les effets
+du tick : un scénario dont l'ISF statique du profil manquait au rejeu restait « exact ».
+Corrigé : `AimiReplayDiff` compare les effets (genre, ordre, contenu) ; l'ISF statique du
+profil est dans la capture (`AimiReplayArguments.profileStaticIsfMgdl`) ; le banc remet à
+zéro les valeurs globales du processus avant chaque session (`AimiRigProcessStatics`) ;
+`AimiReplayLeftoverTest` garde les deux points. 60 scénarios exacts, effets compris. Le
+verrou de dose n'a pas bougé.
+
+**Entrées du tick encore hors de la capture.** Le reste de `IsfSourceTelemetry`,
+`CommandedIsf.lastPreFloorMgdlPerU`, la ligne `PEAK_GOV` de `PkpdTickTelemetry`, le
+fournisseur de confiance UAM et son prédicteur (`AimiUamHandler`), les deux caches de
+l'auditeur, `ThermalDataCache`. Le fournisseur de confiance UAM atteint le débit, les
+unités et la glycémie finale ; le banc n'en installe pas, donc tous les scénarios
+tournent avec une confiance de 0 alors que le défaut du réglage est 0,5. À corriger : en
+faire une entrée du tick, capturée (le verrou sera réécrit sur presque tous les scénarios).
+Les écritures de fichiers de la coque et le texte de session TPO ne sont pas comparés au
+rejeu.
+
 ### Différences sur un téléphone, à faire valider
 
 Les réglages sont écrits après le tick et non au milieu ; un déclencheur du conseiller
@@ -1324,6 +1371,9 @@ pour être reportée dans le cœur Rust.
 | 2026-12-08 | commit « steps H, E6-E8 » (E8) | `database`, `effects` | La suppression à l'arrêt ne touche plus que les événements de type note (`deleteLastEventOfTypeMatchingKeyword`), et non la ligne la plus récente de n'importe quel type. Scénario « stop note does not delete a cannula change ». Aucun champ du résultat ne diffère entre les deux règles sur le verrou. | coque (commande de base) | sans objet |
 | 2026-12-08 | commit « steps H, E6-E8 » (E6) | `effects` | Après un redémarrage, le premier prébolus (P1) est tenu pour déjà tiré quand l'heure du dernier prébolus gardée dans les préférences est postérieure au début de la note (`LegacyPrebolusLatch.restoreFirstPrebolusFromStore`), seulement si ce moteur n'a encore tiré aucun prébolus. Un prébolus décidé mais non confirmé en base reste reporté comme avant. Scénario « restart inside the prebolus window ». | état porté (C2.5) | non |
 | 2026-12-09 | 543dd6c8fd et sa fusion | `advisor/gestation`, `effects`, `DetermineBasalAIMI2` | Mode grossesse : courbe continue par semaine (plus de saut à 8 et 12 SA) ; arrêt seul plus de 14 jours après le terme et date à plus de 280 jours refusée (facteur 1,0) ; cible plafonnée à 100 mg/dL sauf cible temporaire ou cible relevée par la protection ; Max SMB, Max SMB glycémie haute et Max IOB multipliés par le facteur (borné 0,85–1,8) ; ISF dynamique divisé seulement par la part du facteur que la TDD ne montre pas encore (nouveau réglage `OApsAIMIPregnancyPreTdd`) ; le doublement de la basale du PAI exige un mode appliqué et passe à ×0,85 avec plus de 5 % de bas. Verrou réécrit : seuls les trois scénarios de grossesse changent ; « upper limit of the weeks » prend la date 2026-02-24 (42 SA, dernier jour appliqué). Les champs `tirBasal3InRange` et `tirBasal3Above` sont retirés du tick, gardés à null dans `AimiTirWarmupDto`. | C2 (verrou de dose), réglages (C2.2) | non |
+| 2026-12-09 | 543dd6c8fd (auteur) | `advisor/gestation`, `effects`, `DetermineBasalAIMI2` | Mode grossesse. Il ne s'applique que si l'interrupteur est actif ET la date du terme valide, entre 280 jours avant et 14 jours après. Facteur f par semaine d'aménorrhée, en lignes droites : 0–7 : 0,95 ; 9–12 : 0,85 ; 14 : 1,0 ; 28 : 1,4 ; 36 : 1,8 ; 38–42 : 1,7. Profil : basale × f, ISF ÷ f, CR ÷ f. ISF dynamique ÷ `clamp(f / (TDD7j / TDD d'avant la grossesse), 1, f)`, ou ÷ f sans cette TDD (nouvelle clé `DoubleKey.OApsAIMIPregnancyPreTdd`, lue dans le tick). MaxIOB, MaxSMB et MaxSMB hyper × `clamp(f, 0,85, 1,8)`. Cible plafonnée à 100 mg/dL sauf cible temporaire ou cible relevée par protection. Basale TDD : × 0,85 si plus de 5 % sous 65 sur 3 jours, sinon × 2,0 ou × 1,8 selon le temps au-dessus de 100 ou 140 sur la dernière heure, sinon par heure (1,4 / 1,6 ; lune de miel 1,2 / 1,4). Verrou : trois scénarios de grossesse changent, aucun autre. | C2 (verrou de dose), réglages (C2.2) | non |
+| 2026-12-09 | commit « second prebolus, advisor hold, E9 » | `effects`, `keys` | Après un redémarrage, le second prébolus (P2) est tenu pour déjà tiré d'après sa propre heure gardée (`AimiLongKey.LastLegacySecondPrebolusTime`, écrite quand P2 part avec plus de 0 U). Un second prébolus décidé mais non confirmé en base reste reporté. Scénario « restart after the second prebolus ». | état porté (C2.5) | non |
+| 2026-12-09 | commit « second prebolus, advisor hold, E9 » | coque (`AimiLoopIntervalHold`) | Quand la boucle annule le SMB d'un tick pour l'intervalle minimal entre SMB et que ce tick avait calculé un bolus du conseiller de repas, la coque n'applique pas l'effacement du déclencheur : le tick suivant rejoue la commande. Le tick le signale par un `Ack` de nom distinct (`mealAdvisor.triggerAfterBolus:<id>`) ; les deux autres consommations (levée du plafond SMB sans bolus du conseiller, refus) gardent `mealAdvisor.trigger:<id>` et sont toujours effacées. Après une erreur du tick, rien ne change. Scénarios `mealAdvisorRunHeldByLoopInterval`, `mealAdvisorLimitLiftHeldByLoopInterval`, « meal advisor command with a small estimate ». | coque (application des effets) | sans objet |
 
 ### État des lieux après le rattrapage des autres branches (06/12/2026)
 

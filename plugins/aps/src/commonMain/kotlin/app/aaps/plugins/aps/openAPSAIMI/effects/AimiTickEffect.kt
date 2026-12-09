@@ -72,10 +72,12 @@ internal sealed class AimiTickEffect {
     }
 
     /**
-     * One line for a journal nothing in the dose reads back. The shell writes it.
+     * One line for a journal nothing in the dose reads back, or the state of a learner for its state
+     * file (`AimiTickRecords.STATE_STREAMS`). The shell writes it. The learner has already changed
+     * its state in memory: the file is only read again when the app starts again.
      *
-     * @property stream which journal, and which kind of line in it.
-     * @property payload the values of the line.
+     * @property stream which journal, and which kind of line in it, or which state file.
+     * @property payload the values of the line, or the new content of the state file.
      */
     data class Record(val stream: String, val payload: JsonObject) : Output() {
 

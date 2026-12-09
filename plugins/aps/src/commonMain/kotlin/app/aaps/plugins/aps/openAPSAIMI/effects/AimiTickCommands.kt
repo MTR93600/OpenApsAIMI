@@ -21,7 +21,8 @@ internal class AimiTickAckApplier(private val preferences: Preferences) {
     /**
      * Clears what the Ack with this [id] names, when the stored command still has the id in it.
      *
-     * - `mealAdvisor.trigger:<id>` sets the meal advisor trigger to false.
+     * - `mealAdvisor.trigger:<id>` and `mealAdvisor.triggerAfterBolus:<id>` set the meal advisor
+     *   trigger to false. They do the same here; the second name is for `AimiLoopIntervalHold`.
      * - `mealAdvisor.estimate:<id>` sets the stored carbs to 0, then the stored time to 0.
      *
      * @return false when [id] is not an Ack this shell knows: nothing is done then
@@ -29,18 +30,23 @@ internal class AimiTickAckApplier(private val preferences: Preferences) {
      */
     fun apply(id: String): Boolean {
         when {
-            id.startsWith(AimiMealAdvisorInput.TRIGGER_ACK_PREFIX)  ->
-                if (stillStored(id, AimiMealAdvisorInput.TRIGGER_ACK_PREFIX)) preferences.put(BooleanKey.OApsAIMIMealAdvisorTrigger, false)
+            id.startsWith(AimiMealAdvisorInput.TRIGGER_ACK_PREFIX)             -> clearTrigger(id, AimiMealAdvisorInput.TRIGGER_ACK_PREFIX)
 
-            id.startsWith(AimiMealAdvisorInput.ESTIMATE_ACK_PREFIX) ->
+            id.startsWith(AimiMealAdvisorInput.TRIGGER_AFTER_BOLUS_ACK_PREFIX) -> clearTrigger(id, AimiMealAdvisorInput.TRIGGER_AFTER_BOLUS_ACK_PREFIX)
+
+            id.startsWith(AimiMealAdvisorInput.ESTIMATE_ACK_PREFIX)            ->
                 if (stillStored(id, AimiMealAdvisorInput.ESTIMATE_ACK_PREFIX)) {
                     preferences.put(DoubleKey.OApsAIMILastEstimatedCarbs, 0.0)
                     preferences.put(DoubleKey.OApsAIMILastEstimatedCarbTime, 0.0)
                 }
 
-            else                                                    -> return false
+            else                                                               -> return false
         }
         return true
+    }
+
+    private fun clearTrigger(id: String, prefix: String) {
+        if (stillStored(id, prefix)) preferences.put(BooleanKey.OApsAIMIMealAdvisorTrigger, false)
     }
 
     private fun stillStored(id: String, prefix: String): Boolean {

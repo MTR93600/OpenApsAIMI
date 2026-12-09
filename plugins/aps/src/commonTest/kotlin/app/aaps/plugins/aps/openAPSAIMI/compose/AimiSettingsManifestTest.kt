@@ -275,6 +275,7 @@ class AimiSettingsManifestTest {
                 DoubleKey.OApsAIMILastEstimatedCarbTime.key,
                 AimiLongKey.LastPrebolusTime.key,
                 AimiLongKey.LastLegacyPrebolusTime.key,
+                AimiLongKey.LastLegacySecondPrebolusTime.key,
                 AimiLongKey.PendingLegacyPrebolusUnitMilli.key,
                 AimiLongKey.PendingLegacyPrebolusExpiry.key,
                 StringKey.OApsAIMIContextStorage.key,

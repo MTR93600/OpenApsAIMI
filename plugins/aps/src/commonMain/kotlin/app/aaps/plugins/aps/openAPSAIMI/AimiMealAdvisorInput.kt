@@ -42,8 +42,19 @@ data class AimiMealAdvisorInput(
 
     companion object {
 
-        /** The start of the id of the Ack that clears the command. The command id follows. */
+        /**
+         * The start of the id of the Ack that clears the command, when the tick gave no advisor bolus
+         * for it. The command id follows.
+         */
         const val TRIGGER_ACK_PREFIX: String = "mealAdvisor.trigger:"
+
+        /**
+         * The start of the id of the Ack that clears the command, when the tick made the advisor bolus
+         * for it. The command id follows. The shell clears the same preference as for
+         * [TRIGGER_ACK_PREFIX]. The name is another one so the shell can keep the command when it does
+         * not give this bolus, see `AimiLoopIntervalHold`.
+         */
+        const val TRIGGER_AFTER_BOLUS_ACK_PREFIX: String = "mealAdvisor.triggerAfterBolus:"
 
         /** The start of the id of the Ack that clears a stale estimate. The command id follows. */
         const val ESTIMATE_ACK_PREFIX: String = "mealAdvisor.estimate:"
@@ -131,7 +142,8 @@ internal class AimiMealAdvisorState(input: AimiMealAdvisorInput) {
         private set
 
     /**
-     * The tick has handled the command: later stages of this tick see no command.
+     * The tick has handled the command and made no advisor bolus for it: later stages of this tick
+     * see no command. For the advisor bolus use [consumeTriggerForAdvisorBolus].
      *
      * @return the Ack for the shell, which sets the trigger preference to false when the stored
      * command still has the id this tick saw.
@@ -139,6 +151,19 @@ internal class AimiMealAdvisorState(input: AimiMealAdvisorInput) {
     fun consumeTrigger(): AimiTickEffect.Ack {
         triggerPending = false
         return AimiTickEffect.Ack(AimiMealAdvisorInput.TRIGGER_ACK_PREFIX + commandId)
+    }
+
+    /**
+     * The tick has handled the command by making the advisor bolus: later stages of this tick see no
+     * command.
+     *
+     * @return the Ack for the shell. It clears the command as the Ack of [consumeTrigger] does, but a
+     * shell that does not give the bolus of this tick leaves this Ack out, so the next tick runs the
+     * command again.
+     */
+    fun consumeTriggerForAdvisorBolus(): AimiTickEffect.Ack {
+        triggerPending = false
+        return AimiTickEffect.Ack(AimiMealAdvisorInput.TRIGGER_AFTER_BOLUS_ACK_PREFIX + commandId)
     }
 
     /**

@@ -765,6 +765,9 @@ internal class ScenarioDatabase(private val scenario: AimiReplayScenario, privat
 
     private fun visibleBoluses(): List<BS> = scenario.boluses.filter { it.timestamp <= clock.tickTimeMs }
 
+    /** The time of the newest bolus the tick that is running can see, or 0 for none. For the shell, which asks the database for it. */
+    fun newestBolusTimeMs(): Long = visibleBoluses().maxOfOrNull { it.timestamp } ?: 0L
+
     private fun visibleEvents(): List<TE> = scenario.therapyEvents.filter { it.timestamp <= clock.tickTimeMs && it !in deletedEvents }
 
     /** Gives the writes noted so far, in the order they came, and forgets them. */

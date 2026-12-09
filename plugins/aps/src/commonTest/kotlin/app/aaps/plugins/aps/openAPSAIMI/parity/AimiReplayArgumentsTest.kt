@@ -111,7 +111,26 @@ class AimiReplayArgumentsTest {
         glucose = glucose,
         mealAdvisor = AimiMealAdvisorInput.none(),
         uamModelPresent = true,
+        profileStaticIsfMgdl = 45.0 + sum,
     )
+
+    @Test
+    fun theProfileIsfTheShellNotedComesBackBitForBit() {
+        val back = throughText(arguments())
+
+        assertEquals((45.0 + sum).toRawBits(), assertNotNull(back.profileStaticIsfMgdl).toRawBits())
+        assertNull(throughText(arguments().copy(profileStaticIsfMgdl = null)).profileStaticIsfMgdl)
+    }
+
+    @Test
+    fun aFileFromBeforeTheProfileIsfStillDecodes() {
+        val text = aimiReplayJson.encodeToString(AimiReplayArguments.serializer(), arguments())
+        val element = aimiReplayJson.parseToJsonElement(text).jsonObject
+        val oldText = JsonObject(element.filterKeys { it != "profileStaticIsfMgdl" }).toString()
+
+        assertTrue("profileStaticIsfMgdl" in element)
+        assertNull(aimiReplayJson.decodeFromString(AimiReplayArguments.serializer(), oldText).profileStaticIsfMgdl)
+    }
 
     /** A glucose input with a smoothed row, a calibrated row, a filled gap and a plain row. */
     private val glucose: AimiGlucoseInput

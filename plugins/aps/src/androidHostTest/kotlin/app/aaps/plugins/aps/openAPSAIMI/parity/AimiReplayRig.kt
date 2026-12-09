@@ -80,6 +80,7 @@ import app.aaps.plugins.aps.openAPSAIMI.context.ContextInfluenceEngine
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextManager
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextParser
 import app.aaps.plugins.aps.openAPSAIMI.control.StraightLineTubeAdvisor
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiLoopIntervalHold
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiSingleFlightCache
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffect
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectApplier
@@ -244,6 +245,8 @@ internal class AimiRigArguments(
  * the writes of the tick itself are the same as the effects of the capture: the rig checks that.
  * @property deletedTherapyEvents per tick, the therapy events those writes really took away, each as
  * its type and its note, see [ScenarioDatabase.drainDeleted].
+ * @property heldSmbUnits per tick, the SMB of the tick that the shell held inside the SMB interval of
+ * the loop, or null when it held none. Only a scenario with `loopSmbIntervalMinutes` can have a hold.
  */
 internal class AimiRigSession(
     val captures: List<AimiReplayCapture>,
@@ -260,31 +263,58 @@ internal class AimiRigSession(
     val notifications: List<AimiRigWrites>,
     val databaseWrites: List<List<String>>,
     val deletedTherapyEvents: List<List<String>>,
+    val heldSmbUnits: List<Double?> = emptyList(),
 )
 
 /**
  * The writes of one kind of one recorded tick, each as the text the dose lock prints.
  *
- * @property ofTick the writes the tick thread made from the start of the tick until its background
- * work was over, in order. The shell step after the tick runs on that thread too.
- * @property ofOtherThreads the writes other threads made in that time. Their order is not fixed, so
- * they are sorted by their text.
+ * @property beforeTick the writes the tick thread made after the rig read the inputs of the tick and
+ * before the tick started, in order: a screen write of the scenario (`screenWritesDuringTick`).
+ * @property byTick the writes the tick itself made: the tick thread made them from the start of the
+ * tick until the tick gave its result back, in order.
+ * @property byShell the writes the shell made on the tick thread after the tick gave its result
+ * back, in order: while it applied the effects of the tick, and in its step after the tick.
+ * @property ofOtherThreads the writes other threads made from the start of the tick until its
+ * background work was over. Their order is not fixed, so they are sorted by their text.
  */
 internal class AimiRigWrites(
-    val ofTick: List<String>,
+    val beforeTick: List<String>,
+    val byTick: List<String>,
+    val byShell: List<String>,
     val ofOtherThreads: List<String>,
-)
+) {
+
+    /** The writes of the tick thread, in order: those before the tick, those of the tick, then those of the shell. */
+    val ofTick: List<String> get() = beforeTick + byTick + byShell
+}
 
 /**
- * The preference writes of one recorded tick.
+ * The preference writes of one recorded tick, each as the key and the value.
  *
- * @property ofTick the writes the tick thread made, in order, each as the key and the value.
+ * @property beforeTick the writes made before the tick started, see [AimiRigWrites.beforeTick].
+ * @property byTick the writes the tick itself made, see [AimiRigWrites.byTick].
+ * @property byShell the writes the shell made on the tick thread after the tick, see [AimiRigWrites.byShell].
  * @property ofOtherThreads the writes other threads made from the start of the tick until its
  * background work was over. Their order is not fixed, so they are sorted by key and value.
  */
 internal class AimiRigPreferenceWrites(
-    val ofTick: List<Pair<String, Any?>>,
+    val beforeTick: List<Pair<String, Any?>>,
+    val byTick: List<Pair<String, Any?>>,
+    val byShell: List<Pair<String, Any?>>,
     val ofOtherThreads: List<Pair<String, Any?>>,
+) {
+
+    /** The writes of the tick thread, in order: those before the tick, those of the tick, then those of the shell. */
+    val ofTick: List<Pair<String, Any?>> get() = beforeTick + byTick + byShell
+}
+
+/** What the rig took from its four write logs at one moment of a tick. */
+private class RigDrainedWrites(
+    val preferences: List<RigPreferenceWrite>,
+    val files: List<RigWrite>,
+    val keyValues: List<RigWrite>,
+    val notifications: List<RigWrite>,
 )
 
 /**
@@ -308,6 +338,7 @@ internal class AimiRigPreferenceWrites(
  * @property argumentNotes what could not be given back to the arguments as it was recorded.
  * @property sideEffects the calls to notifications, alarms and reports, then the lines the tick
  * gave to the report journal.
+ * @property tickEffects the effects the replayed tick gave back, in order, as the tick gave them.
  */
 internal class AimiReplayedTick(
     val result: JsonElement,
@@ -325,6 +356,7 @@ internal class AimiReplayedTick(
     val cacheNotes: List<String>,
     val argumentNotes: List<String>,
     val sideEffects: List<String>,
+    val tickEffects: List<AimiTickEffectWire>,
 )
 
 /**
@@ -352,6 +384,8 @@ internal object AimiReplayRig {
 
     /**
      * Process-wide state that outlives an engine. A session must start from a clean one, and must leave a clean one.
+     * A recording and a replay are two sessions, so a replay starts as a new process would: nothing the
+     * recording left in this state can reach it. `AimiReplayLeftoverTest` holds that.
      * The prebolus latch is not here: it belongs to the engine (`AimiCausalState.prebolusLatch`).
      */
     private fun resetSingletons() {
@@ -374,6 +408,9 @@ internal object AimiReplayRig {
         AimiCascadeArbitrationArtifacts.clear()
         AimiAppendGuard.resetForTest()
         AimiSmbTrainer.resetForTest()
+        // The values with no reset function of their own: what the shell notes for the tick, and what
+        // a tick leaves for the screens. A replay must not find what the recording left there.
+        AimiRigProcessStatics.resetToNewProcess()
         // The first use of each of these classes in a process reads the wall clock once, when the
         // class is set up. Done here, so that this read does not land in the first tick of the
         // first session only. The rig makes the physiology input of a tick from these classes.
@@ -663,6 +700,9 @@ internal object AimiReplayRig {
      * @param asSimulator true to run every tick as `DualEngineSimulator` runs a simulated tick: with
      * no meal advisor input, and without the effects a simulator leaves out (`effectsOfSimulatedTick`).
      * A test uses it to show that a simulated tick does not use up the command of the user.
+     * @param holdDropsCommand only for a scenario with `loopSmbIntervalMinutes`: true for the rule
+     * before 2026-12-09, where a held tick still cleared the meal advisor command it had used up. A
+     * test uses this twin to measure what the new rule changes.
      */
     fun record(
         scenario: AimiReplayScenario,
@@ -671,6 +711,7 @@ internal object AimiReplayRig {
         processZoneId: String? = null,
         withoutScreenWrites: Boolean = false,
         asSimulator: Boolean = false,
+        holdDropsCommand: Boolean = false,
     ): AimiRigSession {
         resetSingletons()
         val previousZone = TimeZone.getDefault()
@@ -727,6 +768,7 @@ internal object AimiReplayRig {
             val notifications = mutableListOf<AimiRigWrites>()
             val databaseWrites = mutableListOf<List<String>>()
             val deletedTherapyEvents = mutableListOf<List<String>>()
+            val heldSmbUnits = mutableListOf<Double?>()
             awaitQuiet(rig, gate)
             scenario.seed?.let { seed ->
                 // The clock shows the time of the seed, on this thread too. The first tick sets it again.
@@ -796,7 +838,12 @@ internal object AimiReplayRig {
                 // The tick reads no preference of the command, so "right after the read" is the
                 // same for it as any later moment of the tick.
                 if (!withoutScreenWrites) scenario.screenWritesDuringTick[results.size]?.invoke(preferences)
+                // The shell notes the ISF of the profile before the tick, as `OpenAPSAIMIPlugin.invoke` does.
+                scenario.profileStaticIsfMgdl?.let { IsfSourceTelemetry.recordProfileStatic(it) }
+                // What was written until here, the tick did not write: it has not started yet.
+                val writesBeforeTick = drainWrites(preferences, storage, rig)
                 gate.closeForTickOn(Thread.currentThread())
+                var writesInTick = RigDrainedWrites(emptyList(), emptyList(), emptyList(), emptyList())
                 try {
                     // The tick changes the profile and the meal data in place, so the arguments
                     // are copied before it, in the same way as in `OpenAPSAIMIPlugin.invoke`.
@@ -824,11 +871,16 @@ internal object AimiReplayRig {
                                 glucose = arguments.glucose,
                                 mealAdvisor = arguments.mealAdvisor,
                                 uamModelPresent = arguments.uamModelPresent,
+                                // What the rig, as the shell, noted above for this tick.
+                                profileStaticIsfMgdl = IsfSourceTelemetry.lastProfileStaticMgdl,
                             )
                         },
                     ) {
                         rig.tick(arguments)
                     }
+                    // Taken right after the tick gave its result back, before any shell step: what
+                    // the tick thread wrote since it started, the tick itself wrote.
+                    writesInTick = drainWrites(preferences, storage, rig)
                     // The shell steps after the tick, as in `OpenAPSAIMIPlugin.invoke`: close the
                     // recording, check the output, apply the effects.
                     rig.journal.tickTimeMs = tick.timeMs
@@ -852,7 +904,17 @@ internal object AimiReplayRig {
                     // applies an effect, is no read of the tick.
                     clockCallers += clock.callers()
                     timeReads += clock.timeReads()
-                    rig.effectApplier.applyBeforeResult(shellEffects)
+                    // The hold of the SMB inside the SMB interval of the loop, as in
+                    // `OpenAPSAIMIPlugin.invoke`: decided before the effects, with the newest bolus
+                    // of the database. Only a scenario that sets the interval has this step.
+                    val held = scenario.loopSmbIntervalMinutes?.let { minutes ->
+                        AimiLoopIntervalHold.decide(checked.result, database.newestBolusTimeMs(), minutes, tick.timeMs)
+                    }
+                    heldSmbUnits.add(held?.units)
+                    rig.effectApplier.applyBeforeResult(if (holdDropsCommand) shellEffects else AimiLoopIntervalHold.effectsToApply(shellEffects, held))
+                    if (held != null) {
+                        AimiLoopIntervalHold.apply(checked.result, held, commandKept = !holdDropsCommand && AimiLoopIntervalHold.madeMealAdvisorBolus(shellEffects))
+                    }
                     rig.effectApplier.applyAfterResult(shellEffects)
                     // The writes the shell made while it applied the effects (a database command of
                     // the tick). The gate is still closed: they are a part of this tick for the session.
@@ -883,26 +945,30 @@ internal object AimiReplayRig {
                 awaitQuiet(rig, gate)
                 rig.tpo.checkNoLlmPath("tick ${results.size - 1} of '${scenario.name}'")
                 tpoSessions += rig.tpo.sessionText(tick.timeMs)
-                val (ofTick, ofOtherThreads) = preferences.drainWrites().partition { it.thread === Thread.currentThread() }
+                val writesAfterTick = drainWrites(preferences, storage, rig)
+                val onTickThread = { write: RigPreferenceWrite -> write.thread === Thread.currentThread() }
                 preferenceWrites += AimiRigPreferenceWrites(
-                    ofTick = ofTick.map { it.key to it.value },
-                    ofOtherThreads = ofOtherThreads.map { it.key to it.value }.sortedBy { (key, value) -> "$key=$value" },
+                    beforeTick = writesBeforeTick.preferences.filter(onTickThread).map { it.key to it.value },
+                    byTick = writesInTick.preferences.filter(onTickThread).map { it.key to it.value },
+                    byShell = writesAfterTick.preferences.filter(onTickThread).map { it.key to it.value },
+                    ofOtherThreads = (writesBeforeTick.preferences + writesInTick.preferences + writesAfterTick.preferences).filterNot(onTickThread)
+                        .map { it.key to it.value }.sortedBy { (key, value) -> "$key=$value" },
                 )
-                fileWrites += rigWrites(storage.writes.drain())
-                keyValueWrites += rigWrites(rig.tpo.history.writes.drain())
-                notifications += rigWrites(rig.sideEffects.notifications.drain())
+                fileWrites += rigWrites(writesBeforeTick.files, writesInTick.files, writesAfterTick.files)
+                keyValueWrites += rigWrites(writesBeforeTick.keyValues, writesInTick.keyValues, writesAfterTick.keyValues)
+                notifications += rigWrites(writesBeforeTick.notifications, writesInTick.notifications, writesAfterTick.notifications)
                 // No scenario writes to the database after the effects of its tick were applied.
                 // Such a write would be in no list of the session, so it stops the session instead
                 // of being lost.
-                val writesAfterTick = database.drainWrites()
-                check(writesAfterTick.isEmpty()) {
+                val databaseWritesAfterTick = database.drainWrites()
+                check(databaseWritesAfterTick.isEmpty()) {
                     "replay rig: after the effects of tick ${results.size - 1} of '${scenario.name}' were applied, the shell or a background job wrote to the database: " +
-                        writesAfterTick.joinToString { it.method }
+                        databaseWritesAfterTick.joinToString { it.method }
                 }
             }
             return AimiRigSession(
                 captures, results, sideEffects, rig.fakedCollaborators, clockCallers, preferenceWrites, timeReads, glucoseStatuses, tpoSessions,
-                fileWrites, keyValueWrites, notifications, databaseWrites, deletedTherapyEvents,
+                fileWrites, keyValueWrites, notifications, databaseWrites, deletedTherapyEvents, heldSmbUnits,
             )
         } finally {
             gate.open()
@@ -916,10 +982,25 @@ internal object AimiReplayRig {
         }
     }
 
-    /** Splits [writes] into those of the calling thread, which is the tick thread, and those of the other threads. */
-    private fun rigWrites(writes: List<RigWrite>): AimiRigWrites {
-        val (ofTick, ofOtherThreads) = writes.partition { it.thread === Thread.currentThread() }
-        return AimiRigWrites(ofTick = ofTick.map { it.text }, ofOtherThreads = ofOtherThreads.map { it.text }.sorted())
+    /** Takes what the four write logs of a session hold now, and empties them. */
+    private fun drainWrites(preferences: RigPreferences, storage: RigRecordingStorage, rig: AimiRigEngine): RigDrainedWrites =
+        RigDrainedWrites(preferences.drainWrites(), storage.writes.drain(), rig.tpo.history.writes.drain(), rig.sideEffects.notifications.drain())
+
+    /**
+     * The writes of one kind of one tick. The calling thread is the tick thread.
+     *
+     * @param beforeTick the writes noted before the tick started
+     * @param inTick the writes noted from then until the tick gave its result back
+     * @param afterTick the writes noted from then until the background work of the tick was over
+     */
+    private fun rigWrites(beforeTick: List<RigWrite>, inTick: List<RigWrite>, afterTick: List<RigWrite>): AimiRigWrites {
+        val onTickThread = { write: RigWrite -> write.thread === Thread.currentThread() }
+        return AimiRigWrites(
+            beforeTick = beforeTick.filter(onTickThread).map { it.text },
+            byTick = inTick.filter(onTickThread).map { it.text },
+            byShell = afterTick.filter(onTickThread).map { it.text },
+            ofOtherThreads = (beforeTick + inTick + afterTick).filterNot(onTickThread).map { it.text }.sorted(),
+        )
     }
 
     /**
@@ -1049,6 +1130,7 @@ internal object AimiReplayRig {
                 glucose = replayGlucose,
                 mealAdvisor = replayMealAdvisor,
                 uamModelPresent = replayUamModelPresent,
+                profileStaticIsfMgdl = profileStaticIsfMgdl,
             )
         }
         val kineticsView = capture.reads.firstOrNull { it.seam == AIMI_SEAM_ARGUMENT && it.method == "kinetics_view" }?.result
@@ -1302,6 +1384,10 @@ internal object AimiReplayRig {
                 seams.invocationCaches.observe { name, _ -> if (gate.onTickThread) cacheReads += name }
                 val arguments = captureArguments(capture, argumentNotes)
                 restoreTpoState(capture, storage, rig.tpo.orchestrator)
+                // The shell of the replay notes the ISF of the profile before the tick, as the shell of the
+                // recording did, from the capture. The tick reads it from `IsfSourceTelemetry`. A capture
+                // from before the value was recorded gives null: no note, as in a new process.
+                IsfSourceTelemetry.recordProfileStatic(fullArguments(capture).profileStaticIsfMgdl)
                 rig.sideEffects.drain()
                 val nowReadsBefore = rig.dateUtilNowReads.get()
                 var clockReads = 0
@@ -1310,6 +1396,7 @@ internal object AimiReplayRig {
                 val extraClockReads: Int
                 val otherThreadClockReads: Int
                 val tickDatabaseWrites: List<AimiRecordedEffect>
+                val tickEffects: List<AimiTickEffectWire>
                 engineClock.startTick(capture.dateUtilReads, arguments.tickTime.epochMs)
                 gate.closeForTickOn(Thread.currentThread())
                 try {
@@ -1323,7 +1410,9 @@ internal object AimiReplayRig {
                         recordedClock()
                     }
                     rig.journal.tickTimeMs = arguments.tickTime.epochMs
-                    val checked = rig.tick(arguments).let { outcome -> rig.engine.checkedTickOutput(outcome, tamperOutput(index, outcome.effects)) }
+                    val outcome = rig.tick(arguments)
+                    tickEffects = outcome.effects
+                    val checked = rig.engine.checkedTickOutput(outcome, tamperOutput(index, outcome.effects))
                     // The writes of the tick itself are taken here. A capture is closed before the
                     // shell applies the effects, so it does not hold what the shell writes then (the
                     // clear of a command after an Ack, a database command). The replay leaves these
@@ -1370,6 +1459,7 @@ internal object AimiReplayRig {
                     cacheNotes = cacheNotes,
                     argumentNotes = argumentNotes,
                     sideEffects = sideEffects,
+                    tickEffects = tickEffects,
                 )
             }
         } finally {

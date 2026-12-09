@@ -220,6 +220,10 @@ class SensitivityRatioEstimatorTest {
         assertTrue(first.observationCount >= 1)
         val saved = first.ratio
         assertTrue(abs(saved - 1.0) > 1e-9)
+        // The estimator writes no file: the shell saves the state it gives out.
+        val state = checkNotNull(first.takeStateToSave()) { "a fold leaves a state to save" }
+        sharedStorage.writeText(sharedStorage.file(SensitivityRatioEstimator.STATE_FILE_NAME), state)
+        assertTrue(first.takeStateToSave() == null, "the state is given out one time")
 
         // A new instance over the same storage: the phone restarted, the patient did not change.
         val restarted = newEstimator(sharedStorage)

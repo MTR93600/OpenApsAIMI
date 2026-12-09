@@ -78,8 +78,10 @@ internal fun applyLegacyMealModes(
     fun rbf(key: DoubleKey) = preferences.get(key)
 
     fun prebolusAlreadyFiredThisActivation(tag: String, runtimeMin: Long): Boolean {
-        // After a restart the latch is empty. The time of a first prebolus is also in the preferences.
+        // After a restart the latch is empty. The time of a first prebolus and the time of a second
+        // prebolus are also in the preferences, each under its own key.
         val restoredMs = latch.restoreFirstPrebolusFromStore(tag, preferences, nowMs, runtimeMin)
+            ?: latch.restoreSecondPrebolusFromStore(tag, preferences, nowMs, runtimeMin)
         if (restoredMs != null) {
             log.add(
                 "♻️ LEGACY prebolus tag=$tag: asked ${(nowMs - restoredMs) / 60_000L} min ago, before the restart of the app " +
@@ -88,6 +90,9 @@ internal fun applyLegacyMealModes(
         }
         return legacyPrebolusLatchBlocks(latch.firedAt[tag], nowMs, runtimeMin)
     }
+
+    // The tag of the prebolus this tick asked for, or null when it asked for none.
+    var firedTag: String? = null
 
     fun markLegacyMealDecision() {
         recordSmbActionType(smbAction, if ((rT.units ?: 0.0) > 0.0) "smb" else "none")
@@ -101,6 +106,10 @@ internal fun applyLegacyMealModes(
             latch.setPendingExpiry(preferences, nowMs + LegacyPrebolusLatch.DELIVERY_TTL_MS)
             latch.setLastLegacyPrebolusMillis(preferences, nowMs)
             latch.lastCarryRetryFireMillis = nowMs
+            // A second prebolus also keeps its own time, so a restart inside its window does not give it again.
+            if (firedTag?.endsWith(LegacyPrebolusLatch.SECOND_PREBOLUS_TAG_END) == true) {
+                latch.storeSecondPrebolusMillis(preferences, nowMs)
+            }
         }
     }
 
@@ -132,6 +141,7 @@ internal fun applyLegacyMealModes(
         effects.applySmbUnits(rT, units, "LegacyMealModes")
         rT.deliverAt = nowMs
         latch.firedAt[logTag] = nowMs
+        firedTag = logTag
         onAllowed(units)
     }
 

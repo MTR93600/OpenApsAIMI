@@ -25,7 +25,7 @@ class WCycleLearner(
     private val learnedSmb = mutableMapOf<CyclePhase, Double>()
     @Volatile private var initialized = false
 
-    private val learnedFile: AimiPath by lazy { storage.file("oapsaimi_wcycle_learned.json") }
+    private val learnedFile: AimiPath by lazy { storage.file(STATE_FILE_NAME) }
 
     init {
         CyclePhase.entries.forEach {
@@ -55,30 +55,42 @@ class WCycleLearner(
         initialized = true
     }
 
-    fun persistToDisk() {
+    /** The state [initFromDiskIfNeeded] reads back, as the text of the state file. */
+    private fun stateText(): String {
+        fun dump(map: Map<CyclePhase, Double>) = buildJsonArray {
+            CyclePhase.entries.forEach { ph ->
+                add(
+                    buildJsonObject {
+                        put("phase", ph.name)
+                        put("v", map[ph] ?: 1.0)
+                    }
+                )
+            }
+        }
+        return buildJsonObject {
+            put("basal", dump(learnedBasal))
+            put("smb", dump(learnedSmb))
+        }.toString()
+    }
+
+    /** Writes the state file. Only for [retrainFromCsv], which does not run in a tick. */
+    private fun persistToDisk() {
         runCatching {
             storage.createDirectories(storage.directory())
-            fun dump(map: Map<CyclePhase, Double>) = buildJsonArray {
-                CyclePhase.entries.forEach { ph ->
-                    add(
-                        buildJsonObject {
-                            put("phase", ph.name)
-                            put("v", map[ph] ?: 1.0)
-                        }
-                    )
-                }
-            }
-            val obj = buildJsonObject {
-                put("basal", dump(learnedBasal))
-                put("smb", dump(learnedSmb))
-            }
-            storage.writeText(learnedFile, obj.toString())
+            storage.writeText(learnedFile, stateText())
         }
     }
 
-    fun update(phase: CyclePhase, needBasalScale: Double?, needSmbScale: Double?) {
+    /**
+     * Learns one step for [phase].
+     *
+     * @return the state to save: the whole new content of the state file, or null when nothing was
+     * learned (the phase is not known). This function writes no file. The caller gives the state to
+     * the shell, which writes it.
+     */
+    fun update(phase: CyclePhase, needBasalScale: Double?, needSmbScale: Double?): String? {
         initFromDiskIfNeeded()
-        if (phase == CyclePhase.UNKNOWN) return
+        if (phase == CyclePhase.UNKNOWN) return null
         needBasalScale?.let {
             val prev = learnedBasal[phase] ?: 1.0
             learnedBasal[phase] = clamp(ema(prev, it))
@@ -87,7 +99,7 @@ class WCycleLearner(
             val prev = learnedSmb[phase] ?: 1.0
             learnedSmb[phase] = clamp(ema(prev, it))
         }
-        persistToDisk() // simple ; si tu veux limiter les E/S, persiste 1 fois / 10
+        return stateText()
     }
 
     fun learnedMultipliers(phase: CyclePhase, clampMin: Double, clampMax: Double): Pair<Double, Double> {
@@ -133,4 +145,10 @@ class WCycleLearner(
 
     private fun ema(prev: Double, obs: Double) = (1 - alpha) * prev + alpha * obs
     private fun clamp(v: Double) = max(clampMin, min(clampMax, v))
+
+    companion object {
+
+        /** The file that holds the state of this learner. The learner reads it at its first use; the shell writes it. */
+        const val STATE_FILE_NAME = "oapsaimi_wcycle_learned.json"
+    }
 }

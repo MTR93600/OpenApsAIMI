@@ -101,6 +101,15 @@ internal class AimiReplayScenarioHealth(
  * number of the tick in the session. The rig makes the writes after it, as the shell, read the
  * inputs of that tick, so the tick does not see them. A replay does not make them: the capture holds
  * the inputs of the tick.
+ * @property loopSmbIntervalMinutes the "Max SMB frequency" of the loop in minutes, or null. With a
+ * value, the rig makes the shell step that holds an SMB coming too soon after the last bolus
+ * (`AimiLoopIntervalHold`), as `OpenAPSAIMIPlugin.invoke` does. With null the rig leaves this step
+ * out. The hold changes the result after the tick, so such a scenario is not in
+ * [AimiReplayScenarios.all]: a replay of the tick alone would not give the held result.
+ * @property profileStaticIsfMgdl the ISF of the profile of the person in mg/dL per unit, which the
+ * shell notes before each tick (`IsfSourceTelemetry.recordProfileStatic`, as in
+ * `OpenAPSAIMIPlugin.invoke`), or null for a shell that does not note it. The tick reads it from
+ * there. A capture holds it (`AimiReplayArguments.profileStaticIsfMgdl`), and a replay notes it again.
  */
 internal class AimiReplayScenario(
     val name: String,
@@ -121,7 +130,34 @@ internal class AimiReplayScenario(
     val failedInputTicks: Set<Int> = emptySet(),
     val restartBeforeTicks: Set<Int> = emptySet(),
     val screenWritesDuringTick: Map<Int, (Preferences) -> Unit> = emptyMap(),
-)
+    val loopSmbIntervalMinutes: Int? = null,
+    val profileStaticIsfMgdl: Double? = null,
+) {
+
+    /** This scenario under the name [name], with one more file that cannot be written, see [unwritableFiles]. */
+    fun withUnwritableFile(name: String, file: String): AimiReplayScenario = AimiReplayScenario(
+        name = name,
+        zoneId = zoneId,
+        ticks = ticks,
+        glucose = glucose,
+        boluses = boluses,
+        therapyEvents = therapyEvents,
+        dailyDoseU = dailyDoseU,
+        steps = steps,
+        heartRates = heartRates,
+        healthAt = healthAt,
+        preferences = preferences,
+        statusFromTable = statusFromTable,
+        bucketedRows = bucketedRows,
+        seed = seed,
+        unwritableFiles = unwritableFiles + file,
+        failedInputTicks = failedInputTicks,
+        restartBeforeTicks = restartBeforeTicks,
+        screenWritesDuringTick = screenWritesDuringTick,
+        loopSmbIntervalMinutes = loopSmbIntervalMinutes,
+        profileStaticIsfMgdl = profileStaticIsfMgdl,
+    )
+}
 
 /**
  * Something that happened before the first tick of a scenario, like a manual Boost a person started
@@ -335,8 +371,10 @@ internal object AimiReplayScenarios {
      * TPO is switched off here, so this scenario holds the post-hypo path of the tick alone. With
      * TPO on, it starts a post-hypo session on this glucose: [tpoPostHypoSessionStarts] holds that.
      */
-    val lowThenRebound: AimiReplayScenario = scenario(
-        name = "low then rebound",
+    val lowThenRebound: AimiReplayScenario = lowThenReboundSession("low then rebound", restartBeforeTicks = emptySet())
+
+    private fun lowThenReboundSession(name: String, restartBeforeTicks: Set<Int>): AimiReplayScenario = scenario(
+        name = name,
         zoneId = "Europe/Paris",
         tickCount = 12,
         glucoseAt = lowThenReboundGlucose,
@@ -344,7 +382,20 @@ internal object AimiReplayScenarios {
         boluses = listOf(bolus(START_MS, -70, 1.2, BS.Type.SMB)),
         fullArguments = true,
         preferences = { it.put(BooleanKey.OApsAIMITpoEnabled, false) },
+        restartBeforeTicks = restartBeforeTicks,
     )
+
+    /**
+     * The session of [lowThenRebound], and the app is started again between tick 7 and tick 8. The
+     * ticks of the low (1 to 4) end before the basal learner runs. Tick 5 is the first one after the
+     * low that runs it: the learner counts the low and lowers its short-term multiplier to 0.900, and
+     * tick 7 makes the first short-term update (0.931). So the state file of the learner holds values
+     * that are not the start values. Meant to pin what the basal learner does after a restart: it
+     * loads the multipliers and the update times the tick before left in its file; its samples and the
+     * time of the last low live only in memory and are gone. [lowThenRebound] is the twin with no restart.
+     */
+    val restartAfterLowChangedBasalLearner: AimiReplayScenario =
+        lowThenReboundSession("restart after a low changed the basal learner", restartBeforeTicks = setOf(8))
 
     /**
      * The same session as [steadyRise], but at 02:30 local time. The tick uses the local hour, so
@@ -561,6 +612,31 @@ internal object AimiReplayScenarios {
 
     /** The twin of [restartAfterSecondPrebolus] with the same data and no restart. */
     val noRestartAfterSecondPrebolus: AimiReplayScenario = lunchSecondPrebolusDelivered("no restart after the second prebolus", restartBeforeTicks = emptySet())
+
+    /**
+     * As [restartAfterSecondPrebolus], but the pump never gives the second prebolus: only the first
+     * one (2.5 U) is in the database. The fourth tick asks for 2.0 U and keeps it as pending in the
+     * preferences. The app is started again before the fifth tick. Meant to show that the pending
+     * second prebolus is still asked for again after a restart, when it is not in the database: the
+     * stored time of the second prebolus must not take this insulin away.
+     */
+    val restartWithSecondPrebolusNotDelivered: AimiReplayScenario = scenario(
+        name = "restart after the second prebolus, second prebolus not delivered",
+        zoneId = "Europe/Paris",
+        tickCount = 5,
+        glucoseAt = { minutes -> if (minutes <= 10) 115.0 else 115.0 + 2.0 * (minutes - 10) },
+        iobAtStart = 0.4,
+        boluses = listOf(bolus(START_MS, 2, 2.5, BS.Type.SMB)),
+        fullArguments = true,
+        notes = listOf(note(minutes = -2, text = "lunch", durationMinutes = 60)),
+        mealAt = { minutes -> MealData(lastBolusTime = if (minutes >= 5) START_MS + 2 * MINUTE_MS else 0L) },
+        preferences = {
+            it.put(DoubleKey.OApsAIMILunchPrebolus, 2.5)
+            it.put(DoubleKey.ApsSmbMaxIob, 8.0)
+        },
+        restartBeforeTicks = setOf(4),
+        iobAtTick = { index -> 0.4 * exp(-0.04 * index) + if (index >= 1) 2.5 * exp(-0.04 * (index - 1)) else 0.0 },
+    )
 
     /**
      * A sport note that lasts 60 minutes, with glucose near 140 mg/dL. Meant to reach the
@@ -874,6 +950,94 @@ internal object AimiReplayScenarios {
     )
 
     /**
+     * The explicit run of the meal advisor on a tick whose SMB the shell holds: an estimate of 60 g
+     * made 3 minutes before the first tick, with the explicit run asked for, and an SMB of 0.5 U in
+     * the database 2 minutes before the first tick. The "Max SMB frequency" of the loop is 3 minutes.
+     * Glucose rises slowly from 112 mg/dL. The SMB is above 0.3 U, so it counts as a recent bolus
+     * for the automatic run of the advisor; a smaller one would not stop the automatic run.
+     *
+     * - Tick 0 is 2 minutes after the SMB: the tick gives the advisor bolus and uses up the command,
+     *   and the shell holds the bolus. The command must stay stored.
+     * - Tick 1 is 7 minutes after the SMB, outside the interval: the tick runs the command again and
+     *   the bolus is given. The command is cleared.
+     * - Ticks 2 and 3 have no command. The automatic run of the advisor is stopped by the SMB, which
+     *   is less than 45 minutes old.
+     *
+     * Not in [all], see [AimiReplayScenario.loopSmbIntervalMinutes]. `AimiMealAdvisorLoopHoldTest` runs it.
+     */
+    val mealAdvisorRunHeldByLoopInterval: AimiReplayScenario = scenario(
+        name = "meal advisor explicit run held inside the SMB interval of the loop",
+        zoneId = "Europe/Paris",
+        tickCount = 4,
+        glucoseAt = { minutes -> if (minutes <= 0) 112.0 else 112.0 + 0.8 * minutes },
+        iobAtStart = 0.9,
+        boluses = listOf(bolus(START_MS, -2, 0.5, BS.Type.SMB)),
+        fullArguments = true,
+        preferences = {
+            it.put(DoubleKey.OApsAIMILastEstimatedCarbs, 60.0)
+            it.put(DoubleKey.OApsAIMILastEstimatedCarbTime, (START_MS - 3 * MINUTE_MS).toDouble())
+            it.put(BooleanKey.OApsAIMIMealAdvisorTrigger, true)
+        },
+        loopSmbIntervalMinutes = 3,
+    )
+
+    /**
+     * The fast rise of [undeclaredFastRise] with a small meal advisor estimate: while tick 4 runs,
+     * the screen confirms 8 g (stamped 22 minutes after the first tick). The advisor bolus needs more
+     * than 10 g, so no tick makes an advisor bolus. An SMB of 0.5 U is in the database 23 minutes
+     * after the first tick, 2 minutes before tick 5.
+     *
+     * With the explicit run asked for, tick 5 uses up the command where it raises the SMB limits of
+     * this one tick to 30 U, and the normal SMB logic gives the SMB of the tick.
+     *
+     * No bolus comes back in the rig: the insulin on board does not hold the SMB of 0.5 U.
+     *
+     * @param explicitRun false for the twin with no command: the screen writes the estimate only.
+     * @param loopSmbIntervalMinutes 3 to make the shell hold the SMB of tick 5, null for no hold step.
+     */
+    private fun smallEstimateDuringFastRise(name: String, explicitRun: Boolean, loopSmbIntervalMinutes: Int?): AimiReplayScenario = scenario(
+        name = name,
+        zoneId = "Europe/Paris",
+        tickCount = 8,
+        glucoseAt = fastRiseGlucose,
+        iobAtStart = 0.2,
+        boluses = listOf(bolus(START_MS, 23, 0.5, BS.Type.SMB)),
+        fullArguments = true,
+        screenWritesDuringTick = mapOf(
+            4 to { preferences ->
+                preferences.put(DoubleKey.OApsAIMILastEstimatedCarbs, 8.0)
+                preferences.put(DoubleKey.OApsAIMILastEstimatedCarbTime, (START_MS + 22 * MINUTE_MS).toDouble())
+                if (explicitRun) preferences.put(BooleanKey.OApsAIMIMealAdvisorTrigger, true)
+            },
+        ),
+        loopSmbIntervalMinutes = loopSmbIntervalMinutes,
+    )
+
+    /**
+     * The explicit run of the meal advisor with an estimate too small for an advisor bolus, see
+     * [smallEstimateDuringFastRise]. Meant to pin the tick that takes the command without an advisor
+     * bolus: tick 5 raises the SMB limits and gives its SMB, the command is cleared, and tick 6 is a
+     * tick with no command again.
+     */
+    val mealAdvisorLimitLift: AimiReplayScenario =
+        smallEstimateDuringFastRise("meal advisor command with a small estimate", explicitRun = true, loopSmbIntervalMinutes = null)
+
+    /**
+     * [mealAdvisorLimitLift] with the hold step of the shell: the SMB of tick 5 is 2 minutes after
+     * the SMB in the database, inside the "Max SMB frequency" of 3 minutes. The held SMB is not an
+     * advisor bolus, so the command must be cleared on tick 5 all the same, and the raised limits
+     * must not come back on a later tick.
+     *
+     * Not in [all], see [AimiReplayScenario.loopSmbIntervalMinutes]. `AimiMealAdvisorLoopHoldTest` runs it.
+     */
+    val mealAdvisorLimitLiftHeldByLoopInterval: AimiReplayScenario =
+        smallEstimateDuringFastRise("meal advisor command with a small estimate, SMB held inside the SMB interval of the loop", explicitRun = true, loopSmbIntervalMinutes = 3)
+
+    /** The twin of [mealAdvisorLimitLift] with no command. Not in [all]: `AimiMealAdvisorLoopHoldTest` runs it to compare the SMB of tick 5. */
+    val smallEstimateWithoutCommand: AimiReplayScenario =
+        smallEstimateDuringFastRise("small meal advisor estimate with no command", explicitRun = false, loopSmbIntervalMinutes = null)
+
+    /**
      * The rise of [steadyRise] with a context intent "cardio activity" that started 38 minutes
      * before the first tick and lasts 60 minutes, so it ends 22 minutes after the first tick: active
      * on ticks 0 to 4, over from tick 5. Meant to reach the context module, and the tick that sees
@@ -1009,6 +1173,7 @@ internal object AimiReplayScenarios {
         name: String,
         startMs: Long = START_MS,
         unwritableFiles: Set<String> = emptySet(),
+        restartBeforeTicks: Set<Int> = emptySet(),
         preferences: (Preferences) -> Unit = {},
     ): AimiReplayScenario = scenario(
         name = name,
@@ -1021,6 +1186,7 @@ internal object AimiReplayScenarios {
         startMs = startMs,
         preferences = preferences,
         unwritableFiles = unwritableFiles,
+        restartBeforeTicks = restartBeforeTicks,
     )
 
     /**
@@ -1029,20 +1195,58 @@ internal object AimiReplayScenarios {
      */
     val riseWithoutCycleOrPregnancy: AimiReplayScenario = riseSession(name = "twin: rise without cycle or pregnancy")
 
+    /** The cycle module on, in the tracking mode for a person with no bleeding (`NO_MENSES_LARC`), applied. */
+    private val cycleWithNoBleeding: (Preferences) -> Unit = {
+        it.put(BooleanKey.OApsAIMIwcycle, true)
+        it.put(StringKey.OApsAIMIWCycleTrackingMode, "NO_MENSES_LARC")
+        it.put(BooleanKey.OApsAIMIWCycleShadow, false)
+        it.put(BooleanKey.OApsAIMIWCycleRequireConfirm, false)
+    }
+
     /**
      * The cycle module on, in the tracking mode for a person with no bleeding (`NO_MENSES_LARC`).
      * The phase is then LUTEAL on every day, so the result does not depend on the date. Meant to
      * reach the cycle multipliers of the dose path.
      */
-    val cycleNoBleedMode: AimiReplayScenario = riseSession(
-        name = "cycle, mode with no bleeding",
-        preferences = {
-            it.put(BooleanKey.OApsAIMIwcycle, true)
-            it.put(StringKey.OApsAIMIWCycleTrackingMode, "NO_MENSES_LARC")
-            it.put(BooleanKey.OApsAIMIWCycleShadow, false)
-            it.put(BooleanKey.OApsAIMIWCycleRequireConfirm, false)
-        },
+    val cycleNoBleedMode: AimiReplayScenario = riseSession(name = "cycle, mode with no bleeding", preferences = cycleWithNoBleeding)
+
+    /**
+     * The session of [cycleNoBleedMode], and the app is started again between tick 3 and tick 4. The
+     * cycle learner has learned in ticks 0 to 3, so its state file holds values that are not the
+     * start values. Meant to pin what the cycle learner does after a restart: the first tick after it
+     * loads the state the tick before left in the file. [cycleNoBleedMode] is the twin with no restart.
+     */
+    val restartWithLearnedCycleState: AimiReplayScenario =
+        riseSession(name = "restart with a learned cycle state", restartBeforeTicks = setOf(4), preferences = cycleWithNoBleeding)
+
+    private fun quietFall(name: String, restartBeforeTicks: Set<Int>): AimiReplayScenario = scenario(
+        name = name,
+        zoneId = "Europe/Paris",
+        tickCount = 11,
+        glucoseAt = { minutes -> if (minutes <= 0) 190.0 else 190.0 - 0.7 * minutes },
+        iobAtStart = 3.0,
+        boluses = emptyList(),
+        fullArguments = true,
+        microBolusAllowed = false,
+        restartBeforeTicks = restartBeforeTicks,
+        profileStaticIsfMgdl = 45.0,
     )
+
+    /**
+     * A slow fall from 190 mg/dL with 3 U of insulin on board, no carbs, no bolus in the database and
+     * no SMB (micro boluses are not allowed), for 50 minutes. The shell notes the ISF of the profile
+     * before each tick: without it the estimator takes no sample. Meant to reach a fold of
+     * `SensitivityRatioEstimator`: tick 8 closes a window of 40 minutes in which only insulin can
+     * explain the fall, and the estimator saves its state.
+     */
+    val quietFallFoldsSensitivityRatio: AimiReplayScenario = quietFall("quiet fall that folds the sensitivity ratio", restartBeforeTicks = emptySet())
+
+    /**
+     * The session of [quietFallFoldsSensitivityRatio], and the app is started again between tick 8
+     * and tick 9, right after the fold. Not in [all]: `AimiLearnerStateRestartTest` runs it to show
+     * that the estimator loads its saved state after a restart.
+     */
+    val restartAfterSensitivityRatioFold: AimiReplayScenario = quietFall("restart after a fold of the sensitivity ratio", restartBeforeTicks = setOf(9))
 
     /**
      * The pregnancy switch on with no due date. No factor of the week of pregnancy is applied, so
@@ -1442,6 +1646,11 @@ internal object AimiReplayScenarios {
         restartWithPrebolusNotDelivered,
         restartAfterSecondPrebolus,
         noRestartAfterSecondPrebolus,
+        restartWithSecondPrebolusNotDelivered,
+        mealAdvisorLimitLift,
+        restartAfterLowChangedBasalLearner,
+        restartWithLearnedCycleState,
+        quietFallFoldsSensitivityRatio,
     )
 
     /**
@@ -1465,6 +1674,8 @@ internal object AimiReplayScenarios {
      * @param iobAtTick the insulin on board at a tick, by its number, or null for [iobAtStart] going
      * down by about 4 % per 5 minutes.
      * @param screenWritesDuringTick see [AimiReplayScenario.screenWritesDuringTick].
+     * @param loopSmbIntervalMinutes see [AimiReplayScenario.loopSmbIntervalMinutes].
+     * @param profileStaticIsfMgdl see [AimiReplayScenario.profileStaticIsfMgdl].
      */
     private fun scenario(
         name: String,
@@ -1493,6 +1704,8 @@ internal object AimiReplayScenarios {
         restartBeforeTicks: Set<Int> = emptySet(),
         iobAtTick: ((index: Int) -> Double)? = null,
         screenWritesDuringTick: Map<Int, (Preferences) -> Unit> = emptyMap(),
+        loopSmbIntervalMinutes: Int? = null,
+        profileStaticIsfMgdl: Double? = null,
     ): AimiReplayScenario {
         val minutesOfTicks = tickMinutes ?: (0 until tickCount).map { it * 5 }
         val lastMinute = minutesOfTicks.last()
@@ -1565,6 +1778,8 @@ internal object AimiReplayScenarios {
             failedInputTicks = failedInputTicks,
             restartBeforeTicks = restartBeforeTicks,
             screenWritesDuringTick = screenWritesDuringTick,
+            loopSmbIntervalMinutes = loopSmbIntervalMinutes,
+            profileStaticIsfMgdl = profileStaticIsfMgdl,
         )
     }
 

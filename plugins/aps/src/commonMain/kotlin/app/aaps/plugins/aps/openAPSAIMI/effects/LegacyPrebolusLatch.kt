@@ -16,8 +16,9 @@ internal const val SEVERE_HYPO_MEAL_OVERRIDE_MGDL: Double = 54.0
  * of the app) starts with them empty. The four other fields are the memory side of a preference.
  * Preference reads and writes happen in the getters and setters, at the call.
  *
- * One entry of [firedAt] can come back after a restart: the one of a first prebolus, see
- * [restoreFirstPrebolusFromStore].
+ * An entry of [firedAt] can come back after a restart: the one of a first prebolus, see
+ * [restoreFirstPrebolusFromStore], and the one of a second prebolus, see
+ * [restoreSecondPrebolusFromStore]. Each has its own stored time.
  */
 internal class LegacyPrebolusLatch {
     var lastSmbTimestampMem: Long = 0L
@@ -58,6 +59,9 @@ internal class LegacyPrebolusLatch {
 
         /** The end of the tag of a first prebolus (`LUNCH_P1`, `FCL_P1`, ...). */
         const val FIRST_PREBOLUS_TAG_END = "_P1"
+
+        /** The end of the tag of a second prebolus (`LUNCH_P2`, `BF_P2`, ...). */
+        const val SECOND_PREBOLUS_TAG_END = "_P2"
     }
 
     /**
@@ -66,9 +70,10 @@ internal class LegacyPrebolusLatch {
      * the 0..7 min window of a meal mode gives the first prebolus a second time.
      *
      * It does something only when all of these are true:
-     * - [tag] is the tag of a first prebolus. The stored time is one value for all tags, and a
+     * - [tag] is the tag of a first prebolus. This stored time is written by every prebolus, and a
      *   second prebolus comes after the first one of the same mode, so the time of a first prebolus
-     *   would wrongly block the second one;
+     *   would wrongly block the second one. A second prebolus has its own stored time, see
+     *   [restoreSecondPrebolusFromStore];
      * - [firedAt] has no entry for [tag];
      * - this engine has not asked for a prebolus itself ([lastLegacyPrebolusTimestampMem] is zero).
      *   So with an engine that did not restart, nothing changes: the stored time is then its own,
@@ -90,6 +95,44 @@ internal class LegacyPrebolusLatch {
         if (!legacyPrebolusLatchBlocks(stored, nowMs, runtimeMin)) return null
         firedAt[tag] = stored
         return stored
+    }
+
+    /**
+     * The same as [restoreFirstPrebolusFromStore], for a second prebolus (`LUNCH_P2`, ...). It reads
+     * its own stored time (`AimiLongKey.LastLegacySecondPrebolusTime`), which only a second prebolus
+     * writes, so the time of a first prebolus can never block a second one. Without it, a new engine
+     * inside the window of a second prebolus gives it a second time.
+     *
+     * It does something only when all of these are true:
+     * - [tag] is the tag of a second prebolus;
+     * - [firedAt] has no entry for [tag];
+     * - this engine holds no second prebolus at all in [firedAt]. So with an engine that did not
+     *   restart, nothing changes: the stored time is then its own, and it is already in [firedAt]
+     *   under the tag that asked for it;
+     * - the stored time is not after [nowMs] (a clock that was set back);
+     * - the stored time is inside this activation of the mode ([legacyPrebolusLatchBlocks]).
+     *
+     * A phone that was updated inside the window of a second prebolus has no stored time yet: nothing
+     * is put back, as before.
+     *
+     * @param nowMs the time of the tick.
+     * @param runtimeMin the minutes since the note that started the mode.
+     * @return the stored time that was put back, or null when nothing was put back.
+     */
+    fun restoreSecondPrebolusFromStore(tag: String, preferences: Preferences, nowMs: Long, runtimeMin: Long): Long? {
+        if (!tag.endsWith(SECOND_PREBOLUS_TAG_END)) return null
+        if (firedAt.containsKey(tag)) return null
+        if (firedAt.keys.any { it.endsWith(SECOND_PREBOLUS_TAG_END) }) return null
+        val stored = preferences.get(AimiLongKey.LastLegacySecondPrebolusTime)
+        if (stored <= 0L || stored > nowMs) return null
+        if (!legacyPrebolusLatchBlocks(stored, nowMs, runtimeMin)) return null
+        firedAt[tag] = stored
+        return stored
+    }
+
+    /** Keeps the time a second prebolus was asked for, for [restoreSecondPrebolusFromStore]. */
+    fun storeSecondPrebolusMillis(preferences: Preferences, value: Long) {
+        preferences.put(AimiLongKey.LastLegacySecondPrebolusTime, value)
     }
 
     fun lastSmbMillis(preferences: Preferences): Long =

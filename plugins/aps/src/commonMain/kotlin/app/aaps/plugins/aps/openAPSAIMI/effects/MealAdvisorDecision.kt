@@ -96,7 +96,8 @@ internal fun decideTryMealAdvisor(
             consoleLog.add("ADVISOR_CALC TOTAL delivery: SMB ${aimiFmt2(netNeeded)}U + TBR ${aimiFmt2(tbrCoverage)}U = ${aimiFmt2(netNeeded + tbrCoverage)}U delta=$delta modesOK=true")
 
             if (isExplicitTrigger) {
-                tickEffects += mealAdvisor.consumeTrigger()
+                // The Ack says that an advisor bolus was made for the command: a shell that holds this bolus keeps the command.
+                tickEffects += mealAdvisor.consumeTriggerForAdvisorBolus()
                 consoleLog.add("🚀 MEAL ADVISOR: Trigger Consumed.")
             }
 

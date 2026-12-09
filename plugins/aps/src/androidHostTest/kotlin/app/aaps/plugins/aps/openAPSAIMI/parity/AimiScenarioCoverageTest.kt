@@ -31,6 +31,9 @@ class AimiScenarioCoverageTest {
 
     private fun AimiScenarioEvidence.hasMarker(marker: String): Boolean = marker in markers
 
+    /** The writes that replace the state file [name] in the tick with this number, see [AimiScenarioEvidence.fileWrites]. */
+    private fun AimiScenarioEvidence.stateFileWrites(tick: Int, name: String): List<String> = fileWrites[tick].filter { it.startsWith("write /aimi/$name ") }
+
     /** The writes to the cycle log in the tick with this number, see [AimiScenarioEvidence.fileWrites]. */
     private fun AimiScenarioEvidence.cycleLogWrites(tick: Int): List<String> = fileWrites[tick].filter { it.startsWith("append /aimi/oapsaimi_wcycle.csv ") }
 
@@ -63,6 +66,7 @@ class AimiScenarioCoverageTest {
             AimiReplayScenarios.restartWithPrebolusNotDelivered,
             AimiReplayScenarios.restartAfterSecondPrebolus,
             AimiReplayScenarios.noRestartAfterSecondPrebolus,
+            AimiReplayScenarios.restartWithSecondPrebolusNotDelivered,
         )
         for (one in evidence.values) {
             // The restart scenarios are about one tick, the one after the restart, and are short.
@@ -209,17 +213,63 @@ class AimiScenarioCoverageTest {
             )
         }
         with(evidence.getValue(AimiReplayScenarios.restartAfterSecondPrebolus)) {
-            // What the run of 2026-12-08 showed. It is pinned as it is, not as it should be: the latch
-            // of a second prebolus is not put back after a restart, so a restart inside its window
-            // makes the mode give the second prebolus again, also when it is in the database.
-            check("the fourth tick gives the second lunch prebolus of 2.0 U", ticks[3].units == 2.0 && ticks[3].says("LEGACY_MODE_LUNCH P2=2.00U"))
+            // Until 2026-12-09 the latch of a second prebolus was not put back after a restart, so a
+            // restart inside its window made the mode give the second prebolus again, also when it was
+            // in the database. Now a second prebolus keeps its own time in the preferences
+            // (`LegacyPrebolusLatch.restoreSecondPrebolusFromStore`).
+            val twin = evidence.getValue(AimiReplayScenarios.noRestartAfterSecondPrebolus)
+            check(
+                "the fourth tick gives the second lunch prebolus of 2.0 U and keeps its time",
+                ticks[3].units == 2.0 && ticks[3].says("LEGACY_MODE_LUNCH P2=2.00U") &&
+                    wrote(3, "oa_aimi_last_legacy_second_prebolus_time_ms", scenario.ticks[3].timeMs),
+            )
             check(
                 "after the restart the fifth tick sees the delivered bolus and clears the pending prebolus",
                 ticks[4].says("PREBOLUS_DELIVERED_CONFIRMED: clearing pending 2.0U") && wrote(4, "oa_aimi_pending_legacy_prebolus_unit_milli", 0L),
             )
             check(
-                "after the restart the latch of the second prebolus is gone: the fifth tick gives 2.0 U a second time",
-                ticks[4].units == 2.0 && ticks[4].says("LEGACY_MODE_LUNCH P2=2.00U") && !ticks[4].says("déjà délivré"),
+                "after the restart the latch is put back from the stored time: the fifth tick gives no second prebolus again",
+                ticks[4].units == 0.0 && ticks[4].says("LEGACY prebolus tag=LUNCH_P2: asked 5 min ago, before the restart of the app") &&
+                    ticks[4].says("LEGACY prebolus tag=LUNCH_P2 déjà délivré cette activation") && !ticks[4].says("LEGACY_MODE_LUNCH P2"),
+            )
+            assertEquals(
+                "scenario '${scenario.name}': the bolus and the temp basal of every tick against the twin with no restart",
+                twin.ticks.map { listOf(it.units, it.rate, it.duration) },
+                ticks.map { listOf(it.units, it.rate, it.duration) },
+            )
+        }
+        with(evidence.getValue(AimiReplayScenarios.restartWithSecondPrebolusNotDelivered)) {
+            check("the fourth tick gives the second lunch prebolus of 2.0 U", ticks[3].units == 2.0 && ticks[3].says("LEGACY_MODE_LUNCH P2=2.00U"))
+            check("no tick sees the second prebolus delivered", ticks.none { it.says("PREBOLUS_DELIVERED_CONFIRMED: clearing pending 2.0U") })
+            check(
+                "the second prebolus is not in the database, so the tick after the restart asks for the pending 2.0 U again",
+                ticks[4].units == 2.0 && ticks[4].says("LEGACY_PB1_PRIORITY_CARRY: re-propose 2.0U"),
+            )
+            check("the latch is not put back: the carry of the pending prebolus comes first", !ticks[4].says("before the restart of the app"))
+        }
+        with(evidence.getValue(AimiReplayScenarios.restartAfterLowChangedBasalLearner)) {
+            val twin = evidence.getValue(AimiReplayScenarios.lowThenRebound)
+            check("tick 5 counts the low: the short-term multiplier goes to 0.900", ticks[5].says("shortTerm: 0.900"))
+            check("the tick before the restart holds 0.931 and saves the state of the basal learner", ticks[7].says("shortTerm: 0.931") && stateFileWrites(7, BASAL_LEARNER_FILE).isNotEmpty())
+            check("the twin with no restart still holds 0.931 in tick 8", twin.ticks[8].says("shortTerm: 0.931"))
+            // The new engine has forgotten the time of the last low, so it counts the low again:
+            // 0.931 x 0.90. A learner that had not loaded its file would start from 1.000 and show 0.900.
+            check("the tick after the restart starts from the loaded 0.931 and lowers it again", ticks[8].says("shortTerm: 0.838"))
+        }
+        with(evidence.getValue(AimiReplayScenarios.restartWithLearnedCycleState)) {
+            val twin = evidence.getValue(AimiReplayScenarios.cycleNoBleedMode)
+            check("the tick before the restart saves the state of the cycle learner", stateFileWrites(3, CYCLE_LEARNER_FILE).isNotEmpty())
+            // The state of the cycle learner is in its file and nowhere else, so a restart loses none of it.
+            check(
+                "every tick saves the same state of the cycle learner as the twin with no restart",
+                ticks.indices.all { stateFileWrites(it, CYCLE_LEARNER_FILE) == twin.stateFileWrites(it, CYCLE_LEARNER_FILE) },
+            )
+        }
+        with(evidence.getValue(AimiReplayScenarios.quietFallFoldsSensitivityRatio)) {
+            check("no SMB on any tick", ticks.none { it.smb })
+            check(
+                "tick 8 saves the state of the sensitivity ratio, and no other tick does",
+                ticks.indices.map { stateFileWrites(it, SENSITIVITY_RATIO_FILE).size } == listOf(0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0),
             )
         }
         with(evidence.getValue(AimiReplayScenarios.sportModeByNote)) {
@@ -297,6 +347,14 @@ class AimiScenarioCoverageTest {
                     listOf<Pair<String, Any?>>("OApsAIMILastEstimatedCarbs" to 0.0, "OApsAIMILastEstimatedCarbTime" to 0.0, "aimi_meal_advisor_trigger" to false),
             )
             check("nothing is cleared a second time", ticks.indices.drop(1).none { tick -> preferenceWrites[tick].any { (key, _) -> key.startsWith("OApsAIMILastEstimatedCarb") || key == "aimi_meal_advisor_trigger" } })
+        }
+        with(evidence.getValue(AimiReplayScenarios.mealAdvisorLimitLift)) {
+            fun clearsTrigger(tick: Int): Boolean = wrote(tick, "aimi_meal_advisor_trigger", false)
+            check("no advisor bolus on any tick: the estimate is too small", ticks.none { it.says("MEAL_ADVISOR_APPLIED") })
+            check("tick 5 takes the command: it raises the SMB limits and clears the command", ticks[5].says("MaxSMB raised to 30U") && clearsTrigger(5))
+            check("tick 5 gives an SMB", ticks[5].smb)
+            check("the limits are raised on tick 5 only", ticks.indices.filter { ticks[it].says("MaxSMB raised to 30U") } == listOf(5))
+            check("the command is cleared one time", ticks.indices.filter { clearsTrigger(it) } == listOf(5))
         }
         with(evidence.getValue(AimiReplayScenarios.mealAdvisorCommandsDuringTicks)) {
             val withoutCommands = AimiReplayRig.record(scenario, recording = false, withoutScreenWrites = true)
@@ -624,6 +682,10 @@ class AimiScenarioCoverageTest {
         const val TPO_REPORT_FILE = "build/reports/aimi-dose-lock/coverage-tpo.txt"
         const val SHOWN_LINE_CHARS = 200
         const val HEALTH_LINE_START = "ReportJournal.AIMI_Report_health_v1.jsonl: "
+
+        const val BASAL_LEARNER_FILE = "aimi_basal_learner.json"
+        const val CYCLE_LEARNER_FILE = "oapsaimi_wcycle_learned.json"
+        const val SENSITIVITY_RATIO_FILE = "sensitivity_ratio_state.json"
         const val HEALTH_KIND_FIELD = "\"kind\":"
         val HEALTH_LINE = Regex("\"day\":\"([^\"]+)\".*\"kind\":\"([^\"]+)\",\"n\":(\\d+)")
 

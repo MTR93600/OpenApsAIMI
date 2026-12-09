@@ -138,6 +138,25 @@ class AimiTickEffectApplierTest {
     }
 
     @Test
+    fun theStateOfALearnerIsWrittenBeforeTheResultAndNotASecondTimeAfterIt() {
+        val written = mutableListOf<String>()
+        val handlers = object : AimiTickEffectHandlers {
+            override fun record(effect: AimiTickEffect.Record) {
+                written += effect.stream
+            }
+        }
+        val applier = AimiTickEffectApplier(handlers) { effect, failure -> throw AssertionError("$effect failed", failure) }
+        val effects = AimiTickRecords.STATE_STREAMS.sorted().flatMap { stream -> listOf(AimiTickEffect.Record("x", payload), AimiTickEffect.Record(stream, payload)) }
+
+        applier.applyBeforeResult(effects)
+        assertEquals(AimiTickRecords.STATE_STREAMS.sorted(), written)
+
+        written.clear()
+        applier.applyAfterResult(effects)
+        assertEquals(AimiTickRecords.STATE_STREAMS.map { "x" }, written)
+    }
+
+    @Test
     fun anEffectThatFailsDoesNotStopTheOthers() {
         val handlers = NotingHandlers(failing = setOf("Ack", "Notify"))
         val failed = mutableListOf<String>()

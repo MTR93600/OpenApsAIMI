@@ -52,10 +52,11 @@ internal interface AimiTickEffectHandlers {
  *
  * 1. [applyBeforeResult], right after the tick and before the shell gives the decision to the loop:
  *    every [AimiTickEffect.Ack], then every [AimiTickEffect.SettingsOverlay], then every
- *    [AimiTickEffect.DbCommand]. The next tick must see these.
+ *    [AimiTickEffect.DbCommand], then every [AimiTickEffect.Record] that holds the state of a learner
+ *    (`AimiTickRecords.STATE_STREAMS`). The next tick must see these.
  * 2. The shell gives the decision to the loop.
- * 3. [applyAfterResult]: the notifications, the records, the requests and the publications, in the
- *    order of the list.
+ * 3. [applyAfterResult]: the notifications, the other records, the requests and the publications,
+ *    in the order of the list.
  *
  * Inside each group the order of the list is kept.
  *
@@ -77,6 +78,7 @@ internal class AimiTickEffectApplier(
         effects.forEach { if (it is AimiTickEffect.Ack) isolated(it) { handlers.ack(it) } }
         effects.forEach { if (it is AimiTickEffect.SettingsOverlay) isolated(it) { handlers.settingsOverlay(it) } }
         effects.forEach { if (it is AimiTickEffect.DbCommand) isolated(it) { handlers.dbCommand(it) } }
+        effects.forEach { if (it is AimiTickEffect.Record && isLearnerState(it)) isolated(it) { handlers.record(it) } }
     }
 
     /** Step 3: everything [applyBeforeResult] did not apply. */
@@ -85,13 +87,15 @@ internal class AimiTickEffectApplier(
             when (effect) {
                 is AimiTickEffect.Notify                                                           -> isolated(effect) { handlers.notify(effect) }
                 is AimiTickEffect.Dismiss                                                          -> isolated(effect) { handlers.dismiss(effect) }
-                is AimiTickEffect.Record                                                           -> isolated(effect) { handlers.record(effect) }
+                is AimiTickEffect.Record                                                           -> if (!isLearnerState(effect)) isolated(effect) { handlers.record(effect) }
                 is AimiTickEffect.Request                                                          -> isolated(effect) { handlers.request(effect) }
                 is AimiTickEffect.Publish                                                          -> isolated(effect) { handlers.publish(effect) }
                 is AimiTickEffect.Ack, is AimiTickEffect.SettingsOverlay, is AimiTickEffect.DbCommand -> Unit
             }
         }
     }
+
+    private fun isLearnerState(record: AimiTickEffect.Record): Boolean = record.stream in AimiTickRecords.STATE_STREAMS
 
     private inline fun isolated(effect: AimiTickEffect.Output, apply: () -> Unit) {
         try {

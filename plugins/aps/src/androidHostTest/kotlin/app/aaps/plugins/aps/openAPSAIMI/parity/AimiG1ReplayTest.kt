@@ -97,17 +97,19 @@ class AimiG1ReplayTest {
             diff.textDifferences.take(4).forEach { println("G1   text    ${it.take(300)}") }
             diff.preferenceEffectDifferences.take(6).forEach { println("G1   pref    $it") }
             (diff.persistenceEffectDifferences + diff.sideEffectDifferences).forEach { println("G1   effect  ${it.take(300)}") }
+            diff.tickEffectDifferences.take(12).forEach { println("G1   tickfx  ${it.take(300)}") }
             diff.unrecordedReads.take(8).forEach { println("G1   unread  $it") }
         }
         val firstInexact = diffs.firstOrNull { !it.exact }
         fun perTick(count: (AimiTickDiff) -> Int): String = diffs.joinToString(" ") { count(it).toString() }
         return listOf(
             "ticks ${diffs.size}, exact ${diffs.count { it.exact }}, safe holds ${diffs.count { it.safeHold != null }}",
-            "first difference: " + (firstInexact?.let { "tick ${it.tickIndex}, " + (it.firstDifferentField?.let { field -> "field $field" } ?: "no field of the result, see the reads") } ?: "none"),
+            "first difference: " + (firstInexact?.let { "tick ${it.tickIndex}, " + (it.firstDifferentField?.let { field -> "field $field" } ?: "no field of the result, see the effects and the reads") } ?: "none"),
             "number fields of the result that differ, per tick: " + perTick { it.resultDifferences.size },
             "text fields of the result that differ, per tick: " + perTick { it.textDifferences.size },
             "preference writes that differ: " + diffs.flatMap { diff -> diff.preferenceEffectDifferences.map { it.substringBefore(':') } }.distinct().sorted().joinToString(", "),
             "database writes and side effects that differ, per tick: " + perTick { it.persistenceEffectDifferences.size + it.sideEffectDifferences.size },
+            "values of the effects of the tick that differ, per tick: " + perTick { it.tickEffectDifferences.size },
             "unrecorded preference keys: " + diffs.flatMap { it.unrecordedPreferenceReads }.distinct().sorted().joinToString(", "),
             "unrecorded reads of the tick: " + diffs.flatMap { diff -> diff.unrecordedReads.filter { it.onTickThread }.map { it.place } }.distinct().sorted().joinToString(", "),
             "unrecorded reads of other threads: " + diffs.flatMap { diff -> diff.unrecordedReads.filter { !it.onTickThread }.map { it.place } }.distinct().sorted().joinToString(", "),
@@ -160,6 +162,20 @@ class AimiG1ReplayTest {
      * `DateUtil.now()` through its own `DateUtil`, which the recorder does not see; the replay
      * answers for the calculator from the capture, so it makes no such read.
      *
+     * Since 2026-12-09 the comparison also covers the effects a tick gives back
+     * (`AimiReplayCapture.tickEffects`): their kinds, their order and their content. Before that only
+     * the result, the database writes, the preference writes and the journal lines were compared, so
+     * a tick could give other records in a replay and still count as exact. The first input found
+     * that way is the ISF of the profile that the shell notes before a tick: the tick reads it from
+     * `IsfSourceTelemetry`, and the capture holds it now (`AimiReplayArguments.profileStaticIsfMgdl`).
+     * A replay also starts as a new process would: every process-wide value is reset before it, see
+     * `AimiRigProcessStatics` and `AimiReplayLeftoverTest`.
+     *
+     * Still outside the capture: the other values a shell of the app sets in process-wide places
+     * before a tick (the rest of `IsfSourceTelemetry`, `CommandedIsf`, the `PEAK_GOV` line of
+     * `PkpdTickTelemetry`, the caches of the auditor, the confidence of the UAM model). The rig sets
+     * none of them, so no scenario shows them.
+     *
      * The numbers here must only go down. When a fix closes a gap this test fails, and the list
      * must then be brought up to date. Do not make the comparison weaker to keep it green.
      */
@@ -202,7 +218,7 @@ class AimiG1ReplayTest {
 
         /**
          * The findings of a scenario of [ticks] ticks that replays exactly: every tick gives the
-         * recorded result bit for bit, with the same texts, the same writes and the same number of
+         * recorded result bit for bit, with the same texts, the same effects, the same writes and the same number of
          * clock reads, and the replay asked for nothing the capture does not hold.
          *
          * "clock reads of other threads during the tick: some" is not a difference of the replay:
@@ -219,6 +235,7 @@ class AimiG1ReplayTest {
                 text fields of the result that differ, per tick: $zeros
                 preference writes that differ:
                 database writes and side effects that differ, per tick: $zeros
+                values of the effects of the tick that differ, per tick: $zeros
                 unrecorded preference keys:
                 unrecorded reads of the tick:
                 unrecorded reads of other threads:
@@ -296,6 +313,11 @@ class AimiG1ReplayTest {
             "restart inside the prebolus window, prebolus not delivered" to exactFindings(ticks = 4, clockReadsOfOtherThreads = "none"),
             "restart after the second prebolus" to exactFindings(ticks = 5, clockReadsOfOtherThreads = "none"),
             "no restart after the second prebolus" to exactFindings(ticks = 5, clockReadsOfOtherThreads = "none"),
+            "restart after the second prebolus, second prebolus not delivered" to exactFindings(ticks = 5, clockReadsOfOtherThreads = "none"),
+            "meal advisor command with a small estimate" to exactFindings(ticks = 8),
+            "restart after a low changed the basal learner" to exactFindings(ticks = 12),
+            "restart with a learned cycle state" to exactFindings(ticks = 8),
+            "quiet fall that folds the sensitivity ratio" to exactFindings(ticks = 11),
         )
     }
 }

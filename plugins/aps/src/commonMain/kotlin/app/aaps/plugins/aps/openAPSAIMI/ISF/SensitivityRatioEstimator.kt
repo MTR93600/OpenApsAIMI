@@ -119,13 +119,17 @@ class SensitivityRatioEstimator @Inject constructor(
 
     private var stateLoaded = false
 
+    /** The state a fold left to save, until [takeStateToSave] gives it out. */
+    private var stateToSave: String? = null
+
     /**
      * Feeds one loop tick and returns the current ratio.
      *
-     * Cheap and side-effect free apart from the internal state and the small state file written on a
-     * fold: safe to call on every tick, including ticks where nothing else runs. An estimator that
-     * only updates when a controller engages is not an estimator — that defect is why the meal model
-     * froze for hours at a time.
+     * Cheap and side-effect free apart from the internal state: safe to call on every tick, including
+     * ticks where nothing else runs. An estimator that only updates when a controller engages is not
+     * an estimator — that defect is why the meal model froze for hours at a time.
+     *
+     * This function writes no file. After a fold, [takeStateToSave] gives the state to save.
      */
     fun observe(sample: Sample): Double {
         if (!sample.isUsable()) return ratio
@@ -141,6 +145,12 @@ class SensitivityRatioEstimator @Inject constructor(
             ?.let { fold(it) }
         return ratio
     }
+
+    /**
+     * The state to save after a fold, as the whole new content of [STATE_FILE_NAME], or null when no
+     * fold happened since the last call. The caller gives it to the shell, which writes the file.
+     */
+    fun takeStateToSave(): String? = stateToSave.also { stateToSave = null }
 
     /** Sensitivity this estimator would command for [profileIsfMgdl], bounded relative to it. */
     fun sensitivityMgdl(profileIsfMgdl: Double): Double =
@@ -246,7 +256,7 @@ class SensitivityRatioEstimator @Inject constructor(
         lastObservation = observation
         observationCount++
         lastFoldMs = observation.timestampMs
-        saveState(observation.timestampMs)
+        stateToSave = stateText(observation.timestampMs)
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -274,17 +284,13 @@ class SensitivityRatioEstimator @Inject constructor(
         }
     }
 
-    private fun saveState(nowMs: Long) {
-        runCatching {
-            val json = buildJsonObject {
-                put("ratio", ratio)
-                put("observation_count", observationCount)
-                put("last_fold_ms", lastFoldMs)
-                put("saved_at_ms", nowMs)
-            }
-            storage.writeText(storage.file(STATE_FILE_NAME), json.toString())
-        }
-    }
+    /** The state [loadStateOnce] reads back, as the text of the state file. */
+    private fun stateText(nowMs: Long): String = buildJsonObject {
+        put("ratio", ratio)
+        put("observation_count", observationCount)
+        put("last_fold_ms", lastFoldMs)
+        put("saved_at_ms", nowMs)
+    }.toString()
 
     companion object {
 

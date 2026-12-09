@@ -1440,7 +1440,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         if (hypoFloor >= 70.0 && bg >= 70.0) return
         if (nowMs - lastBasalLearnerHypoNotifyMs < 30 * 60_000L) return
         lastBasalLearnerHypoNotifyMs = nowMs
-        basalLearner.onHypoDetected(nowMs)
+        work.effects += AimiTickRecords.basalLearnerState(basalLearner.onHypoDetected(nowMs))
     }
 
     /**
@@ -1461,7 +1461,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         if (minBgInLastMinutes(PERSISTENT_HYPER_LOOKBACK_MINUTES) <= PERSISTENT_HYPER_BG_MGDL) return
         if (nowMs - lastBasalLearnerHyperNotifyMs < 30 * 60_000L) return
         lastBasalLearnerHyperNotifyMs = nowMs
-        basalLearner.onPersistentHyper(nowMs)
+        basalLearner.onPersistentHyper(nowMs)?.let { state -> work.effects += AimiTickRecords.basalLearnerState(state) }
     }
 
     private fun stepsCountsCached(now: Long): List<SC> {
@@ -2847,7 +2847,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             zone = tickZone(),
             phaseOutput = fused.phaseOutput,
             mealSignalsActive = work.mealTime || bfastTime || lunchTime || dinnerTime || highCarbTime || work.snackTime || work.cob > 1.0,
-        )
+        )?.let { state -> work.effects += AimiTickRecords.circadianMealProfileState(state) }
         val policy = fused.phaseOutput.policy
         work.lastScenarioBestCappedForPhysio = scenario != null &&
             HormonalScenarioTerminalCap.capBestTerminalMgdl(bg, rawBestT, policy) < rawBestT - 0.5
@@ -3302,6 +3302,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             if (runtimeMinutes !in 0L..10L) return
             val eventTimeMs = nowMs - (runtimeMinutes * 60_000L)
             CircadianMealProfileStore.observeMealWindow(storage, slotLabel, eventTimeMs, tickZone())
+                ?.let { state -> work.effects += AimiTickRecords.circadianMealProfileState(state) }
         }
 
         observeIfFresh(bfastTime, work.bfastruntime, "bfast")
@@ -3317,6 +3318,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             val estimatedAgeMinutes = ((nowMs - estimatedCarbsTime) / 60_000L).coerceAtLeast(0L)
             if (estimatedAgeMinutes in 0L..10L) {
                 CircadianMealProfileStore.observeEstimatedMeal(storage, estimatedCarbsTime, tickZone())
+                    ?.let { state -> work.effects += AimiTickRecords.circadianMealProfileState(state) }
             }
         }
     }
@@ -6821,13 +6823,17 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val anyMealActive = work.mealTime || bfastTime || lunchTime || dinnerTime || highCarbTime
         val isNight = currentHour >= 22 || currentHour <= 6
 
-        basalLearner.process(
-            currentBg = bg,
-            currentDelta = delta.toDouble(),
-            tdd7Days = b.tdd7Days,
-            tdd30Days = resolveTdd30DaysForLearner(b.tdd7Days),
-            isFastingTime = isNight && !anyMealActive,
-            nowMs = b.ctx.currentTime,
+        // The learner changes its state in memory here. The tick writes no file: it gives the state
+        // back as a record and the shell saves it, see `AimiTickRecords.STATE_STREAMS`.
+        work.effects += AimiTickRecords.basalLearnerState(
+            basalLearner.process(
+                currentBg = bg,
+                currentDelta = delta.toDouble(),
+                tdd7Days = b.tdd7Days,
+                tdd30Days = resolveTdd30DaysForLearner(b.tdd7Days),
+                isFastingTime = isNight && !anyMealActive,
+                nowMs = b.ctx.currentTime,
+            ),
         )
         notifyBasalLearnerHypoIfNeeded(b.ctx.currentTime)
         notifyBasalLearnerPersistentHyperIfNeeded(b.ctx.currentTime)
@@ -6871,7 +6877,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         if (wCyclePreferences.enabled()) {
             val phase = wCycleFacade.getPhase(tickDateOrSystem())
             if (phase != app.aaps.plugins.aps.openAPSAIMI.wcycle.CyclePhase.UNKNOWN) {
-                wCycleFacade.updateLearning(phase, b.ctx.autosensData.ratio)
+                wCycleFacade.updateLearning(phase, b.ctx.autosensData.ratio)?.let { state -> work.effects += AimiTickRecords.cycleLearnerState(state) }
             }
         }
 
@@ -7579,6 +7585,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     lastBolusMs = ctx.iobDataArray.firstOrNull()?.lastBolusTime ?: 0L,
                 ),
             )
+            // After a fold the estimator has a new state. The tick gives it back as a record and the shell saves it.
+            sensitivityRatioEstimator.takeStateToSave()?.let { state -> work.effects += AimiTickRecords.sensitivityRatioState(state) }
         }
 
         // Reference measurement, strictly passive. It rebuilds the sensitivity the outcomes imply,
@@ -13036,7 +13044,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             info.phase,
             needBasalScale?.coerceIn(minClamp, maxClamp),
             needSmbScale?.coerceIn(minClamp, maxClamp)
-        )
+        )?.let { state -> work.effects += AimiTickRecords.cycleLearnerState(state) }
     }
 
     private fun calculateDynamicPeakTime(

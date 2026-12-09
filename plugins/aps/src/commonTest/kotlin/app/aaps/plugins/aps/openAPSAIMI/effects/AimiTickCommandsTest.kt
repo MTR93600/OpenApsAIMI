@@ -43,25 +43,45 @@ class AimiTickCommandsTest {
         assertEquals(firstCommandAt, preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime))
     }
 
+    /** The Ack of an advisor bolus has its own name. The shell clears the same preference with it. */
     @Test
-    fun theAckOfAnOlderCommandDoesNotClearACommandWrittenDuringTheTick() {
+    fun theAckOfAnAdvisorBolusClearsTheTriggerTheSameWay() {
         val preferences = preferencesWithCommand(60.0, firstCommandAt)
         val seenByTheTick = AimiMealAdvisorState(AimiMealAdvisorInput.read(preferences))
-        val ack = seenByTheTick.consumeTrigger()
-        // The screen confirms a second estimate while the tick runs: the carbs, the time, the trigger.
-        preferences.put(DoubleKey.OApsAIMILastEstimatedCarbs, 40.0)
-        preferences.put(DoubleKey.OApsAIMILastEstimatedCarbTime, secondCommandAt)
-        preferences.put(BooleanKey.OApsAIMIMealAdvisorTrigger, true)
 
+        val ack = seenByTheTick.consumeTriggerForAdvisorBolus()
+        assertFalse(seenByTheTick.triggerPending)
+        assertEquals(AimiMealAdvisorInput.TRIGGER_AFTER_BOLUS_ACK_PREFIX + AimiMealAdvisorInput.commandIdOf(firstCommandAt), ack.id)
+        assertFalse(ack.id.startsWith(AimiMealAdvisorInput.TRIGGER_ACK_PREFIX))
         assertTrue(AimiTickAckApplier(preferences).apply(ack.id))
 
-        assertTrue(preferences.get(BooleanKey.OApsAIMIMealAdvisorTrigger))
-        assertEquals(40.0, preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs))
-        // The next tick sees the second command whole.
-        val next = AimiMealAdvisorInput.read(preferences)
-        assertTrue(next.triggerPending)
-        assertEquals(40.0, next.estimatedCarbsG)
-        assertEquals(secondCommandAt.toLong(), next.estimatedAtMs)
+        assertFalse(preferences.get(BooleanKey.OApsAIMIMealAdvisorTrigger))
+        assertEquals(60.0, preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs))
+        assertEquals(firstCommandAt, preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime))
+    }
+
+    @Test
+    fun theAckOfAnOlderCommandDoesNotClearACommandWrittenDuringTheTick() {
+        val acksOfTheTick = listOf<(AimiMealAdvisorState) -> AimiTickEffect.Ack>({ it.consumeTrigger() }, { it.consumeTriggerForAdvisorBolus() })
+        for (ackOf in acksOfTheTick) {
+            val preferences = preferencesWithCommand(60.0, firstCommandAt)
+            val seenByTheTick = AimiMealAdvisorState(AimiMealAdvisorInput.read(preferences))
+            val ack = ackOf(seenByTheTick)
+            // The screen confirms a second estimate while the tick runs: the carbs, the time, the trigger.
+            preferences.put(DoubleKey.OApsAIMILastEstimatedCarbs, 40.0)
+            preferences.put(DoubleKey.OApsAIMILastEstimatedCarbTime, secondCommandAt)
+            preferences.put(BooleanKey.OApsAIMIMealAdvisorTrigger, true)
+
+            assertTrue(AimiTickAckApplier(preferences).apply(ack.id))
+
+            assertTrue(preferences.get(BooleanKey.OApsAIMIMealAdvisorTrigger))
+            assertEquals(40.0, preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs))
+            // The next tick sees the second command whole.
+            val next = AimiMealAdvisorInput.read(preferences)
+            assertTrue(next.triggerPending)
+            assertEquals(40.0, next.estimatedCarbsG)
+            assertEquals(secondCommandAt.toLong(), next.estimatedAtMs)
+        }
     }
 
     @Test
@@ -108,6 +128,7 @@ class AimiTickCommandsTest {
 
         assertFalse(acks.apply("advisor-7"))
         assertFailsWith<IllegalArgumentException> { acks.apply(AimiMealAdvisorInput.TRIGGER_ACK_PREFIX + "not a number") }
+        assertFailsWith<IllegalArgumentException> { acks.apply(AimiMealAdvisorInput.TRIGGER_AFTER_BOLUS_ACK_PREFIX + "not a number") }
         assertTrue(preferences.get(BooleanKey.OApsAIMIMealAdvisorTrigger))
     }
 
@@ -129,6 +150,7 @@ class AimiTickCommandsTest {
         val notify = AimiTickEffect.Notify("HYPO_RISK_ALARM", listOf("text"))
         val effects = listOf(
             AimiTickEffect.Ack(AimiMealAdvisorInput.TRIGGER_ACK_PREFIX + "0"),
+            AimiTickEffect.Ack(AimiMealAdvisorInput.TRIGGER_AFTER_BOLUS_ACK_PREFIX + "0"),
             record,
             AimiTickDbCommands.deleteModeNotesOnStop(listOf("lunch")),
             notify,

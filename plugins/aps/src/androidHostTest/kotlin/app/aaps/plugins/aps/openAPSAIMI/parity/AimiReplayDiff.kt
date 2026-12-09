@@ -1,6 +1,8 @@
 package app.aaps.plugins.aps.openAPSAIMI.parity
 
 import app.aaps.core.interfaces.aps.RT
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffect
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectWire
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -17,6 +19,9 @@ import kotlinx.serialization.json.JsonPrimitive
  * This is a lower class of difference: the dose is the same when only a text differs.
  * @property preferenceEffectDifferences preference writes that differ, `key: recorded | replayed`.
  * @property persistenceEffectDifferences what differs between the two lists of database writes.
+ * @property tickEffectDifferences what differs between the effects the recorded tick gave back
+ * (`AimiReplayCapture.tickEffects`) and the effects the replayed tick gave back: their kinds, their
+ * order and their content, see [AimiReplayDiff.tickEffectDifferences].
  * @property sideEffectDifferences what differs between the two lists of calls to notifications,
  * alarms and reports. The capture does not hold these: the rig notes them on both sides.
  * @property unrecordedPreferenceReads names the preferences had no recorded answer for.
@@ -45,6 +50,7 @@ internal class AimiTickDiff(
     val textDifferences: List<String>,
     val preferenceEffectDifferences: List<String>,
     val persistenceEffectDifferences: List<String>,
+    val tickEffectDifferences: List<String>,
     val sideEffectDifferences: List<String>,
     val unrecordedPreferenceReads: List<String>,
     val unrecordedReads: List<AimiUnrecordedRead>,
@@ -61,10 +67,10 @@ internal class AimiTickDiff(
     val notes: List<String>,
 ) {
 
-    /** True when the replayed tick gave the same result and the same writes, and asked for nothing that was not recorded. */
+    /** True when the replayed tick gave the same result, the same effects and the same writes, and asked for nothing that was not recorded. */
     val exact: Boolean
         get() = resultDifferences.isEmpty() && textDifferences.isEmpty() && preferenceEffectDifferences.isEmpty() &&
-            persistenceEffectDifferences.isEmpty() && sideEffectDifferences.isEmpty() && unrecordedPreferenceReads.isEmpty() &&
+            persistenceEffectDifferences.isEmpty() && tickEffectDifferences.isEmpty() && sideEffectDifferences.isEmpty() && unrecordedPreferenceReads.isEmpty() &&
             unrecordedReads.isEmpty() && clockReadsRecorded == clockReadsReplayed && dateUtilReadsRecorded == dateUtilReadsReplayed
 
     /** The name of the first result field that differs: a number field when there is one, else a text field. Null when none differs. */
@@ -79,6 +85,20 @@ internal object AimiReplayDiff {
     val TEXT_FIELDS: Set<String> = setOf("reason", "consoleLog", "consoleError", "aimilog")
 
     private const val SAFE_HOLD_PREFIX = "AIMI safe hold"
+
+    private val EFFECT_KIND_NAMES: Map<Int, String> = mapOf(
+        AimiTickEffect.KIND_RECORD to "Record",
+        AimiTickEffect.KIND_NOTIFY to "Notify",
+        AimiTickEffect.KIND_DISMISS to "Dismiss",
+        AimiTickEffect.KIND_DB_COMMAND to "DbCommand",
+        AimiTickEffect.KIND_ACK to "Ack",
+        AimiTickEffect.KIND_SETTINGS_OVERLAY to "SettingsOverlay",
+        AimiTickEffect.KIND_REQUEST to "Request",
+        AimiTickEffect.KIND_PUBLISH to "Publish",
+    )
+
+    /** The fields of the content of an effect that name it, see `AimiTickEffect`. An effect has one of them. */
+    private val EFFECT_NAME_FIELDS: List<String> = listOf("stream", "id", "command", "key", "name", "topic")
 
     /** The result as JSON of the replay format. */
     fun resultJson(result: RT): JsonElement = replayJsonElement(RT.serializer(), result)
@@ -163,6 +183,43 @@ internal object AimiReplayDiff {
         return listOf("$what: ${recorded.size} recorded, ${replayed.size} replayed, $detail")
     }
 
+    /** The kind of [effect] and the name inside it (its stream, id, command, key, name or topic), for example `Record report.tick`. */
+    private fun effectLabel(effect: AimiTickEffectWire): String {
+        val kind = EFFECT_KIND_NAMES[effect.kind] ?: "kind ${effect.kind}"
+        val name = EFFECT_NAME_FIELDS.firstNotNullOfOrNull { field -> (effect.body[field] as? JsonPrimitive)?.content }
+        return if (name == null) kind else "$kind $name"
+    }
+
+    /**
+     * What differs between two lists of effects of a tick. Empty when the lists are the same: the
+     * same effects with the same content, in the same order.
+     *
+     * The effects are put together by their label ([effectLabel]). A label with another number of
+     * effects on the two sides gives one line with both numbers. A label with the same number gives
+     * one line for every value that differs, each as `label#position.field: recorded | replayed`.
+     * When only the order differs, one line says so.
+     */
+    fun tickEffectDifferences(recorded: List<AimiTickEffectWire>, replayed: List<AimiTickEffectWire>): List<String> {
+        if (recorded == replayed) return emptyList()
+        val recordedByLabel = recorded.groupBy { effectLabel(it) }
+        val replayedByLabel = replayed.groupBy { effectLabel(it) }
+        val lines = mutableListOf<String>()
+        for (label in recordedByLabel.keys + replayedByLabel.keys) {
+            val first = recordedByLabel[label].orEmpty()
+            val second = replayedByLabel[label].orEmpty()
+            if (first.size != second.size) {
+                lines += "$label: ${first.size} recorded | ${second.size} replayed"
+                continue
+            }
+            for (position in first.indices) {
+                if (first[position].version != second[position].version) lines += "$label#$position.version: ${first[position].version} | ${second[position].version}"
+                leafDifferences("$label#$position", first[position].body, second[position].body, lines)
+            }
+        }
+        if (lines.isEmpty()) lines += "the order of the effects differs"
+        return lines
+    }
+
     /**
      * Compares the recorded tick [capture] with its replay [replayed].
      *
@@ -181,6 +238,7 @@ internal object AimiReplayDiff {
             textDifferences = texts,
             preferenceEffectDifferences = mapDifferences(recordedPreferenceEffects(capture), replayedPreferenceEffects(capture, replayed.preferences)),
             persistenceEffectDifferences = listDifferences("database writes", capture.effects, replayed.effects),
+            tickEffectDifferences = tickEffectDifferences(capture.tickEffects, replayed.tickEffects),
             sideEffectDifferences = listDifferences("side effects", recordedSideEffects, replayed.sideEffects),
             unrecordedPreferenceReads = replayed.preferences.unrecorded.distinct().sorted(),
             unrecordedReads = replayed.unrecordedReads,

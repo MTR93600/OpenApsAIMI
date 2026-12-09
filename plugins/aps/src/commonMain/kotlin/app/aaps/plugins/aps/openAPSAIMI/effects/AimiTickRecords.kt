@@ -3,16 +3,20 @@ package app.aaps.plugins.aps.openAPSAIMI.effects
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.core.interfaces.logging.AAPSLogger
+import app.aaps.plugins.aps.openAPSAIMI.ISF.SensitivityRatioEstimator
 import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorJsonlExport
 import app.aaps.plugins.aps.openAPSAIMI.autodrive.learning.AutodriveDataLake
 import app.aaps.plugins.aps.openAPSAIMI.learning.BasalAdaptiveRecordsCsv
+import app.aaps.plugins.aps.openAPSAIMI.learning.BasalLearner
 import app.aaps.plugins.aps.openAPSAIMI.ml.AimiTrainingCsvWriter
+import app.aaps.plugins.aps.openAPSAIMI.physio.CircadianMealProfileStore
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkPdCsvLogger
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHealthKind
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportRecords
 import app.aaps.plugins.aps.openAPSAIMI.retention.AimiAppendCap
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleCsvLogger
+import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleLearner
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
@@ -21,9 +25,9 @@ import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 
 /**
- * The records the tick gives back for its telemetry and training files. This is the tick side: pure
- * functions that make a record from a line the tick has built. They write nothing and read no clock.
- * The shell gives each record to [AimiTickRecordWriter.write].
+ * The records the tick gives back for its telemetry and training files, and for the state files of
+ * its learners. This is the tick side: pure functions that make a record from a line the tick has
+ * built. They write nothing and read no clock. The shell gives each record to [AimiTickRecordWriter.write].
  *
  * In this Kotlin interim the payload of every stream is the text of the line, as the tick built it
  * (and the header line for the two training files). So the bytes in the file are the same as when
@@ -52,6 +56,27 @@ internal object AimiTickRecords {
 
     /** One row of the cycle log, `oapsaimi_wcycle.csv`. */
     const val CYCLE_ROW = "CycleRow"
+
+    /** The state of the basal learner: the whole new content of `aimi_basal_learner.json`. */
+    const val BASAL_LEARNER_STATE = "BasalLearnerState"
+
+    /** The state of the cycle learner: the whole new content of `oapsaimi_wcycle_learned.json`. */
+    const val CYCLE_LEARNER_STATE = "CycleLearnerState"
+
+    /** The learned meal hours: the whole new content of `circadian_meal_profile.json`. */
+    const val CIRCADIAN_MEAL_PROFILE_STATE = "CircadianMealProfileState"
+
+    /** The state of the sensitivity ratio estimator: the whole new content of `sensitivity_ratio_state.json`. */
+    const val SENSITIVITY_RATIO_STATE = "SensitivityRatioState"
+
+    /**
+     * The streams that hold the state of a learner. The learner has already changed its state in
+     * memory when the tick gives such a record. The shell writes it before it gives the decision of
+     * the tick to the loop, as the tick did when it wrote the file itself, see
+     * [AimiTickEffectApplier.applyBeforeResult]. So the file is there before the next tick, also for
+     * an engine that starts again and loads it.
+     */
+    val STATE_STREAMS: Set<String> = setOf(BASAL_LEARNER_STATE, CYCLE_LEARNER_STATE, CIRCADIAN_MEAL_PROFILE_STATE, SENSITIVITY_RATIO_STATE)
 
     const val LINE = "line"
     const val HEADER = "header"
@@ -85,6 +110,18 @@ internal object AimiTickRecords {
 
     /** @param row the row, with its line break, see [AutodriveDataLake.rowFor] */
     fun autodriveRow(row: String): AimiTickEffect.Record = line(AUTODRIVE_ROW, row)
+
+    /** @param state the whole new content of the state file, as `BasalLearner.process` gives it */
+    fun basalLearnerState(state: String): AimiTickEffect.Record = line(BASAL_LEARNER_STATE, state)
+
+    /** @param state the whole new content of the state file, as `WCycleLearner.update` gives it */
+    fun cycleLearnerState(state: String): AimiTickEffect.Record = line(CYCLE_LEARNER_STATE, state)
+
+    /** @param state the whole new content of the profile file, as `CircadianMealProfileStore.observeMealWindow` gives it */
+    fun circadianMealProfileState(state: String): AimiTickEffect.Record = line(CIRCADIAN_MEAL_PROFILE_STATE, state)
+
+    /** @param state the whole new content of the state file, as `SensitivityRatioEstimator.takeStateToSave` gives it */
+    fun sensitivityRatioState(state: String): AimiTickEffect.Record = line(SENSITIVITY_RATIO_STATE, state)
 
     /**
      * @param row the row, with its line break, see [WCycleCsvLogger.row]
@@ -121,6 +158,10 @@ internal object AimiTickRecords {
  * writer code the tick used before. The tick gets no answer: a record that cannot be written is a
  * lost line, never a changed decision. A row of the cycle log that cannot be written is also counted
  * in the report journal, by this class.
+ *
+ * The state of a learner (`AimiTickRecords.STATE_STREAMS`) replaces the whole state file, with the
+ * same call of the storage the learner made before. A state that cannot be written is lost for the
+ * file only: the learner goes on from its memory, as it always did.
  *
  * One lock around every write: the live loop and a simulated tick can give records from two
  * threads, and the writers keep state (the headers already checked, the rows that wait for the
@@ -171,6 +212,18 @@ internal class AimiTickRecordWriter(
             AimiTickRecords.AUTODRIVE_ROW      -> autodriveDataLake.appendRow(text(AimiTickRecords.LINE))
             AimiTickRecords.CYCLE_ROW          ->
                 if (!cycleLog.appendRow(text(AimiTickRecords.LINE))) AimiTickRecords.cycleRowFailure(payload)?.let { reportRecord?.invoke(it) }
+
+            AimiTickRecords.BASAL_LEARNER_STATE -> storage.writeText(storage.file(BasalLearner.STATE_FILE_NAME), text(AimiTickRecords.LINE))
+            AimiTickRecords.CIRCADIAN_MEAL_PROFILE_STATE ->
+                storage.writeText(storage.file(CircadianMealProfileStore.FILE_NAME), text(AimiTickRecords.LINE))
+
+            AimiTickRecords.SENSITIVITY_RATIO_STATE ->
+                storage.writeText(storage.file(SensitivityRatioEstimator.STATE_FILE_NAME), text(AimiTickRecords.LINE))
+
+            AimiTickRecords.CYCLE_LEARNER_STATE -> {
+                storage.createDirectories(storage.directory())
+                storage.writeText(storage.file(WCycleLearner.STATE_FILE_NAME), text(AimiTickRecords.LINE))
+            }
 
             else                               -> return@withLock false
         }

@@ -59,8 +59,18 @@ internal data class CircadianMealProfileSnapshot(
     }
 }
 
+/**
+ * The hours of the day at which this person eats, and at which the dawn phase comes, learned from
+ * the ticks.
+ *
+ * The profile lives in memory. It is read from [FILE_NAME] one time ([ensureLoaded]). The three
+ * `observe` functions write no file: when the profile changed they give its new content back, and
+ * the caller gives that to the shell, which writes the file.
+ */
 internal object CircadianMealProfileStore {
-    private const val FILE_NAME = "circadian_meal_profile.json"
+
+    /** The file that holds the profile. */
+    const val FILE_NAME = "circadian_meal_profile.json"
     private const val MEAL_DEDUPE_WINDOW_MS = 90L * 60L * 1000L
     private const val DAWN_DEDUPE_WINDOW_MS = 60L * 60L * 1000L
 
@@ -136,8 +146,9 @@ internal object CircadianMealProfileStore {
      * Learns the hour of a declared meal.
      *
      * @param zone the time zone of the tick. The local hour of [eventTimeMs] is worked out in it.
+     * @return the profile to save, as the whole new content of the file, or null when nothing changed.
      */
-    fun observeMealWindow(storage: AimiStorage, slotLabel: String, eventTimeMs: Long, zone: TimeZone) {
+    fun observeMealWindow(storage: AimiStorage, slotLabel: String, eventTimeMs: Long, zone: TimeZone): String? {
         ensureLoaded(storage)
         val eventHour = hourOfDayFrom(eventTimeMs, zone)
         val slot = when (slotLabel.lowercase()) {
@@ -148,18 +159,18 @@ internal object CircadianMealProfileStore {
             "highcarb", "meal" -> inferMealSlot(eventHour)
             else -> inferMealSlot(eventHour)
         }
-        observeSlot(storage, slot, eventTimeMs, MEAL_DEDUPE_WINDOW_MS, zone)
+        return observeSlot(slot, eventTimeMs, MEAL_DEDUPE_WINDOW_MS, zone)
     }
 
     /**
      * Learns the hour of an estimated meal.
      *
      * @param zone the time zone of the tick. The local hour of [eventTimeMs] is worked out in it.
+     * @return the profile to save, see [observeMealWindow].
      */
-    fun observeEstimatedMeal(storage: AimiStorage, eventTimeMs: Long, zone: TimeZone) {
+    fun observeEstimatedMeal(storage: AimiStorage, eventTimeMs: Long, zone: TimeZone): String? {
         ensureLoaded(storage)
-        observeSlot(
-            storage = storage,
+        return observeSlot(
             slot = inferMealSlot(hourOfDayFrom(eventTimeMs, zone)),
             eventTimeMs = eventTimeMs,
             dedupeWindowMs = MEAL_DEDUPE_WINDOW_MS,
@@ -171,6 +182,7 @@ internal object CircadianMealProfileStore {
      * Learns the hour of a dawn phase.
      *
      * @param zone the time zone of the tick. The local hour of [eventTimeMs] is worked out in it.
+     * @return the profile to save, see [observeMealWindow].
      */
     fun observeDawnPhase(
         storage: AimiStorage,
@@ -178,12 +190,12 @@ internal object CircadianMealProfileStore {
         zone: TimeZone,
         phaseOutput: PhysiologicalPhaseClassifier.Output?,
         mealSignalsActive: Boolean,
-    ) {
+    ): String? {
         ensureLoaded(storage)
-        if (mealSignalsActive) return
-        val phase = phaseOutput?.phase ?: return
-        if (!(phase.isHormonalRisk || phase.isEndogenousRisk)) return
-        observeSlot(storage, Slot.DAWN, eventTimeMs, DAWN_DEDUPE_WINDOW_MS, zone)
+        if (mealSignalsActive) return null
+        val phase = phaseOutput?.phase ?: return null
+        if (!(phase.isHormonalRisk || phase.isEndogenousRisk)) return null
+        return observeSlot(Slot.DAWN, eventTimeMs, DAWN_DEDUPE_WINDOW_MS, zone)
     }
 
     internal fun defaultPriorForHour(hourOfDay: Int): Double = when (hourOfDay) {
@@ -209,15 +221,15 @@ internal object CircadianMealProfileStore {
         lastObservedBySlot.clear()
     }
 
+    /** @return the profile to save, or null when this slot was learned a short time ago and nothing changed */
     private fun observeSlot(
-        storage: AimiStorage,
         slot: Slot,
         eventTimeMs: Long,
         dedupeWindowMs: Long,
         zone: TimeZone,
-    ) {
+    ): String? {
         val lastObserved = lastObservedBySlot[slot]
-        if (lastObserved != null && abs(eventTimeMs - lastObserved) < dedupeWindowMs) return
+        if (lastObserved != null && abs(eventTimeMs - lastObserved) < dedupeWindowMs) return null
         val hour = hourOfDayFrom(eventTimeMs, zone)
         profile = when (slot) {
             Slot.BREAKFAST -> profile.copy(
@@ -242,12 +254,7 @@ internal object CircadianMealProfileStore {
             )
         }
         lastObservedBySlot[slot] = eventTimeMs
-        persist(storage)
-    }
-
-    private fun persist(storage: AimiStorage) {
-        val path = storage.file(FILE_NAME)
-        storage.writeText(path, profile.toJsonObject().toString())
+        return profile.toJsonObject().toString()
     }
 
     private fun inferMealSlot(hour: Double): Slot = when {

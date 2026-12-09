@@ -48,11 +48,17 @@ class WCycleFacade(
         )
         return WCycleInfoAndRow(info, csvRow)
     }
-    fun updateLearning(phase: CyclePhase, needScale: Double) {
+    /**
+     * Gives one learning step to the cycle learner.
+     *
+     * @return the state of the learner to save, or null when nothing was learned, see
+     * [WCycleLearner.update]. The tick gives it back as a record and the shell writes the file.
+     */
+    fun updateLearning(phase: CyclePhase, needScale: Double): String? {
         // 🔮 FCL 11.0: Active Learning Loop
         // We feed the same ratio to Basal and SMB for now (Simplification V1)
         // In V2 we could differentiate if resistance is Basal-only or Meal-only
-        adjuster.listenerUpdate(phase, needScale, needScale)
+        return adjuster.listenerUpdate(phase, needScale, needScale)
     }
 
     fun getPhase(today: LocalDate): CyclePhase {

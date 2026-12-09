@@ -90,7 +90,7 @@ class WCycleAdjuster(
     }
     private fun fmt(x: Double) = aimiFmt2(x)
     
-    fun listenerUpdate(phase: CyclePhase, needBasal: Double?, needSmb: Double?) {
+    /** Gives one learning step to the cycle learner. @return the state to save, see [WCycleLearner.update]. */
+    fun listenerUpdate(phase: CyclePhase, needBasal: Double?, needSmb: Double?): String? =
         learner.update(phase, needBasal, needSmb)
-    }
 }

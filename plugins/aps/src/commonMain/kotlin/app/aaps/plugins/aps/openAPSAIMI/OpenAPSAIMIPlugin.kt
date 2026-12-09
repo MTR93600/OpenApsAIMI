@@ -10,6 +10,7 @@ import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiTickCaptureHook
 import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReplayArguments
 import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReplayRecorder
+import app.aaps.plugins.aps.openAPSAIMI.effects.AimiLoopIntervalHold
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffect
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectApplier
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportJournal
@@ -47,7 +48,6 @@ import app.aaps.core.interfaces.aps.CurrentTemp
 import app.aaps.core.interfaces.aps.OapsProfileAimi
 import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.interfaces.aps.ml.MlSmbAdjuster
-import app.aaps.plugins.aps.openAPSAIMI.math.AimiTickPolicyMath
 import app.aaps.core.interfaces.bgQualityCheck.BgQualityCheck
 import app.aaps.core.interfaces.configuration.Config
 import app.aaps.core.interfaces.constraints.Constraint
@@ -1911,6 +1911,10 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
             // The effects of this tick that are applied after its decision was given to the loop.
             var tickEffectsAfterResult: List<AimiTickEffect.Output> = emptyList()
 
+            // The hold of the SMB of this tick inside the SMB interval of the loop, or null for no hold.
+            // Decided right after the tick, applied to the decision further down.
+            var smbHold: AimiLoopIntervalHold.Held? = null
+
             // The time of the tick and its time zone are an input of the tick: made here one time, from
             // the time this function took at its start and the zone of the phone. The tick reads no zone.
             val tickTime = AimiTickTime.of(now)
@@ -1969,6 +1973,8 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                         glucose = glucoseInput,
                         mealAdvisor = mealAdvisor,
                         uamModelPresent = uamModelPresent,
+                        // What this shell noted above for this tick. The tick reads it from the same place.
+                        profileStaticIsfMgdl = IsfSourceTelemetry.lastProfileStaticMgdl,
                     )
                 },
             ) {
@@ -2012,8 +2018,11 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 // no effect is applied and the decision becomes the safe hold of the tick.
                 val checked = determineBasalaimiSMB2.checkedTickOutput(outcome)
                 effectsTickTimeMs = now
+                // The hold of the SMB is decided here, before the effects: when the held SMB is the
+                // advisor bolus the user asked for, the command is kept and the next tick runs it.
+                smbHold = decideSmbHoldInsideLoopInterval(checked.result, now)
                 // Step 1 of the effects, before the decision is given to the loop: what the next tick must see.
-                tickEffectApplier.applyBeforeResult(checked.effects)
+                tickEffectApplier.applyBeforeResult(AimiLoopIntervalHold.effectsToApply(checked.effects, smbHold))
                 tickEffectsAfterResult = checked.effects
                 checked.result
             }.also {
@@ -2057,7 +2066,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                         diaGovernor = kineticsView.diaGovernor.copy(effectiveDiaHours = kineticsView.effective.diaHours),
                     )
                 }
-                holdSmbInsideLoopInterval(it, now)
+                smbHold?.let { held -> holdSmbInsideLoopInterval(it, held, tickEffectsAfterResult) }
                 // After the last change to the SMB of this tick: report the SMB really decided (rule A10).
                 mlTick.finish(it) { message -> aapsLogger.error(LTag.APS, message) }
                 val determineBasalResult = apsResultProvider().with(it)
@@ -2442,16 +2451,33 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
      * one second later without SMB, which for AIMI means a second tick with a different temp basal
      * and every learner moved twice. Applying the loop's own rule here keeps the old result: no SMB
      * this tick, the temp basal of this tick.
+     *
+     * The rule is read one time, right after the tick ([decideSmbHoldInsideLoopInterval]), and the
+     * SMB is set to 0 later ([holdSmbInsideLoopInterval]), where it always was. See [AimiLoopIntervalHold].
+     *
+     * @return the hold, or null when the SMB of [rt] is not held.
      */
-    private suspend fun holdSmbInsideLoopInterval(rt: RT, now: Long) {
-        val units = rt.units ?: return
-        if (units <= 0.0) return
+    private suspend fun decideSmbHoldInsideLoopInterval(rt: RT, now: Long): AimiLoopIntervalHold.Held? {
+        val units = rt.units ?: return null
+        if (units <= 0.0) return null
         val intervalMinutes = preferences.get(IntKey.ApsMaxSmbFrequency)
         val lastBolusTime = persistenceLayer.getNewestBolus()?.timestamp ?: 0L
-        if (!AimiTickPolicyMath.smbHeldByLoopInterval(units, lastBolusTime, intervalMinutes, now)) return
-        aapsLogger.debug(LTag.APS, "AIMI SMB ${units}U held: still inside the $intervalMinutes min SMB interval of the loop")
-        rt.reason.append("; SMB ${units}U held: still inside the $intervalMinutes min SMB interval")
-        rt.units = 0.0
+        return AimiLoopIntervalHold.decide(rt, lastBolusTime, intervalMinutes, now)
+    }
+
+    /**
+     * Sets the held SMB of [rt] to 0.
+     *
+     * @param tickEffects the effects of the tick, to say whether the meal advisor command was kept.
+     */
+    private fun holdSmbInsideLoopInterval(rt: RT, held: AimiLoopIntervalHold.Held, tickEffects: List<AimiTickEffect.Output>) {
+        val commandKept = AimiLoopIntervalHold.madeMealAdvisorBolus(tickEffects)
+        aapsLogger.debug(
+            LTag.APS,
+            "AIMI SMB ${held.units}U held: still inside the ${held.intervalMinutes} min SMB interval of the loop" +
+                if (commandKept) ", the meal advisor command is kept for the next tick" else "",
+        )
+        AimiLoopIntervalHold.apply(rt, held, commandKept)
     }
 
 }

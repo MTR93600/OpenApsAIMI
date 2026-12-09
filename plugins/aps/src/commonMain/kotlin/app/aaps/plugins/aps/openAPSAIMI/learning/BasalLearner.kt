@@ -54,8 +54,7 @@ class BasalLearner @Inject constructor(
         val updatedAt: Long?,
     )
 
-    private val fileName = "aimi_basal_learner.json"
-    private val path: AimiPath by lazy { storage.file(fileName) }
+    private val path: AimiPath by lazy { storage.file(STATE_FILE_NAME) }
 
     // === Multi-Scale Multipliers ===
     var shortTermMultiplier = 1.0   // Updated every 30 min
@@ -100,6 +99,9 @@ class BasalLearner @Inject constructor(
 
     // === Configuration ===
     companion object {
+        /** The file that holds the state of this learner. The learner reads it at its start; the shell writes it. */
+        const val STATE_FILE_NAME = "aimi_basal_learner.json"
+
         private const val SHORT_INTERVAL_MS = 30 * 60 * 1000L       // 30 minutes
         private const val MEDIUM_INTERVAL_MS = 6 * 60 * 60 * 1000L  // 6 hours
         private const val LONG_INTERVAL_MS = 24 * 60 * 60 * 1000L   // 24 hours
@@ -170,6 +172,8 @@ class BasalLearner @Inject constructor(
      *
      * @param nowMs the time of the tick. It is the time stamp of the observation, and the three update
      * intervals and the window after a low are counted from it. This function reads no clock.
+     * @return the state to save: the whole new content of the state file. This function writes no
+     * file. The caller gives the state to the shell, which writes it.
      */
     fun process(
         currentBg: Double,
@@ -178,7 +182,7 @@ class BasalLearner @Inject constructor(
         tdd30Days: Double,
         isFastingTime: Boolean,
         nowMs: Long,
-    ) {
+    ): String {
         val now = nowMs
         val observation = TimestampedBg(now, currentBg, currentDelta)
 
@@ -235,8 +239,8 @@ class BasalLearner @Inject constructor(
             fastingBgSum = 0.0
         }
 
-        save()
         publishStatus(now)
+        return stateText()
     }
 
     /**
@@ -245,14 +249,15 @@ class BasalLearner @Inject constructor(
      *
      * @param nowMs the time of the tick that saw the low. The window after a low starts at it. This
      * function reads no clock.
+     * @return the state to save, see [process].
      */
-    fun onHypoDetected(nowMs: Long) {
+    fun onHypoDetected(nowMs: Long): String {
         log.info(LTag.AIMI, "BasalLearner: Hypo detected, reducing short-term multiplier")
         // Lot 4 — ouvre la fenêtre d'exclusion : le rebond qui suit ne doit pas entraîner à la hausse.
         lastHypoDetectedAt = nowMs
         shortTermMultiplier = (shortTermMultiplier * 0.90).coerceIn(CLAMP_MIN, CLAMP_MAX)
-        save()
         publishStatus(nowMs)
+        return stateText()
     }
 
     /**
@@ -261,8 +266,9 @@ class BasalLearner @Inject constructor(
      *
      * @param nowMs the time of the tick. The window after a low is counted from it. This function
      * reads no clock.
+     * @return the state to save, see [process], or null when the event was left out and nothing changed.
      */
-    fun onPersistentHyper(nowMs: Long) {
+    fun onPersistentHyper(nowMs: Long): String? {
         // 🧪 Lot 4 — garde de cohérence : un rebond consécutif à une hypo est haut et montant, il peut
         // franchir le seuil d'hyper persistante alors qu'il est précisément l'artefact que la fenêtre
         // d'exclusion écarte de l'apprentissage. Le laisser passer ici rouvrirait par la porte
@@ -270,12 +276,12 @@ class BasalLearner @Inject constructor(
         val now = nowMs
         if (now - lastHypoDetectedAt < POST_HYPO_EXCLUSION_MS) {
             log.info(LTag.AIMI, "BasalLearner: Persistent hyper ignored (post-hypo rebound window)")
-            return
+            return null
         }
         log.info(LTag.AIMI, "BasalLearner: Persistent hyper detected, increasing short-term multiplier")
         shortTermMultiplier = (shortTermMultiplier * 1.10).coerceIn(CLAMP_MIN, CLAMP_MAX)
-        save()
         publishStatus(now)
+        return stateText()
     }
 
     /**
@@ -462,17 +468,15 @@ class BasalLearner @Inject constructor(
         }
     }
 
-    private fun save() {
-        val json = buildJsonObject {
-            put("shortTermMultiplier", shortTermMultiplier)
-            put("mediumTermMultiplier", mediumTermMultiplier)
-            put("longTermMultiplier", longTermMultiplier)
-            put("lastShortUpdate", lastShortUpdate)
-            put("lastMediumUpdate", lastMediumUpdate)
-            put("lastLongUpdate", lastLongUpdate)
-        }
-        storage.writeText(path, json.toString())
-    }
+    /** The state [load] reads back, as the text of the state file. */
+    private fun stateText(): String = buildJsonObject {
+        put("shortTermMultiplier", shortTermMultiplier)
+        put("mediumTermMultiplier", mediumTermMultiplier)
+        put("longTermMultiplier", longTermMultiplier)
+        put("lastShortUpdate", lastShortUpdate)
+        put("lastMediumUpdate", lastMediumUpdate)
+        put("lastLongUpdate", lastLongUpdate)
+    }.toString()
 
     fun statusSnapshot(): StatusSnapshot = statusRef!!
 
