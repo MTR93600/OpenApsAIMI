@@ -1,5 +1,7 @@
 package app.aaps.plugins.aps.openAPSAIMI.tpo
 
+import app.aaps.core.interfaces.concurrent.AapsLock
+import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiPath
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 
@@ -16,8 +18,16 @@ import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
  */
 internal class InMemoryAimiStorage : AimiStorage {
 
-    /** Written files, keyed by the path string, so a test can assert on what landed. */
-    val files: MutableMap<String, String> = mutableMapOf()
+    /**
+     * Written files, keyed by the path string, so a test can assert on what landed.
+     *
+     * Several writers (the Hormonitor exporter, the CSV writers) write from a background thread while
+     * the test thread waits for the file. A plain `HashMap` read during a write is not safe: on the
+     * JVM it went unnoticed, on Kotlin/Native it threw a `NullPointerException` in a full run. So every
+     * single read and write takes a lock. The views (`keys`, `values`, `entries`) are not guarded: read
+     * them only after the writes are done.
+     */
+    val files: MutableMap<String, String> = LockedMap()
 
     /**
      * Paths every write answers `false` for, so a test can play a storage permission being denied.
@@ -171,4 +181,25 @@ internal class InMemoryAimiStorage : AimiStorage {
     }
 
     override fun lastModifiedMs(path: AimiPath): Long? = if (exists(path)) 0L else null
+}
+
+/** A map where each single read or write holds one lock. See [InMemoryAimiStorage.files]. */
+private class LockedMap : MutableMap<String, String> {
+
+    private val lock = AapsLock()
+    private val map = LinkedHashMap<String, String>()
+
+    override val size: Int get() = lock.withLock { map.size }
+    override fun isEmpty(): Boolean = lock.withLock { map.isEmpty() }
+    override fun containsKey(key: String): Boolean = lock.withLock { map.containsKey(key) }
+    override fun containsValue(value: String): Boolean = lock.withLock { map.containsValue(value) }
+    override fun get(key: String): String? = lock.withLock { map[key] }
+    override fun put(key: String, value: String): String? = lock.withLock { map.put(key, value) }
+    override fun remove(key: String): String? = lock.withLock { map.remove(key) }
+    override fun putAll(from: Map<out String, String>) = lock.withLock { map.putAll(from) }
+    override fun clear() = lock.withLock { map.clear() }
+    override val keys: MutableSet<String> get() = map.keys
+    override val values: MutableCollection<String> get() = map.values
+    override val entries: MutableSet<MutableMap.MutableEntry<String, String>> get() = map.entries
+    override fun toString(): String = lock.withLock { map.toString() }
 }
