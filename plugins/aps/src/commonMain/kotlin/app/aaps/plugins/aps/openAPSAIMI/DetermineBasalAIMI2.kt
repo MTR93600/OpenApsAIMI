@@ -2164,7 +2164,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 mealContext = mealContext,
                 consoleLog = work.consoleLog,
                 combinedDelta = glucoseStatus.combinedDelta,
-                uamConfidence = AimiUamHandler.confidenceOrZero(),
+                uamConfidence = work.uamConfidence,
                 patientWeightKg = preferences.get(DoubleKey.OApsAIMIweight),
                 physioLatentState = causalState.lastPhysioLatentState,
                 estimatedRaMgdlPerMin = continuousStateEstimator.getLastRa().takeIf { it.isFinite() && it > 0.0 },
@@ -2188,7 +2188,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 mealAbsorptionOutput = work.lastMealAbsorptionOutput,
                 hypothesisState = causalState.lastUamHypothesisState,
                 latentState = causalState.lastPhysioLatentState,
-                uamConfidence = AimiUamHandler.confidenceOrZero(),
+                uamConfidence = work.uamConfidence,
             ).eventual
         },
         inflammation = AimiT9Inflammation { inflammationAdjuster.getAdjustments() },
@@ -3099,7 +3099,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             override fun phaseOutput() = work.lastPhysiologicalPhaseOutput
             override fun mealAbsorption() = work.lastMealAbsorptionOutput
             override fun aggression() = work.correctionAggressionDecision
-            override fun uamConfidence() = AimiUamHandler.confidenceOrZero()
+            override fun uamConfidence() = work.uamConfidence
             override fun behaviorProfile() = behaviorProfileSource.read(preferences)
             override fun inflammation() = work.lastInflammationResult
             override fun writeHypothesis(state: UamHypothesisState) {
@@ -3268,7 +3268,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         override fun inflammation() = work.lastInflammationResult
         override fun physioContext() = work.physio.context
         override fun physioTrace() = work.physioTrace
-        override fun uamConfidence() = AimiUamHandler.confidenceOrZero()
+        override fun uamConfidence() = work.uamConfidence
         override fun storedSourceSensor() = lastPatientSourceSensor
         override fun log(line: String) {
             work.consoleLog.add(line)
@@ -3552,7 +3552,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         dwell = AimiRbtDwell { dwellAboveHighBgMinutes(tickMsOrWallClock()) },
         trajectory = AimiRbtTrajectory { trajectoryGuard.getLastAnalysis(tickMsOrWallClock()) },
         recentGlucose = AimiRecentGlucose { recentGlucoseOfTick() },
-        uamConfidence = AimiUamConfidence { AimiUamHandler.confidenceOrZero() },
+        uamConfidence = AimiUamConfidence { work.uamConfidence },
         wCycle = AimiRbtWCycleEnsure { ensureWCycleInfo() },
         extendedBuild = AimiRbtExtendedBuild { rT, profile, htr, v3SmbU, autosens, glucoseStatus, mpcFeedForwardRa, cbfShieldDeltaU ->
             buildRbtExtendedSignals(rT, profile, htr, v3SmbU, autosens, glucoseStatus, mpcFeedForwardRa, cbfShieldDeltaU)
@@ -4039,7 +4039,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun stressMask() = causalState.lastPhysioLatentState?.toAttentionMask() ?: DoubleArray(0)
                 override fun hourOfDay() = work.hourOfDay
                 override fun stepsLast15m() = work.physio.snapshot.stepsLast15m
-                override fun uamConfidence() = AimiUamHandler.confidenceOrZero()
+                override fun uamConfidence() = work.uamConfidence
                 override fun postHypoRecoveryActive() = this@DetermineBasalaimiSMB2.postHypoRecoveryActive()
                 override fun extendedDawnGuard() = work.lastPhysiologicalPhaseOutput?.policy?.extendedDawnGuard == true
                 override fun logObservationFailed(typeName: String?, message: String?) {
@@ -4391,7 +4391,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     lastEvidenceLimits = limits
                 }
             },
-            uam = AimiUamConfidence { AimiUamHandler.confidenceOrZero() },
+            uam = AimiUamConfidence { work.uamConfidence },
             fcl = AimiFclDeclared { fclProfile -> fclDeclaredThisTick(fclProfile) },
             minBg = AimiMinBgLookback { lookback -> minBgInLastMinutes(lookback) },
             postHypoRecovery = AimiPostHypoRecovery { postHypoRecoveryActive() },
@@ -5104,7 +5104,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun mealAbsorptionOutput() = work.lastMealAbsorptionOutput
                 override fun uamHypothesis() = causalState.lastUamHypothesisState
                 override fun latentState() = causalState.lastPhysioLatentState
-                override fun uamConfidence() = AimiUamHandler.confidenceOrZero()
+                override fun uamConfidence() = work.uamConfidence
                 override fun setAdvancedCurves(curves: AdvancedPredictionCurves) {
                     work.lastAdvancedPredictionCurves = curves
                 }
@@ -8266,7 +8266,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         maxIobValue = maxIobValue,
         isExplicitUserAction = isExplicitUserAction,
         mealClockActiveForSpiralRelax = mealClockActiveForSpiralRelax,
-        uamConfidence = AimiUamHandler.confidenceOrZero(),
+        uamConfidence = work.uamConfidence,
     )
 
     private fun sharpRiseEligibleForTrajectorySpiralSoftCap(deltaValue: Float, shortAvgDeltaValue: Float): Boolean =
@@ -8376,7 +8376,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun lastAnalysis() = trajectoryGuard.getLastAnalysis(tickMsOrWallClock())
                 override fun shortAvgDelta() = this@DetermineBasalaimiSMB2.shortAvgDelta
                 override fun maxIob() = work.maxIob.toDouble()
-                override fun uamConfidence() = AimiUamHandler.confidenceOrZero()
+                override fun uamConfidence() = work.uamConfidence
                 override fun hyperTier(rT: RT, combinedDelta: Float, tdd24hU: Double) =
                     classifyHyperSeverityForTick(rT, combinedDelta, tdd24hU).tier
                 override fun setPending(rateUph: Double, durationMin: Int, reason: String, tierLabel: String, tag: String) {
@@ -8582,7 +8582,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     buildPkpdMealContext(mealData, predictedBgMgdl, targetBgMgdl)
                 override fun recentPkpdBolusSamples(nowMillis: Long, fallbackWindowMin: Int) =
                     buildRecentPkpdBolusSamples(nowMillis, fallbackWindowMin)
-                override fun uamConfidence() = AimiUamHandler.confidenceOrZero()
+                override fun uamConfidence() = work.uamConfidence
                 override fun physioLatentState() = causalState.lastPhysioLatentState
                 override fun lastRa() = continuousStateEstimator.getLastRa()
                 override fun causalPosterior() = work.lastPatientState?.causalPosterior
@@ -9483,7 +9483,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             override fun causalPosterior() = work.lastPatientState?.causalPosterior
             override fun trajectoryAnalysis() = trajectoryGuard.getLastAnalysis(tickMsOrWallClock())
             override fun physioPolicy() = work.lastPhysiologicalPhaseOutput?.policy
-            override fun uamConfidence() = AimiUamHandler.confidenceOrZero()
+            override fun uamConfidence() = work.uamConfidence
             override fun postHypo() = work.lastPostHypoDeliveryAuthority
             override fun mealCertainty() = work.lastMealCertainty
             override fun trunk() = work.lastPhysiologicalTreeSnapshot?.trunk?.globalState
@@ -10114,6 +10114,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         private val patientWeightKgProvider: () -> Double = { 70.0 },
         private val physioLatentStateProvider: () -> PhysioLatentState? = { null },
         private val estimatedRaProvider: () -> Double? = { null },
+        /** The UAM confidence of the tick that runs, see the `uamConfidence` argument of `determine_basal`. */
+        private val uamConfidenceProvider: () -> Double,
     ) : PkpdPort {
 
         private fun pkpdLearningWindowMin(ctx: app.aaps.plugins.aps.openAPSAIMI.model.LoopContext): Int =
@@ -10140,7 +10142,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 tdd24h = ctx.tdd24hU,
                 mealContext = mealCtx,
                 combinedDelta = ctx.bg.combinedDelta,
-                uamConfidence = AimiUamHandler.confidenceOrZero(),
+                uamConfidence = uamConfidenceProvider(),
                 patientWeightKg = patientWeightKgProvider(),
                 physioLatentState = physioLatentStateProvider(),
                 estimatedRaMgdlPerMin = estimatedRaProvider()?.takeIf { it.isFinite() && it > 0.0 },
@@ -10178,7 +10180,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                                                     tdd24h = ctx.tdd24hU,
                                                     mealContext = mealCtx,
                                                     combinedDelta = ctx.bg.combinedDelta,
-                                                    uamConfidence = AimiUamHandler.confidenceOrZero(),
+                                                    uamConfidence = uamConfidenceProvider(),
                                                     patientWeightKg = patientWeightKgProvider(),
                                                     physioLatentState = physioLatentStateProvider(),
                                                     estimatedRaMgdlPerMin = estimatedRaProvider()?.takeIf { it.isFinite() && it > 0.0 },
@@ -10518,7 +10520,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             minBgLookback75m = minBgInLastMinutes(AUTODRIVE_POST_HYPO_MIN_BG_LOOKBACK_MINUTES),
             estimatedCarbs = recentEstimateCarbs,
             estimatedCarbsAgeMin = estimateAgeMin,
-            uamConfidence = AimiUamHandler.confidenceOrZero(),
+            uamConfidence = work.uamConfidence,
             estimatedRa = continuousStateEstimator.getLastRa(),
             explicitMealMode = work.mealTime || bfastTime || lunchTime || dinnerTime || highCarbTime || work.snackTime,
             hasRecentMealEstimate = hasRecentMealEstimate,
@@ -11792,7 +11794,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             riseLevel = currentRiseLevel(),
             preferences = preferences,
             consoleLog = work.consoleLog,
-            uamConfidence = AimiUamConfidence { AimiUamHandler.confidenceOrZero() },
+            uamConfidence = AimiUamConfidence { work.uamConfidence },
             mealCorrection = AimiFinalizeMealCorrection { meal, bgMgdl, deltaMgdl, shortAvg ->
                 resolveMealCorrectionContext(meal, bgMgdl, deltaMgdl, shortAvg)
             },
@@ -12224,7 +12226,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             targetBg = targetBg.toDouble(),
             lastHypoBelow70At = causalState.lastHypoBelow70At,
             now = now,
-            uamConfidence = { AimiUamHandler.confidenceOrZero() },
+            uamConfidence = { work.uamConfidence },
         )
         causalState.lastHypoBelow70At = step.lastHypoBelow70At
         if (step.reason.isNotEmpty()) reason.append(step.reason)
@@ -13873,7 +13875,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun recordAnalysis(analysis: TrajectoryAnalysis?) {
                     trajectoryGuard.recordTickAnalysis(analysis, tickMsOrWallClock())
                 }
-                override fun uamConfidence() = AimiUamHandler.confidenceOrZero()
+                override fun uamConfidence() = work.uamConfidence
                 override fun maxSmb() = work.maxSMB
                 override fun setMaxSmb(value: Double) {
                     work.maxSMB = value
@@ -15179,6 +15181,11 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      *   tick with [AimiUamHandler.modelPresentForTick]. The tick does not look for the file itself. It is for
      *   the report journal only (a tick with no model is counted) and changes no dose. It has no default on
      *   purpose: a default would count every tick as "model missing" or as "model there" with no check.
+     * @param uamConfidence The UAM confidence of this tick, from 0 to 1, read by the caller one time before the
+     *   tick with [AimiUamHandler.confidenceOrZero]. The tick does not ask the handler itself, so every stage of
+     *   one tick works with the same value. It changes the dose. It has no default on purpose: a default would
+     *   be a confidence nobody chose, and a caller that forgot the input would dose with it and nothing would
+     *   show it.
      * @param extraDebug Optional debug string injected from external gateways (e.g., Cosine Gate).
      * @param mlTick Connects this tick to the AIMI ML plugin (spec 7, section 2.1). Only [OpenAPSAIMIPlugin]
      *   passes one. Without it (simulations, replays, tests) the tick runs exactly as before. See [AimiMlTick].
@@ -15196,6 +15203,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         glucose: AimiGlucoseInput,
         mealAdvisor: AimiMealAdvisorInput,
         uamModelPresent: Boolean,
+        uamConfidence: Double,
         pkpd_iob_data_array: Array<IobTotal>? = null,
         effective_dia_hours: Double? = null,
         effective_peak_minutes: Double? = null,
@@ -15313,6 +15321,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 work.glucose = glucose
                 work.mealAdvisor = AimiMealAdvisorState(mealAdvisor)
                 work.uamModelPresent = uamModelPresent
+                work.uamConfidence = uamConfidence
                 // An input the caller could not prepare is a tick error: it takes the error path of
                 // the tick (safe hold), as when the tick made the failed read itself.
                 (reactivity.failure ?: physio.failure ?: glucose.failure ?: mealAdvisor.failure)?.let { cause ->

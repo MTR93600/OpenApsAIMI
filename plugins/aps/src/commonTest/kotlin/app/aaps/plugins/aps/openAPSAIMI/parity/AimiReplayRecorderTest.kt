@@ -162,6 +162,7 @@ class AimiReplayRecorderTest {
         glucose = AimiGlucoseInput.of(null),
         mealAdvisor = AimiMealAdvisorInput.none(),
         uamModelPresent = true,
+        uamConfidence = 0.0,
         profileStaticIsfMgdl = null,
     )
 

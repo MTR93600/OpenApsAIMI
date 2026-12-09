@@ -214,6 +214,9 @@ class DualEngineSimulator @Inject constructor(
                 uamModelPresent = AimiUamHandler.modelPresentForTick { failed ->
                     aapsLogger.error(LTag.APS, "AIMI: the look-up of the UAM model failed in a simulated tick", failed)
                 },
+                // As before this step, a simulated tick runs with the UAM confidence of now. It is read
+                // here one time, where the tick used to read it at each use.
+                uamConfidence = AimiUamHandler.confidenceOrZero(),
             )
             applySimulatedTickEffects(outcome.effects)
             aimiLogic.learnReactivityAfterTick(nightHeartRateAlert = physioAdapter::nightHeartRateAlert)

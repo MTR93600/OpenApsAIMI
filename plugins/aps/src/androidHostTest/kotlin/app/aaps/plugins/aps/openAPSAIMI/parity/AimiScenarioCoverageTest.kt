@@ -419,6 +419,21 @@ class AimiScenarioCoverageTest {
             check("the twin without the time does not", evidence.getValue(AimiReplayScenarios.steadyRise).ticks.none { it.says("lastBolusAge=22.0 min") })
         }
 
+        // The UAM confidence is an input of the tick. The same session at 0.0, at the default of the
+        // setting and at its highest value: held here side by side, so that a change shows.
+        with(evidence.getValue(AimiReplayScenarios.tableNoisyTraceUamConfidenceZero)) {
+            val atDefault = evidence.getValue(AimiReplayScenarios.tableNoisyTrace)
+            val atMax = evidence.getValue(AimiReplayScenarios.tableNoisyTraceUamConfidenceMax)
+            check("the confidence of the three sessions is 0.0, the default of the setting and its highest value", scenario.uamConfidence == 0.0 &&
+                atDefault.scenario.uamConfidence == DoubleKey.AimiUamConfidence.defaultValue && atMax.scenario.uamConfidence == DoubleKey.AimiUamConfidence.max)
+            check("with a confidence of 0.0 Autodrive does not take the first tick, and the tick gives no temp basal", !ticks[0].says("V3 ENGAGED") && !ticks[0].tempBasal)
+            check(
+                "with the default confidence Autodrive takes the first tick and gives a temp basal above the profile rate",
+                atDefault.ticks[0].says("V3 ENGAGED") && atDefault.ticks[0].tempBasal && (atDefault.ticks[0].rate ?: 0.0) > 0.9,
+            )
+            check("no session gives an SMB on the first tick", listOf(this, atDefault, atMax).none { it.ticks[0].smb })
+        }
+
         // The cycle and the pregnancy scenarios, against the same session with both features off.
         val riseTwin = AimiScenarioEvidence(
             AimiReplayScenarios.riseWithoutCycleOrPregnancy,

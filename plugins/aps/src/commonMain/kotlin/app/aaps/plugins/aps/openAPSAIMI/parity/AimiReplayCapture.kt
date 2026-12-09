@@ -130,6 +130,10 @@ const val AIMI_REPLAY_SCHEMA_VERSION: Int = 2
  * @property uamModelPresent true when a UAM model could run on the phone, as the shell found before
  * the tick. Null in a file written before this field was added: the tick then looked itself, and
  * such a capture cannot give the answer back. It is for the report journal only, no dose reads it.
+ * @property uamConfidence the UAM confidence, from 0 to 1, that the shell read before the tick
+ * (`AimiUamHandler.confidenceOrZero`) and passed to it. Null in a file written before this field was
+ * added: the tick then asked the handler itself at each use, and such a capture cannot give the
+ * value back. The value changes the dose.
  * @property profileStaticIsfMgdl the ISF of the profile of the person in mg/dL per unit, as the shell
  * had noted it when the tick started (`IsfSourceTelemetry.lastProfileStaticMgdl`), or null when the
  * shell had noted none. It is not an argument of `determine_basal` yet: the tick reads it from
@@ -159,6 +163,7 @@ data class AimiReplayArguments(
     val mealAdvisor: AimiMealAdvisorInput? = null,
     val uamModelPresent: Boolean? = null,
     val profileStaticIsfMgdl: Double? = null,
+    val uamConfidence: Double? = null,
 ) {
 
     companion object {
@@ -191,6 +196,7 @@ data class AimiReplayArguments(
             glucose: AimiGlucoseInput,
             mealAdvisor: AimiMealAdvisorInput,
             uamModelPresent: Boolean,
+            uamConfidence: Double,
             profileStaticIsfMgdl: Double?,
         ): AimiReplayArguments = AimiReplayArguments(
             // All properties of the glucose status are `val`, so it needs no copy.
@@ -219,6 +225,7 @@ data class AimiReplayArguments(
             // The meal advisor input cannot be changed and can be written as it is.
             mealAdvisor = mealAdvisor,
             uamModelPresent = uamModelPresent,
+            uamConfidence = uamConfidence,
             profileStaticIsfMgdl = profileStaticIsfMgdl,
         )
 

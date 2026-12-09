@@ -78,7 +78,13 @@ object AimiUamHandler {
         confidenceSupplier = supplier
     }
 
-    /** Safe read with no context/DI dependency. Order: runtime -> supplier -> 0.0. */
+    /**
+     * Safe read with no context/DI dependency. Order: runtime -> supplier -> 0.0.
+     *
+     * It is also the `uamConfidence` argument for the next tick: the caller of the tick reads it here
+     * one time, before the tick. The tick does not call this function. The read cannot fail: an
+     * error of the supplier gives 0.0, as before.
+     */
     fun confidenceOrZero(): Double {
         runtimeConfidence?.let { return it.coerceIn(0.0, 1.0) }
         val fromSupplier = try { confidenceSupplier?.invoke() } catch (_: Throwable) { null }

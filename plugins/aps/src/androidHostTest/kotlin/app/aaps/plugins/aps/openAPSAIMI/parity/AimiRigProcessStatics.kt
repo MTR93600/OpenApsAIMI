@@ -27,9 +27,12 @@ import java.util.concurrent.atomic.AtomicReference
  * file changes no production code.
  *
  * Measured on 2026-12-09 on the 60 scenarios, each group of [LEFTOVERS] set at the start of a session:
- * - `AimiUamHandler.confidenceSupplier` changes the dose (rate, units, duration, eventualBG) in 59
- *   scenarios. The app installs it and it reads the preference `AimiUamConfidence` (default 0.5).
- *   The rig installs none, so the tick of the rig sees a confidence of 0.
+ * - `AimiUamHandler.confidenceSupplier` (set to 0.9) changed the dose (rate, units, duration,
+ *   eventualBG) in 59 scenarios. The app installs it and it reads the preference `AimiUamConfidence`
+ *   (default 0.5). Since then the confidence is an argument of the tick (`uamConfidence`): the shell
+ *   reads the handler one time before the tick, the tick does not read it, and the rig gives the
+ *   confidence of the scenario (`AimiReplayScenario.uamConfidence`). The leftover stays in the list
+ *   to hold that a supplier left in the process changes nothing.
  * - `PkpdTickTelemetry.peakGovConsole` adds one line to `consoleLog` of the result.
  * - `IsfSourceTelemetry` and `CommandedIsf` change the decision line record only.
  * - `WorkingIsf`, `IsfTddProvider`, `PkpdTickTelemetry.learning` and the tick counter change nothing:

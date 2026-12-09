@@ -469,7 +469,8 @@ class ShellDecisionTraceTest {
         setField(tick, "glucose", glucoseRows(listOf(110f, 100f, 80f, 65f)))
         // As before in this slice: the tick has the rows, but no glucose features made from them.
         setField(tick, "glucosePack", GlucoseStatusCalculatorAimi.Result(null, null))
-        AimiUamHandler.updateRuntimeConfidence(0.70)
+        // The UAM confidence is an argument of the tick: the tick reads it from its working state.
+        setField(tick, "uamConfidence", 0.70)
         val profile = profileStub()
         val autosens = mock(AutosensResult::class.java)
         whenever(autosens.ratio).thenReturn(1.0)
@@ -4509,7 +4510,8 @@ class ShellDecisionTraceTest {
         setField(tick, "glucose", glucoseRows(recentGlucose))
         // As before in this slice: the tick has the rows, but no glucose features made from them.
         setField(tick, "glucosePack", GlucoseStatusCalculatorAimi.Result(null, null))
-        AimiUamHandler.updateRuntimeConfidence(0.70)
+        // The UAM confidence is an argument of the tick: the tick reads it from its working state.
+        setField(tick, "uamConfidence", 0.70)
         val profile = profileStub()
         whenever(profile.current_basal).thenReturn(currentBasal)
         whenever(profile.max_basal).thenReturn(maxBasal)

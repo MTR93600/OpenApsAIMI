@@ -110,6 +110,10 @@ internal class AimiReplayScenarioHealth(
  * shell notes before each tick (`IsfSourceTelemetry.recordProfileStatic`, as in
  * `OpenAPSAIMIPlugin.invoke`), or null for a shell that does not note it. The tick reads it from
  * there. A capture holds it (`AimiReplayArguments.profileStaticIsfMgdl`), and a replay notes it again.
+ * @property uamConfidence the UAM confidence, from 0 to 1, that the rig, as the shell, gives to every
+ * tick of the session (the `uamConfidence` argument of `determine_basal`). The shell of the app reads
+ * it from `AimiUamHandler.confidenceOrZero` before each tick. A capture holds it
+ * (`AimiReplayArguments.uamConfidence`).
  */
 internal class AimiReplayScenario(
     val name: String,
@@ -132,6 +136,7 @@ internal class AimiReplayScenario(
     val screenWritesDuringTick: Map<Int, (Preferences) -> Unit> = emptyMap(),
     val loopSmbIntervalMinutes: Int? = null,
     val profileStaticIsfMgdl: Double? = null,
+    val uamConfidence: Double = RIG_UAM_CONFIDENCE,
 ) {
 
     /** This scenario under the name [name], with one more file that cannot be written, see [unwritableFiles]. */
@@ -156,7 +161,44 @@ internal class AimiReplayScenario(
         screenWritesDuringTick = screenWritesDuringTick,
         loopSmbIntervalMinutes = loopSmbIntervalMinutes,
         profileStaticIsfMgdl = profileStaticIsfMgdl,
+        uamConfidence = uamConfidence,
     )
+
+    /** This scenario under the name [name], with another UAM confidence for every tick, see [uamConfidence]. */
+    fun withUamConfidence(name: String, uamConfidence: Double): AimiReplayScenario = AimiReplayScenario(
+        name = name,
+        zoneId = zoneId,
+        ticks = ticks,
+        glucose = glucose,
+        boluses = boluses,
+        therapyEvents = therapyEvents,
+        dailyDoseU = dailyDoseU,
+        steps = steps,
+        heartRates = heartRates,
+        healthAt = healthAt,
+        preferences = preferences,
+        statusFromTable = statusFromTable,
+        bucketedRows = bucketedRows,
+        seed = seed,
+        unwritableFiles = unwritableFiles,
+        failedInputTicks = failedInputTicks,
+        restartBeforeTicks = restartBeforeTicks,
+        screenWritesDuringTick = screenWritesDuringTick,
+        loopSmbIntervalMinutes = loopSmbIntervalMinutes,
+        profileStaticIsfMgdl = profileStaticIsfMgdl,
+        uamConfidence = uamConfidence,
+    )
+
+    companion object {
+
+        /**
+         * The UAM confidence of a scenario that sets none: the default of the setting
+         * `DoubleKey.AimiUamConfidence`, which is what the tick of a phone gets when the person did
+         * not change the setting. Until 2026-12-09 the tick of the rig got 0.0 here, because the rig
+         * installed no supplier in `AimiUamHandler`.
+         */
+        val RIG_UAM_CONFIDENCE: Double = DoubleKey.AimiUamConfidence.defaultValue
+    }
 }
 
 /**
@@ -1586,6 +1628,22 @@ internal object AimiReplayScenarios {
         failedInputTicks = (1..6).toSet(),
     )
 
+    /**
+     * [tableNoisyTrace] with a UAM confidence of 0.0, the value every scenario had until 2026-12-09,
+     * when the rig gave the tick no confidence. Of the 60 scenarios of that day, this is the one
+     * whose dose moves between 0.0 and the default of the setting: at 0.0 Autodrive does not take
+     * the first tick and the tick gives no temp basal, at 0.5 Autodrive asks for a temp basal of
+     * about 3 U/h. The twin keeps the old value in the dose lock, next to the new one.
+     */
+    val tableNoisyTraceUamConfidenceZero: AimiReplayScenario =
+        tableNoisyTrace.withUamConfidence(name = "twin: table status, noisy trace with a UAM confidence of 0.0", uamConfidence = 0.0)
+
+    /** [tableNoisyTrace] with the highest UAM confidence the setting `DoubleKey.AimiUamConfidence` takes. */
+    val tableNoisyTraceUamConfidenceMax: AimiReplayScenario = tableNoisyTrace.withUamConfidence(
+        name = "twin: table status, noisy trace with the highest UAM confidence",
+        uamConfidence = DoubleKey.AimiUamConfidence.max,
+    )
+
     val withStatusFromTable: List<AimiReplayScenario> = listOf(
         tableNoisyTrace,
         tableRiseOnset,
@@ -1651,6 +1709,8 @@ internal object AimiReplayScenarios {
         restartAfterLowChangedBasalLearner,
         restartWithLearnedCycleState,
         quietFallFoldsSensitivityRatio,
+        tableNoisyTraceUamConfidenceZero,
+        tableNoisyTraceUamConfidenceMax,
     )
 
     /**

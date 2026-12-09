@@ -1343,6 +1343,27 @@ faire une entrée du tick, capturée (le verrou sera réécrit sur presque tous 
 Les écritures de fichiers de la coque et le texte de session TPO ne sont pas comparés au
 rejeu.
 
+### Fait le 09/12/2026 : la confiance UAM devient une entrée
+
+La coque lit `AimiUamHandler.confidenceOrZero()` une fois avant le tick et la passe en
+argument (`uamConfidence`, dans la capture). Les seize lectures du tick utilisent cette
+valeur ; le banc échoue si le tick interroge encore le fournisseur global. Sur un
+téléphone la valeur est la même qu'avant ; seule différence : un réglage modifié pendant
+un tick ne donne plus deux valeurs dans le même tick.
+
+Phase 1, banc à 0 : verrou inchangé à l'octet. Phase 2, banc au défaut du réglage (0,5) :
+verrou réécrit. Sur les 60 scénarios : aucun SMB ne change (152,353 U demandés avant et
+après), `insulinReq` et `variable_sens` inchangés, `eventualBG` plus haut sur 79 ticks de
+26 scénarios (+1 à +86 mg/dL, jamais plus bas), et un seul tick change de dose (« table
+status, noisy trace », tick 0 : Autodrive V3 s'engage, basale temporaire de 3,0 U/h sur
+30 min). Aucune protection n'apparaît ni ne disparaît. Deux jumeaux gardent ce scénario à
+0,0 et à 1,0. Verrou : 62 scénarios, 509 ticks.
+
+**Entrée encore hors de la capture, la plus importante.** Le tick appelle lui-même le
+modèle UAM (`AimiUamHandler.predictSmbUam`) par un prédicteur global. Le banc n'en
+installe pas : le SMB du modèle vaut 0 dans tous les scénarios, et sa sortie n'est pas
+dans la capture. À traiter avant la tranche Rust qui porte le modèle.
+
 ### Différences sur un téléphone, à faire valider
 
 Les réglages sont écrits après le tick et non au milieu ; un déclencheur du conseiller

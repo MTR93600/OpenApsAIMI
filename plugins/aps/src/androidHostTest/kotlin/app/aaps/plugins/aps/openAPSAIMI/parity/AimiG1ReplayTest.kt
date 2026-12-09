@@ -173,8 +173,9 @@ class AimiG1ReplayTest {
      *
      * Still outside the capture: the other values a shell of the app sets in process-wide places
      * before a tick (the rest of `IsfSourceTelemetry`, `CommandedIsf`, the `PEAK_GOV` line of
-     * `PkpdTickTelemetry`, the caches of the auditor, the confidence of the UAM model). The rig sets
-     * none of them, so no scenario shows them.
+     * `PkpdTickTelemetry`, the caches of the auditor). The rig sets
+     * none of them, so no scenario shows them. The UAM confidence was one of them until 2026-12-09: it
+     * is an argument of the tick now, and the capture holds it (`AimiReplayArguments.uamConfidence`).
      *
      * The numbers here must only go down. When a fix closes a gap this test fails, and the list
      * must then be brought up to date. Do not make the comparison weaker to keep it green.
@@ -318,6 +319,8 @@ class AimiG1ReplayTest {
             "restart after a low changed the basal learner" to exactFindings(ticks = 12),
             "restart with a learned cycle state" to exactFindings(ticks = 8),
             "quiet fall that folds the sensitivity ratio" to exactFindings(ticks = 11),
+            "twin: table status, noisy trace with a UAM confidence of 0.0" to exactFindings(ticks = 8),
+            "twin: table status, noisy trace with the highest UAM confidence" to exactFindings(ticks = 8),
         )
     }
 }

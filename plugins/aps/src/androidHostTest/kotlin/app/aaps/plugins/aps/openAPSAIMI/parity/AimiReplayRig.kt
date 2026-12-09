@@ -217,6 +217,7 @@ internal class AimiRigArguments(
     val glucose: AimiGlucoseInput,
     val mealAdvisor: AimiMealAdvisorInput,
     val uamModelPresent: Boolean,
+    val uamConfidence: Double,
 )
 
 /**
@@ -608,7 +609,26 @@ internal object AimiReplayRig {
         return AimiRigEngine(engine, uiInteraction, sideEffects, nowReads, faked.sorted(), RigTpo(tpoOrchestrator, tpoHistory, aiServiceCalls), journal, effectApplier)
     }
 
-    private fun AimiRigEngine.tick(arguments: AimiRigArguments): AimiTickOutcome = engine.determine_basal(
+    /**
+     * Runs one tick. The UAM confidence is an argument of the tick, so the tick must not ask
+     * `AimiUamHandler` for it: a supplier that counts its calls is installed while the tick runs, and
+     * one call fails the session. The supplier answers null, which is "no supplier" for the handler.
+     */
+    private fun AimiRigEngine.tick(arguments: AimiRigArguments): AimiTickOutcome {
+        val handlerReads = AtomicInteger(0)
+        AimiUamHandler.installConfidenceSupplier {
+            handlerReads.incrementAndGet()
+            null
+        }
+        try {
+            return tickWith(arguments)
+        } finally {
+            AimiUamHandler.installConfidenceSupplier(null)
+            check(handlerReads.get() == 0) { "replay rig: the tick asked AimiUamHandler for the UAM confidence ${handlerReads.get()} times, it must use its argument" }
+        }
+    }
+
+    private fun AimiRigEngine.tickWith(arguments: AimiRigArguments): AimiTickOutcome = engine.determine_basal(
         glucose_status = arguments.glucoseStatus,
         currenttemp = arguments.currentTemp,
         iob_data_array = arguments.iobArray,
@@ -626,6 +646,7 @@ internal object AimiReplayRig {
         glucose = arguments.glucose,
         mealAdvisor = arguments.mealAdvisor,
         uamModelPresent = arguments.uamModelPresent,
+        uamConfidence = arguments.uamConfidence,
         pkpd_iob_data_array = arguments.pkpdIobArray,
         effective_dia_hours = arguments.effectiveDiaHours,
         effective_peak_minutes = arguments.effectivePeakMinutes,
@@ -833,6 +854,9 @@ internal object AimiReplayRig {
                     // Read here, as the shell does: the last read before the tick. A simulated
                     // tick gets no command and no estimate, as in `DualEngineSimulator`.
                     mealAdvisor = if (asSimulator) AimiMealAdvisorInput.none() else rig.engine.mealAdvisorInputForTick(),
+                    // The rig is the shell: it gives the confidence of the scenario, where the shell
+                    // of the app reads `AimiUamHandler.confidenceOrZero` one time before the tick.
+                    uamConfidence = scenario.uamConfidence,
                 )
                 // The screen writes a command while the tick runs: after the shell read the input.
                 // The tick reads no preference of the command, so "right after the read" is the
@@ -871,6 +895,7 @@ internal object AimiReplayRig {
                                 glucose = arguments.glucose,
                                 mealAdvisor = arguments.mealAdvisor,
                                 uamModelPresent = arguments.uamModelPresent,
+                                uamConfidence = arguments.uamConfidence,
                                 // What the rig, as the shell, noted above for this tick.
                                 profileStaticIsfMgdl = IsfSourceTelemetry.lastProfileStaticMgdl,
                             )
@@ -1032,6 +1057,7 @@ internal object AimiReplayRig {
         physio: AimiPhysioInput,
         glucose: AimiGlucoseInput,
         mealAdvisor: AimiMealAdvisorInput,
+        uamConfidence: Double,
     ): AimiRigArguments = AimiRigArguments(
         glucoseStatus = glucoseStatus,
         currentTemp = tick.currentTemp.copy(),
@@ -1054,6 +1080,7 @@ internal object AimiReplayRig {
         mealAdvisor = mealAdvisor,
         // The rig is the shell: it looks the model up before the tick. The rig installs no model.
         uamModelPresent = AimiUamHandler.modelPresentForTick { failed -> throw failed },
+        uamConfidence = uamConfidence,
     )
 
     /**
@@ -1106,6 +1133,8 @@ internal object AimiReplayRig {
         val replayMealAdvisor = AimiReplayArguments.mealAdvisorOf(capture)
         if (full.uamModelPresent == null) notes += "uamModelPresent: not in the capture, the replay passes 'no model', which is what the rig has"
         val replayUamModelPresent = full.uamModelPresent ?: false
+        if (full.uamConfidence == null) notes += "uamConfidence: not in the capture, the replay passes 0.0, which is what the tick of the rig got before the value was recorded"
+        val replayUamConfidence = full.uamConfidence ?: 0.0
         if (full.tickZoneId == null) notes += "tickZoneId: not in the capture, the replay takes the zone of the phone from the capture"
         val replayTickTime = replayTickTime(capture)
         // A copy, because the replayed tick changes the profile and the meal data in place.
@@ -1130,6 +1159,7 @@ internal object AimiReplayRig {
                 glucose = replayGlucose,
                 mealAdvisor = replayMealAdvisor,
                 uamModelPresent = replayUamModelPresent,
+                uamConfidence = replayUamConfidence,
                 profileStaticIsfMgdl = profileStaticIsfMgdl,
             )
         }
@@ -1157,6 +1187,7 @@ internal object AimiReplayRig {
             glucose = replayGlucose,
             mealAdvisor = replayMealAdvisor,
             uamModelPresent = replayUamModelPresent,
+            uamConfidence = replayUamConfidence,
         )
     }
 

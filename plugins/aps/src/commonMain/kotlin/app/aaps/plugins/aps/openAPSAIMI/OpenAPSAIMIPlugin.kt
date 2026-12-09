@@ -1940,6 +1940,11 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                 aapsLogger.error(LTag.APS, "AIMI: the look-up of the UAM model failed, this tick is not counted as 'model missing'", failed)
             }
 
+            // The UAM confidence is an input of the tick too: read here one time, on the same path the
+            // tick used for each of its own reads (`AimiUamHandler.confidenceOrZero`), so the value is
+            // the same. Every stage of the tick now works with this one value.
+            val uamConfidence = AimiUamHandler.confidenceOrZero()
+
             // The meal advisor command of the user and the last carb estimate are an input of the tick
             // too: read here one time, as the last step before the tick. A command the screen writes
             // after this read is seen by the next tick, whole.
@@ -1973,6 +1978,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                         glucose = glucoseInput,
                         mealAdvisor = mealAdvisor,
                         uamModelPresent = uamModelPresent,
+                        uamConfidence = uamConfidence,
                         // What this shell noted above for this tick. The tick reads it from the same place.
                         profileStaticIsfMgdl = IsfSourceTelemetry.lastProfileStaticMgdl,
                     )
@@ -1996,6 +2002,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     glucose = glucoseInput,
                     mealAdvisor = mealAdvisor,
                     uamModelPresent = uamModelPresent,
+                    uamConfidence = uamConfidence,
                     pkpd_iob_data_array = pkpdIobDataArray,
                     effective_dia_hours = kineticsView.effective.diaHours,
                     effective_peak_minutes = kineticsView.effective.peakMinutes,

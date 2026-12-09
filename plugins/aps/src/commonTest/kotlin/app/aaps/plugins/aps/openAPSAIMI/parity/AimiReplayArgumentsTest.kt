@@ -111,6 +111,7 @@ class AimiReplayArgumentsTest {
         glucose = glucose,
         mealAdvisor = AimiMealAdvisorInput.none(),
         uamModelPresent = true,
+        uamConfidence = 0.3 + sum,
         profileStaticIsfMgdl = 45.0 + sum,
     )
 
@@ -120,6 +121,17 @@ class AimiReplayArgumentsTest {
 
         assertEquals((45.0 + sum).toRawBits(), assertNotNull(back.profileStaticIsfMgdl).toRawBits())
         assertNull(throughText(arguments().copy(profileStaticIsfMgdl = null)).profileStaticIsfMgdl)
+    }
+
+    @Test
+    fun theUamConfidenceComesBackBitForBitAndAFileFromBeforeItStillDecodes() {
+        val text = aimiReplayJson.encodeToString(AimiReplayArguments.serializer(), arguments())
+        val element = aimiReplayJson.parseToJsonElement(text).jsonObject
+        val oldText = JsonObject(element.filterKeys { it != "uamConfidence" }).toString()
+
+        assertEquals((0.3 + sum).toRawBits(), assertNotNull(throughText(arguments()).uamConfidence).toRawBits())
+        assertTrue("uamConfidence" in element)
+        assertNull(aimiReplayJson.decodeFromString(AimiReplayArguments.serializer(), oldText).uamConfidence)
     }
 
     @Test

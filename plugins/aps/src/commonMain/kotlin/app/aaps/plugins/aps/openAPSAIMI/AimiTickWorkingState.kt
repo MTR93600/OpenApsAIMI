@@ -71,6 +71,13 @@ internal class AimiTickWorkingState {
     var uamModelPresent: Boolean = false
 
     /**
+     * The `uamConfidence` argument of this tick: the UAM confidence, from 0 to 1, that the caller read
+     * one time before the tick. Every stage of the tick reads it here, and it changes the dose. Set
+     * at the start of every tick.
+     */
+    var uamConfidence: Double = 0.0
+
+    /**
      * The AIMI ML plugin tick of this run, or null (simulations, replays, tests). Set by
      * `determine_basal`, read by `calculateSMBFromModel`. Never carried to the next tick.
      */

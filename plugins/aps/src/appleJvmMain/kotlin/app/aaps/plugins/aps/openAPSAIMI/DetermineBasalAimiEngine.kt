@@ -178,6 +178,9 @@ class DetermineBasalAimiEngine(
             uamModelPresent = AimiUamHandler.modelPresentForTick { failed ->
                 plugin.aapsLogger.error(LTag.APS, "AIMI: the look-up of the UAM model failed, this tick is not counted as 'model missing'", failed)
             },
+            // Read here one time, before the tick, where the tick used to read it at each use. The
+            // snapshot does not hold it yet (see GAPS).
+            uamConfidence = AimiUamHandler.confidenceOrZero(),
             pkpd_iob_data_array = pkpdIobData,
             effective_dia_hours = input.kinetics.effectiveDiaHours,
             effective_peak_minutes = input.kinetics.effectivePeakMinutes,
@@ -212,6 +215,8 @@ class DetermineBasalAimiEngine(
          *   learner just before the tick, so a replay of a captured snapshot sees the learner of that device
          * - the physiology input (health snapshot, context, heart rate) is not in the snapshot: it is taken
          *   from the physiology adapter just before the tick, so a replay sees the health data of that device
+         * - the UAM confidence is not in the snapshot: it is read from `AimiUamHandler` just before the
+         *   tick, so a replay of a captured snapshot sees the confidence of that device
          * - TDD windows, TIR quality, physio windows (partially in snapshot)
          * - 7 persist keys live in AimiCausalState (transitional mirrors, see syncFromLegacyPrebolus)
          *
