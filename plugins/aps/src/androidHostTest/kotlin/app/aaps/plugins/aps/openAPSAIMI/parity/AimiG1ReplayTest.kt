@@ -36,7 +36,7 @@ class AimiG1ReplayTest {
      */
     @Test
     fun `recording a tick does not change its result`() {
-        for (scenario in AimiReplayScenarios.all) {
+        for (scenario in AimiReplayScenarios.allWithNoModelTwins) {
             val off = AimiReplayRig.record(scenario, recording = false)
             val on = AimiReplayRig.record(scenario, recording = true)
             val offAgain = AimiReplayRig.record(scenario, recording = false)
@@ -184,14 +184,14 @@ class AimiG1ReplayTest {
      */
     @Test
     fun `gate G1 - the known gaps of a replay from the captures alone`() {
-        val actual = AimiReplayScenarios.all.associate { it.name to findings(it) }
+        val actual = AimiReplayScenarios.allWithNoModelTwins.associate { it.name to findings(it) }
         for ((name, text) in actual) println("G1 FINDINGS '$name'\n$text")
         // The measured list as a file, for the person who has to bring the expected list up to date.
         val file = File("build/reports/aimi-dose-lock/g1-findings.txt")
         file.parentFile.mkdirs()
         file.writeText(actual.entries.joinToString("\n\n") { (name, text) -> "'$name'\n$text" })
-        for ((name, text) in actual) assertEquals("G1 findings of '$name'", G1_FINDINGS[name], text)
-        assertEquals(G1_FINDINGS.keys, actual.keys)
+        for ((name, text) in actual) assertEquals("G1 findings of '$name'", G1_FINDINGS_WITH_TWINS[name], text)
+        assertEquals(G1_FINDINGS_WITH_TWINS.keys, actual.keys)
     }
 
     private companion object {
@@ -325,5 +325,12 @@ class AimiG1ReplayTest {
             "twin: table status, noisy trace with a UAM confidence of 0.0" to exactFindings(ticks = 8),
             "twin: table status, noisy trace with the highest UAM confidence" to exactFindings(ticks = 8),
         )
+
+        /**
+         * [G1_FINDINGS], then the same findings for the twin of each scenario with no UAM model
+         * (`AimiReplayScenarios.withoutUamModel`). With the shipped model the replay gives the recorded
+         * answers of the model back and runs no model; with no model the answer is 0 in both.
+         */
+        val G1_FINDINGS_WITH_TWINS: Map<String, String> = G1_FINDINGS + G1_FINDINGS.mapKeys { AimiReplayScenarios.NO_UAM_MODEL_TWIN + it.key }
     }
 }

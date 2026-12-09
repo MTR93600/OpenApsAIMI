@@ -1,0 +1,15 @@
+# AIMI dose core - MTRDIAB
+[package]
+name = "aimi-uam"
+description = "The shipped UAM model (modelUAM.tflite) as a pure f32 function with the bits of TensorFlow Lite 2.4.0 on arm64. no_std, no alloc, no dependency."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "aimi_uam"
+
+[dependencies]

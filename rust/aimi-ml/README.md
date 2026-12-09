@@ -16,6 +16,7 @@ Where a spec was not clear, the choice made is written in [SPEC_NOTES.md](SPEC_N
 | `aimi-ml-core` | `no_std` + `alloc` library | Model format reader and validator (SPEC 3), f32 forward pass, z-score, SplitMix64, CRC-32C, the feature registry (`aimi-smb-core-v1` and `aimi-uam-v1` of SPEC 7), the head mode (RESIDUAL / VALUE), a model writer. No I/O, no clock, no threads. |
 | `aimi-ml-train` | `std` library | Training pipeline (SPEC 2 section 1, lot L8) for both head modes: corpus and configuration buffers, f64 training, journal, one asynchronous run at a time. Its output is a `.aimi` teacher, read back before it is returned. For a VALUE head on `aimi-uam-v1` it also applies the step rules of SPEC 7 (adaptive STEPS block, step penalty, mandatory "more steps, never more dose" gate): `src/steps.rs`, SPEC_NOTES.md points 24 to 26. |
 | `aimi-ml-ffi` | `cdylib` + `staticlib` | The C ABI used by the Kotlin shell. The library file is `libaimi_kernel` (SPEC 5 section 1.3.1). C header: `aimi-ml-ffi/include/aimi_ml.h`. |
+| `aimi-uam` | `no_std` library, no `alloc`, no dependency | The UAM model the app ships (`modelUAM.tflite`) as a pure function: 18 floats in, 1 float out, with the bits of TensorFlow Lite 2.4.0 on arm64 for the 67 reference vectors. The Kotlin twin is `UamPureModel` in `plugins/aps`. No crate depends on it yet, so it is not in `libaimi_kernel`. |
 
 The model file has the extension **`.aimi`** (SPEC 3 format, SPEC 7 section 3). Training
 writes it; at each tick the host calls `aimi_ml_predict_residual` (OpenAPS SMB, RESIDUAL

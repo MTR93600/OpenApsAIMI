@@ -19,7 +19,7 @@ import java.io.File
 /**
  * The behaviour lock of step C2 of the Rust port (`docs/aimi-ml-plugin/plan-coeur-rust-et-montre.md`).
  *
- * Every tick of every scenario of [AimiReplayScenarios] is run on the real `determine_basal`, and
+ * Every tick of every scenario of [AimiReplayScenarios.allWithNoModelTwins] is run on the real `determine_basal`, and
  * what it gives is compared with two files in `src/androidHostTest/resources/aimi-dose-lock/`:
  * - `numbers.txt`: every field of the result that is not a text for a person, the preference
  *   writes of the tick, its database writes, its calls to notifications, alarms and reports, the
@@ -233,9 +233,9 @@ class AimiDoseLockTest {
         val TIME_FIELDS: Set<String> = setOf("result.timestamp", "result.deliverAt")
 
         /**
-         * Every scenario, recorded once for both tests. The database writes come from the database of
+         * Every scenario, with the shipped UAM model and then its twin with no model, recorded once for both tests. The database writes come from the database of
          * the scenario. Recording is on, so that the rig also checks them against the effects of the capture.
          */
-        val sessions: List<LockedSession> by lazy { AimiReplayScenarios.all.map { LockedSession(it, AimiReplayRig.record(it, recording = true)) } }
+        val sessions: List<LockedSession> by lazy { AimiReplayScenarios.allWithNoModelTwins.map { LockedSession(it, AimiReplayRig.record(it, recording = true)) } }
     }
 }

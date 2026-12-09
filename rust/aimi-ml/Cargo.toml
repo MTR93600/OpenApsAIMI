@@ -6,10 +6,13 @@
 # The AIMI dose core lives in the same workspace (docs/aimi-ml-plugin/plan-coeur-rust-et-montre.md),
 # so that one library carries both to the phone. aimi-num holds its number rules. It depends on
 # libm only. aimi-ml-ffi exports its maths functions; core and train do not use it.
+#
+# aimi-uam is the shipped UAM model of the dose path as a pure function. It has no dependency, and
+# no crate depends on it yet: it is not a part of the kernel library that gradle builds.
 
 [workspace]
 resolver = "2"
-members = ["aimi-ml-core", "aimi-ml-train", "aimi-ml-ffi", "aimi-num"]
+members = ["aimi-ml-core", "aimi-ml-train", "aimi-ml-ffi", "aimi-num", "aimi-uam"]
 
 [workspace.package]
 version = "0.1.0"

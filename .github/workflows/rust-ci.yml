@@ -16,11 +16,16 @@ on:
       - '.github/workflows/rust-ci.yml'
       # A Kotlin fixture that a Rust test builds and compares.
       - 'plugins/aps/src/commonTest/kotlin/app/aaps/plugins/aps/openAPSAIMI/math/RustMathReferenceFixture.kt'
+      # The shipped UAM model and its TensorFlow Lite vectors, which the tests of aimi-uam read.
+      - 'plugins/aps/src/tfliteParity/modelUAM.tflite'
+      - 'plugins/aps/src/tfliteParity/vectors.txt'
   pull_request:
     paths:
       - 'rust/**'
       - '.github/workflows/rust-ci.yml'
       - 'plugins/aps/src/commonTest/kotlin/app/aaps/plugins/aps/openAPSAIMI/math/RustMathReferenceFixture.kt'
+      - 'plugins/aps/src/tfliteParity/modelUAM.tflite'
+      - 'plugins/aps/src/tfliteParity/vectors.txt'
 
 # A newer push to the same branch makes an in-flight run pointless.
 concurrency:
@@ -53,11 +58,11 @@ jobs:
         run: cargo test --locked
 
       - name: Clippy on the dose core crates
-        run: cargo clippy --locked -p aimi-num --all-targets -- -D warnings
+        run: cargo clippy --locked -p aimi-num -p aimi-uam --all-targets -- -D warnings
 
       - name: Build the no_std crates for the watch
         run: >
-          cargo build --locked --release -p aimi-num -p aimi-ml-core
+          cargo build --locked --release -p aimi-num -p aimi-ml-core -p aimi-uam
           --target thumbv8m.main-none-eabi
           --target thumbv8m.main-none-eabihf
           --target thumbv7em-none-eabi

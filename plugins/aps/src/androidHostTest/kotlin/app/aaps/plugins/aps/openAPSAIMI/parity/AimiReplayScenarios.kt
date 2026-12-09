@@ -114,6 +114,11 @@ internal class AimiReplayScenarioHealth(
  * tick of the session (the `uamConfidence` argument of `determine_basal`). The shell of the app reads
  * it from `AimiUamHandler.confidenceOrZero` before each tick. A capture holds it
  * (`AimiReplayArguments.uamConfidence`).
+ * @property uamModel true, the default, when the shell of the session has the UAM model the app ships,
+ * as a phone has: the rig passes the model as a pure function (`UamPurePredictor`) to every tick, and
+ * the `uamModelPresent` argument is true. False for a phone whose model file is missing: the tick
+ * gets no model, its model SMB is 0, and `uamModelPresent` is false. A capture holds each call of the
+ * tick to the model and its answer (`AimiReplayCapture.uamCalls`), so a replay runs no model.
  */
 internal class AimiReplayScenario(
     val name: String,
@@ -137,6 +142,7 @@ internal class AimiReplayScenario(
     val loopSmbIntervalMinutes: Int? = null,
     val profileStaticIsfMgdl: Double? = null,
     val uamConfidence: Double = RIG_UAM_CONFIDENCE,
+    val uamModel: Boolean = true,
 ) {
 
     /** This scenario under the name [name], with one more file that cannot be written, see [unwritableFiles]. */
@@ -162,6 +168,7 @@ internal class AimiReplayScenario(
         loopSmbIntervalMinutes = loopSmbIntervalMinutes,
         profileStaticIsfMgdl = profileStaticIsfMgdl,
         uamConfidence = uamConfidence,
+        uamModel = uamModel,
     )
 
     /** This scenario under the name [name], with another UAM confidence for every tick, see [uamConfidence]. */
@@ -187,6 +194,33 @@ internal class AimiReplayScenario(
         loopSmbIntervalMinutes = loopSmbIntervalMinutes,
         profileStaticIsfMgdl = profileStaticIsfMgdl,
         uamConfidence = uamConfidence,
+        uamModel = uamModel,
+    )
+
+    /** This scenario under the name [name], on a phone with no UAM model, see [uamModel]. */
+    fun withoutUamModel(name: String): AimiReplayScenario = AimiReplayScenario(
+        name = name,
+        zoneId = zoneId,
+        ticks = ticks,
+        glucose = glucose,
+        boluses = boluses,
+        therapyEvents = therapyEvents,
+        dailyDoseU = dailyDoseU,
+        steps = steps,
+        heartRates = heartRates,
+        healthAt = healthAt,
+        preferences = preferences,
+        statusFromTable = statusFromTable,
+        bucketedRows = bucketedRows,
+        seed = seed,
+        unwritableFiles = unwritableFiles,
+        failedInputTicks = failedInputTicks,
+        restartBeforeTicks = restartBeforeTicks,
+        screenWritesDuringTick = screenWritesDuringTick,
+        loopSmbIntervalMinutes = loopSmbIntervalMinutes,
+        profileStaticIsfMgdl = profileStaticIsfMgdl,
+        uamConfidence = uamConfidence,
+        uamModel = false,
     )
 
     companion object {
@@ -1712,6 +1746,21 @@ internal object AimiReplayScenarios {
         tableNoisyTraceUamConfidenceZero,
         tableNoisyTraceUamConfidenceMax,
     )
+
+    /** The start of the name of a scenario of [withoutUamModel]; the name of its scenario of [all] follows. */
+    const val NO_UAM_MODEL_TWIN = "twin, no UAM model: "
+
+    /**
+     * Every scenario of [all] again, on a phone with no UAM model (`AimiReplayScenario.uamModel` false):
+     * the model file is missing, the tick gets no model and its model SMB is 0. Until 2026-12-09 every
+     * scenario ran this way, because the rig passed no model. A phone has the shipped model, so the
+     * scenarios of [all] run it now, and these twins keep what was locked before: the path with no
+     * model is still in the code.
+     */
+    val withoutUamModel: List<AimiReplayScenario> = all.map { it.withoutUamModel(NO_UAM_MODEL_TWIN + it.name) }
+
+    /** [all], then [withoutUamModel]: what the dose lock and the replay gate run. */
+    val allWithNoModelTwins: List<AimiReplayScenario> = all + withoutUamModel
 
     /**
      * @param glucoseAt glucose in mg/dL at a number of minutes from the first tick. Negative

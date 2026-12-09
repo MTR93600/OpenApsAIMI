@@ -117,6 +117,7 @@ import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoOrchestrator
 import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoPersistence
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryGuard
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryHistoryProvider
+import app.aaps.plugins.aps.openAPSAIMI.uam.UamPurePredictor
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiLogger
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiPath
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
@@ -782,9 +783,10 @@ internal object AimiReplayRig {
      * @param holdDropsCommand only for a scenario with `loopSmbIntervalMinutes`: true for the rule
      * before 2026-12-09, where a held tick still cleared the meal advisor command it had used up. A
      * test uses this twin to measure what the new rule changes.
-     * @param uamPredictor the UAM model the rig, as the shell, passes to every tick. Null, the default,
-     * is "no model": the model SMB is 0. A phone has a model (the app ships one and installs it when
-     * AIMI starts), so the default is not what a phone has. A test gives a stand-in here.
+     * @param uamStandIn a stand-in the rig, as the shell, passes to every tick in place of the UAM
+     * model of the scenario, or null, the default, for the model of the scenario
+     * (`AimiReplayScenario.uamModel`): the shipped model as a pure function (`UamPurePredictor`), as a
+     * phone has it, or no model for a scenario that says so. Only a test of the calls gives a stand-in.
      */
     fun record(
         scenario: AimiReplayScenario,
@@ -794,8 +796,11 @@ internal object AimiReplayRig {
         withoutScreenWrites: Boolean = false,
         asSimulator: Boolean = false,
         holdDropsCommand: Boolean = false,
-        uamPredictor: AimiUamHandler.AimiUamPredictor? = null,
+        uamStandIn: AimiUamHandler.AimiUamPredictor? = null,
     ): AimiRigSession {
+        // The model the shell of this session has. A phone has the shipped model: the app installs the
+        // file when AIMI starts. With no model the tick gets null, and the model SMB is 0.
+        val uamPredictor: AimiUamHandler.AimiUamPredictor? = uamStandIn ?: if (scenario.uamModel) UamPurePredictor else null
         resetSingletons()
         val previousZone = TimeZone.getDefault()
         val previousLocale = Locale.getDefault()
@@ -1196,7 +1201,7 @@ internal object AimiReplayRig {
         val replayGlucose = full.glucose?.toModel() ?: glucoseOfOldCapture(capture, notes)
         if (full.mealAdvisor == null) notes += "mealAdvisor: not in the capture, the replay makes the input from the preferences before the tick"
         val replayMealAdvisor = AimiReplayArguments.mealAdvisorOf(capture)
-        if (full.uamModelPresent == null) notes += "uamModelPresent: not in the capture, the replay passes 'no model', which is what the rig has"
+        if (full.uamModelPresent == null) notes += "uamModelPresent: not in the capture, the replay passes 'no model', which is what the rig had before the value was recorded"
         val replayUamModelPresent = full.uamModelPresent ?: false
         if (full.uamConfidence == null) notes += "uamConfidence: not in the capture, the replay passes 0.0, which is what the tick of the rig got before the value was recorded"
         val replayUamConfidence = full.uamConfidence ?: 0.0

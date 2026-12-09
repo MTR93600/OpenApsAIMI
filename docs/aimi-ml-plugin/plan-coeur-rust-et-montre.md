@@ -239,6 +239,7 @@ QEMU).
 | **M5** stockage et temps | journal écrit avant l'envoi de chaque ordre, avec somme de contrôle ; état du moteur en deux copies avec remplacement atomique ; règle d'heure fiable (comparaison avec la pompe et le capteur) ; chien de garde | tests de coupure de courant passés |
 | **M6** synchro | voir piste D | — |
 | **M7** dose, par paliers | 1) contre les émulateurs ; 2) arrêt seul sur seuil bas ; 3) SMB plafonné ; adulte volontaire d'abord | chaque palier validé par l'auteur ; revue clinique avant tout enfant |
+| **M8** cadran et menus (demande de l'auteur, 09/12/2026) | cadran : glycémie, tendance, insuline active, état de la boucle, âge de la donnée ; menus pour vivre sans le téléphone : lancer et arrêter un mode (repas, sport, arrêt), arrêter la boucle, voir pompe et capteur, acquitter une alarme. Un mode lancé sur la montre est la même note que sur le téléphone (entrée `AimiTherapyNotes` du tick) et revient au téléphone par la piste D. Les plafonds restent en lecture seule (invariant 4). La lecture seule peut commencer dès M3 ; les actions qui changent la dose attendent M7. | à définir avec l'auteur : liste des actions permises à un enfant, confirmation de chaque action, verrou parental ; revue clinique avant tout enfant |
 
 Invariants de sécurité de la montre (liste minimale, à compléter avec `BASE.md`) :
 1. Tout ordre expire seul sur la pompe.
@@ -1385,7 +1386,64 @@ exacts. `AimiUamModelCallTest` prouve la tuyauterie avec un modèle de test.
 **Écart connu.** Le banc tourne sans modèle UAM (réponse 0) alors qu'un téléphone exécute
 toujours le modèle livré. Aucune liaison JVM n'exécute TFLite ni le moteur Rust dans les
 tests hôte. Le dossier `tfliteParity` contient 67 vecteurs de référence du modèle livré,
-vérifiés au bit près entre arm64 et x86_64. Décision de l'auteur attendue.
+mesurés sur arm64 (x86_64 ne donne pas les mêmes bits : 18 identiques sur 67). Décision de
+l'auteur attendue.
+
+### Fait le 09/12/2026 : le modèle UAM est une fonction pure
+
+Décision de l'auteur (option A) : le banc exécute le modèle livré, comme un téléphone.
+
+**Fait.** `modelUAM.tflite` est réécrit en fonction pure, 18 valeurs en entrée, 1 en
+sortie, sans fichier ni interpréteur : `UamPureModel` (Kotlin, commonMain de
+`:plugins:aps`, paquet `openAPSAIMI.uam`) et la crate `aimi-uam` (Rust, `no_std`, sans
+dépendance, sans `unsafe`). Les tables de poids sont les octets des tenseurs du fichier
+livré ; un test les retrouve dans le fichier, des deux côtés. `UamPurePredictor` met autour
+les mêmes étapes que les téléphones, avec les mêmes fonctions partagées (entrée non finie
+mise à 0, `doseFromRaw`). La crate est dans l'espace de travail `rust/aimi-ml` mais aucune
+autre crate n'en dépend : la bibliothèque `libaimi_kernel` est la même à l'octet (somme de
+contrôle comparée avant et après, cible simulateur iOS).
+
+**Ordre des opérations, celui des noyaux arm64 de TensorFlow Lite 2.4.0.** Couches 1 et 2
+(au moins 4 sorties et 4 entrées) : quatre sommes partielles par multiplication-addition
+fusionnée, le reste de la ligne dans les dernières voies, puis `(v0 + v1) + (v2 + v3)`, puis
+le biais. Couches 3 et 4 : une seule somme fusionnée dans l'ordre, puis le biais. La
+multiplication-addition fusionnée est refaite en `Double` avec un seul arrondi, donc mêmes
+bits sur JVM, Android, iOS et microcontrôleur.
+
+**Le banc.** Par défaut un scénario exécute le modèle livré et `uamModelPresent` vaut
+`true`, comme sur un téléphone (avant : aucun modèle, `false`). Chaque scénario a un
+jumeau « twin, no UAM model » qui garde le chemin sans fichier modèle : ces 62 jumeaux
+sont égaux à l'octet au verrou d'avant. Le rejeu rend toujours les réponses enregistrées,
+il ne recalcule pas. Verrou : 124 scénarios, 1018 ticks.
+
+**Effet sur le verrou** (62 scénarios avec modèle, contre le verrou d'avant) : 8 scénarios
+changent de dose, sur un tick chacun (SMB de 0,02 à 0,05 U en plus sur cinq, 0,025 U en
+moins sur trois) ; 6 autres ne changent que `insulinReq` ; les autres ne changent que de
+texte ou pas du tout. Total des SMB demandés : 152,672 U → 152,804 U. Aucune basale
+temporaire ne change, aucun `eventualBG` ne change. Aucun tick ne donne plus d'insuline
+sous 100 mg/dL ou en baisse, aucun arrêt bas ni basale à zéro ne disparaît. Verrou
+réécrit, à valider par l'auteur avant le commit.
+
+**Prouvé.** Les 67 vecteurs de `tfliteParity` au bit près, en Kotlin (JVM et simulateur
+iOS) et en Rust (arm64 et x86_64). Kotlin, Rust et une référence exacte en fractions donnent
+le même mot sur 2000 entrées réalistes.
+
+**Mesuré hors dépôt le même jour.** Les 67 vecteurs couvrent mal le modèle (entrées de -2 à
+2). TensorFlow Lite 2.4.0 arm64 (bibliothèque du simulateur iOS du dépôt, même commande
+que `build-uam24-sim-arm64.sh`) a donc été exécuté sur 8327 entrées synthétiques : 4000
+réalistes (glycémie 39 à 401, pas par milliers), 2000 larges, des grilles, des cas limites
+et 2040 passages par zéro de chaque neurone. Référence et crate Rust : 8327 sur 8327 au bit
+près. Chaque neurone et la dernière étape sont vus des deux côtés. Ces vecteurs ne sont pas
+encore dans les tests du dépôt.
+
+**Pas prouvé.** La bibliothèque de l'iPhone réel et celle d'Android n'ont pas été exécutées
+sur ces 8327 entrées (Android : les 67 vecteurs seulement). Le Kotlin n'a pas été exécuté
+sur ces 8327 entrées. Rien n'a été exécuté sur la cible de la montre. TensorFlow Lite
+x86_64 ne donne pas les bits d'arm64 (18 vecteurs identiques sur 67, écart maximal
+56 ULP) : la fonction pure suit arm64, ce que les téléphones exécutent ; un émulateur
+x86_64 changera donc de bits au passage. Les téléphones appellent toujours
+TensorFlow Lite : le passage à la fonction pure est une étape suivante. Le texte du motif
+diffère aussi : la fonction pure n'écrit pas la ligne d'état du fichier modèle.
 
 ### Différences sur un téléphone, à faire valider
 
