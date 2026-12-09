@@ -35,8 +35,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.aaps.core.interfaces.aps.AimiBoostState
 import app.aaps.core.interfaces.aps.AimiBoostUnavailableReason
+import app.aaps.core.interfaces.dashboard.AimiGlassDashboardData
 import app.aaps.core.interfaces.overview.graph.GraphDataPoint
 import app.aaps.core.ui.compose.AapsTheme
+import app.aaps.core.ui.compose.LocalDecimalFormatter
 import app.aaps.core.ui.compose.StatusLevel
 import app.aaps.core.ui.compose.statusLevelToColor
 import app.aaps.core.ui.compose.statusLevelToDescription
@@ -80,6 +82,7 @@ fun EssentialDetailSheet(
     onDismiss: () -> Unit,
     aimiTools: List<DashboardV2ToolAction> = emptyList(),
     onOpenTool: (DashboardV2ToolAction) -> Unit = {},
+    pregnancy: AimiGlassDashboardData.Pregnancy? = null,
 ) {
     // Opens at full height and scrolls: on a small screen or with a large font the content is taller
     // than the screen, and without a scroll the last rows could not be reached.
@@ -174,6 +177,15 @@ fun EssentialDetailSheet(
                     state.targetText
                 },
             )
+            // The pregnancy mode while it is on; "not applied" is a warning, never left out
+            pregnancy?.let { p ->
+                AgeRow(
+                    stringResource(UiStrings.essential_pregnancy_title),
+                    if (p.applied) stringResource(UiStrings.essential_pregnancy_detail, p.week, LocalDecimalFormatter.current.to2Decimal(p.factor))
+                    else stringResource(UiStrings.essential_pregnancy_not_applied_short),
+                    if (p.applied) StatusLevel.UNSPECIFIED else StatusLevel.CRITICAL,
+                )
+            }
             AgeRow(stringResource(UiStrings.essential_activity_title), stringResource(UiStrings.essential_activity, state.stepsText, state.hrText))
             state.tir?.let { tir ->
                 val vsYesterday = tir.deltaVsYesterday?.let { delta ->

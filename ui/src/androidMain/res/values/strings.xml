@@ -1011,6 +1011,11 @@ If glucose behaves in a way you do not understand, open the loop and talk to you
     <string name="essential_boost_pull_down">Pull the shape down to cancel the boost</string>
     <string name="essential_boost_release_cancel">Release to cancel the boost</string>
     <string name="essential_boost_active" comment="%1$d=minutes left. Example: Boost on, 42 min left">Boost on, %1$d min left</string>
+    <string name="essential_pregnancy_week" comment="Short line on the Essential home. %1$d=week of pregnancy. Example: Pregnancy · week 24">Pregnancy · week %1$d</string>
+    <string name="essential_pregnancy_not_applied">Pregnancy mode is on but not applied. See the AIMI settings.</string>
+    <string name="essential_pregnancy_title">Pregnancy</string>
+    <string name="essential_pregnancy_detail" comment="%1$d=week of pregnancy, %2$s=factor on the insulin need. Example: Week 24, insulin need ×1.35">Week %1$d, insulin need ×%2$s</string>
+    <string name="essential_pregnancy_not_applied_short">Not applied, see the AIMI settings</string>
     <string name="essential_boost_active_target" comment="%1$d=minutes left, %2$s=target the loop uses now, with unit. Example: Boost on, 42 min left · target 80 mg/dL">Boost on, %1$d min left · target %2$s</string>
     <string name="essential_boost_title">Boost</string>
     <string name="essential_boost_explain" comment="%1$d=the boost strength in percent. Example: 30">For 60 minutes: raises max SMB in hyper, max basal and the Autodrive max basal by %1$d percent of your values at most, and keeps the AIMI target at 80 mg/dL at most. Your values come back by themselves. It stops early if glucose goes under 65 mg/dL.</string>

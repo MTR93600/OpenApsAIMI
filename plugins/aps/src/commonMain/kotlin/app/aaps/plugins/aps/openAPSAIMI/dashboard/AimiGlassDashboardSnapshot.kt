@@ -87,6 +87,7 @@ data class AimiGlassDashboardSnapshot(
         safety: AimiGlassDashboardData.Safety? = null,
         contextScreenAvailable: Boolean = false,
         activeContext: AimiGlassDashboardData.ActiveContext? = null,
+        pregnancy: AimiGlassDashboardData.Pregnancy? = null,
     ): AimiGlassDashboardData =
         AimiGlassDashboardData(
             trajectory = if (
@@ -185,6 +186,7 @@ data class AimiGlassDashboardSnapshot(
             safety = safety,
             contextScreenAvailable = contextScreenAvailable,
             activeContext = activeContext,
+            pregnancy = pregnancy,
         )
 
     private fun TrainingOutcome.toSharedOutcome(): AimiGlassDashboardData.SmbOutcome = when (this) {
@@ -219,6 +221,8 @@ object AimiGlassDashboardSnapshotFeed {
     private val contextScreenAvailable = MutableStateFlow(false)
     private val activeContextProvider =
         MutableStateFlow<(() -> AimiGlassDashboardData.ActiveContext?)?>(null)
+    private val pregnancyProvider =
+        MutableStateFlow<(() -> AimiGlassDashboardData.Pregnancy?)?>(null)
 
     /** Called by the AIMI plugin at startup with the exact storage location used by its SMB trainer. */
     fun configureTrainingStorage(storage: AimiStorage, directory: AimiPath) {
@@ -245,6 +249,14 @@ object AimiGlassDashboardSnapshotFeed {
      */
     fun configureActiveContextProvider(provider: () -> AimiGlassDashboardData.ActiveContext?) {
         activeContextProvider.value = provider
+    }
+
+    /**
+     * Supplies the pregnancy mode state. Read on every update of this feed: the minute timer catches a
+     * settings change and a new day.
+     */
+    fun configurePregnancyProvider(provider: () -> AimiGlassDashboardData.Pregnancy?) {
+        pregnancyProvider.value = provider
     }
 
     fun observe(): Flow<AimiGlassDashboardData> = channelFlow {
@@ -336,6 +348,14 @@ object AimiGlassDashboardSnapshotFeed {
             // A failing read shows no context rather than ending the feed
             activeContext = try {
                 activeContextProvider.value?.invoke()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            },
+            // A failing read shows nothing rather than ending the feed
+            pregnancy = try {
+                pregnancyProvider.value?.invoke()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

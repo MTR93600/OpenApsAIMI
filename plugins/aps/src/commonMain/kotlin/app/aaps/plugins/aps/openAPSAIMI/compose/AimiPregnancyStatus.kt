@@ -13,6 +13,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import app.aaps.core.interfaces.InterfacesStrings
+import app.aaps.core.interfaces.dashboard.AimiGlassDashboardData
+import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.ui.compose.AapsFilledCard
@@ -105,6 +107,34 @@ internal fun aimiPregnancyStatus(
         maxIobU = maxIobPref * cap,
         tddBeforePregnancy = tddBeforePregnancy,
     )
+}
+
+/**
+ * What the home screen shows about the pregnancy mode. Null when the switch is off, or when AIMI is
+ * not the active algorithm: the loop then applies nothing. When the switch is on but the mode is not
+ * applied (no date, wrong date, stopped after term), it is still sent, with `applied` false, so the
+ * screen can say it.
+ */
+internal fun AimiPregnancyStatus.toDashboard(modeOn: Boolean, aimiActive: Boolean): AimiGlassDashboardData.Pregnancy? =
+    if (!modeOn || !aimiActive) null
+    else AimiGlassDashboardData.Pregnancy(
+        applied = applied,
+        week = if (applied) week else 0,
+        factor = if (applied) factor else 1.0,
+    )
+
+/** [toDashboard] with the same settings the Essentials card reads, for [today]. */
+internal fun aimiPregnancyDashboard(preferences: Preferences, aimiActive: Boolean, today: LocalDate): AimiGlassDashboardData.Pregnancy? {
+    val modeOn = preferences.get(BooleanKey.OApsAIMIpregnancy)
+    if (!modeOn || !aimiActive) return null
+    return aimiPregnancyStatus(
+        dueDateText = preferences.get(AimiStringKey.PregnancyDueDateString),
+        tddBeforePregnancy = preferences.get(DoubleKey.OApsAIMIPregnancyPreTdd),
+        maxSmbPref = preferences.get(DoubleKey.OApsAIMIMaxSMB),
+        maxSmbHighBgPref = preferences.get(DoubleKey.OApsAIMIHighBGMaxSMB),
+        maxIobPref = preferences.get(DoubleKey.ApsSmbMaxIob),
+        today = today,
+    ).toDashboard(modeOn = true, aimiActive = true)
 }
 
 /**

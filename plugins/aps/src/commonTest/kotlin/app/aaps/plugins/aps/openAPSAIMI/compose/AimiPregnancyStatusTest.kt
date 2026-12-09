@@ -7,6 +7,7 @@ import kotlinx.datetime.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The pregnancy card shows what the loop applies: same date reading, curve, stop and limits. */
@@ -62,5 +63,31 @@ class AimiPregnancyStatusTest {
         assertEquals(0.5, stopped.maxSmbU, 1e-9)
         assertEquals(6.0, stopped.maxIobU, 1e-9)
         assertEquals(Kind.TOO_FAR, status(today.plus(DatePeriod(days = 281)).toString()).kind)
+    }
+
+    // The home screen (Essential) gets the mode only while the switch is on and AIMI is the algorithm.
+
+    @Test
+    fun the_home_screen_gets_nothing_when_the_switch_is_off_or_AIMI_is_not_the_algorithm() {
+        val s = status(today.plus(DatePeriod(days = 70)).toString())
+        assertNull(s.toDashboard(modeOn = false, aimiActive = true))
+        assertNull(s.toDashboard(modeOn = true, aimiActive = false))
+    }
+
+    @Test
+    fun the_home_screen_gets_the_week_and_factor_when_applied() {
+        val p = status(today.plus(DatePeriod(days = 70)).toString()).toDashboard(modeOn = true, aimiActive = true)!!
+        assertTrue(p.applied)
+        assertEquals(30, p.week)
+        assertEquals(1.5, p.factor, 1e-9)
+    }
+
+    @Test
+    fun the_home_screen_is_told_when_the_mode_is_on_but_not_applied() {
+        for (due in listOf("", "15/03/2027", today.plus(DatePeriod(days = -15)).toString(), today.plus(DatePeriod(days = 281)).toString())) {
+            val p = status(due).toDashboard(modeOn = true, aimiActive = true)!!
+            assertFalse(p.applied, "due date '$due'")
+            assertEquals(1.0, p.factor, 1e-9)
+        }
     }
 }
