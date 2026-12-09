@@ -13,7 +13,6 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.pump.omnipod.dashctl.ios.plugin.DashFamilyDriverHost
 import app.aaps.pump.omnipod.o5ctl.comm.O5PodLink
 import app.aaps.pump.omnipod.o5ctl.registerO5Strings
-import app.aaps.pump.omnipod.o5ctl.store.IosKeychainO5RegistrationVault
 import app.aaps.pump.omnipod.o5ctl.store.O5RegistrationStore
 import app.aaps.pump.omnipod.o5ctl.ui.O5CredentialImportModel
 import dev.zacsweers.metro.AppScope
@@ -21,7 +20,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 
 /**
- * The Omnipod 5 driver host on iOS: the Dash driver host ([DashFamilyDriverHost]: the driver
+ * The Omnipod 5 driver host of the two phones (written first for the iPhone, hence the name): the Dash driver host ([DashFamilyDriverHost]: the driver
  * `IosDashPump`, the `PumpSync` recorder, the Android rules, the pod history) built for O5:
  * - [PumpType.OMNIPOD_5] for the pump and every `PumpSync` record;
  * - the serial [UNPAIRED_SERIAL] while no pod is paired (milos/o5 `O5PumpPlugin.UNPAIRED_SERIAL`);
@@ -33,7 +32,7 @@ import dev.zacsweers.metro.SingleIn
  * `:pump:omnipod:dashctl`).
  *
  * It also owns the certificate store ([registrationStore], in the Keychain through
- * [IosKeychainO5RegistrationVault]). The certificates are read into the registry by
+ * [IosO5Platform.registrationVault]). The certificates are read into the registry by
  * [loadCertificates], which the plugin calls when it starts, not here: a graph that only builds the
  * plugin (a test) must not need the Keychain.
  *
@@ -76,8 +75,8 @@ class IosO5DriverHost(
         registerO5Strings()
     }
 
-    /** The certificates the user imported, in the Keychain of this iPhone only. */
-    val registrationStore = O5RegistrationStore(aapsLogger, IosKeychainO5RegistrationVault())
+    /** The certificates the user imported, on this phone only (iPhone: the Keychain; Android: the Keystore). */
+    val registrationStore = O5RegistrationStore(aapsLogger, platform.registrationVault())
 
     /** Reads the stored certificates into the registry, so a pairing and a signed session can use them. */
     fun loadCertificates() {

@@ -6,7 +6,8 @@ plugins {
     alias(libs.plugins.android.kmp.library)
     // The iOS Dash plugin (iosMain, `ios/plugin`) is contributed to the iOS app graph with
     // `@ContributesIntoMap`, as `IosMedtrumPlugin` in :pump:medtrum. A build plugin, not a module
-    // dependency. Nothing in commonMain or androidMain is annotated, so Android gets nothing from it.
+    // dependency. No plugin of this module is contributed on Android: the Android Dash plugin is the
+    // old driver, and the Omnipod 5 plugin is in :pump:omnipod:o5ctl.
     alias(libs.plugins.metro)
     // The pump screens of the iPhone (overview, activation and deactivation wizards) are Compose
     // Multiplatform in commonMain, the way the Medtrum patch wizard is in :pump:medtrum.
@@ -19,9 +20,8 @@ plugins {
 //
 // Not through registerKeyStrings and StringOwnerModules on purpose: every shell registers each
 // owner of that list, so the Android app and the desktop would have to link this module. Only the
-// iPhone uses it, so the owner is registered at run time by the iOS plugin
-// (`registerDashStrings`, called by `IosDashDriverHost`). The Android id map the generator also
-// writes is not compiled: the Android app does not use this module.
+// phones use it (the Omnipod 5 plugin on Android), so the owner is registered at run time
+// (`registerDashStrings`, called by the driver host; on Android also `registerDashStringIds`).
 val generateDashStrings = tasks.register<GenerateKeyStringsTask>("generateDashStrings") {
     resDir.set(layout.projectDirectory.dir("src/androidMain/res"))
     packageName.set("app.aaps.pump.omnipod.dashctl")
@@ -40,6 +40,8 @@ kotlin {
         compileSdk { version = release(Versions.compileSdk) { minorApiLevel = Versions.compileSdkMinor } }
         minSdk = Versions.minSdk
         compilerOptions { jvmTarget.set(Versions.jvmTarget) }
+        // The strings.xml of src/androidMain/res, read by the Android id map (see androidMain below).
+        androidResources { enable = true }
     }
 
     iosArm64()
@@ -77,6 +79,20 @@ kotlin {
         val jvmSharedMain = create("jvmSharedMain") { dependsOn(commonMain.get()) }
         androidMain.get().dependsOn(jvmSharedMain)
         jvmMain.get().dependsOn(jvmSharedMain)
+
+        // Shared by the two phones, not by the desktop: the driver host, the pump, the plugin rules and
+        // the PumpSync recorder. They were written for the iPhone and use no Apple API. The Omnipod 5
+        // plugin runs on both phones on top of them; only the radio, the stores and the plugin class are
+        // per platform. The Dash plugin itself stays iPhone only: Android keeps its own Dash driver.
+        val androidAppleMain = create("androidAppleMain") { dependsOn(commonMain.get()) }
+        androidMain.get().dependsOn(androidAppleMain)
+        iosMain.get().dependsOn(androidAppleMain)
+
+        androidMain {
+            // The Android id map of DashStrings, so the texts resolve on Android. Registered at run time
+            // by the Android Omnipod 5 plugin (`registerDashStringIds`), as the iPhone registers the values.
+            kotlin.srcDir(generateDashStrings.flatMap { it.androidOutputDir })
+        }
 
         jvmSharedMain.dependencies {
             // SpongyCastle (AES-CCM/CMAC) and Tink (X25519), as on the Android driver.
