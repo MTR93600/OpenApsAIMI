@@ -1008,7 +1008,7 @@ class ShellDecisionTraceTest {
             privateData(
                 "TirWarmupSnapshot",
                 // 1440 = tir1DayReadings, a full day of 1-minute readings.
-                listOf(18.0, 72.0, 1440, 4.0, 70.0, 26.0, 3.0, 22.0, 5.0, 11.0, 30.0, 68.0, 6.0, 26.0, 14.0),
+                listOf(18.0, 72.0, 1440, 4.0, 70.0, 26.0, 3.0, 22.0, 5.0, 11.0, 30.0, 6.0, 14.0),
             ),
         )
         seedCache(
@@ -1302,6 +1302,7 @@ class ShellDecisionTraceTest {
         )
         setField(tick, "preferences", prefs)
         setField(tick, "adaptiveMult", 0.80)
+        setField(tick, "gestationTargetCeilingMgdl", 100.0)
         val engine = mock(BasalDecisionEngine::class.java, Answer { inv: InvocationOnMock ->
             if (inv.method.name == "smoothBasalRate") inv.arguments[2] else null
         })
@@ -1320,6 +1321,51 @@ class ShellDecisionTraceTest {
         assertEquals(30f, getField(tick, "variableSensitivity") as Float, 0.001f)
         assertEquals(expectedLimit, getField(tick, "aimilimit") as Float, 0f)
         assertEquals(BASAL_TDD_PAI_TRACE, trace)
+    }
+
+    /** Lows come first: more than 5 % under 65 mg/dL over 3 days cuts the pregnancy basal, whatever the highs. */
+    @Test
+    fun pregnancyBasalIsCutWhenLowsAreFrequentEvenWithHighs() {
+        val prefs = recordingPreferences(
+            doubles = mapOf(
+                DoubleKey.OApsAIMIweight to 70.0,
+                DoubleKey.OApsAIMICHO to 15.0,
+            ),
+            bools = mapOf(BooleanKey.OApsAIMIpregnancy to true),
+        )
+        setField(tick, "preferences", prefs)
+        setField(tick, "adaptiveMult", 0.80)
+        setField(tick, "gestationTargetCeilingMgdl", 100.0)
+        val engine = mock(BasalDecisionEngine::class.java, Answer { inv: InvocationOnMock ->
+            if (inv.method.name == "smoothBasalRate") inv.arguments[2] else null
+        })
+        setField(tick, "basalDecisionEngine", engine)
+        val glucose = GlucoseStatusAIMI(glucose = 160.0, delta = 4.0, shortAvgDelta = 1.0, date = now)
+        // 10 % lows and 6 % of the last hour above 100: before, x2.0; now x0.85. 0.5 x 0.85, then +20 % acceleration.
+        invokeBasalPai(glucose = glucose, profile = profileStub(), tirbasal3B = 10.0)
+        assertEquals((0.5 * 0.85 * 1.2).toFloat(), getField(tick, "basalaimi") as Float, 1e-6f)
+    }
+
+    /** The switch alone does nothing: without a valid, applied due date the TDD basal is not scaled. */
+    @Test
+    fun pregnancySwitchWithoutAppliedDueDateDoesNotScaleTheBasal() {
+        val prefs = recordingPreferences(
+            doubles = mapOf(
+                DoubleKey.OApsAIMIweight to 70.0,
+                DoubleKey.OApsAIMICHO to 15.0,
+            ),
+            bools = mapOf(BooleanKey.OApsAIMIpregnancy to true),
+        )
+        setField(tick, "preferences", prefs)
+        setField(tick, "adaptiveMult", 0.80)
+        setField(tick, "gestationTargetCeilingMgdl", null)
+        val engine = mock(BasalDecisionEngine::class.java, Answer { inv: InvocationOnMock ->
+            if (inv.method.name == "smoothBasalRate") inv.arguments[2] else null
+        })
+        setField(tick, "basalDecisionEngine", engine)
+        val glucose = GlucoseStatusAIMI(glucose = 160.0, delta = 4.0, shortAvgDelta = 1.0, date = now)
+        invokeBasalPai(glucose = glucose, profile = profileStub())
+        assertEquals((0.5 * 1.2).toFloat(), getField(tick, "basalaimi") as Float, 1e-6f)
     }
 
     @Test
@@ -4090,9 +4136,9 @@ class ShellDecisionTraceTest {
         )!!
     }
 
-    private fun invokeBasalPai(glucose: GlucoseStatusAIMI, profile: OapsProfileAimi) {
+    private fun invokeBasalPai(glucose: GlucoseStatusAIMI, profile: OapsProfileAimi, tirbasal3B: Double = 2.0) {
         val method = tick.javaClass.declaredMethods.first {
-            it.name == "runBasalAimiTddCarbLimitsTirEarlyBasalAndPaiIsf" && it.parameterCount == 17
+            it.name == "runBasalAimiTddCarbLimitsTirEarlyBasalAndPaiIsf" && it.parameterCount == 15
         }
         method.isAccessible = true
         method.invoke(
@@ -4106,9 +4152,7 @@ class ShellDecisionTraceTest {
             35.0,
             50.0,
             false,
-            10.0,
-            50.0,
-            null,
+            tirbasal3B,
             6.0,
             null,
             60.0,
@@ -5323,7 +5367,6 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.ApsSmbMaxIob value=10.00
             READ key=DoubleKey.OApsAIMIMaxSMB value=0.40
             READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=0.40
-            READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=0.40
             READ key=DoubleKey.OApsAIMIMaxSMB value=0.40
             READ key=IntKey.OApsAIMINightGrowthAgeYears value=null
             READ key=BooleanKey.OApsAIMINightGrowthEnabled value=null
@@ -5615,7 +5658,6 @@ class ShellDecisionTraceTest {
             READ key=AimiLongKey.PendingLegacyPrebolusUnitMilli value=0
             READ key=DoubleKey.ApsSmbMaxIob value=10.00
             READ key=DoubleKey.OApsAIMIMaxSMB value=0.40
-            READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=0.40
             READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=0.40
             READ key=DoubleKey.OApsAIMIMaxSMB value=0.40
             READ key=IntKey.OApsAIMINightGrowthAgeYears value=null
@@ -5995,7 +6037,6 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.ApsSmbMaxIob value=10.00
             READ key=DoubleKey.OApsAIMIMaxSMB value=0.00
             READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=0.00
-            READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=0.00
             READ key=DoubleKey.OApsAIMIMaxSMB value=0.00
             READ key=IntKey.OApsAIMINightGrowthAgeYears value=null
             READ key=BooleanKey.OApsAIMINightGrowthEnabled value=null
@@ -6159,7 +6200,6 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.ApsSmbMaxIob value=10.00
             READ key=DoubleKey.OApsAIMIMaxSMB value=0.00
             READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=0.00
-            READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=0.00
             READ key=DoubleKey.OApsAIMIMaxSMB value=0.00
             READ key=IntKey.OApsAIMINightGrowthAgeYears value=null
             READ key=BooleanKey.OApsAIMINightGrowthEnabled value=null
@@ -6313,7 +6353,6 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.ApsSmbMaxIob value=0.00
             READ key=DoubleKey.OApsAIMIMaxSMB value=0.00
             READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=0.00
-            READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=0.00
             READ key=DoubleKey.OApsAIMIMaxSMB value=0.00
             READ key=IntKey.OApsAIMINightGrowthAgeYears value=null
             READ key=BooleanKey.OApsAIMINightGrowthEnabled value=null
@@ -6393,7 +6432,6 @@ class ShellDecisionTraceTest {
             READ key=AimiLongKey.PendingLegacyPrebolusUnitMilli value=0
             READ key=DoubleKey.ApsSmbMaxIob value=10.00
             READ key=DoubleKey.OApsAIMIMaxSMB value=0.00
-            READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=0.00
             READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=0.00
             READ key=DoubleKey.OApsAIMIMaxSMB value=0.00
             READ key=IntKey.OApsAIMINightGrowthAgeYears value=null
@@ -7067,6 +7105,7 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.OApsAIMICHO value=15.00
             READ key=BooleanKey.OApsAIMIpregnancy value=true
             READ key=BooleanKey.OApsAIMIUnifiedReactivityEnabled value=false
+            LOG 🤰 GESTATION basalAimi x2.00 (last hour > 100 6.0%): 0.50->1.00U/h
             LOG Basal boosté (+20%) pour accélération BG.
             LOG PAI Logic: Base ISF=50.0
             LOG PAI: BG rising & IOB badly timed. AGGRESSIVE.
@@ -7150,7 +7189,6 @@ class ShellDecisionTraceTest {
             LOG MAX_IOB_STATIC: Pref=10.0 (Dynamic disabled by request)
             READ key=DoubleKey.OApsAIMIMaxSMB value=0.50
             READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=1.20
-            READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=1.20
             LOG MAXSMB_SLOPE_HIGH BG=180 slope=2.00 Δ=3.0 -> maxSMBHB=1.20U (confirmed rise)
             READ key=DoubleKey.OApsAIMIMaxSMB value=0.50
             READ key=IntKey.OApsAIMINightGrowthAgeYears value=null
@@ -7218,7 +7256,6 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.ApsSmbMaxIob value=10.00
             LOG MAX_IOB_STATIC: Pref=10.0 (Dynamic disabled by request)
             READ key=DoubleKey.OApsAIMIMaxSMB value=0.50
-            READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=1.20
             READ key=DoubleKey.OApsAIMIHighBGMaxSMB value=1.20
             LOG MAXSMB_STANDARD BG=110 -> 0.50U
             READ key=DoubleKey.OApsAIMIMaxSMB value=0.50

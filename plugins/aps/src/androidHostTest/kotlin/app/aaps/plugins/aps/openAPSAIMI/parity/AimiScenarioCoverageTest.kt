@@ -386,7 +386,7 @@ class AimiScenarioCoverageTest {
             assertEquals("scenario '${scenario.name}': the dose against the twin", riseTwin.doses(), doses())
         }
         with(evidence.getValue(AimiReplayScenarios.pregnancyAtTermClamp)) {
-            check("the weeks are held at 42 on every tick", ticks.all { it.says("GESTATION ACTIVE: 42 SA (T3 High Resistance (Aggressive))") })
+            check("the weeks are held at 42 on every tick", ticks.all { it.says("GESTATION ACTIVE: 42 SA (Past due date: turn off right after birth)") })
             check("the factors of the profile are 1.70 and 1/1.70", ticks.all { it.says("Factors: Basal x1.70 | ISF x0.59 | CR x0.59") })
             check("the profile basal and the profile sensitivity are changed", ticks.all { it.says("Adjusted: Basal 0.90->1.53 | ISF 45->26") })
             assertNotEquals("scenario '${scenario.name}' no longer does what it is for: the dose is not the same as in the twin", riseTwin.doses(), doses())
@@ -443,8 +443,8 @@ class AimiScenarioCoverageTest {
             }
         }
         with(evidence.getValue(AimiReplayScenarios.pregnancyWeek8AtMidnight)) {
-            check("ticks 0 to 3 are in week 7, with the factor 0.95", ticks.take(4).all { it.says("GESTATION ACTIVE: 7 SA") && it.says("Factors: Basal x0.95 | ISF x1.05 | CR x1.05") })
-            check("ticks 4 to 7 are in week 8, with the factor 0.85", ticks.drop(4).all { it.says("GESTATION ACTIVE: 8 SA") && it.says("Factors: Basal x0.85 | ISF x1.18 | CR x1.18") })
+            check("ticks 0 to 3 are in week 7, with the factor 0.91 (the curve is smooth)", ticks.take(4).all { it.says("GESTATION ACTIVE: 7 SA") && it.says("Factors: Basal x0.91 | ISF x1.10 | CR x1.10") })
+            check("ticks 4 to 7 are in week 8, with the factor 0.90", ticks.drop(4).all { it.says("GESTATION ACTIVE: 8 SA") && it.says("Factors: Basal x0.90 | ISF x1.11 | CR x1.11") })
             check("the sensitivity of the tick is higher from midnight on", (ticks[3].sensitivity ?: 0.0) < (ticks[4].sensitivity ?: 0.0))
             assertNotEquals("scenario '${scenario.name}' no longer does what it is for: the dose is not the same as in the twin", midnightTwin.doses(), doses())
         }

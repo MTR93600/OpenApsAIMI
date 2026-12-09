@@ -690,8 +690,10 @@ data class AimiTirWarmupDto(
     val lastHourTirLow100: Double,
     val lastHourTirAbove170: Double,
     val lastHourTirAbove120: Double,
+    /** No longer in the tick (removed with the pregnancy rework). Kept so older captures still read; written as null. */
     val tirBasal3InRange: Double?,
     val tirBasal3Below: Double?,
+    /** Same as [tirBasal3InRange]: kept for older captures, written as null. */
     val tirBasal3Above: Double?,
     val tirBasalHourAbove: Double?,
 )
@@ -708,9 +710,9 @@ internal fun DetermineBasalaimiSMB2.TirWarmupSnapshot.toReplayDto(): AimiTirWarm
     lastHourTirLow100 = lastHourTirLow100,
     lastHourTirAbove170 = lastHourTirAbove170,
     lastHourTirAbove120 = lastHourTirAbove120,
-    tirBasal3InRange = tirBasal3InRange,
+    tirBasal3InRange = null,
     tirBasal3Below = tirBasal3Below,
-    tirBasal3Above = tirBasal3Above,
+    tirBasal3Above = null,
     tirBasalHourAbove = tirBasalHourAbove,
 )
 
@@ -726,9 +728,7 @@ internal fun AimiTirWarmupDto.toModel(): DetermineBasalaimiSMB2.TirWarmupSnapsho
     lastHourTirLow100 = lastHourTirLow100,
     lastHourTirAbove170 = lastHourTirAbove170,
     lastHourTirAbove120 = lastHourTirAbove120,
-    tirBasal3InRange = tirBasal3InRange,
     tirBasal3Below = tirBasal3Below,
-    tirBasal3Above = tirBasal3Above,
     tirBasalHourAbove = tirBasalHourAbove,
 )
 

@@ -1057,15 +1057,15 @@ internal object AimiReplayScenarios {
     )
 
     /**
-     * The pregnancy switch on with a due date far in the past (a made-up date). The weeks of
-     * pregnancy are then held at their upper limit of 42 on any date from 2020-01-15 on, so the
-     * result does not depend on the date. Meant to reach the profile factors of the pregnancy.
+     * The pregnancy switch on with the due date 14 days before the day of the session (2026-03-10).
+     * That is 42 weeks, the upper limit, and the last day the mode is still applied: one day later it
+     * stops by itself. Meant to reach the profile factors of the pregnancy at their highest.
      */
     val pregnancyAtTermClamp: AimiReplayScenario = riseSession(
         name = "pregnancy at the upper limit of the weeks",
         preferences = {
             it.put(BooleanKey.OApsAIMIpregnancy, true)
-            it.put(AimiStringKey.PregnancyDueDateString, "2020-01-01")
+            it.put(AimiStringKey.PregnancyDueDateString, "2026-02-24")
         },
     )
 

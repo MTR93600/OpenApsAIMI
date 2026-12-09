@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import app.aaps.core.keys.BooleanKey
+import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.IntKey
 import app.aaps.core.keys.interfaces.BooleanPreferenceKey
 import app.aaps.core.keys.interfaces.DoublePreferenceKey
@@ -134,7 +135,7 @@ internal fun AimiEssentialsScreen(
         ) { paddingValues ->
             val listState = rememberLazyListState()
             val rows = AimiEssentials.rows.filter { row ->
-                row.key != AimiStringKey.PregnancyDueDateString || pregnancyOn
+                (row.key != AimiStringKey.PregnancyDueDateString && row.key != DoubleKey.OApsAIMIPregnancyPreTdd) || pregnancyOn
             }
             // Glass: the rows of a group sit in one glass card. Classic: one list item per row, as before.
             val glass = AapsTheme.glass
@@ -148,6 +149,10 @@ internal fun AimiEssentialsScreen(
                 item { MasterOfflineBanner(editingEnabled = masterEditingEnabled()) }
                 item { AimiEssentialsDisclaimer() }
                 AimiEssentialsGroup.entries.forEach { group ->
+                    // The pregnancy card sits just above the patient rows, where the switch and the date are.
+                    if (group == AimiEssentialsGroup.PATIENT && pregnancyOn) {
+                        item(key = "pregnancy_status") { AimiPregnancyStatusCard(preferences) }
+                    }
                     item(key = "header_${group.name}") { AimiEssentialsHeader(group) }
                     val groupRows = rows.filter { it.group == group }
                     if (glass != null) {

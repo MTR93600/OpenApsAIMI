@@ -366,6 +366,7 @@ internal object AimiSettingsManifest {
         AimiSettingEntry(DoubleKey.OApsAIMIMpcInsulinUPerKgPerStep, AimiSettingsLevel.ADVANCED, AimiBehaviorFamilyId.MealCapture, AimiSettingsWriter.USER),
         AimiSettingEntry(DoubleKey.OApsAIMICHO, AimiSettingsLevel.SIMPLE, AimiBehaviorFamilyId.MealCapture, AimiSettingsWriter.USER),
         AimiSettingEntry(DoubleKey.OApsAIMITDD7, AimiSettingsLevel.SIMPLE, AimiBehaviorFamilyId.Physio, AimiSettingsWriter.USER),
+        AimiSettingEntry(DoubleKey.OApsAIMIPregnancyPreTdd, AimiSettingsLevel.SIMPLE, AimiBehaviorFamilyId.Physio, AimiSettingsWriter.USER),
         AimiSettingEntry(DoubleKey.OApsAIMIPkpdMaxDiaChangePerDayH, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Physio, AimiSettingsWriter.SLIDER),
         AimiSettingEntry(DoubleKey.OApsAIMIPkpdMaxPeakChangePerDayMin, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Physio, AimiSettingsWriter.SLIDER),
         AimiSettingEntry(DoubleKey.OApsAIMIIsfFusionMinFactor, AimiSettingsLevel.ADVANCED, AimiBehaviorFamilyId.Stability, AimiSettingsWriter.USER, AimiSettingsWriter.SLIDER),

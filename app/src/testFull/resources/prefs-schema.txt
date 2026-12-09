@@ -179,6 +179,7 @@ aimi_pkpd_setup_compose|ApsIntentKey|false
 aimi_pkpd_state_dia_h|DoubleKey|true
 aimi_pkpd_state_peak_min|DoubleKey|true
 aimi_pregnancy_due_date_string|AimiStringKey|true
+aimi_pregnancy_pre_tdd|DoubleKey|true
 aimi_priority_max_iob_extra_u|DoubleKey|true
 aimi_priority_max_iob_factor|DoubleKey|true
 aimi_profile_advisor_compose|ApsIntentKey|false

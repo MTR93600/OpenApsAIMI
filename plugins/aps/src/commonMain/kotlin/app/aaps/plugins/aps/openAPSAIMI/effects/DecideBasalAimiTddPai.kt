@@ -56,8 +56,6 @@ internal fun decideBasalAimiTddCarbLimitsTirEarlyBasalAndPaiIsf(
     paiBaseSensitivity: Double,
     honeymoon: Boolean,
     tirbasal3B: Double?,
-    tirbasal3IR: Double?,
-    tirbasal3A: Double?,
     tirbasalhAP: Double?,
     lastHourTIRAbove: Double?,
     iobPeakMinutes: Double,
@@ -69,6 +67,7 @@ internal fun decideBasalAimiTddCarbLimitsTirEarlyBasalAndPaiIsf(
     smooth: AimiSmoothBasalRate,
     hour: AimiDecisionLocalHour,
     reactivity: AimiUnifiedReactivityFactor,
+    gestationApplied: Boolean = false,
 ): AimiBasalPaiStage {
     if (tdd7Days.toFloat() != 0.0f) {
         state.setBasalAimi((tdd7Days / preferences.get(DoubleKey.OApsAIMIweight)).toFloat())
@@ -102,42 +101,32 @@ internal fun decideBasalAimiTddCarbLimitsTirEarlyBasalAndPaiIsf(
 
     val pregnancyEnableCaptured = preferences.get(BooleanKey.OApsAIMIpregnancy)
 
-    if (tirbasal3B != null && pregnancyEnableCaptured && tirbasal3IR != null) {
+    // Pregnancy scale of the TDD basal. Only while the gestational autopilot is really applied (switch
+    // on AND a valid due date that is not past term), so a wrong date or a forgotten switch after birth
+    // never doubles the basal. Lows come first: with more than PREGNANCY_LOW_PCT % under 65 mg/dL over
+    // the 3-day window the basal is cut, whatever the highs.
+    if (tirbasal3B != null && pregnancyEnableCaptured && gestationApplied) {
         val useUnified = preferences.get(BooleanKey.OApsAIMIUnifiedReactivityEnabled)
-
-        state.setBasalAimi(
-            when {
-                tirbasalhAP != null && tirbasalhAP >= 5 -> (state.basalAimi() * 2.0).toFloat()
-                lastHourTIRAbove != null && lastHourTIRAbove >= 2 -> (state.basalAimi() * 1.8).toFloat()
-
-                timenowCaptured < sixAMHourCaptured -> {
-                    val multiplier = if (honeymoon) 1.2 else 1.4
-                    val factor = if (useUnified) {
-                        reactivity.globalFactor()
-                    } else {
-                        1.0
-                    }
-                    consoleLog.add("Reactivity (< 6AM): enabled=$useUnified, factor=${aimiFmt3(factor)}")
-                    (state.basalAimi() * multiplier * factor).toFloat()
+        val before = state.basalAimi()
+        val (mult, why) = when {
+            tirbasal3B > PREGNANCY_LOW_PCT -> 0.85 to "lows ${aimiFmt1(tirbasal3B)}% < 65 (3d)"
+            tirbasalhAP != null && tirbasalhAP >= 5 -> 2.0 to "last hour > 100 ${aimiFmt1(tirbasalhAP)}%"
+            lastHourTIRAbove != null && lastHourTIRAbove >= 2 -> 1.8 to "last hour > 140 ${aimiFmt1(lastHourTIRAbove)}%"
+            else -> {
+                val nightBeforeSix = timenowCaptured < sixAMHourCaptured
+                val base = when {
+                    nightBeforeSix && honeymoon -> 1.2
+                    nightBeforeSix -> 1.4
+                    honeymoon -> 1.4
+                    else -> 1.6
                 }
-
-                timenowCaptured > sixAMHourCaptured -> {
-                    val multiplier = if (honeymoon) 1.4 else 1.6
-                    val factor = if (useUnified) {
-                        reactivity.globalFactor()
-                    } else {
-                        1.0
-                    }
-                    consoleLog.add("Reactivity (> 6AM): enabled=$useUnified, factor=${aimiFmt3(factor)}")
-                    (state.basalAimi() * multiplier * factor).toFloat()
-                }
-
-                tirbasal3B <= 5 && tirbasal3IR in 70.0..80.0 -> (state.basalAimi() * 1.1).toFloat()
-                tirbasal3B <= 5 && tirbasal3IR <= 70 -> (state.basalAimi() * 1.3).toFloat()
-                tirbasal3B > 5 && tirbasal3A!! < 5 -> (state.basalAimi() * 0.85).toFloat()
-                else -> state.basalAimi()
-            },
-        )
+                val factor = if (useUnified) reactivity.globalFactor() else 1.0
+                consoleLog.add("Reactivity (${if (nightBeforeSix) "< 6AM" else ">= 6AM"}): enabled=$useUnified, factor=${aimiFmt3(factor)}")
+                base * factor to "hour ${timenowCaptured}h"
+            }
+        }
+        state.setBasalAimi((state.basalAimi() * mult).toFloat())
+        consoleLog.add("🤰 GESTATION basalAimi x${aimiFmt2(mult)} ($why): ${aimiFmt2(before.toDouble())}->${aimiFmt2(state.basalAimi().toDouble())}U/h")
     }
 
     state.setBasalAimi(
@@ -210,3 +199,6 @@ internal fun decideBasalAimiTddCarbLimitsTirEarlyBasalAndPaiIsf(
         pregnancyEnable = pregnancyEnableCaptured,
     )
 }
+
+/** Share of the 3-day window under 65 mg/dL (%) above which the pregnancy basal scale cuts instead of adding. */
+internal const val PREGNANCY_LOW_PCT = 5.0
