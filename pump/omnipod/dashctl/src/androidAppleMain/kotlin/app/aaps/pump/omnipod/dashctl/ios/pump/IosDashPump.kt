@@ -52,12 +52,6 @@ import app.aaps.pump.omnipod.dashctl.driver.DashBolusProgress
 import app.aaps.pump.omnipod.dashctl.driver.DashBolusWait
 import app.aaps.pump.omnipod.dashctl.driver.DashBolusWaitPod
 import app.aaps.pump.omnipod.dashctl.driver.DashExchange
-import app.aaps.pump.omnipod.dashctl.ios.crypto.IosAesCcmCipher
-import app.aaps.pump.omnipod.dashctl.ios.crypto.IosAesCmac
-import app.aaps.pump.omnipod.dashctl.ios.crypto.IosAesEcbBlockCipher
-import app.aaps.pump.omnipod.dashctl.ios.crypto.IosSecureRandomBytes
-import app.aaps.pump.omnipod.dashctl.ios.crypto.IosX25519Dh
-import app.aaps.pump.omnipod.dashctl.ios.store.DashKeychainStateStore
 import app.aaps.pump.omnipod.dashctl.pod.command.DeactivateCommand
 import app.aaps.pump.omnipod.dashctl.pod.command.GetStatusCommand
 import app.aaps.pump.omnipod.dashctl.pod.command.ProgramAlertsCommand
@@ -319,14 +313,13 @@ class IosDashPump(
      * the phone, nor when the write threw (Android has no `CommandSent` event then either).
      */
     private val onCommandSent: (DashActiveCommand) -> Unit = {},
-    private val stateManager: DashPodStateManager = DashPodStateManager(DashKeychainStateStore()),
+    /** iPhone: the Keychain item of Dash by default. Android has no default: the host gives the store. */
+    private val stateManager: DashPodStateManager = DashPodStateManager(defaultDashPodStateStore()),
     /** A new key pair for each pairing, as Android `LTKExchanger` builds a new `KeyExchange`. */
-    private val newKeyExchange: () -> DashKeyExchange = {
-        DashKeyExchange(x25519 = IosX25519Dh(), aesCmac = IosAesCmac(), randomBytes = IosSecureRandomBytes())
-    },
-    private val aesCcm: AesCcmCipher = IosAesCcmCipher(),
-    private val aesEcb: AesEcbBlockCipher = IosAesEcbBlockCipher(),
-    private val randomBytes: SecureRandomBytes = IosSecureRandomBytes(),
+    private val newKeyExchange: () -> DashKeyExchange = { newDashKeyExchange() },
+    private val aesCcm: AesCcmCipher = dashAesCcmCipher(),
+    private val aesEcb: AesEcbBlockCipher = dashAesEcbBlockCipher(),
+    private val randomBytes: SecureRandomBytes = dashSecureRandomBytes(),
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     /**
      * The bolus progress the bolus dialog shows, as `IosMedtrumPump` gets it. Null in tests that do

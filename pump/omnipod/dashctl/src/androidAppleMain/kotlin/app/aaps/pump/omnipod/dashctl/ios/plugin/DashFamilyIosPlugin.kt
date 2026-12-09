@@ -50,12 +50,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import platform.Foundation.NSNotificationCenter
-import platform.UIKit.UIApplicationProtectedDataDidBecomeAvailable
-import platform.darwin.NSObjectProtocol
 
 /**
- * The iOS pump plugin of an Omnipod pod this module drives, built on one [DashFamilyDriverHost]: the
+ * The pump plugin of an Omnipod pod this module drives (written first for the iPhone, hence the name;
+ * shared with Android, where only the Omnipod 5 plugin uses it), built on one [DashFamilyDriverHost]: the
  * plugin lifecycle, the pump screen with its wizards, the settings, the status checker and the alert
  * settings sent to the pod. Everything about therapy is in the host. [IosOmnipodDashPlugin] describes
  * what it does; the Omnipod 5 plugin (`:pump:omnipod:o5ctl`) is the same plugin on an O5 host, with
@@ -163,8 +161,8 @@ abstract class DashFamilyIosPlugin(
     /** The status checker of Android, while the plugin runs. */
     private var statusScope: CoroutineScope? = null
 
-    /** See [onStart]: iOS tells when the Keychain can be read again after a restart. */
-    private var protectedDataObserver: NSObjectProtocol? = null
+    /** See [onStart]: stops the watch of [watchProtectedDataAvailable]. */
+    private var stopProtectedDataWatch: (() -> Unit)? = null
 
     /**
      * Opens the radio once the plugin really runs, as `IosMedtrumPlugin`, and as Android `onStart`:
@@ -174,16 +172,14 @@ abstract class DashFamilyIosPlugin(
      */
     override suspend fun onStart() {
         super.onStart()
-        aapsLogger.debug(LTag.PUMP, "$pluginName iOS plugin onStart()")
+        aapsLogger.debug(LTag.PUMP, "$pluginName plugin onStart()")
         host.openRadio()
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         statusScope = scope
         // When iOS started the app before the first unlock, the Keychain could not be read and every
         // pod command is refused. Read it again as soon as iOS says it can be read (the status checker
-        // and every command also try again).
-        protectedDataObserver = NSNotificationCenter.defaultCenter.addObserverForName(
-            name = UIApplicationProtectedDataDidBecomeAvailable, `object` = null, queue = null
-        ) { _ -> scope.launch { host.rules.podStateKnown() } }
+        // and every command also try again). Nothing to watch on Android (see the actual).
+        stopProtectedDataWatch = watchProtectedDataAvailable { scope.launch { host.rules.podStateKnown() } }
         scope.launch {
             while (isActive) {
                 delay(STATUS_CHECK_INTERVAL_MS)
@@ -208,11 +204,11 @@ abstract class DashFamilyIosPlugin(
     }
 
     override suspend fun onStop() {
-        aapsLogger.debug(LTag.PUMP, "$pluginName iOS plugin onStop()")
+        aapsLogger.debug(LTag.PUMP, "$pluginName plugin onStop()")
         statusScope?.cancel()
         statusScope = null
-        protectedDataObserver?.let { NSNotificationCenter.defaultCenter.removeObserver(it) }
-        protectedDataObserver = null
+        stopProtectedDataWatch?.invoke()
+        stopProtectedDataWatch = null
         host.shutdown()
         super.onStop()
     }
