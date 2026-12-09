@@ -19,8 +19,11 @@ class TherapyDeclaredMealTest {
 
     private val minute = 60_000L
 
-    private fun therapyWith(vararg notes: Pair<String, Long>): Therapy {
-        val now = aimiWallClockMs()
+    /**
+     * [now] is the time the note ages count from. A test that checks an exact age passes its own
+     * time: a second clock read here can be 1 ms later, and the age in whole minutes then drops by one.
+     */
+    private fun therapyWith(vararg notes: Pair<String, Long>, now: Long = aimiWallClockMs()): Therapy {
         val events = notes.map { (note, ageMin) ->
             TE(
                 timestamp = now - ageMin * minute,
@@ -83,7 +86,7 @@ class TherapyDeclaredMealTest {
     @Test
     fun theAgeIsRelativeToTheTimeAskedFor() {
         val now = aimiWallClockMs()
-        val meal = therapyWith("meal" to 0L).lastDeclaredMeal(now + 30 * minute)
+        val meal = therapyWith("meal" to 0L, now = now).lastDeclaredMeal(now + 30 * minute)
         assertEquals(30L, meal?.ageMin)
     }
 }
