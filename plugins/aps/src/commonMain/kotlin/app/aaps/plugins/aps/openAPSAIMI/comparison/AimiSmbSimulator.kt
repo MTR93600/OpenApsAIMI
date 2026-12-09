@@ -217,6 +217,8 @@ class DualEngineSimulator @Inject constructor(
                 // As before this step, a simulated tick runs with the UAM confidence of now. It is read
                 // here one time, where the tick used to read it at each use.
                 uamConfidence = AimiUamHandler.confidenceOrZero(),
+                // As before this step, a simulated tick runs the UAM model that is installed now.
+                uamPredictor = AimiUamHandler.predictorForTick(),
             )
             applySimulatedTickEffects(outcome.effects)
             aimiLogic.learnReactivityAfterTick(nightHeartRateAlert = physioAdapter::nightHeartRateAlert)

@@ -16,7 +16,9 @@ import app.aaps.core.interfaces.aps.RT
 import app.aaps.core.interfaces.stats.TIR
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.plugins.aps.openAPSAIMI.AimiClockSource
+import app.aaps.plugins.aps.openAPSAIMI.AimiUamHandler
 import app.aaps.plugins.aps.openAPSAIMI.AsyncDataState
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalInvocationCaches
 import app.aaps.plugins.aps.openAPSAIMI.DetermineBasalaimiSMB2
@@ -102,6 +104,9 @@ internal fun newReplaySessionId(): String = Random.nextLong().toULong().toString
  * That observer makes the caches keep their own clock reads out of the recording. A replay does
  * not make those reads, so without the observer the number of clock reads would differ.
  *
+ * The calls of the tick to the UAM model are recorded when the caller passes the predictor of the tick
+ * through [uamPredictorForTick], see [AimiReplayCapture.uamCalls].
+ *
  * Not recorded: the `mlTick` argument of `determine_basal`, the parts of `kinetics_view` named in
  * [kineticsViewElement], and the `DateUtil.now()` reads of the classes that have their own
  * `DateUtil` (see [RecordingDateUtil] for what is recorded).
@@ -151,6 +156,35 @@ internal class AimiReplayRecorder(
         /** The arguments of the tick as they were before it. Null until [keepArguments] ran. */
         var arguments: AimiReplayArguments? = null
 
+        /** The calls of the tick to the UAM model, in order. Null until [uamPredictorForTick] ran for this tick. */
+        var uamCalls: MutableList<AimiRecordedUamCall>? = null
+
+        /**
+         * Asks [real] as the tick did before (`AimiUamHandler.predictSmbUam`) and notes the call. The
+         * answer is passed on unchanged. Never throws: it runs inside the dose path. A call from
+         * another thread than the tick thread is answered and not noted, and the capture is dropped.
+         */
+        fun recordUamCall(real: AimiUamHandler.AimiUamPredictor?, features: FloatArray, reason: StringBuilder?, rh: TextResolver): Float {
+            val lengthBefore = reason?.length ?: 0
+            val output = AimiUamHandler.predictSmbUam(real, features, reason, rh)
+            try {
+                val calls = uamCalls
+                if (calls == null || aimiCurrentThread() != thread) {
+                    failed = true
+                } else {
+                    calls += AimiRecordedUamCall(
+                        features = features.toList(),
+                        withReason = reason != null,
+                        output = output,
+                        reasonText = reason?.substring(lengthBefore).orEmpty(),
+                    )
+                }
+            } catch (_: Exception) {
+                failed = true
+            }
+            return output
+        }
+
         /** Adds one observed value to the read log. Never throws: it runs inside the dose path. */
         fun addRead(seam: String, method: String, encode: () -> JsonElement) {
             try {
@@ -175,6 +209,21 @@ internal class AimiReplayRecorder(
      */
     fun keepArguments(arguments: AimiReplayArguments) {
         openTick?.arguments = arguments
+    }
+
+    /**
+     * The predictor to pass to `determine_basal` for [real], the UAM predictor of this tick. Call it
+     * inside the block of [recordTick], as the argument of the tick.
+     *
+     * When no tick is being recorded this is [real] itself. When a tick is being recorded, it is a
+     * predictor that asks [real] in the same way the tick would (`AimiUamHandler.predictSmbUam`, so
+     * also with no predictor) and notes each call for [AimiReplayCapture.uamCalls]. The tick gets
+     * the same number and the same text lines in both cases.
+     */
+    fun uamPredictorForTick(real: AimiUamHandler.AimiUamPredictor?): AimiUamHandler.AimiUamPredictor? {
+        val tick = openTick ?: return real
+        tick.uamCalls = mutableListOf()
+        return AimiUamHandler.AimiUamPredictor { features, reason, rh -> tick.recordUamCall(real, features, reason, rh) }
     }
 
     /** True between a [beginTick] that started to record and the [endTick] or [abortTick] after it. */
@@ -312,6 +361,7 @@ internal class AimiReplayRecorder(
                 dateUtilReads = log.dateUtilReads,
                 fullArguments = arguments,
                 tickEffects = tickEffects,
+                uamCalls = detached.tick.uamCalls?.toList(),
             )
             tickIndex = index + 1
             return capture

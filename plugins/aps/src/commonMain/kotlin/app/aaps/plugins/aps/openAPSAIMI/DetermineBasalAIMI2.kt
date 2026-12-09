@@ -12602,6 +12602,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
 
     private fun calculateSMBFromTflite(reason: StringBuilder?): Float {
         val smb = AimiUamHandler.predictSmbUam(
+            work.uamPredictor,
             floatArrayOf(
                 work.hourOfDay.toFloat(), work.weekend.toFloat(),
                 bg.toFloat(), targetBg, work.iob,
@@ -15186,6 +15187,12 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      *   one tick works with the same value. It changes the dose. It has no default on purpose: a default would
      *   be a confidence nobody chose, and a caller that forgot the input would dose with it and nothing would
      *   show it.
+     * @param uamPredictor The UAM model of this tick, read by the caller one time before the tick with
+     *   [AimiUamHandler.predictorForTick]. Null means no model: the model SMB is then 0. The tick does not ask
+     *   the handler for the installed predictor itself. The model is not an input value: the tick calls it with
+     *   features it works out itself, so a capture holds each call (`AimiReplayCapture.uamCalls`). It changes
+     *   the dose. It has no default on purpose: a caller that forgot it would dose with no model and nothing
+     *   would show it.
      * @param extraDebug Optional debug string injected from external gateways (e.g., Cosine Gate).
      * @param mlTick Connects this tick to the AIMI ML plugin (spec 7, section 2.1). Only [OpenAPSAIMIPlugin]
      *   passes one. Without it (simulations, replays, tests) the tick runs exactly as before. See [AimiMlTick].
@@ -15204,6 +15211,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         mealAdvisor: AimiMealAdvisorInput,
         uamModelPresent: Boolean,
         uamConfidence: Double,
+        uamPredictor: AimiUamHandler.AimiUamPredictor?,
         pkpd_iob_data_array: Array<IobTotal>? = null,
         effective_dia_hours: Double? = null,
         effective_peak_minutes: Double? = null,
@@ -15322,6 +15330,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 work.mealAdvisor = AimiMealAdvisorState(mealAdvisor)
                 work.uamModelPresent = uamModelPresent
                 work.uamConfidence = uamConfidence
+                work.uamPredictor = uamPredictor
                 // An input the caller could not prepare is a tick error: it takes the error path of
                 // the tick (safe hold), as when the tick made the failed read itself.
                 (reactivity.failure ?: physio.failure ?: glucose.failure ?: mealAdvisor.failure)?.let { cause ->

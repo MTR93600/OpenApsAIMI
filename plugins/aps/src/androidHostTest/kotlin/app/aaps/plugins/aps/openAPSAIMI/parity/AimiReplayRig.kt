@@ -340,6 +340,9 @@ private class RigDrainedWrites(
  * @property sideEffects the calls to notifications, alarms and reports, then the lines the tick
  * gave to the report journal.
  * @property tickEffects the effects the replayed tick gave back, in order, as the tick gave them.
+ * @property uamCallDifferences what differs between the calls the recorded tick made to the UAM model
+ * (`AimiReplayCapture.uamCalls`) and the calls of the replayed tick, see [ReplayUamPredictor]. Empty
+ * for a capture that holds no calls: the replay then runs with no model.
  */
 internal class AimiReplayedTick(
     val result: JsonElement,
@@ -358,7 +361,41 @@ internal class AimiReplayedTick(
     val argumentNotes: List<String>,
     val sideEffects: List<String>,
     val tickEffects: List<AimiTickEffectWire>,
+    val uamCallDifferences: List<String>,
 )
+
+/**
+ * The UAM model of a replayed tick. It runs no model: for each call it gives back the answer and the
+ * text lines of the recorded call at the same position, and it notes every call that is not the
+ * recorded one (other features, or a text builder where the record had none). A call past the end of
+ * the record is answered with 0, as with no model, and noted.
+ */
+internal class ReplayUamPredictor(private val recorded: List<AimiRecordedUamCall>) : AimiUamHandler.AimiUamPredictor {
+
+    private var position = 0
+    private val found = mutableListOf<String>()
+
+    override fun predict(features: FloatArray, reason: StringBuilder?, rh: TextResolver): Float {
+        val index = position++
+        val call = recorded.getOrNull(index)
+        if (call == null) {
+            found += "call $index: not in the capture, the replay answers 0"
+            return 0f
+        }
+        val asked = features.toList()
+        if (asked != call.features) {
+            val at = call.features.zip(asked).indexOfFirst { (first, second) -> first != second }
+            found += if (at >= 0) "call $index, feature $at: ${call.features[at]} | ${asked[at]}" else "call $index, features: ${call.features.size} recorded | ${asked.size} replayed"
+        }
+        if ((reason != null) != call.withReason) found += "call $index, text builder: ${call.withReason} | ${reason != null}"
+        reason?.append(call.reasonText)
+        return call.output
+    }
+
+    /** What differs from the record, after the tick: the calls noted above, and a record the tick did not use up. */
+    fun differences(): List<String> =
+        if (position < recorded.size) found + "calls: ${recorded.size} recorded | $position replayed" else found.toList()
+}
 
 /**
  * The replay rig of step C1.e: it records full ticks of the real `determine_basal` and runs each
@@ -613,22 +650,42 @@ internal object AimiReplayRig {
      * Runs one tick. The UAM confidence is an argument of the tick, so the tick must not ask
      * `AimiUamHandler` for it: a supplier that counts its calls is installed while the tick runs, and
      * one call fails the session. The supplier answers null, which is "no supplier" for the handler.
+     *
+     * The same for the UAM model: the tick gets [uamPredictor] as an argument, so it must not use the
+     * predictor that is installed in the handler. A predictor that counts its calls is installed
+     * there while the tick runs, and one call fails the session. It answers 0, as "no model" does.
      */
-    private fun AimiRigEngine.tick(arguments: AimiRigArguments): AimiTickOutcome {
+    private fun AimiRigEngine.tick(arguments: AimiRigArguments, uamPredictor: AimiUamHandler.AimiUamPredictor?): AimiTickOutcome {
         val handlerReads = AtomicInteger(0)
+        val installedPredictorCalls = AtomicInteger(0)
         AimiUamHandler.installConfidenceSupplier {
             handlerReads.incrementAndGet()
             null
         }
+        AimiUamHandler.installPredictor(object : AimiUamHandler.AimiUamPredictor {
+            override fun predict(features: FloatArray, reason: StringBuilder?, rh: TextResolver): Float {
+                installedPredictorCalls.incrementAndGet()
+                return 0f
+            }
+
+            override fun isModelPresent(): Boolean {
+                installedPredictorCalls.incrementAndGet()
+                return false
+            }
+        })
         try {
-            return tickWith(arguments)
+            return tickWith(arguments, uamPredictor)
         } finally {
             AimiUamHandler.installConfidenceSupplier(null)
+            AimiUamHandler.installPredictor(null)
             check(handlerReads.get() == 0) { "replay rig: the tick asked AimiUamHandler for the UAM confidence ${handlerReads.get()} times, it must use its argument" }
+            check(installedPredictorCalls.get() == 0) {
+                "replay rig: the tick asked the UAM predictor installed in AimiUamHandler ${installedPredictorCalls.get()} times, it must use its argument"
+            }
         }
     }
 
-    private fun AimiRigEngine.tickWith(arguments: AimiRigArguments): AimiTickOutcome = engine.determine_basal(
+    private fun AimiRigEngine.tickWith(arguments: AimiRigArguments, uamPredictor: AimiUamHandler.AimiUamPredictor?): AimiTickOutcome = engine.determine_basal(
         glucose_status = arguments.glucoseStatus,
         currenttemp = arguments.currentTemp,
         iob_data_array = arguments.iobArray,
@@ -647,6 +704,7 @@ internal object AimiReplayRig {
         mealAdvisor = arguments.mealAdvisor,
         uamModelPresent = arguments.uamModelPresent,
         uamConfidence = arguments.uamConfidence,
+        uamPredictor = uamPredictor,
         pkpd_iob_data_array = arguments.pkpdIobArray,
         effective_dia_hours = arguments.effectiveDiaHours,
         effective_peak_minutes = arguments.effectivePeakMinutes,
@@ -724,6 +782,9 @@ internal object AimiReplayRig {
      * @param holdDropsCommand only for a scenario with `loopSmbIntervalMinutes`: true for the rule
      * before 2026-12-09, where a held tick still cleared the meal advisor command it had used up. A
      * test uses this twin to measure what the new rule changes.
+     * @param uamPredictor the UAM model the rig, as the shell, passes to every tick. Null, the default,
+     * is "no model": the model SMB is 0. A phone has a model (the app ships one and installs it when
+     * AIMI starts), so the default is not what a phone has. A test gives a stand-in here.
      */
     fun record(
         scenario: AimiReplayScenario,
@@ -733,6 +794,7 @@ internal object AimiReplayRig {
         withoutScreenWrites: Boolean = false,
         asSimulator: Boolean = false,
         holdDropsCommand: Boolean = false,
+        uamPredictor: AimiUamHandler.AimiUamPredictor? = null,
     ): AimiRigSession {
         resetSingletons()
         val previousZone = TimeZone.getDefault()
@@ -857,6 +919,8 @@ internal object AimiReplayRig {
                     // The rig is the shell: it gives the confidence of the scenario, where the shell
                     // of the app reads `AimiUamHandler.confidenceOrZero` one time before the tick.
                     uamConfidence = scenario.uamConfidence,
+                    // The rig is the shell: it looks the model up before the tick, in the predictor it passes.
+                    uamModelPresent = uamPredictor?.isModelPresent() == true,
                 )
                 // The screen writes a command while the tick runs: after the shell read the input.
                 // The tick reads no preference of the command, so "right after the read" is the
@@ -901,7 +965,8 @@ internal object AimiReplayRig {
                             )
                         },
                     ) {
-                        rig.tick(arguments)
+                        // As in `OpenAPSAIMIPlugin.invoke`: the recorder notes the calls to the model.
+                        rig.tick(arguments, recorder.uamPredictorForTick(uamPredictor))
                     }
                     // Taken right after the tick gave its result back, before any shell step: what
                     // the tick thread wrote since it started, the tick itself wrote.
@@ -1058,6 +1123,7 @@ internal object AimiReplayRig {
         glucose: AimiGlucoseInput,
         mealAdvisor: AimiMealAdvisorInput,
         uamConfidence: Double,
+        uamModelPresent: Boolean,
     ): AimiRigArguments = AimiRigArguments(
         glucoseStatus = glucoseStatus,
         currentTemp = tick.currentTemp.copy(),
@@ -1078,8 +1144,7 @@ internal object AimiReplayRig {
         physio = physio,
         glucose = glucose,
         mealAdvisor = mealAdvisor,
-        // The rig is the shell: it looks the model up before the tick. The rig installs no model.
-        uamModelPresent = AimiUamHandler.modelPresentForTick { failed -> throw failed },
+        uamModelPresent = uamModelPresent,
         uamConfidence = uamConfidence,
     )
 
@@ -1414,6 +1479,10 @@ internal object AimiReplayRig {
                 for (cache in seams.caches) observeCache(cache) { name -> if (gate.onTickThread) cacheReads += name }
                 seams.invocationCaches.observe { name, _ -> if (gate.onTickThread) cacheReads += name }
                 val arguments = captureArguments(capture, argumentNotes)
+                // The model of the replay is the record of the calls. A capture with no such record
+                // replays with no model, which is what the rig gave to every tick before the calls were recorded.
+                val uamPredictor = capture.uamCalls?.let { ReplayUamPredictor(it) }
+                if (uamPredictor == null) argumentNotes += "uamCalls: not in the capture, the replay runs with no UAM model"
                 restoreTpoState(capture, storage, rig.tpo.orchestrator)
                 // The shell of the replay notes the ISF of the profile before the tick, as the shell of the
                 // recording did, from the capture. The tick reads it from `IsfSourceTelemetry`. A capture
@@ -1441,7 +1510,7 @@ internal object AimiReplayRig {
                         recordedClock()
                     }
                     rig.journal.tickTimeMs = arguments.tickTime.epochMs
-                    val outcome = rig.tick(arguments)
+                    val outcome = rig.tick(arguments, uamPredictor)
                     tickEffects = outcome.effects
                     val checked = rig.engine.checkedTickOutput(outcome, tamperOutput(index, outcome.effects))
                     // The writes of the tick itself are taken here. A capture is closed before the
@@ -1491,6 +1560,7 @@ internal object AimiReplayRig {
                     argumentNotes = argumentNotes,
                     sideEffects = sideEffects,
                     tickEffects = tickEffects,
+                    uamCallDifferences = uamPredictor?.differences().orEmpty(),
                 )
             }
         } finally {

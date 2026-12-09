@@ -66,6 +66,10 @@ import kotlin.coroutines.cancellation.CancellationException
  * (`AimiTickOutcome.effects`). Empty in a file written before this field was added.
  * The schema version stays 2 for it: the field has a default, so an old file still reads, as for
  * [dateUtilReads] and [fullArguments].
+ * @property uamCalls the calls the tick made to the UAM model, in order: what it asked with and what
+ * it got, see [AimiRecordedUamCall]. An empty list says the tick made no call. Null in a file written
+ * before this field was added, and for a tick whose caller did not let the recorder see the model:
+ * such a capture cannot give the answers of the model back.
  */
 @Serializable
 data class AimiReplayCapture(
@@ -84,6 +88,7 @@ data class AimiReplayCapture(
     val dateUtilReads: List<Long> = emptyList(),
     val fullArguments: AimiReplayArguments? = null,
     val tickEffects: List<AimiTickEffectWire> = emptyList(),
+    val uamCalls: List<AimiRecordedUamCall>? = null,
 ) {
 
     /** Writes this capture as JSON with [aimiReplayJson]. */
@@ -95,6 +100,28 @@ data class AimiReplayCapture(
         fun decodeFromString(json: String): AimiReplayCapture = aimiReplayJson.decodeFromString(serializer(), json)
     }
 }
+
+/**
+ * One call of the tick to the UAM model (`AimiUamHandler.predictSmbUam`).
+ *
+ * The model is not an input of the tick: the tick works out the features itself and then asks. So a
+ * capture holds the call. A replay gives [output] and [reasonText] back, and checks that the replayed
+ * tick asks with the same [features].
+ *
+ * @property features the feature vector the tick asked with, in the order of the model.
+ * @property withReason true when the tick gave a text builder for the visible log lines of the model.
+ * @property output the model SMB the tick got, in units: 0 when there was no predictor, no model
+ * file, or the predictor failed.
+ * @property reasonText what the call added to the text builder of the tick (the status lines of the
+ * model). Empty when it added nothing.
+ */
+@Serializable
+data class AimiRecordedUamCall(
+    val features: List<Float>,
+    val withReason: Boolean,
+    val output: Float,
+    val reasonText: String = "",
+)
 
 /** The value of [AimiReplayCapture.schemaVersion] for the shape in this file. */
 const val AIMI_REPLAY_SCHEMA_VERSION: Int = 2

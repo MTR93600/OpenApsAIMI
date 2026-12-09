@@ -181,6 +181,8 @@ class DetermineBasalAimiEngine(
             // Read here one time, before the tick, where the tick used to read it at each use. The
             // snapshot does not hold it yet (see GAPS).
             uamConfidence = AimiUamHandler.confidenceOrZero(),
+            // The UAM model that is installed now, read here one time, where the tick used to ask the handler at each call.
+            uamPredictor = AimiUamHandler.predictorForTick(),
             pkpd_iob_data_array = pkpdIobData,
             effective_dia_hours = input.kinetics.effectiveDiaHours,
             effective_peak_minutes = input.kinetics.effectivePeakMinutes,

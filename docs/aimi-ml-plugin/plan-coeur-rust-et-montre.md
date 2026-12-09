@@ -1364,6 +1364,29 @@ modèle UAM (`AimiUamHandler.predictSmbUam`) par un prédicteur global. Le banc 
 installe pas : le SMB du modèle vaut 0 dans tous les scénarios, et sa sortie n'est pas
 dans la capture. À traiter avant la tranche Rust qui porte le modèle.
 
+### Fait le 09/12/2026 : l'appel du modèle UAM est dans la capture
+
+**Quatre appels de modèle dans le tick** (lecture de code) :
+
+| Modèle | Où | Sur une installation neuve |
+|---|---|---|
+| UAM livré (`modelUAM.tflite`, 18 valeurs) | `calculateSMBFromTflite` → `AimiUamHandler.predictSmbUam`, depuis `decideUamPostHypoSmb` et `neuralnetwork5` | présent et exécuté : installé au démarrage dans `Documents/AAPS/ml` |
+| Affinage SMB (`AimiSmbTrainer.refine`, réseau Kotlin, 21 valeurs) | `neuralnetwork5` | pas de poids, entrée inchangée |
+| Moteur Rust (`AimiMlTick`, `plugins/ml`, fichier `.aimi`) | argument `mlTick` | inférence désactivée par défaut |
+| Basale (`BasalNeuralLearner`, 16 valeurs) | décision de basale universelle, facteur T3C | pas de modèle, facteur heuristique |
+
+**Fait.** Le prédicteur UAM est un argument du tick (`uamPredictor`), lu une fois par la
+coque ; le tick ne lit plus le crochet global, et le banc échoue s'il le fait. La capture
+garde les appels (`AimiReplayCapture.uamCalls` : valeurs demandées, réponse, texte) ; le
+rejeu rend les réponses dans l'ordre et signale toute différence de valeurs ou de nombre
+d'appels (`AimiTickDiff.uamCallDifferences`). Verrou inchangé à l'octet, 62 scénarios
+exacts. `AimiUamModelCallTest` prouve la tuyauterie avec un modèle de test.
+
+**Écart connu.** Le banc tourne sans modèle UAM (réponse 0) alors qu'un téléphone exécute
+toujours le modèle livré. Aucune liaison JVM n'exécute TFLite ni le moteur Rust dans les
+tests hôte. Le dossier `tfliteParity` contient 67 vecteurs de référence du modèle livré,
+vérifiés au bit près entre arm64 et x86_64. Décision de l'auteur attendue.
+
 ### Différences sur un téléphone, à faire valider
 
 Les réglages sont écrits après le tick et non au milieu ; un déclencheur du conseiller

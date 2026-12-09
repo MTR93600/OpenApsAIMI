@@ -9,7 +9,8 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * The pure state — live runtime confidence and the persisted-confidence supplier —
  * lives here in common code. Model inference itself is platform-specific, so
- * [predictSmbUam] delegates to an installed [AimiUamPredictor]. The plugin installs
+ * [predictSmbUam] delegates to an [AimiUamPredictor]. The tick gets the predictor as an argument: its
+ * caller reads the installed one with [predictorForTick] one time, before the tick. The plugin installs
  * [aimiPlatformUamPredictor] on start, on Android and on iOS together (owner decision 2026-10-26):
  * - Android: the TFLite interpreter of `AimiModelHandler`.
  * - iOS: `IosUamPredictor`, TensorFlow Lite C, matched bit for bit against Android.
@@ -19,7 +20,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * From commit 2f2a30e920 until that decision nothing installed one on this branch, while
  * dev_OAPSAIMI ran the model.
  *
- * With no predictor installed, or no model file, [predictSmbUam] returns 0f (model absent). The
+ * With no predictor, or no model file, [predictSmbUam] returns 0f (model absent). The
  * engine already handles that: the SMB falls back to the rule-based dose.
  */
 object AimiUamHandler {
@@ -68,6 +69,13 @@ object AimiUamHandler {
         this.predictor = predictor
     }
 
+    /**
+     * The `uamPredictor` argument for the next tick: the installed predictor, or null when there is
+     * none. The caller of the tick reads it here one time, before the tick. The tick does not read
+     * the installed predictor itself: it calls [predictSmbUam] with its argument.
+     */
+    fun predictorForTick(): AimiUamPredictor? = predictor
+
     /** Called by the UAM detector to push a live confidence (0..1). */
     fun updateRuntimeConfidence(value: Double?) {
         runtimeConfidence = value?.coerceIn(0.0, 1.0)
@@ -95,19 +103,21 @@ object AimiUamHandler {
     fun getInstance(): AimiUamHandler = this
 
     /**
-     * Runs the UAM model on [features].
+     * Runs the UAM model of [predictor] on [features].
      *
+     * @param predictor the predictor of the tick, see [predictorForTick]. Null means no model.
      * @param features ready FloatArray (UAM size/order)
      * @param reason optional StringBuilder for visible logs
      * @param rh text resolver for reason lines
-     * @return raw SMB (>= 0); 0f when no model is installed. Callers coerce as needed.
+     * @return raw SMB (>= 0); 0f when there is no predictor or the predictor fails. Callers coerce as needed.
      */
     fun predictSmbUam(
+        predictor: AimiUamPredictor?,
         features: FloatArray,
-        reason: StringBuilder? = null,
+        reason: StringBuilder?,
         rh: TextResolver,
     ): Float {
-        val predictor = predictor ?: return 0f
+        if (predictor == null) return 0f
         return try {
             predictor.predict(features, reason, rh).coerceAtLeast(0f)
         } catch (_: Throwable) {

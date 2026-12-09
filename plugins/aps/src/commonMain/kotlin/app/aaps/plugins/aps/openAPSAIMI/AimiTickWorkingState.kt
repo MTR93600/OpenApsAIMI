@@ -78,6 +78,13 @@ internal class AimiTickWorkingState {
     var uamConfidence: Double = 0.0
 
     /**
+     * The `uamPredictor` argument of this tick: the UAM model the tick calls, or null when there is
+     * none. Read by `calculateSMBFromTflite` only. Set at the start of every tick, never carried to
+     * the next tick.
+     */
+    var uamPredictor: AimiUamHandler.AimiUamPredictor? = null
+
+    /**
      * The AIMI ML plugin tick of this run, or null (simulations, replays, tests). Set by
      * `determine_basal`, read by `calculateSMBFromModel`. Never carried to the next tick.
      */

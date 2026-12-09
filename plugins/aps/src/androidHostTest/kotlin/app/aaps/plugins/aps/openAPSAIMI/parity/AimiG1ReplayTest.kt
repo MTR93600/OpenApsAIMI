@@ -98,6 +98,7 @@ class AimiG1ReplayTest {
             diff.preferenceEffectDifferences.take(6).forEach { println("G1   pref    $it") }
             (diff.persistenceEffectDifferences + diff.sideEffectDifferences).forEach { println("G1   effect  ${it.take(300)}") }
             diff.tickEffectDifferences.take(12).forEach { println("G1   tickfx  ${it.take(300)}") }
+            diff.uamCallDifferences.take(6).forEach { println("G1   uamcall ${it.take(300)}") }
             diff.unrecordedReads.take(8).forEach { println("G1   unread  $it") }
         }
         val firstInexact = diffs.firstOrNull { !it.exact }
@@ -110,6 +111,7 @@ class AimiG1ReplayTest {
             "preference writes that differ: " + diffs.flatMap { diff -> diff.preferenceEffectDifferences.map { it.substringBefore(':') } }.distinct().sorted().joinToString(", "),
             "database writes and side effects that differ, per tick: " + perTick { it.persistenceEffectDifferences.size + it.sideEffectDifferences.size },
             "values of the effects of the tick that differ, per tick: " + perTick { it.tickEffectDifferences.size },
+            "calls to the UAM model that differ, per tick: " + perTick { it.uamCallDifferences.size },
             "unrecorded preference keys: " + diffs.flatMap { it.unrecordedPreferenceReads }.distinct().sorted().joinToString(", "),
             "unrecorded reads of the tick: " + diffs.flatMap { diff -> diff.unrecordedReads.filter { it.onTickThread }.map { it.place } }.distinct().sorted().joinToString(", "),
             "unrecorded reads of other threads: " + diffs.flatMap { diff -> diff.unrecordedReads.filter { !it.onTickThread }.map { it.place } }.distinct().sorted().joinToString(", "),
@@ -237,6 +239,7 @@ class AimiG1ReplayTest {
                 preference writes that differ:
                 database writes and side effects that differ, per tick: $zeros
                 values of the effects of the tick that differ, per tick: $zeros
+                calls to the UAM model that differ, per tick: $zeros
                 unrecorded preference keys:
                 unrecorded reads of the tick:
                 unrecorded reads of other threads:

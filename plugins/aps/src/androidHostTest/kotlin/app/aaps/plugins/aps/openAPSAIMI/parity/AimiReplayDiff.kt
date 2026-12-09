@@ -22,6 +22,9 @@ import kotlinx.serialization.json.JsonPrimitive
  * @property tickEffectDifferences what differs between the effects the recorded tick gave back
  * (`AimiReplayCapture.tickEffects`) and the effects the replayed tick gave back: their kinds, their
  * order and their content, see [AimiReplayDiff.tickEffectDifferences].
+ * @property uamCallDifferences what differs between the calls the recorded tick made to the UAM model
+ * and the calls of the replayed tick: the features it asked with, and the number of calls. The
+ * replayed tick gets the recorded answers, so a difference here says the tick asked another question.
  * @property sideEffectDifferences what differs between the two lists of calls to notifications,
  * alarms and reports. The capture does not hold these: the rig notes them on both sides.
  * @property unrecordedPreferenceReads names the preferences had no recorded answer for.
@@ -51,6 +54,7 @@ internal class AimiTickDiff(
     val preferenceEffectDifferences: List<String>,
     val persistenceEffectDifferences: List<String>,
     val tickEffectDifferences: List<String>,
+    val uamCallDifferences: List<String>,
     val sideEffectDifferences: List<String>,
     val unrecordedPreferenceReads: List<String>,
     val unrecordedReads: List<AimiUnrecordedRead>,
@@ -67,10 +71,10 @@ internal class AimiTickDiff(
     val notes: List<String>,
 ) {
 
-    /** True when the replayed tick gave the same result, the same effects and the same writes, and asked for nothing that was not recorded. */
+    /** True when the replayed tick gave the same result, the same effects and the same writes, asked the UAM model the same questions, and asked for nothing that was not recorded. */
     val exact: Boolean
         get() = resultDifferences.isEmpty() && textDifferences.isEmpty() && preferenceEffectDifferences.isEmpty() &&
-            persistenceEffectDifferences.isEmpty() && tickEffectDifferences.isEmpty() && sideEffectDifferences.isEmpty() && unrecordedPreferenceReads.isEmpty() &&
+            persistenceEffectDifferences.isEmpty() && tickEffectDifferences.isEmpty() && uamCallDifferences.isEmpty() && sideEffectDifferences.isEmpty() && unrecordedPreferenceReads.isEmpty() &&
             unrecordedReads.isEmpty() && clockReadsRecorded == clockReadsReplayed && dateUtilReadsRecorded == dateUtilReadsReplayed
 
     /** The name of the first result field that differs: a number field when there is one, else a text field. Null when none differs. */
@@ -239,6 +243,7 @@ internal object AimiReplayDiff {
             preferenceEffectDifferences = mapDifferences(recordedPreferenceEffects(capture), replayedPreferenceEffects(capture, replayed.preferences)),
             persistenceEffectDifferences = listDifferences("database writes", capture.effects, replayed.effects),
             tickEffectDifferences = tickEffectDifferences(capture.tickEffects, replayed.tickEffects),
+            uamCallDifferences = replayed.uamCallDifferences,
             sideEffectDifferences = listDifferences("side effects", recordedSideEffects, replayed.sideEffects),
             unrecordedPreferenceReads = replayed.preferences.unrecorded.distinct().sorted(),
             unrecordedReads = replayed.unrecordedReads,
