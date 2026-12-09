@@ -1,5 +1,13 @@
 package app.aaps.ui.compose.main
 
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import app.aaps.ui.compose.dashboard.aimibrasil.AimiBrImmersiveState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -22,6 +30,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -211,44 +220,39 @@ fun MainScreen(
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val density = LocalDensity.current
+            val systemTopPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val systemBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val immersiveAimiBr by AimiBrImmersiveState
             val previewMode = maxHeight < PREVIEW_MODE_MIN_HEIGHT
             var chromeVisible by remember { mutableStateOf(false) }
             val showChrome = !previewMode || chromeVisible
             val accessibilityManager = LocalAccessibilityManager.current
 
-            // Measure actual bar heights for content padding in non-preview mode
             var topBarHeightPx by remember { mutableIntStateOf(0) }
             var bottomBarHeightPx by remember { mutableIntStateOf(0) }
 
-            // Auto-hide chrome after timeout, reset when leaving preview mode
             LaunchedEffect(chromeVisible, previewMode) {
                 if (!previewMode) {
                     chromeVisible = false
                     return@LaunchedEffect
                 }
                 if (chromeVisible) {
-                    // Honours the system "Time to take action" setting: a screen reader user moving
-                    // through the bars needs longer than 3 s before they hide again.
                     delay(accessibilityManager?.calculateRecommendedTimeoutMillis(AUTO_HIDE_DELAY_MS, containsIcons = true, containsControls = true) ?: AUTO_HIDE_DELAY_MS)
                     chromeVisible = false
                 }
             }
 
-            // topBar/bottomBar are intentionally absent — chrome is rendered as
-            // overlays inside the content (see AnimatedVisibility blocks below) so
-            // it can hide in preview mode without reflowing layout. The status-bar
-            // and navigation-bar protection scrims rely on this: they read raw
-            // WindowInsets.statusBars / navigationBars, which would be consumed
-            // (returning zero height) if those Scaffold slots were populated.
-            Scaffold { scaffoldPadding ->
-                // Glass has its own shortcut pills and its own bottom bar, so the Quick Launch toolbar
-                // would only float on top of them.
-                val hasToolbar = quickLaunchItems.isNotEmpty() && !isGlassSkin
+            Scaffold(
+                containerColor = if (immersiveAimiBr) Color.Transparent else MaterialTheme.colorScheme.background,
+                contentWindowInsets = if (immersiveAimiBr) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
+            ) { scaffoldPadding ->
+            val hasToolbar = quickLaunchItems.isNotEmpty() && !isGlassSkin
 
-                // Content padding: in preview mode use only system bars;
-                // in normal mode add measured bar heights
-                val contentPadding = if (previewMode) scaffoldPadding
-                else {
+                val contentPadding = if (immersiveAimiBr) {
+                    PaddingValues(0.dp)
+                } else if (previewMode) {
+                    scaffoldPadding
+                } else {
                     val topBarHeight = with(density) { topBarHeightPx.toDp() }
                     val bottomBarHeight = with(density) { bottomBarHeightPx.toDp() }
                     PaddingValues(
@@ -256,6 +260,7 @@ fun MainScreen(
                         bottom = scaffoldPadding.calculateBottomPadding() + bottomBarHeight
                     )
                 }
+
 
                 val activeSceneState by mainViewModel.activeSceneState.collectAsStateWithLifecycle()
                 val sceneExpired by mainViewModel.sceneExpired.collectAsStateWithLifecycle()
@@ -419,26 +424,28 @@ fun MainScreen(
 
                     // Status bar protection scrim — keeps system icons legible
                     // against the floating search bar / graph content
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .windowInsetsTopHeight(WindowInsets.statusBars)
-                            .background(MaterialTheme.colorScheme.surface)
-                    )
+                    if (!immersiveAimiBr || showChrome) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .windowInsetsTopHeight(WindowInsets.statusBars)
+                                .background(MaterialTheme.colorScheme.surface)
+                        )
 
-                    // Navigation bar protection scrim
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .windowInsetsBottomHeight(WindowInsets.navigationBars)
-                            .background(MaterialTheme.colorScheme.surface)
-                    )
+                        // Navigation bar protection scrim
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .windowInsetsBottomHeight(WindowInsets.navigationBars)
+                                .background(MaterialTheme.colorScheme.surface)
+                        )
+                    }
 
                     // Top bar overlay
                     AnimatedVisibility(
-                        visible = showChrome,
+                        visible = showChrome && !immersiveAimiBr,
                         enter = slideInVertically { -it },
                         exit = slideOutVertically { -it },
                         modifier = Modifier
@@ -459,18 +466,63 @@ fun MainScreen(
                             onSearchClear = onSearchClear,
                             onSearchActiveChange = onSearchActiveChange,
                             isSimpleMode = uiState.isSimpleMode,
-                            // Guard against transient 0 heights during AnimatedVisibility exit:
-                            // the resulting contentPadding invalidation can schedule a remeasure
-                            // on a node that's losing its owner — crashes in dispatchDraw.
                             modifier = Modifier.onSizeChanged {
                                 if (it.height > 0 && it.height != topBarHeightPx) topBarHeightPx = it.height
                             }
                         )
                     }
 
-                    // Bottom bar overlay
+                    // Botões flutuantes no modo Tela Inteira do AIMI Brasil (☰ à esquerda e ⚙ à direita)
+                    if (immersiveAimiBr) {
+                        Surface(
+                            onClick = {
+                                scope.launch {
+                                    drawerState.open()
+                                    onMenuClick()
+                                }
+                            },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                            shadowElevation = 4.dp,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(
+                                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp,
+                                    start = 8.dp
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = "Menu",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+
+                        Surface(
+                                onClick = { onNavigate(NavigationRequest.Element(ElementType.SETTINGS)) },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                                shadowElevation = 4.dp,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(
+                                        top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp,
+                                        end = 8.dp
+                                    )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = "Settings",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(8.dp)
+                                )
+                            }
+                        }
+
+                    // Bottom bar overlay (oculta no modo Tela Inteira do AIMI Brasil)
                     AnimatedVisibility(
-                        visible = showChrome,
+                        visible = showChrome && !immersiveAimiBr,
                         enter = slideInVertically { it },
                         exit = slideOutVertically { it },
                         modifier = Modifier
@@ -509,9 +561,6 @@ fun MainScreen(
                                 scenesViewModel.refreshState()
                                 showAutomationSheet = true
                             },
-                            // Total drives nav-button visibility (button stays visible whenever
-                            // scenes/automation exist, even if currently un-activatable).
-                            // Count drives the badge — only items the user can act on right now.
                             automationTotal = automationState.items.size + automationState.sceneItems.size,
                             automationCount = automationState.items.count { it.activationReason == null } +
                                 automationState.sceneItems.count { it.activationReason == null },
@@ -534,17 +583,21 @@ fun MainScreen(
                         )
                     }
 
-                    // Quick launch toolbar overlay
+                    // Quick launch toolbar overlay (mantida visível no modo Tela Inteira acima dos botões do celular!)
+                    // Quick launch toolbar overlay (mantida visível no modo Tela Inteira acima dos botões do celular!)
+                    val quickLaunchBottomPad = if (immersiveAimiBr) {
+                        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 10.dp
+                    } else {
+                        scaffoldPadding.calculateBottomPadding() + with(density) { bottomBarHeightPx.toDp() } + 8.dp
+                    }
+
                     AnimatedVisibility(
-                        visible = hasToolbar && showChrome,
+                        visible = hasToolbar && (showChrome || immersiveAimiBr),
                         enter = slideInVertically { it },
                         exit = slideOutVertically { it },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(
-                                bottom = scaffoldPadding.calculateBottomPadding() +
-                                    with(density) { bottomBarHeightPx.toDp() } + 8.dp
-                            )
+                            .padding(bottom = quickLaunchBottomPad)
                     ) {
                         QuickLaunchToolbar(
                             items = quickLaunchItems,
@@ -560,15 +613,23 @@ fun MainScreen(
                         LaunchedEffect(showDashboardPumpFab) {
                             if (!showDashboardPumpFab) dashboardPumpDialog = false
                         }
+
+                        val fabBottomMargin = when {
+                            immersiveAimiBr && hasToolbar -> WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 72.dp
+                            immersiveAimiBr -> WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+                            else -> 16.dp
+                        }
+
                         PumpActivityFab(
-                            visible = showDashboardPumpFab && showChrome,
+                            visible = if (immersiveAimiBr) showDashboardPumpFab else (showDashboardPumpFab && showChrome),
                             bolusState = bolusState,
                             onClick = { dashboardPumpDialog = true },
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(contentPadding)
-                                .padding(end = 16.dp, bottom = 16.dp)
+                                .padding(end = 16.dp, bottom = fabBottomMargin)
                         )
+
                         if (dashboardPumpDialog) {
                             PumpActivityDialog(
                                 bolusState = bolusState,

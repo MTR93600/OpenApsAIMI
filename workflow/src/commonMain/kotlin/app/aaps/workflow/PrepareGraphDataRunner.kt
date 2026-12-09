@@ -1,5 +1,6 @@
 package app.aaps.workflow
 
+import app.aaps.core.keys.StringKey
 import app.aaps.core.data.aps.SMBDefaults
 import app.aaps.core.data.configuration.Constants
 import app.aaps.core.data.model.CA
@@ -154,7 +155,12 @@ class PrepareGraphDataRunner(
      * The `+1` is the #4596 guard: without it two neighbouring buckets both count a carb that falls on
      * the boundary they share. `internal` so it can be unit-tested.
      */
-    internal fun carbsForBucket(windowCarbs: List<CA>, bgTime: Long): List<CA> =
+    private fun graphHistoryHours(): Long {
+        val skin = preferences.get(StringKey.GeneralDashboardSkin)
+        val isAimiBrasil = skin.equals("aimibrasil", ignoreCase = true) ||
+            skin.equals("aimi_brasil", ignoreCase = true)
+        return if (isAimiBrasil) 72L else Constants.GRAPH_TIME_RANGE_HOURS.toLong()
+    } internal fun carbsForBucket(windowCarbs: List<CA>, bgTime: Long): List<CA> =
         windowCarbs.filter { it.timestamp in (bgTime - T.mins(5).msecs() + 1)..bgTime }
 
     // ---------- Phase 1 helpers (LoadBgDataWorker logic) ----------
@@ -250,7 +256,7 @@ class PrepareGraphDataRunner(
 
     private suspend fun prepareBgData(data: PrepareGraphData) {
         val toTime = data.overviewData.toTime
-        val fromTime = toTime - T.hours(Constants.GRAPH_TIME_RANGE_HOURS.toLong()).msecs()
+        val fromTime = toTime - T.hours(graphHistoryHours()).msecs()
         val bgReadingsArray = persistenceLayer.getBgReadingsDataFromTimeToTime(fromTime, toTime, false)
 
         val highMarkInUnits = preferences.get(UnitDoubleKey.OverviewHighMark)

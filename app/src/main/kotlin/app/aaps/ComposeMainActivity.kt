@@ -305,6 +305,30 @@ class ComposeMainActivity : MetroAppCompatActivity() {
         parkNavigationFromIntent(intent)
 
         setContent {
+            val immersiveAimiBr by app.aaps.ui.compose.dashboard.aimibrasil.AimiBrImmersiveState
+            androidx.compose.runtime.LaunchedEffect(immersiveAimiBr) {
+                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, !immersiveAimiBr)
+                if (immersiveAimiBr) {
+                    enableEdgeToEdge(
+                        statusBarStyle = androidx.activity.SystemBarStyle.auto(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT,
+                        ),
+                        navigationBarStyle = androidx.activity.SystemBarStyle.auto(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT,
+                        ),
+                    )
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        window.isNavigationBarContrastEnforced = false
+                    }
+                } else {
+                    enableEdgeToEdge()
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        window.isNavigationBarContrastEnforced = true
+                    }
+                }
+            }
             MainContent()
         }
     }
