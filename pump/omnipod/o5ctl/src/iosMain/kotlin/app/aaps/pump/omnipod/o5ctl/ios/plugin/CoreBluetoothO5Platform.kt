@@ -5,24 +5,18 @@ import app.aaps.pump.omnipod.dashctl.comm.connection.DashLinkClient
 import app.aaps.pump.omnipod.dashctl.comm.connection.DashPodConnector
 import app.aaps.pump.omnipod.dashctl.comm.session.PodSessionRules
 import app.aaps.pump.omnipod.dashctl.history.DashPodHistoryStore
-import app.aaps.pump.omnipod.dashctl.ios.plugin.IosDashPlatform
 import app.aaps.pump.omnipod.dashctl.ios.store.DashKeychainStateStore
 import app.aaps.pump.omnipod.dashctl.ios.store.IosDashHistoryStore
 import app.aaps.pump.omnipod.dashctl.session.DashPodStateStore
 import app.aaps.pump.omnipod.o5ctl.comm.IosO5Radio
 import app.aaps.pump.omnipod.o5ctl.comm.O5Radio
+import app.aaps.pump.omnipod.o5ctl.store.IosKeychainO5RegistrationVault
+import app.aaps.pump.omnipod.o5ctl.store.O5RegistrationVault
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.delay
-
-/**
- * What the Omnipod 5 driver host ([IosO5DriverHost]) takes from the iPhone: the same parts as
- * [IosDashPlatform], with the O5 radio and with stores of its own. Its own type, so the graph binds
- * the Dash platform and this one apart, and a test graph can replace this one alone.
- */
-interface IosO5Platform : IosDashPlatform
 
 /**
  * [IosO5Platform] on the iPhone:
@@ -61,6 +55,8 @@ class CoreBluetoothO5Platform(private val aapsLogger: AAPSLogger) : IosO5Platfor
     }
 
     override suspend fun sleep(ms: Long) = delay(ms)
+
+    override fun registrationVault(): O5RegistrationVault = IosKeychainO5RegistrationVault()
 
     companion object {
 

@@ -6,7 +6,7 @@
 -->
 <resources>
     <!-- Plugin -->
-    <string name="omnipod_dash_pump_description">Pump integration for Omnipod Dash (the Bluetooth model with a blue needle cap).</string>
+    <string name="omnipod_dash_pump_description">Pump integration for Omnipod Dash (the new, Bluetooth-enabled model with a blue needle cap).</string>
     <string name="omnipod_dash_ios_caution">Omnipod Dash on iPhone is new and has not been tested with a real pod yet. Check every pod activation, bolus and temp basal on the pod screen. While no pod runs, AAPS counts no basal insulin. This is software behaviour, not medical advice. Talk to your care team before you change how your pump is driven.</string>
 
     <!-- Overview: buttons -->

@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import app.aaps.core.data.plugin.PluginType
 import app.aaps.core.data.ue.Sources
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.di.PumpDriver
@@ -15,7 +14,6 @@ import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.plugin.PluginBase
-import app.aaps.core.interfaces.plugin.PluginDescription
 import app.aaps.core.interfaces.profile.ProfileFunction
 import app.aaps.core.interfaces.profile.ProfileRepository
 import app.aaps.core.interfaces.pump.OmnipodDash
@@ -25,8 +23,6 @@ import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.interfaces.Preferences
-import app.aaps.core.keys.interfaces.TextRef
-import app.aaps.core.ui.compose.icons.IcPluginOmnipod
 import app.aaps.pump.omnipod.dashctl.ios.plugin.DashFamilyIosPlugin
 import app.aaps.pump.omnipod.dashctl.ios.plugin.dashFamilyOverview
 import app.aaps.pump.omnipod.dashctl.ui.DashExtraScreen
@@ -160,16 +156,3 @@ class IosOmnipod5Plugin(
         super.onStart()
     }
 }
-
-/** The pump brand, so it is not translated (as upstream `omnipod_5_name`). */
-const val OMNIPOD_5_IOS_PLUGIN_NAME: String = "Omnipod 5"
-
-/**
- * What the plugin tells the rest of the app about itself: a pump named "Omnipod 5", with the Omnipod
- * icon and the upstream description.
- */
-fun omnipod5IosPluginDescription(): PluginDescription = PluginDescription()
-    .mainType(PluginType.PUMP)
-    .icon(IcPluginOmnipod)
-    .pluginName(TextRef.Literal(OMNIPOD_5_IOS_PLUGIN_NAME))
-    .description(O5Strings.omnipod_5_pump_description)

@@ -19,8 +19,8 @@ plugins {
 // Step 1 of the O5 port: the pairing crypto (P-256, certificates, key exchange, LTK exchange),
 // with no BLE.
 //
-// The Android app does not use this module (Android Dash runs on :pump:omnipod:common). The Android
-// target is here so the common code is compiled and tested for Android too.
+// Android: the Omnipod 5 plugin (androidMain, `android/plugin`) on the same driver host as the iPhone.
+// Android Dash stays the old driver (:pump:omnipod:dash), so only O5 uses this module there.
 
 // Generates O5Strings (commonMain): the English texts of the O5 screens, from
 // src/androidMain/res/values/strings.xml, with the generator every other module uses. Registered at
@@ -42,6 +42,8 @@ kotlin {
         compileSdk { version = release(Versions.compileSdk) { minorApiLevel = Versions.compileSdkMinor } }
         minSdk = Versions.minSdk
         compilerOptions { jvmTarget.set(Versions.jvmTarget) }
+        // The strings.xml of src/androidMain/res, read by the Android id map (see androidMain below).
+        androidResources { enable = true }
     }
 
     iosArm64()
@@ -77,6 +79,23 @@ kotlin {
         val jvmSharedMain = create("jvmSharedMain") { dependsOn(commonMain.get()) }
         androidMain.get().dependsOn(jvmSharedMain)
         jvmMain.get().dependsOn(jvmSharedMain)
+
+        // Shared by the two phones: the O5 driver host and the plugin base (see :pump:omnipod:dashctl).
+        val androidAppleMain = create("androidAppleMain") { dependsOn(commonMain.get()) }
+        androidMain.get().dependsOn(androidAppleMain)
+        iosMain.get().dependsOn(androidAppleMain)
+
+        androidMain {
+            // The Android id map of O5Strings, registered at run time by the Android plugin.
+            kotlin.srcDir(generateO5Strings.flatMap { it.androidOutputDir })
+            dependencies {
+                // The certificate web page: the web message listener of milos/o5, limited to the origin
+                // of the certificate service.
+                implementation(libs.androidx.webkit)
+                // The certificate file picker (the system document picker).
+                implementation(libs.androidx.activity.compose)
+            }
+        }
 
         iosMain {
             dependencies {
