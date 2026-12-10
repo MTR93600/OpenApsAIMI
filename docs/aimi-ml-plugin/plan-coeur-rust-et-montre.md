@@ -255,6 +255,45 @@ Invariants de sécurité de la montre (liste minimale, à compléter avec `BASE.
 11. Alarme locale forte, et alarme vers le parent.
 12. Une personne peut toujours arrêter la boucle, sur la montre et sur la pompe.
 
+### 6.1 Recherche M0 (09/12/2026, lecture du dépôt et de la documentation PebbleOS, rien vérifié sur la montre)
+
+La montre est arrivée le 09/12/2026. Faits lus dans `coredevices/PebbleOS` et sa
+documentation, qui corrigent ou précisent ce plan :
+
+- **Carte** `obelix` : SiFli SF32LB52J (Armv8-M avec FPU), 512 Kio de RAM, 16 Mio de PSRAM
+  d'appoint, 32 Mio de flash externe, pas de flash interne.
+- **Cible Rust** : le firmware est compilé en `softfp`, donc `thumbv8m.main-none-eabi` avec
+  `-Ctarget-cpu=cortex-m33`. `eabihf` ne convient pas pour du code lié au firmware.
+- **L'arbre a changé** : la ligne v4.48 et `main` utilisent CMake, Kconfig, un noyau propre
+  et l'outil `pbl` ; plus de FreeRTOS ni de waf. Le Rust officiel (`rust/pebbleos`) vise des
+  applications au-dessus du noyau ; le lier dans le firmware de la montre n'est pas
+  documenté. Les lignes plus anciennes (v4.30) n'ont pas de Rust. La version installée sur
+  la montre décide de l'arbre à recompiler.
+- **Flash** : paquet `.pbz` envoyé par l'application du téléphone (options de débogage).
+  Pas de signature, une somme de contrôle seulement. Deux emplacements, un paquet par
+  emplacement, à flasher dans celui qui ne tourne pas.
+- **Règles de retour arrière** : un build qui ne vient pas d'une étiquette de version passe
+  devant toute version officielle et peut donner un écran noir sur cette carte ; toujours
+  compiler avec `CONFIG_RELEASE=y` depuis une étiquette de version. Entre versions
+  officielles la plus haute gagne. Le firmware de secours (Retour + Sélection + Haut, 5 s)
+  invalide les deux emplacements ; c'est le seul retour sans ouvrir la montre. Ne jamais
+  flasher un firmware de secours ni un chargeur de démarrage.
+- **BLE aujourd'hui** : la montre est un périphérique, une connexion, un appairage, une
+  seule politique de sécurité pour tous les liens. Hôte NimBLE, contrôleur SiFli fermé,
+  nombre maximal de liens non trouvé. Pas d'API BLE pour les applications. Le précédent
+  OpenMinimed a deux liens, montre en périphérique, vérifié sur une autre puce. La porte
+  GM2 (montre centrale, trois liens) n'a donc aucun appui en amont. Premier essai peu
+  coûteux : l'exemple `nimble/central_hr` sur la vraie montre.
+- **Veille** : pas de mode « Stand-By » ; états de repos du noyau, niveaux d'exécution
+  (dont un niveau basse énergie à 4 % de batterie) à traiter un par un.
+- **Heure** : base de temps sur un oscillateur RC recalé par le téléphone, dérive sans
+  téléphone non documentée. À mesurer pour l'invariant 9.
+- **Stockage** : système de fichiers de 21,56 Mio partagé avec les applications, fichiers
+  de taille fixe, 8 fichiers ouverts au plus, remplacement atomique à la fermeture.
+- **Émulateur** : QEMU pour cette carte, sans radio.
+- **Autonomie** : à mesurer dès M0 (le seul fork mesuré consomme 3,5 à 4 fois plus que le
+  firmware d'origine, cause non trouvée).
+
 ## 7. Piste D : données et continuité
 
 ### D1. Format du journal
@@ -1445,6 +1484,59 @@ x86_64 changera donc de bits au passage. Les téléphones appellent toujours
 TensorFlow Lite : le passage à la fonction pure est une étape suivante. Le texte du motif
 diffère aussi : la fonction pure n'écrit pas la ligne d'état du fichier modèle.
 
+### Fait le 09/12/2026 : les téléphones appellent la fonction pure
+
+Décision de l'auteur : un seul cœur, les mêmes données sur le téléphone et sur la montre.
+Android et iOS quittent donc TensorFlow Lite pour `UamPureModel`.
+
+**Fait.** `OpenAPSAIMIPlugin`, `DetermineBasalAimiEngine` et `DualEngineSimulator` passent
+`UamPurePredictor` au tick. Le tick reçoit toujours le modèle par son argument
+`uamPredictor`, et la capture garde `uamCalls`. `AimiUamHandler` ne porte plus de
+prédicteur installé : il ne reste que la confiance UAM. Les étapes autour de l'appel
+(entrée non finie mise à 0, `doseFromRaw`) n'existent plus qu'une fois, dans
+`UamPurePredictor`.
+
+**Retiré.** `AimiModelHandler` (Android), `IosUamPredictor` (iOS), l'installation du
+fichier modèle (`AimiUamModelInstall` et ses trois versions), la ressource
+`/aimi/modelUAM.tflite` de l'application Android, la notification iOS « modèle manquant »,
+16 textes devenus inutiles, et les tests de tout cela. Le fichier déjà posé dans
+`Documents/AAPS/ml/modelUAM.tflite` sur les téléphones n'est ni lu ni effacé.
+
+**Chemin « pas de modèle » retiré.** Le modèle est dans le code, il ne peut plus manquer.
+L'argument `uamModelPresent` du tick est retiré, avec le compteur « modèle manquant » que
+le tick écrivait pour le journal du rapport. Le type `UAM_MODEL_MISSING` reste, pour relire
+les lignes des jours passés. Le champ `uamModelPresent` reste dans la capture, écrit à null,
+pour relire les anciennes captures ; le rejeu ne s'en sert pas. Les 62 jumeaux
+« twin, no UAM model » sont retirés. Verrou : 62 scénarios, 509 ticks. Les deux fichiers du
+verrou sont le début exact, à l'octet, des fichiers d'avant (blocs des jumeaux coupés,
+aucune ligne ajoutée), et le verrou passe sans réécriture.
+
+**Texte du motif sur le téléphone.** Les lignes sur le fichier disparaissent : l'état du
+fichier modèle à chaque appel, « Model loaded », « Cache HIT », « Model file not found »,
+« UAM model unavailable », « TFLite execution failed ». Il reste la ligne des entrées
+remplacées, et « UAM executed » ou « Result not usable ».
+
+**Prouvé.** Les 8327 vecteurs de vérité sont dans le dépôt
+(`plugins/aps/src/tfliteParity/uam_truth_vectors.txt`, entrées synthétiques). Le Kotlin
+donne 8327 sur 8327 au bit près sur la JVM, sur le test hôte Android et sur le simulateur
+iOS arm64 ; le Rust aussi, sur le Mac arm64. Sur le simulateur iOS, la bibliothèque
+TensorFlow Lite C 2.4 encore liée au binaire de test redonne elle aussi les 8327 mots du
+fichier. Le test replié des 2000 entrées réalistes est retiré : le nouveau test le couvre.
+
+**Pas prouvé.** Rien n'a tourné sur un vrai téléphone, ni Android ni iPhone. La
+bibliothèque TensorFlow Lite d'Android n'a été comparée que sur les 67 vecteurs. Le Rust
+sur x86_64 n'a pas été exécuté ici sur les 8327 lignes (la CI Rust le fera). Un émulateur
+x86_64 change de bits : TensorFlow Lite x86_64 ne donnait pas les bits d'arm64, la fonction
+pure donne partout ceux d'arm64. Rien n'a tourné sur la cible de la montre.
+
+**Câblage TensorFlow Lite : laissé en place.** Plus aucun code de l'application n'appelle
+TensorFlow Lite ; seul le test iOS `UamTfliteIosParityTest` l'appelle encore, comme
+référence. Restent à retirer, après une construction complète des applications (APK, et
+`xcodebuild` pour iOS, qui lie l'archive) : les trois dépendances `org.tensorflow` de
+`:plugins:aps`, le cinterop `tflite` et les options de lien (`plugins/aps` et `ios/shell`),
+l'archive et la copie du modèle dans le projet Xcode, les scripts `uam24` de
+`tfliteParity` et leurs étapes dans `ios-ci.yml`.
+
 ### Différences sur un téléphone, à faire valider
 
 Les réglages sont écrits après le tick et non au milieu ; un déclencheur du conseiller
@@ -1454,6 +1546,10 @@ déjà rendu ; les notifications arrivent quelques millisecondes plus tard ; une
 être perdue si le processus meurt entre le retour du tick et l'application des effets.
 Par défaut, un tick qui échoue en route remet les effets déjà collectés, et ils sont
 appliqués, comme aujourd'hui.
+
+Depuis le 09/12/2026, le modèle UAM répond toujours : un téléphone dont le fichier modèle
+manquait ou ne se lisait pas recevait 0 du modèle, il reçoit maintenant sa valeur. Le
+texte du motif n'a plus les lignes sur le fichier modèle.
 
 ## 13. Modifications d'AIMI à reporter
 
@@ -1476,6 +1572,7 @@ pour être reportée dans le cœur Rust.
 | 2026-12-09 | 543dd6c8fd (auteur) | `advisor/gestation`, `effects`, `DetermineBasalAIMI2` | Mode grossesse. Il ne s'applique que si l'interrupteur est actif ET la date du terme valide, entre 280 jours avant et 14 jours après. Facteur f par semaine d'aménorrhée, en lignes droites : 0–7 : 0,95 ; 9–12 : 0,85 ; 14 : 1,0 ; 28 : 1,4 ; 36 : 1,8 ; 38–42 : 1,7. Profil : basale × f, ISF ÷ f, CR ÷ f. ISF dynamique ÷ `clamp(f / (TDD7j / TDD d'avant la grossesse), 1, f)`, ou ÷ f sans cette TDD (nouvelle clé `DoubleKey.OApsAIMIPregnancyPreTdd`, lue dans le tick). MaxIOB, MaxSMB et MaxSMB hyper × `clamp(f, 0,85, 1,8)`. Cible plafonnée à 100 mg/dL sauf cible temporaire ou cible relevée par protection. Basale TDD : × 0,85 si plus de 5 % sous 65 sur 3 jours, sinon × 2,0 ou × 1,8 selon le temps au-dessus de 100 ou 140 sur la dernière heure, sinon par heure (1,4 / 1,6 ; lune de miel 1,2 / 1,4). Verrou : trois scénarios de grossesse changent, aucun autre. | C2 (verrou de dose), réglages (C2.2) | non |
 | 2026-12-09 | commit « second prebolus, advisor hold, E9 » | `effects`, `keys` | Après un redémarrage, le second prébolus (P2) est tenu pour déjà tiré d'après sa propre heure gardée (`AimiLongKey.LastLegacySecondPrebolusTime`, écrite quand P2 part avec plus de 0 U). Un second prébolus décidé mais non confirmé en base reste reporté. Scénario « restart after the second prebolus ». | état porté (C2.5) | non |
 | 2026-12-09 | commit « second prebolus, advisor hold, E9 » | coque (`AimiLoopIntervalHold`) | Quand la boucle annule le SMB d'un tick pour l'intervalle minimal entre SMB et que ce tick avait calculé un bolus du conseiller de repas, la coque n'applique pas l'effacement du déclencheur : le tick suivant rejoue la commande. Le tick le signale par un `Ack` de nom distinct (`mealAdvisor.triggerAfterBolus:<id>`) ; les deux autres consommations (levée du plafond SMB sans bolus du conseiller, refus) gardent `mealAdvisor.trigger:<id>` et sont toujours effacées. Après une erreur du tick, rien ne change. Scénarios `mealAdvisorRunHeldByLoopInterval`, `mealAdvisorLimitLiftHeldByLoopInterval`, « meal advisor command with a small estimate ». | coque (application des effets) | sans objet |
+| 2026-12-09 | commit « les téléphones appellent la fonction pure » | `uam`, `OpenAPSAIMIPlugin`, `DetermineBasalAIMI2` | Le modèle UAM est la fonction pure `UamPureModel` sur toutes les plateformes ; il n'y a plus de fichier modèle ni de chemin « pas de modèle ». Avec un fichier lisible sur arm64, la valeur est la même au bit près. Elle change là où TensorFlow Lite ne répondait pas ou répondait autrement : téléphone dont le fichier manquait ou ne se lisait pas (0 avant, la valeur du modèle maintenant), émulateur x86_64 (autres bits). L'argument `uamModelPresent` du tick et le compteur `UAM_MODEL_MISSING` écrit par le tick sont retirés. Verrou : aucun des 62 scénarios ne change, les 62 jumeaux sans modèle sont retirés. Le cœur Rust ne doit pas porter de chemin « pas de modèle ». | C3 (tranche UAM), entrées du tick | non |
 
 ### État des lieux après le rattrapage des autres branches (06/12/2026)
 

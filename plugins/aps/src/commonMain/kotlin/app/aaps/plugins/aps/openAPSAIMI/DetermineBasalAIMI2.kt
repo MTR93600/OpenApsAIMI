@@ -8027,7 +8027,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         runCatching {
             val zoneId = tickZone().id
             work.effects += ReportRecords.health(ReportHealthKind.TICK, decisionCtx.timestamp, zoneId)
-            if (!work.uamModelPresent) work.effects += ReportRecords.health(ReportHealthKind.UAM_MODEL_MISSING, decisionCtx.timestamp, zoneId)
             ReportRecords.bolusIntent(decisionCtx.timestamp, bindingExportDraft.originOwner, bindingExportDraft.finalOwner, bindingFinalU)?.let { work.effects += it }
         }
 
@@ -15178,18 +15177,14 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      *   just before the tick with [mealAdvisorInputForTick]. The tick does not read these preferences itself, and it
      *   does not clear them: it gives back an Ack and the shell clears them. It has no default on purpose: a default
      *   would mean "no command", and a caller that forgot the input would never give the advisor bolus.
-     * @param uamModelPresent True when a UAM model can run on this phone, checked by the caller before the
-     *   tick with [AimiUamHandler.modelPresentForTick]. The tick does not look for the file itself. It is for
-     *   the report journal only (a tick with no model is counted) and changes no dose. It has no default on
-     *   purpose: a default would count every tick as "model missing" or as "model there" with no check.
      * @param uamConfidence The UAM confidence of this tick, from 0 to 1, read by the caller one time before the
      *   tick with [AimiUamHandler.confidenceOrZero]. The tick does not ask the handler itself, so every stage of
      *   one tick works with the same value. It changes the dose. It has no default on purpose: a default would
      *   be a confidence nobody chose, and a caller that forgot the input would dose with it and nothing would
      *   show it.
-     * @param uamPredictor The UAM model of this tick, read by the caller one time before the tick with
-     *   [AimiUamHandler.predictorForTick]. Null means no model: the model SMB is then 0. The tick does not ask
-     *   the handler for the installed predictor itself. The model is not an input value: the tick calls it with
+     * @param uamPredictor The UAM model of this tick. The app passes `UamPurePredictor`, the shipped model as a
+     *   pure function. Null means no model, and the model SMB is then 0: only a test replay of a capture written
+     *   before the model calls were recorded passes null. The model is not an input value: the tick calls it with
      *   features it works out itself, so a capture holds each call (`AimiReplayCapture.uamCalls`). It changes
      *   the dose. It has no default on purpose: a caller that forgot it would dose with no model and nothing
      *   would show it.
@@ -15209,7 +15204,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         physio: AimiPhysioInput,
         glucose: AimiGlucoseInput,
         mealAdvisor: AimiMealAdvisorInput,
-        uamModelPresent: Boolean,
         uamConfidence: Double,
         uamPredictor: AimiUamHandler.AimiUamPredictor?,
         pkpd_iob_data_array: Array<IobTotal>? = null,
@@ -15328,7 +15322,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 work.physioTrace = physio.trace
                 work.glucose = glucose
                 work.mealAdvisor = AimiMealAdvisorState(mealAdvisor)
-                work.uamModelPresent = uamModelPresent
                 work.uamConfidence = uamConfidence
                 work.uamPredictor = uamPredictor
                 // An input the caller could not prepare is a tick error: it takes the error path of

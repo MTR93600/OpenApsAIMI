@@ -13,8 +13,8 @@ import platform.Foundation.NSFileManager
 /**
  * The `Documents/AAPS` folder at app start: made, filled from older builds, and checked.
  *
- * [prepare] runs first thing in `startAapsApp`, before the logger writes a line, before `IosConfig`
- * reads `extra` and before the UAM model is installed. The graph does not exist yet then, so what
+ * [prepare] runs first thing in `startAapsApp`, before the logger writes a line and before
+ * `IosConfig` reads `extra`. The graph does not exist yet then, so what
  * it did is kept and [report] writes it to the log and posts a notification once the graph is
  * built.
  */
@@ -45,16 +45,6 @@ internal object AapsFolderStartup {
     }
 
     /**
-     * The master app only, after the plugins have started: the UAM model install step ran, and the
-     * model is still missing or cannot be read.
-     */
-    fun reportMissingUamModel(modelMissing: Boolean, logger: AAPSLogger, notificationManager: NotificationManager) {
-        if (!modelMissing) return
-        logger.error(LTag.CORE, "The UAM model is still missing after the install step")
-        postProblem(notificationManager)
-    }
-
-    /**
      * The folder the Files app is opened at: `Documents/AAPS` when it is there, else `Documents`
      * itself, so the button still leads somewhere when the AAPS folder could not be made.
      */
@@ -65,7 +55,7 @@ internal object AapsFolderStartup {
     }
 
     /**
-     * One notification for every case. The action does nothing itself: tapping it goes to
+     * The notification of a folder problem. The action does nothing itself: tapping it goes to
      * `ElementNavigator.handleNotificationAction`, which calls `onRequestDirectoryAccess`, and on iOS
      * that opens the Files app at [filesAppFolder].
      */

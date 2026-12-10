@@ -85,7 +85,6 @@ import app.aaps.ios.shell.platform.IosLanguage
 import app.aaps.ios.shell.platform.notOnThisPlatform
 import app.aaps.ios.shell.prefs.IosStorage
 import app.aaps.plugins.aps.openAPSAIMI.background.IosAimiBackgroundTasks
-import app.aaps.plugins.aps.openAPSAIMI.isIosUamModelMissingAfterInstall
 import app.aaps.plugins.aps.openAPSAIMI.dashboard.AimiGlassDashboardSnapshotFeed
 import app.aaps.plugins.sync.nsclientV3.ws.NsSocketFactory
 import app.aaps.shared.clientbindings.ClientViewModelFactory
@@ -217,8 +216,8 @@ private var startedApp: StartedApp? = null
  */
 fun startAapsApp(nsSocketFactory: NsSocketFactory, crashReporter: CrashReporter) {
     // First of all: make `Documents/AAPS` and move the files of older builds into it. Before the
-    // logger writes its first line (or a new `logs/aaps.log` would block moving the old one), before
-    // `IosConfig` reads `extra`, and before AIMI installs the UAM model into `ml`.
+    // logger writes its first line (or a new `logs/aaps.log` would block moving the old one), and
+    // before `IosConfig` reads `extra`.
     AapsFolderStartup.prepare()
     installCrashLogging()
     runCatching { startedOnce(nsSocketFactory, crashReporter) }
@@ -292,11 +291,7 @@ private fun startedOnce(nsSocketFactory: NsSocketFactory, crashReporter: CrashRe
         // start after the phone stopped being a client. It has to be finished before the Nightscout
         // plugin starts, or its first upload could still use the old marks.
         beforePluginsStart = { runBlocking { graph.nsRoleChange.applyIfChanged() } },
-        afterStart = {
-            recordAppStart(graph)
-            // The model is installed by AIMI's `onStart`, so this is the first moment to check it.
-            if (graph.config.APS) AapsFolderStartup.reportMissingUamModel(isIosUamModelMissingAfterInstall(), logger, graph.notificationManager)
-        },
+        afterStart = { recordAppStart(graph) },
         // The wait for the plugins runs here, not on the main thread `startAapsApp` is called on.
         startupScope = graph.appScope,
         // Started on the main thread, as they were before the wait was added.

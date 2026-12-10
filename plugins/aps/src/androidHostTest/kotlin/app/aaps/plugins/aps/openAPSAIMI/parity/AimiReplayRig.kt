@@ -217,7 +217,6 @@ internal class AimiRigArguments(
     val physio: AimiPhysioInput,
     val glucose: AimiGlucoseInput,
     val mealAdvisor: AimiMealAdvisorInput,
-    val uamModelPresent: Boolean,
     val uamConfidence: Double,
 )
 
@@ -652,37 +651,20 @@ internal object AimiReplayRig {
      * `AimiUamHandler` for it: a supplier that counts its calls is installed while the tick runs, and
      * one call fails the session. The supplier answers null, which is "no supplier" for the handler.
      *
-     * The same for the UAM model: the tick gets [uamPredictor] as an argument, so it must not use the
-     * predictor that is installed in the handler. A predictor that counts its calls is installed
-     * there while the tick runs, and one call fails the session. It answers 0, as "no model" does.
+     * The UAM model needs no such trap: the tick gets [uamPredictor] as an argument and
+     * `AimiUamHandler` holds no predictor any more, so there is no other model the tick could use.
      */
     private fun AimiRigEngine.tick(arguments: AimiRigArguments, uamPredictor: AimiUamHandler.AimiUamPredictor?): AimiTickOutcome {
         val handlerReads = AtomicInteger(0)
-        val installedPredictorCalls = AtomicInteger(0)
         AimiUamHandler.installConfidenceSupplier {
             handlerReads.incrementAndGet()
             null
         }
-        AimiUamHandler.installPredictor(object : AimiUamHandler.AimiUamPredictor {
-            override fun predict(features: FloatArray, reason: StringBuilder?, rh: TextResolver): Float {
-                installedPredictorCalls.incrementAndGet()
-                return 0f
-            }
-
-            override fun isModelPresent(): Boolean {
-                installedPredictorCalls.incrementAndGet()
-                return false
-            }
-        })
         try {
             return tickWith(arguments, uamPredictor)
         } finally {
             AimiUamHandler.installConfidenceSupplier(null)
-            AimiUamHandler.installPredictor(null)
             check(handlerReads.get() == 0) { "replay rig: the tick asked AimiUamHandler for the UAM confidence ${handlerReads.get()} times, it must use its argument" }
-            check(installedPredictorCalls.get() == 0) {
-                "replay rig: the tick asked the UAM predictor installed in AimiUamHandler ${installedPredictorCalls.get()} times, it must use its argument"
-            }
         }
     }
 
@@ -703,7 +685,6 @@ internal object AimiReplayRig {
         physio = arguments.physio,
         glucose = arguments.glucose,
         mealAdvisor = arguments.mealAdvisor,
-        uamModelPresent = arguments.uamModelPresent,
         uamConfidence = arguments.uamConfidence,
         uamPredictor = uamPredictor,
         pkpd_iob_data_array = arguments.pkpdIobArray,
@@ -784,9 +765,8 @@ internal object AimiReplayRig {
      * before 2026-12-09, where a held tick still cleared the meal advisor command it had used up. A
      * test uses this twin to measure what the new rule changes.
      * @param uamStandIn a stand-in the rig, as the shell, passes to every tick in place of the UAM
-     * model of the scenario, or null, the default, for the model of the scenario
-     * (`AimiReplayScenario.uamModel`): the shipped model as a pure function (`UamPurePredictor`), as a
-     * phone has it, or no model for a scenario that says so. Only a test of the calls gives a stand-in.
+     * model, or null, the default, for the shipped model as a pure function (`UamPurePredictor`),
+     * which is what the app passes. Only a test of the calls gives a stand-in.
      */
     fun record(
         scenario: AimiReplayScenario,
@@ -798,9 +778,9 @@ internal object AimiReplayRig {
         holdDropsCommand: Boolean = false,
         uamStandIn: AimiUamHandler.AimiUamPredictor? = null,
     ): AimiRigSession {
-        // The model the shell of this session has. A phone has the shipped model: the app installs the
-        // file when AIMI starts. With no model the tick gets null, and the model SMB is 0.
-        val uamPredictor: AimiUamHandler.AimiUamPredictor? = uamStandIn ?: if (scenario.uamModel) UamPurePredictor else null
+        // The model the shell of this session passes to every tick: the shipped model as a pure
+        // function, as the app does.
+        val uamPredictor: AimiUamHandler.AimiUamPredictor = uamStandIn ?: UamPurePredictor
         resetSingletons()
         val previousZone = TimeZone.getDefault()
         val previousLocale = Locale.getDefault()
@@ -924,8 +904,6 @@ internal object AimiReplayRig {
                     // The rig is the shell: it gives the confidence of the scenario, where the shell
                     // of the app reads `AimiUamHandler.confidenceOrZero` one time before the tick.
                     uamConfidence = scenario.uamConfidence,
-                    // The rig is the shell: it looks the model up before the tick, in the predictor it passes.
-                    uamModelPresent = uamPredictor?.isModelPresent() == true,
                 )
                 // The screen writes a command while the tick runs: after the shell read the input.
                 // The tick reads no preference of the command, so "right after the read" is the
@@ -963,7 +941,6 @@ internal object AimiReplayRig {
                                 physio = arguments.physio,
                                 glucose = arguments.glucose,
                                 mealAdvisor = arguments.mealAdvisor,
-                                uamModelPresent = arguments.uamModelPresent,
                                 uamConfidence = arguments.uamConfidence,
                                 // What the rig, as the shell, noted above for this tick.
                                 profileStaticIsfMgdl = IsfSourceTelemetry.lastProfileStaticMgdl,
@@ -1128,7 +1105,6 @@ internal object AimiReplayRig {
         glucose: AimiGlucoseInput,
         mealAdvisor: AimiMealAdvisorInput,
         uamConfidence: Double,
-        uamModelPresent: Boolean,
     ): AimiRigArguments = AimiRigArguments(
         glucoseStatus = glucoseStatus,
         currentTemp = tick.currentTemp.copy(),
@@ -1149,7 +1125,6 @@ internal object AimiReplayRig {
         physio = physio,
         glucose = glucose,
         mealAdvisor = mealAdvisor,
-        uamModelPresent = uamModelPresent,
         uamConfidence = uamConfidence,
     )
 
@@ -1201,8 +1176,6 @@ internal object AimiReplayRig {
         val replayGlucose = full.glucose?.toModel() ?: glucoseOfOldCapture(capture, notes)
         if (full.mealAdvisor == null) notes += "mealAdvisor: not in the capture, the replay makes the input from the preferences before the tick"
         val replayMealAdvisor = AimiReplayArguments.mealAdvisorOf(capture)
-        if (full.uamModelPresent == null) notes += "uamModelPresent: not in the capture, the replay passes 'no model', which is what the rig had before the value was recorded"
-        val replayUamModelPresent = full.uamModelPresent ?: false
         if (full.uamConfidence == null) notes += "uamConfidence: not in the capture, the replay passes 0.0, which is what the tick of the rig got before the value was recorded"
         val replayUamConfidence = full.uamConfidence ?: 0.0
         if (full.tickZoneId == null) notes += "tickZoneId: not in the capture, the replay takes the zone of the phone from the capture"
@@ -1228,7 +1201,6 @@ internal object AimiReplayRig {
                 physio = replayPhysio,
                 glucose = replayGlucose,
                 mealAdvisor = replayMealAdvisor,
-                uamModelPresent = replayUamModelPresent,
                 uamConfidence = replayUamConfidence,
                 profileStaticIsfMgdl = profileStaticIsfMgdl,
             )
@@ -1256,7 +1228,6 @@ internal object AimiReplayRig {
             physio = replayPhysio,
             glucose = replayGlucose,
             mealAdvisor = replayMealAdvisor,
-            uamModelPresent = replayUamModelPresent,
             uamConfidence = replayUamConfidence,
         )
     }

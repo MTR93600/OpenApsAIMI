@@ -46,7 +46,7 @@ class AimiTickTimeReadsTest {
     fun `the tick thread reads a clock only at the known places`() {
         val seen = sortedSetOf<String>()
         val report = StringBuilder()
-        for (scenario in AimiReplayScenarios.allWithNoModelTwins) {
+        for (scenario in AimiReplayScenarios.all) {
             val session = AimiReplayRig.record(scenario, recording = false)
             session.timeReads.forEach { seen += places(it) }
             report.appendLine("'${scenario.name}'")

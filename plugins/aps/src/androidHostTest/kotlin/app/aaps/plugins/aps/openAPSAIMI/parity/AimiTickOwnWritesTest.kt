@@ -42,7 +42,7 @@ class AimiTickOwnWritesTest {
     fun `the tick itself writes only the known files, preferences and keys`() {
         val writeCounts = sortedMapOf<String, Int>()
         val scenarioCounts = sortedMapOf<String, Int>()
-        for (scenario in AimiReplayScenarios.allWithNoModelTwins) {
+        for (scenario in AimiReplayScenarios.all) {
             val session = AimiReplayRig.record(scenario, recording = true)
             val ofScenario = scenario.ticks.indices.flatMap { tick ->
                 session.preferenceWrites[tick].byTick.map { (key, _) -> "$PREFERENCE $key" } +

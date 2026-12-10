@@ -5,12 +5,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Compares raw float32 bits with the Android 2.4.0 arm64-v8a reference in
- * [UamTfliteCorpus]. The linked runtime must be TensorFlow Lite C 2.4, one
- * thread, no delegate. Any differing word fails the test.
+ * The TensorFlow Lite C 2.4 library that is still linked into this test program, one thread, no
+ * delegate, against the reference words: the Android 2.4.0 arm64-v8a words of [UamTfliteCorpus],
+ * and the 8327 lines of `tfliteParity/uam_truth_vectors.txt`. Any differing word fails the test.
  *
- * The basal tick reaches this inference through `IosUamPredictor`, so these bits are what the
- * iPhone doses on.
+ * No app code calls TensorFlow Lite any more: the tick runs the pure function `UamPureModel`, which
+ * `UamPureModelTest` and `UamTruthVectorsTest` hold to the same words. This test keeps the library
+ * itself as the reference, for as long as the build still links it.
  */
 class UamTfliteIosParityTest {
 
@@ -37,5 +38,23 @@ class UamTfliteIosParityTest {
         assertEquals(0, mismatches.size, "version=$version\n$report")
         assertEquals(UamTfliteCorpus.VECTOR_COUNT, 67)
         assertTrue(version.startsWith("2.4"), "TensorFlow Lite C version was `$version`")
+    }
+
+    /** The truth file can be made again from the library: every line is what the library gives now. */
+    @Test
+    fun linkedRuntimeAgainstTheTruthLines() {
+        val model = UamTfliteCorpus.modelBytes
+        val lines = readTfliteParityFile("uam_truth_vectors.txt").lines().filter { it.isNotBlank() }
+        val mismatches = ArrayList<String>()
+        lines.forEachIndexed { index, line ->
+            val words = line.trim().split(' ')
+            val input = FloatArray(IosUamTflite.INPUTS) { Float.fromBits(floatBitsFromHex(words[it])) }
+            val expected = floatBitsFromHex(words[IosUamTflite.INPUTS])
+            val actual = IosUamTflite.infer(model, input).toRawBits()
+            if (!sameFloatBits(actual, expected)) mismatches += "line $index file=${floatBitsHex(expected)} library=${floatBitsHex(actual)}"
+        }
+        println("TensorFlow Lite C against the truth lines: ${lines.size - mismatches.size} / ${lines.size} exact")
+        assertEquals(emptyList(), mismatches.take(20))
+        assertEquals(8327, lines.size)
     }
 }

@@ -30,7 +30,9 @@ import app.aaps.plugins.aps.openAPSAIMI.physio.thermal.ThermalHypothesis
 import app.aaps.plugins.aps.openAPSAIMI.physio.thermal.ThermalSourceTier
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.zeroedAimiProfile
 import kotlinx.datetime.TimeZone
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -110,7 +112,6 @@ class AimiReplayArgumentsTest {
         physio = physio,
         glucose = glucose,
         mealAdvisor = AimiMealAdvisorInput.none(),
-        uamModelPresent = true,
         uamConfidence = 0.3 + sum,
         profileStaticIsfMgdl = 45.0 + sum,
     )
@@ -132,6 +133,20 @@ class AimiReplayArgumentsTest {
         assertEquals((0.3 + sum).toRawBits(), assertNotNull(throughText(arguments()).uamConfidence).toRawBits())
         assertTrue("uamConfidence" in element)
         assertNull(aimiReplayJson.decodeFromString(AimiReplayArguments.serializer(), oldText).uamConfidence)
+    }
+
+    /** `uamModelPresent` is no argument of the tick any more: it is written as null, and an older file that holds a value still decodes. */
+    @Test
+    fun aFileWithTheOldUamModelPresentValueStillDecodes() {
+        val element = aimiReplayJson.parseToJsonElement(aimiReplayJson.encodeToString(AimiReplayArguments.serializer(), arguments())).jsonObject
+        assertEquals(JsonNull, element["uamModelPresent"])
+
+        for (old in listOf(true, false)) {
+            val oldText = JsonObject(element + ("uamModelPresent" to JsonPrimitive(old))).toString()
+            assertEquals(old, aimiReplayJson.decodeFromString(AimiReplayArguments.serializer(), oldText).uamModelPresent)
+        }
+        val olderText = JsonObject(element.filterKeys { it != "uamModelPresent" }).toString()
+        assertNull(aimiReplayJson.decodeFromString(AimiReplayArguments.serializer(), olderText).uamModelPresent)
     }
 
     @Test

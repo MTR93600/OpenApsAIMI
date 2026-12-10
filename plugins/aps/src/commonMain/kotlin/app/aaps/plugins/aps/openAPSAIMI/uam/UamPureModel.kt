@@ -10,9 +10,11 @@ package app.aaps.plugins.aps.openAPSAIMI.uam
  * Each value is the raw float32 word of the tensor buffer, read little-endian. No decimal text was
  * involved. `UamPureModelTest` finds every table again in the bytes of that file.
  *
- * [predict] gives the same float32 bits as TensorFlow Lite 2.4.0 on arm64 (Android `arm64-v8a`
- * and the iOS build) for the 67 vectors of `UamTfliteCorpus`. TensorFlow Lite on x86_64 uses
- * another order and gives other bits; this function follows arm64, which is what a phone runs.
+ * [predict] gives the same float32 bits as TensorFlow Lite 2.4.0 on arm64: for the 67 vectors of
+ * `UamTfliteCorpus` (Android `arm64-v8a` library and the iOS build), and for the 8327 lines of
+ * `tfliteParity/uam_truth_vectors.txt` (the arm64 iOS simulator build), see `UamTruthVectorsTest`.
+ * TensorFlow Lite on x86_64 uses another order and gives other bits; this function follows arm64,
+ * which is what a phone ran while the phones used TensorFlow Lite.
  *
  * The operators of the model, in the order of the file:
  * - SUB then MUL: `z[i] = (x[i] - NORM_SUB[i]) * NORM_MUL[i]` (two rounded steps);

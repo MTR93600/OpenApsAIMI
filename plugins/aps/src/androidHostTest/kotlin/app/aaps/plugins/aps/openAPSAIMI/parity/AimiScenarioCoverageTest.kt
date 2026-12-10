@@ -508,14 +508,6 @@ class AimiScenarioCoverageTest {
                 cycleLogWrites(tick).isNotEmpty() && cycleLogWrites(tick).all { it.endsWith(" refused") }
             })
             assertEquals("${scenario.name}: the lines of the health file of the report journal, per tick", CYCLE_LOG_FAIL_HEALTH_LINES, ticks.indices.map { healthLines(it) })
-            // The same session on a phone with no UAM model: the journal also counts the ticks with no model.
-            val withoutModel = scenario.withoutUamModel(AimiReplayScenarios.NO_UAM_MODEL_TWIN + scenario.name)
-            val withoutModelEvidence = AimiScenarioEvidence(withoutModel, AimiReplayRig.record(withoutModel, recording = false))
-            assertEquals(
-                "${withoutModel.name}: the lines of the health file of the report journal, per tick",
-                CYCLE_LOG_FAIL_HEALTH_LINES_WITHOUT_UAM_MODEL,
-                withoutModelEvidence.ticks.indices.map { withoutModelEvidence.healthLines(it) },
-            )
             for (tick in ticks.indices) {
                 val (numbers, _) = AimiReplayDiff.resultDifferences(ovulationToLuteal.results[tick], results[tick])
                 assertEquals("${scenario.name}, tick $tick: the numbers of the result against the session with a cycle log that works", emptyList<String>(), numbers)
@@ -719,9 +711,8 @@ class AimiScenarioCoverageTest {
          * before the count of the tick in the list of effects, so the failed write is the first count
          * of the tick: at tick 0 and at tick 6 it is one tick ahead of `TICK`.
          *
-         * The scenario runs the shipped UAM model, as a phone does, so no tick is counted as "model
-         * missing". Until 2026-12-09 the rig passed no model and this list held the lines of
-         * [CYCLE_LOG_FAIL_HEALTH_LINES_WITHOUT_UAM_MODEL].
+         * No tick is counted as "model missing": the UAM model is a pure function inside the app and
+         * the tick has no such count any more.
          */
         val CYCLE_LOG_FAIL_HEALTH_LINES: List<List<String>> = listOf(
             listOf("2026-03-10 WCYCLE_CSV_FAIL n=1"),
@@ -731,18 +722,6 @@ class AimiScenarioCoverageTest {
             listOf("2026-03-10 WCYCLE_CSV_FAIL n=4", "2026-03-10 TICK n=4"),
             emptyList(),
             listOf("2026-03-11 WCYCLE_CSV_FAIL n=3", "2026-03-11 TICK n=2"),
-            emptyList(),
-        )
-
-        /** [CYCLE_LOG_FAIL_HEALTH_LINES] for the same session with no UAM model: every tick is also counted as "model missing". */
-        val CYCLE_LOG_FAIL_HEALTH_LINES_WITHOUT_UAM_MODEL: List<List<String>> = listOf(
-            listOf("2026-03-10 WCYCLE_CSV_FAIL n=1"),
-            emptyList(),
-            emptyList(),
-            emptyList(),
-            listOf("2026-03-10 WCYCLE_CSV_FAIL n=4", "2026-03-10 TICK n=4", "2026-03-10 UAM_MODEL_MISSING n=4"),
-            emptyList(),
-            listOf("2026-03-11 WCYCLE_CSV_FAIL n=3", "2026-03-11 TICK n=2", "2026-03-11 UAM_MODEL_MISSING n=2"),
             emptyList(),
         )
 

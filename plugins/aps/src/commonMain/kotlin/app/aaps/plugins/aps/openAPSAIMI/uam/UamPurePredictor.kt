@@ -8,19 +8,15 @@ import app.aaps.plugins.aps.openAPSAIMI.UamInputSchemaValidator
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 
 /**
- * The shipped UAM model as a predictor of the tick, built on [UamPureModel].
+ * The shipped UAM model as the predictor of the tick, built on [UamPureModel]. It is the one UAM
+ * predictor of the app: Android, iOS, the desktop and the replay rig all pass it to the tick.
  *
- * It does the steps of the phone predictors (`AimiModelHandler` on Android, `IosUamPredictor` on
- * iOS) around the model call, with the same shared functions: a non-finite input becomes 0
+ * The steps around the model call: a non-finite input becomes 0
  * ([AimiUamInference.sanitizeWithCount]), a wrong number of inputs gives 0, and the raw output
  * becomes the dose with [AimiUamInference.doseFromRaw].
  *
- * The text lines are the ones the phone predictors write about the call itself: the count of
- * replaced inputs, and the dose or the unusable output. It writes no line about a model file (status
- * of the file, "loaded", cache hit): there is no file and no cache here.
- *
- * No phone installs this predictor yet: the phones still run TensorFlow Lite. The replay rig passes
- * it to the tick, so a scenario runs the model a phone runs.
+ * It writes two kinds of text lines: the count of replaced inputs, and the dose or the unusable
+ * output. There is no model file and no cache, so there is no line about them.
  */
 internal object UamPurePredictor : AimiUamHandler.AimiUamPredictor {
 

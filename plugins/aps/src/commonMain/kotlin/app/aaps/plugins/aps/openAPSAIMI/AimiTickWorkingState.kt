@@ -65,12 +65,6 @@ internal class AimiTickWorkingState {
     val effects: MutableList<AimiTickEffect.Output> = mutableListOf()
 
     /**
-     * The `uamModelPresent` argument of this tick: true when a UAM model can run on this phone. For
-     * the report journal only. Set at the start of every tick.
-     */
-    var uamModelPresent: Boolean = false
-
-    /**
      * The `uamConfidence` argument of this tick: the UAM confidence, from 0 to 1, that the caller read
      * one time before the tick. Every stage of the tick reads it here, and it changes the dose. Set
      * at the start of every tick.

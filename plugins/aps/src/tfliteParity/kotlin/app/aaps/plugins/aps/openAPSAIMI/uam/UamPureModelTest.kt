@@ -9,11 +9,11 @@ import app.aaps.plugins.aps.openAPSAIMI.ml.sameFloatBits
 import app.aaps.plugins.aps.openAPSAIMI.ml.ulpDistance
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /**
  * The pure Kotlin UAM model must give the TensorFlow Lite 2.4.0 arm64 bits for the 67 vectors of
- * [UamTfliteCorpus] (the same words as `tfliteParity/vectors.txt`).
+ * [UamTfliteCorpus] (the same words as `tfliteParity/vectors.txt`). [UamTruthVectorsTest] holds
+ * the 8327 lines in the ranges the tick really gives and beyond.
  *
  * This file is in `src/tfliteParity/kotlin`, the home of the corpus. That folder is a part of
  * `jvmTest`, `iosTest` and `androidHostTest`, so the checks run on the JVM and on the iOS simulator.
@@ -87,27 +87,6 @@ class UamPureModelTest {
         assertEquals(12, simpleWayWrong, "the cases do not tell a real fused multiply-add from the simple way")
     }
 
-    /**
-     * 2000 inputs in the ranges the tick really gives (glucose 39 to 401, steps up to 12000, ...),
-     * folded into one word. The 67 TensorFlow Lite vectors only hold values from -2 to 2. This word
-     * is not a TensorFlow Lite result: it holds that this code, the Rust crate `aimi-uam` (the same
-     * test there) and an exact reference give the same bits on such inputs.
-     */
-    @Test
-    fun realisticInputsGiveTheSameWordAsTheRustCrate() {
-        var state = REALISTIC_SEED
-        var folded = 0
-        repeat(REALISTIC_ROWS) {
-            val input = FloatArray(UamPureModel.INPUTS) { feature ->
-                state = state * 1664525 + 1013904223
-                val (modulus, offset, divisor) = REALISTIC_RANGES[feature]
-                ((state ushr 8) % modulus + offset).toFloat() / divisor.toFloat()
-            }
-            folded = folded.rotateLeft(5) xor UamPureModel.predict(input).toRawBits()
-        }
-        assertEquals(REALISTIC_WORD, floatBitsHex(folded))
-    }
-
     @Test
     fun thePredictorGivesTheDoseOfTheAndroidInterpreterOnEveryVector() {
         val differences = mutableListOf<String>()
@@ -136,7 +115,6 @@ class UamPureModelTest {
     @Test
     fun thePredictorGivesNoSmbForAWrongNumberOfInputs() {
         assertEquals(0f, UamPurePredictor.predict(FloatArray(3), null, StubText))
-        assertTrue(UamPurePredictor.isModelPresent())
     }
 
     private fun littleEndianBytes(table: FloatArray): ByteArray {
@@ -152,36 +130,6 @@ class UamPureModelTest {
         (0..all.size - part.size).any { start -> part.indices.all { all[start + it] == part[it] } }
 
     private companion object {
-
-        const val REALISTIC_ROWS = 2000
-        const val REALISTIC_SEED = 20261209
-        const val REALISTIC_WORD = "f64921c8"
-
-        /**
-         * For each feature: modulus, offset, divisor. The value is `(r % modulus + offset) / divisor`
-         * with `r` the top 24 bits of the next state of the generator. Whole numbers and one float
-         * division, so every language makes the same float.
-         */
-        val REALISTIC_RANGES: List<Triple<Int, Int, Int>> = listOf(
-            Triple(24, 0, 1), // hour of the day
-            Triple(2, 0, 1), // weekend
-            Triple(363, 39, 1), // glucose, mg/dL
-            Triple(91, 70, 1), // target, mg/dL
-            Triple(1700, -200, 100), // insulin on board, U
-            Triple(700, -300, 10), // delta
-            Triple(550, -250, 10), // short average delta
-            Triple(450, -200, 10), // long average delta
-            Triple(380, 20, 100), // TDD per hour, 7 days
-            Triple(380, 20, 100), // TDD per hour, 2 days
-            Triple(380, 20, 100), // TDD per hour, today
-            Triple(380, 20, 100), // TDD per hour, 24 hours
-            Triple(601, 0, 1), // steps, 5 minutes
-            Triple(1201, 0, 1), // steps, 10 minutes
-            Triple(1801, 0, 1), // steps, 15 minutes
-            Triple(3001, 0, 1), // steps, 30 minutes
-            Triple(6001, 0, 1), // steps, 60 minutes
-            Triple(12001, 0, 1), // steps, 180 minutes
-        )
 
         /** a, b, c, expected: float32 bits. The first 12 are double rounding cases. */
         val FMA_CASES: List<IntArray> = listOf(

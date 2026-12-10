@@ -91,7 +91,6 @@ internal object AimiRigProcessStatics {
         (getStatic(AimiLoopTelemetry::class.java, "ring") as MutableCollection<*>).clear()
         ThermalDataCache.update(ThermalDataWindowMTR())
         (getStatic(TrajectoryRuntimeRepository::class.java, "latestRef") as AtomicReference<*>).set(null)
-        AimiUamHandler.installPredictor(null)
         AimiUamHandler.installConfidenceSupplier(null)
     }
 
@@ -120,8 +119,6 @@ internal object AimiRigProcessStatics {
         "PkpdTickTelemetry.peakGovConsole" to { PkpdTickTelemetry.peakGovConsole.record("PEAK_GOV leftover of another session") },
         "AimiLoopTelemetry.tickSeq" to { (getStatic(AimiLoopTelemetry::class.java, "tickSeq") as AtomicLong).set(5_000L) },
         "AimiUamHandler.confidenceSupplier" to { AimiUamHandler.installConfidenceSupplier { 0.9 } },
-        // A model that proposes 1 U on every call. The tick gets its model as an argument, so it must not see this one.
-        "AimiUamHandler.predictor" to { AimiUamHandler.installPredictor { _, _, _ -> 1f } },
     )
 
     /**

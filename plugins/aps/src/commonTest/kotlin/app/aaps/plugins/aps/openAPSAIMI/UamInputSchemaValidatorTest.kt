@@ -1,28 +1,16 @@
 package app.aaps.plugins.aps.openAPSAIMI
 
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Locks the UAM tensor input-count helper used when a batched shape `[1, 18]` must yield 18 features.
+ * Locks the text the UAM predictor writes when it gets a wrong number of features.
  *
- * Matching tests from `origin/dev_OAPSAIMI` @ `fe96b64f12`
- * (`plugins/aps/src/test/.../UamInputSchemaValidatorTest.kt`). Study source set:
- * [UamInputSchemaValidator] is commonMain with no File/Android, so the tests live in
- * `commonTest` (`kotlin.test`) — same layout as [AimiSmbCorpusGuardTest], not `androidHostTest`.
- *
- * Adaptations: `org.junit.jupiter` + Truth → `kotlin.test`; snake_case names → backticks without
- * commas (Kotlin/Native). No production change.
+ * From `origin/dev_OAPSAIMI` @ `fe96b64f12` (`plugins/aps/src/test/.../UamInputSchemaValidatorTest.kt`).
+ * The helper that read the feature count from a TensorFlow Lite tensor shape went away with the
+ * TensorFlow Lite predictor, and its test with it.
  */
 class UamInputSchemaValidatorTest {
-
-    @Test
-    fun `expected feature count uses last dimension for batched tensor shapes`() {
-        val expected = UamInputSchemaValidator.expectedFeatureCount(intArrayOf(1, 18))
-
-        assertEquals(18, expected)
-    }
 
     @Test
     fun `mismatch reason is explicit for runtime logs`() {

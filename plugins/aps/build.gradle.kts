@@ -13,13 +13,6 @@ plugins {
 
 registerKeyStrings("aps")
 
-// The UAM model ships in the Android app as a Java resource (aimi/modelUAM.tflite), read without a Context
-// by AimiUamModelInstall. Copied from its one copy in git, which the parity tests and the iOS build use too.
-val bundledUamModel = tasks.register<Copy>("copyBundledUamModel") {
-    from("src/tfliteParity/modelUAM.tflite") { into("aimi") }
-    into(layout.buildDirectory.dir("generated/aimiUamModel"))
-}
-
 kotlin {
     android {
         namespace = "app.aaps.plugins.aps"
@@ -106,7 +99,6 @@ kotlin {
         }
 
         androidMain {
-            resources.srcDir(bundledUamModel)
             dependencies {
                 // AimiParityCaptureHook turns the real Android tick into contract types so the run
                 // can be replayed against the shared engine. That hook is the thing that proves the
@@ -114,16 +106,14 @@ kotlin {
                 // :plugins:aimi-contracts has no Android target and does not need one: an Android
                 // consumer resolves its jvm variant, the same way :core:data is consumed here.
                 implementation(project(":plugins:aimi-contracts"))
-                // TensorFlow Lite for AimiModelHandler's UAM inference. Dropped when upstream rewrote
-                // this module for KMP. The model stays: modelUAM.tflite has its own architecture, so
-                // re-expressing it would change behaviour on an SMB path. Android only.
+                // TensorFlow Lite. No code uses it any more: since 2026-12-09 the UAM model is the pure
+                // function UamPureModel, and AimiModelHandler (the TFLite interpreter) is gone. The three
+                // lines stay until the app is built and checked without them (APK packaging, R8,
+                // manifest merge). See docs/aimi-ml-plugin/plan-coeur-rust-et-montre.md.
                 //
-                // No tensorflow-lite-gpu: nothing in AimiModelHandler ever constructs a GpuDelegate -
-                // grepped, zero hits - and this 2.4.0 (2020) release of it shares AGP's newly enforced
-                // unique-namespace check with tensorflow-lite itself (both declare
-                // org.tensorflow.lite), which fails :app's manifest merge. The fork's build predates
-                // that AGP check. Dropping the unused artifact is the narrow fix; a real GPU delegate,
-                // if ever added, would need a newer TFLite release with distinct namespaces.
+                // No tensorflow-lite-gpu: this 2.4.0 (2020) release of it shares AGP's unique-namespace
+                // check with tensorflow-lite itself (both declare org.tensorflow.lite), which fails
+                // :app's manifest merge.
                 implementation("org.tensorflow:tensorflow-lite:2.4.0")
                 implementation("org.tensorflow:tensorflow-lite-support:0.1.0")
                 implementation("org.tensorflow:tensorflow-lite-metadata:0.1.0")
@@ -192,6 +182,11 @@ kotlin {
     // -force_load keeps the RUY kernels. CoreFoundation resolves absl cctz.
     // -map records which archive the link pulled. One thread and no delegate
     // are in IosUamTflite and the header.
+    //
+    // Since 2026-12-09 no app code calls TensorFlow Lite: the UAM model is the pure
+    // function UamPureModel. Only the iOS test UamTfliteIosParityTest still calls the
+    // library (through IosUamTflite, in iosTest), as the reference for the pure function.
+    // This wiring stays until the iOS app is built with Xcode without the archive.
     targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
         if (name != "iosArm64" && name != "iosSimulatorArm64") return@configureEach
         val libDir = if (name == "iosArm64") "tflite-24-device-arm64" else "tflite-24-sim-arm64"

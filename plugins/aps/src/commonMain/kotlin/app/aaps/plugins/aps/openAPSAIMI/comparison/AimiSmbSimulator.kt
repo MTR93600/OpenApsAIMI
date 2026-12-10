@@ -25,6 +25,7 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectWire
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectsCheck
 import app.aaps.plugins.aps.openAPSAIMI.effects.aimiCheckTickEffects
 import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIInsulinDecisionAdapterMTR
+import app.aaps.plugins.aps.openAPSAIMI.uam.UamPurePredictor
 import app.aaps.core.interfaces.utils.DateUtil
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -211,14 +212,11 @@ class DualEngineSimulator @Inject constructor(
                 // gets no command and no estimate. Before, a simulated tick read the live preferences
                 // and could clear the command the real loop had not handled yet.
                 mealAdvisor = AimiMealAdvisorInput.none(),
-                uamModelPresent = AimiUamHandler.modelPresentForTick { failed ->
-                    aapsLogger.error(LTag.APS, "AIMI: the look-up of the UAM model failed in a simulated tick", failed)
-                },
                 // As before this step, a simulated tick runs with the UAM confidence of now. It is read
                 // here one time, where the tick used to read it at each use.
                 uamConfidence = AimiUamHandler.confidenceOrZero(),
-                // As before this step, a simulated tick runs the UAM model that is installed now.
-                uamPredictor = AimiUamHandler.predictorForTick(),
+                // A simulated tick runs the shipped UAM model, as a real tick does.
+                uamPredictor = UamPurePredictor,
             )
             applySimulatedTickEffects(outcome.effects)
             aimiLogic.learnReactivityAfterTick(nightHeartRateAlert = physioAdapter::nightHeartRateAlert)

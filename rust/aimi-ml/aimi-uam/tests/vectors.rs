@@ -49,47 +49,19 @@ fn all_zero_input_gives_the_known_word() {
     assert_eq!(predict(&[0f32; INPUTS]).to_bits(), 0x3f9e_ea89);
 }
 
-/// For each feature: modulus, offset, divisor. The value is `(r % modulus + offset) / divisor`
-/// with `r` the top 24 bits of the next state of the generator. Whole numbers and one float
-/// division, so every language makes the same float.
-const REALISTIC_RANGES: [(u32, i32, i32); INPUTS] = [
-    (24, 0, 1),         // hour of the day
-    (2, 0, 1),          // weekend
-    (363, 39, 1),       // glucose, mg/dL
-    (91, 70, 1),        // target, mg/dL
-    (1700, -200, 100),  // insulin on board, U
-    (700, -300, 10),    // delta
-    (550, -250, 10),    // short average delta
-    (450, -200, 10),    // long average delta
-    (380, 20, 100),     // TDD per hour, 7 days
-    (380, 20, 100),     // TDD per hour, 2 days
-    (380, 20, 100),     // TDD per hour, today
-    (380, 20, 100),     // TDD per hour, 24 hours
-    (601, 0, 1),        // steps, 5 minutes
-    (1201, 0, 1),       // steps, 10 minutes
-    (1801, 0, 1),       // steps, 15 minutes
-    (3001, 0, 1),       // steps, 30 minutes
-    (6001, 0, 1),       // steps, 60 minutes
-    (12001, 0, 1),      // steps, 180 minutes
-];
+/// 8327 lines, no header: 18 input words then the output word of TensorFlow Lite 2.4.0 (the
+/// library built for the arm64 iOS simulator, 2026-12-09). Synthetic inputs: the ranges the tick
+/// gives, wide ranges, a grid, the limits and rows next to the zero of each hidden unit. One copy
+/// in git, in the Kotlin module (its test `UamTruthVectorsTest` reads the same file).
+const TRUTH_VECTORS: &str = include_str!("../../../../plugins/aps/src/tfliteParity/uam_truth_vectors.txt");
 
-/// 2000 inputs in the ranges the tick really gives (glucose 39 to 401, steps up to 12000, ...),
-/// folded into one word. The 67 TensorFlow Lite vectors only hold values from -2 to 2. This word
-/// is not a TensorFlow Lite result: it holds that this crate, the Kotlin `UamPureModel` (the same
-/// test there, `UamPureModelTest`) and an exact reference give the same bits on such inputs.
 #[test]
-fn realistic_inputs_give_the_same_word_as_the_kotlin_code() {
-    let mut state: u32 = 20261209;
-    let mut folded: u32 = 0;
-    for _ in 0..2000 {
-        let mut input = [0f32; INPUTS];
-        for (slot, (modulus, offset, divisor)) in input.iter_mut().zip(REALISTIC_RANGES) {
-            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-            *slot = (((state >> 8) % modulus) as i32 + offset) as f32 / divisor as f32;
-        }
-        folded = folded.rotate_left(5) ^ predict(&input).to_bits();
-    }
-    assert_eq!(folded, 0xf649_21c8);
+fn the_8327_tflite_truth_lines_match_by_bits() {
+    let rows = parse(TRUTH_VECTORS);
+    assert_eq!(rows.len(), 8327);
+    let same = count_same(&rows);
+    println!("TFLite arm64 truth lines: {same} / 8327 exact");
+    assert_eq!(same, 8327);
 }
 
 /// SplitMix64, only to make test inputs.

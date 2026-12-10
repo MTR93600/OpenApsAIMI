@@ -11,7 +11,7 @@ import app.aaps.plugins.aps.openAPSAIMI.safety.CorrectionAggressionGate
 
 /**
  * Android reads of the UAM SMB, the hypo hysteresis and the post-hypo bridge.
- * Each method is the call that already existed at that line. The TFLite model stays Android.
+ * Each method is the call that already existed at that line.
  */
 internal interface AimiUamPostHypoCalls {
     fun modelSmb(reason: StringBuilder): Float

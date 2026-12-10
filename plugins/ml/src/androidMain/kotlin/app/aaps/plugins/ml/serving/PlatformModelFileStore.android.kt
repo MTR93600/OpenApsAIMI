@@ -28,7 +28,7 @@ internal actual fun platformModelFileStore(location: MlModelLocation): ModelFile
  * The model folder on Android.
  *
  * Preferred: `Documents/AAPS/ml/aimi`, the same `Documents/AAPS` as the other AAPS files
- * (`FileListProviderImpl`, `AimiModelHandler`). On Android 11 and later a file made by another
+ * (`FileListProviderImpl`). On Android 11 and later a file made by another
  * install (an older build, a restore) can be there but not readable by this one. Then the files go
  * to the app folder on the external storage, `<app external files>/ml/aimi`, which this install
  * always owns. The rule is the one of `AimiStorageDirSelector` (used by `AimiStorageHelper` in

@@ -20,6 +20,7 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffectApplier
 import app.aaps.plugins.aps.openAPSAIMI.extensions.withStableBand
 import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIInsulinDecisionAdapterMTR
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportJournal
+import app.aaps.plugins.aps.openAPSAIMI.uam.UamPurePredictor
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -174,15 +175,11 @@ class DetermineBasalAimiEngine(
             physio = physio,
             glucose = glucoseInput,
             mealAdvisor = mealAdvisor,
-            // Looked up here, before the tick. A failed look-up counts nothing, and is logged.
-            uamModelPresent = AimiUamHandler.modelPresentForTick { failed ->
-                plugin.aapsLogger.error(LTag.APS, "AIMI: the look-up of the UAM model failed, this tick is not counted as 'model missing'", failed)
-            },
             // Read here one time, before the tick, where the tick used to read it at each use. The
             // snapshot does not hold it yet (see GAPS).
             uamConfidence = AimiUamHandler.confidenceOrZero(),
-            // The UAM model that is installed now, read here one time, where the tick used to ask the handler at each call.
-            uamPredictor = AimiUamHandler.predictorForTick(),
+            // The shipped UAM model as a pure function, the same one the phone app passes.
+            uamPredictor = UamPurePredictor,
             pkpd_iob_data_array = pkpdIobData,
             effective_dia_hours = input.kinetics.effectiveDiaHours,
             effective_peak_minutes = input.kinetics.effectivePeakMinutes,

@@ -258,10 +258,12 @@ kotlin {
     }
 }
 
-// AIMI's UAM model runs TensorFlow Lite C on iOS (IosUamPredictor), so a binary that links the app
-// graph needs the same archive as the :plugins:aps tests: here, the test binary. AapsShared itself is
-// a static framework, so the app gets the archive from the Xcode project (OTHER_LDFLAGS) instead.
+// :plugins:aps has a cinterop of TensorFlow Lite C, so a binary that links the app graph gets the
+// same archive as the :plugins:aps tests: here, the test binary. AapsShared itself is a static
+// framework, so the app gets the archive from the Xcode project (OTHER_LDFLAGS) instead.
 // The archives are built by plugins/aps/src/tfliteParity/build-uam24-*.sh.
+// Since 2026-12-09 no app code calls TensorFlow Lite (the UAM model is a pure function). This
+// wiring stays until the iOS app is built with Xcode without the archive.
 kotlin.targets.withType<KotlinNativeTarget>().configureEach {
     val libDir = when (name) {
         "iosArm64" -> "tflite-24-device-arm64"

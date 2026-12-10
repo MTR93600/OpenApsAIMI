@@ -22,7 +22,11 @@ enum class ReportHealthKind {
     /** A loop tick ran. The base the other counts are compared with. */
     TICK,
 
-    /** The UAM model is neither loaded nor present as a file: its dose is 0 on this tick. */
+    /**
+     * The UAM model was neither loaded nor present as a file: its dose was 0 on this tick. No tick writes this
+     * kind any more: since 2026-12-09 the model is a pure function inside the app and is always there. The kind
+     * stays so that the journal lines of older days can still be read and shown.
+     */
     UAM_MODEL_MISSING,
 
     /** The WCycle CSV could not be written. */

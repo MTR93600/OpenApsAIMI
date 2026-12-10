@@ -19,9 +19,8 @@ import java.io.File
  * asks. These tests hold that a capture holds each call (`AimiReplayCapture.uamCalls`), that a replay
  * gives the recorded answers back, and that a replay which asks another question is not exact.
  *
- * A scenario runs the UAM model the app ships, as a pure function, or no model (its twin of
- * `AimiReplayScenarios.withoutUamModel`). Some tests here give the rig a stand-in in place of both: a
- * model whose answers are easy to tell from the real ones.
+ * A scenario runs the UAM model the app ships, as a pure function. Some tests here give the rig a
+ * stand-in in its place: a model whose answers are easy to tell from the real ones.
  *
  * No test here is a dose lock: nothing is judged.
  *
@@ -33,9 +32,6 @@ class AimiUamModelCallTest {
 
     /** The scenario of the tests with a stand-in model: a rise with no declared meal. */
     private val scenario: AimiReplayScenario = AimiReplayScenarios.undeclaredFastRise
-
-    /** [scenario] on a phone with no UAM model. */
-    private val scenarioWithoutModel: AimiReplayScenario = scenario.withoutUamModel(AimiReplayScenarios.NO_UAM_MODEL_TWIN + scenario.name)
 
     private fun diffs(session: AimiRigSession, replayed: List<AimiReplayedTick>): List<AimiTickDiff> =
         session.captures.indices.map { AimiReplayDiff.compare(session.captures[it], replayed[it], session.sideEffects[it]) }
@@ -51,37 +47,9 @@ class AimiUamModelCallTest {
         session.captures.map { capture -> checkNotNull(capture.uamCalls) { "tick ${capture.tickIndex} holds no record of its calls to the UAM model" } }
 
     /**
-     * The twin of every scenario with no model. Every capture still holds the calls of its tick: the
-     * features the tick asked with, an answer of 0 and no text, and "no model" as the argument of the
-     * tick. The number of calls per tick is written to `build/reports/aimi-dose-lock/uam-calls.txt`
-     * of the module.
-     */
-    @Test
-    fun `with no model every capture holds the calls of its tick, each with the answer 0`() {
-        val lines = mutableListOf<String>()
-        for (lockScenario in AimiReplayScenarios.withoutUamModel) {
-            val session = AimiReplayRig.record(lockScenario)
-            val calls = callsOf(session)
-            for ((tick, ofTick) in calls.withIndex()) {
-                for (call in ofTick) {
-                    assertEquals("'${lockScenario.name}', tick $tick: the answer with no model", 0f, call.output)
-                    assertEquals("'${lockScenario.name}', tick $tick: the text with no model", "", call.reasonText)
-                    assertEquals("'${lockScenario.name}', tick $tick: the number of features", UAM_FEATURE_COUNT, call.features.size)
-                }
-            }
-            assertTrue("'${lockScenario.name}': a tick got 'model present'", session.captures.all { it.fullArguments?.uamModelPresent == false })
-            lines += "'${lockScenario.name}' calls per tick: " + calls.joinToString(" ") { it.size.toString() }
-        }
-        val file = File("build/reports/aimi-dose-lock/uam-calls.txt")
-        file.parentFile.mkdirs()
-        file.writeText(lines.joinToString("\n"))
-    }
-
-    /**
-     * A scenario runs the shipped model by default, as a phone does. Every capture holds, for each call
-     * of its tick, the dose the pure model gives for the recorded features, and "model present" as the
-     * argument of the tick. The answers are written to `build/reports/aimi-dose-lock/uam-answers.txt`
-     * of the module.
+     * A scenario runs the shipped model, as the app does. Every capture holds, for each call of its
+     * tick, the dose the pure model gives for the recorded features. The answers are written to
+     * `build/reports/aimi-dose-lock/uam-answers.txt` of the module.
      */
     @Test
     fun `with the shipped model every capture holds the answer of the model for the features of its call`() {
@@ -96,12 +64,12 @@ class AimiUamModelCallTest {
                     val (inputs, _) = AimiUamInference.sanitizeWithCount(call.features.toFloatArray())
                     val expected = AimiUamInference.doseFromRaw(UamPureModel.predict(inputs))
                     assertEquals("'${lockScenario.name}', tick $tick: the answer of the shipped model", expected, call.output)
+                    assertEquals("'${lockScenario.name}', tick $tick: the number of features", UAM_FEATURE_COUNT, call.features.size)
                     if (call.withReason) assertTrue("'${lockScenario.name}', tick $tick: the model wrote no line", call.reasonText.isNotEmpty())
                     callCount += 1
                     if (call.output > 0f) aboveZero += 1
                 }
             }
-            assertTrue("'${lockScenario.name}': a tick got 'no model'", session.captures.all { it.fullArguments?.uamModelPresent == true })
             lines += "'${lockScenario.name}' answers per tick: " + calls.joinToString(" | ") { ofTick -> ofTick.joinToString(" ") { it.output.toString() } }
         }
         val file = File("build/reports/aimi-dose-lock/uam-answers.txt")
@@ -113,20 +81,19 @@ class AimiUamModelCallTest {
 
     /**
      * With a stand-in model the captures hold its answers, the replay runs no model and is exact,
-     * and the model reaches the result: the session differs from the session with no model.
+     * and the model reaches the result: the session differs from the session with the shipped model.
      * (`AimiG1ReplayTest` holds the exact replay for the shipped model, on every scenario.)
      */
     @Test
     fun `a session with a model replays exactly from the recorded calls`() {
         val withModel = AimiReplayRig.record(scenario, uamStandIn = RigUamStandIn)
-        val withoutModel = AimiReplayRig.record(scenarioWithoutModel)
+        val withShippedModel = AimiReplayRig.record(scenario)
         val calls = callsOf(withModel)
 
         assertTrue("the stand-in proposed insulin in no tick", calls.flatten().any { it.output > 0f })
         assertTrue("the stand-in wrote its line in no call", calls.flatten().any { it.reasonText == RigUamStandIn.LINE })
-        assertEquals("the tick asks the same questions with and without a model, in the first tick", callsOf(withoutModel).first().map { it.features }, calls.first().map { it.features })
-        assertTrue(withModel.captures.all { it.fullArguments?.uamModelPresent == true })
-        assertNotEquals("the model changed no result", withoutModel.results, withModel.results)
+        assertEquals("the tick asks the same questions with both models, in the first tick", callsOf(withShippedModel).first().map { it.features }, calls.first().map { it.features })
+        assertNotEquals("the model changed no result", withShippedModel.results, withModel.results)
         assertEquals(emptyList<String>(), inexactTicks(diffs(withModel, replay(withModel.captures, withModel))))
     }
 
@@ -161,10 +128,13 @@ class AimiUamModelCallTest {
         assertEquals("only the question differs, the answers are the recorded ones", emptyList<String>(), diff.resultDifferences + diff.textDifferences)
     }
 
-    /** A capture written before the calls were recorded replays with no model: exact for a session of the rig with no model, with a note. */
+    /**
+     * A capture written before the calls were recorded replays with no model, with a note. It is
+     * exact for a session whose model answered 0 and wrote no line, which is what "no model" gives.
+     */
     @Test
     fun `a capture with no record of the calls replays with no model`() {
-        val session = AimiReplayRig.record(scenarioWithoutModel)
+        val session = AimiReplayRig.record(scenario, uamStandIn = RigSilentZeroStandIn)
         val old = session.captures.map { it.copy(uamCalls = null) }
 
         val found = diffs(session, replay(old, session))
@@ -185,6 +155,12 @@ class AimiUamModelCallTest {
             reason?.append(LINE)
             return (0.1f * features[DELTA_FEATURE]).coerceIn(0f, 1f)
         }
+    }
+
+    /** Test stand-in that answers 0 and writes no line, as a tick with no model gets. */
+    private object RigSilentZeroStandIn : AimiUamHandler.AimiUamPredictor {
+
+        override fun predict(features: FloatArray, reason: StringBuilder?, rh: TextResolver): Float = 0f
     }
 
     private companion object {

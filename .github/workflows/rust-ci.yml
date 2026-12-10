@@ -19,6 +19,7 @@ on:
       # The shipped UAM model and its TensorFlow Lite vectors, which the tests of aimi-uam read.
       - 'plugins/aps/src/tfliteParity/modelUAM.tflite'
       - 'plugins/aps/src/tfliteParity/vectors.txt'
+      - 'plugins/aps/src/tfliteParity/uam_truth_vectors.txt'
   pull_request:
     paths:
       - 'rust/**'
@@ -26,6 +27,7 @@ on:
       - 'plugins/aps/src/commonTest/kotlin/app/aaps/plugins/aps/openAPSAIMI/math/RustMathReferenceFixture.kt'
       - 'plugins/aps/src/tfliteParity/modelUAM.tflite'
       - 'plugins/aps/src/tfliteParity/vectors.txt'
+      - 'plugins/aps/src/tfliteParity/uam_truth_vectors.txt'
 
 # A newer push to the same branch makes an in-flight run pointless.
 concurrency:

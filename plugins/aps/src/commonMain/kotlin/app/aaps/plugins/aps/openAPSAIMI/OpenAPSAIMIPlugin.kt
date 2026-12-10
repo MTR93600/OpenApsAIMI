@@ -208,6 +208,7 @@ import app.aaps.plugins.aps.openAPSAIMI.physio.AIMIPhysioContextStoreMTR
 import app.aaps.plugins.aps.openAPSAIMI.physio.HealthContextRepository
 import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoOrchestrator
 import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoSessionStatus
+import app.aaps.plugins.aps.openAPSAIMI.uam.UamPurePredictor
 import app.aaps.plugins.aps.openAPSAIMI.ml.AimiSmbTrainer
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -534,18 +535,8 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
         // AimiUamHandler, in any commit, so the line never ran - the Android build was red and hid
         // it. Nothing is lost by dropping it: the handler keeps no cache to clear, the detector
         // pushes a fresh runtime confidence every tick, and the supplier is re-installed just below.
-        // The UAM model, on Android and on iOS together (aimiPlatformUamPredictor). Without a model
-        // file the predictor answers 0f, the same as before it was installed. The file comes first:
-        // the KMP port had lost the copy dev makes in MainApp, so a phone that never ran dev had none.
-        val uamModel = try {
-            installBundledUamModel()
-        } catch (e: Exception) {
-            aapsLogger.error(LTag.APS, "AIMI UAM model install failed", e)
-            AimiUamModelInstall.Outcome.FAILED
-        }
-        if (uamModel == AimiUamModelInstall.Outcome.FAILED) aapsLogger.error(LTag.APS, "AIMI UAM model could not be installed, the UAM model stays unavailable")
-        else aapsLogger.info(LTag.APS, "AIMI UAM model: $uamModel")
-        AimiUamHandler.installPredictor(aimiPlatformUamPredictor())
+        // The UAM model needs no start step: it is a pure function (UamPurePredictor), the same on
+        // every platform, and `invoke` passes it to each tick. No model file is installed or read.
         AimiUamHandler.installConfidenceSupplier {
             // retourne null si tu veux "laisser la main" au runtime
             preferences.get(DoubleKey.AimiUamConfidence)
@@ -632,7 +623,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
 
         // A `AimiUamHandler.close(rh)` call sat here. Like the `clearCache` call in onStart, that
         // function has never existed on AimiUamHandler, so it never ran. The handler holds no
-        // resource to close - three volatile fields and an installed predictor, nothing more.
+        // resource to close - two volatile fields, nothing more.
     }
     // last values
     override var lastAPSRun: Long = 0
@@ -1944,22 +1935,15 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
             // gives an input marked as failed, and the tick then ends in its safe hold.
             val physio = physioAdapter.inputForTick()
 
-            // Whether a UAM model can run is an input of the tick too: the look-up can touch the
-            // file system, so it is made here. It is for the report journal only.
-            val uamModelPresent = AimiUamHandler.modelPresentForTick { failed ->
-                aapsLogger.error(LTag.APS, "AIMI: the look-up of the UAM model failed, this tick is not counted as 'model missing'", failed)
-            }
-
             // The UAM confidence is an input of the tick too: read here one time, on the same path the
             // tick used for each of its own reads (`AimiUamHandler.confidenceOrZero`), so the value is
             // the same. Every stage of the tick now works with this one value.
             val uamConfidence = AimiUamHandler.confidenceOrZero()
 
-            // The UAM model is passed to the tick too: the predictor that was installed when AIMI
-            // started, read here one time. It is the same object the tick used to ask the handler for
-            // at each model call, so the model SMB is the same. The tick calls it with features it
-            // works out itself, so the model is a call of the tick and not an input value.
-            val uamPredictor = AimiUamHandler.predictorForTick()
+            // The UAM model is passed to the tick too: the shipped model as a pure function, the
+            // same on every platform. The tick calls it with features it works out itself, so the
+            // model is a call of the tick and not an input value.
+            val uamPredictor: AimiUamHandler.AimiUamPredictor = UamPurePredictor
 
             // The meal advisor command of the user and the last carb estimate are an input of the tick
             // too: read here one time, as the last step before the tick. A command the screen writes
@@ -1993,7 +1977,6 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                         physio = physio,
                         glucose = glucoseInput,
                         mealAdvisor = mealAdvisor,
-                        uamModelPresent = uamModelPresent,
                         uamConfidence = uamConfidence,
                         // What this shell noted above for this tick. The tick reads it from the same place.
                         profileStaticIsfMgdl = IsfSourceTelemetry.lastProfileStaticMgdl,
@@ -2017,7 +2000,6 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
                     physio = physio,
                     glucose = glucoseInput,
                     mealAdvisor = mealAdvisor,
-                    uamModelPresent = uamModelPresent,
                     uamConfidence = uamConfidence,
                     // With recording off this is `uamPredictor` itself. With recording on, the recorder
                     // notes each call and passes the answer of `uamPredictor` on unchanged.

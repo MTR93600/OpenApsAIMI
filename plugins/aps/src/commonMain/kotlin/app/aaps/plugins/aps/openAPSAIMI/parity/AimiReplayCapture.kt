@@ -154,9 +154,11 @@ const val AIMI_REPLAY_SCHEMA_VERSION: Int = 2
  * @property mealAdvisor the meal advisor command and estimate the shell read before the tick. Null in
  * a file written before this field was added: the tick then read the three preferences itself, and a
  * replay makes the input from [AimiReplayCapture.preferencesBefore], see [mealAdvisorOf].
- * @property uamModelPresent true when a UAM model could run on the phone, as the shell found before
- * the tick. Null in a file written before this field was added: the tick then looked itself, and
- * such a capture cannot give the answer back. It is for the report journal only, no dose reads it.
+ * @property uamModelPresent no longer an argument of the tick: since 2026-12-09 the UAM model is a
+ * pure function inside the app and is always there. Kept so older captures still read; written as
+ * null, and a replay does not use it. In an older capture it is true when a UAM model could run on
+ * the phone, and false when the model file was missing (the tick then counted itself as "model
+ * missing" in the report journal).
  * @property uamConfidence the UAM confidence, from 0 to 1, that the shell read before the tick
  * (`AimiUamHandler.confidenceOrZero`) and passed to it. Null in a file written before this field was
  * added: the tick then asked the handler itself at each use, and such a capture cannot give the
@@ -222,7 +224,6 @@ data class AimiReplayArguments(
             physio: AimiPhysioInput,
             glucose: AimiGlucoseInput,
             mealAdvisor: AimiMealAdvisorInput,
-            uamModelPresent: Boolean,
             uamConfidence: Double,
             profileStaticIsfMgdl: Double?,
         ): AimiReplayArguments = AimiReplayArguments(
@@ -251,7 +252,6 @@ data class AimiReplayArguments(
             glucose = glucose.toReplayDto(),
             // The meal advisor input cannot be changed and can be written as it is.
             mealAdvisor = mealAdvisor,
-            uamModelPresent = uamModelPresent,
             uamConfidence = uamConfidence,
             profileStaticIsfMgdl = profileStaticIsfMgdl,
         )

@@ -24,8 +24,8 @@ import kotlinx.cinterop.usePinned
 /**
  * CPU inference of `modelUAM.tflite` through TensorFlow Lite C.
  *
- * One thread, no delegate. XNNPACK is not added. The basal tick reaches it through
- * `IosUamPredictor`.
+ * One thread, no delegate. XNNPACK is not added. Test code only: no app code calls TensorFlow
+ * Lite any more, `UamTfliteIosParityTest` uses this as the reference for the pure function.
  */
 @OptIn(ExperimentalForeignApi::class)
 internal object IosUamTflite {

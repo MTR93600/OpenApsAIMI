@@ -161,7 +161,6 @@ class AimiReplayRecorderTest {
         // This test has no glucose table: the recorder only stores the value.
         glucose = AimiGlucoseInput.of(null),
         mealAdvisor = AimiMealAdvisorInput.none(),
-        uamModelPresent = true,
         uamConfidence = 0.0,
         profileStaticIsfMgdl = null,
     )
