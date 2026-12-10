@@ -1,7 +1,8 @@
 name: Rust (AIMI kernel and dose core)
 
-# The Rust workspace rust/aimi-ml holds the AIMI ML kernel and the number rules of the AIMI dose
-# core. The gradle builds only compile it; no other workflow runs its tests. This one does, and it
+# The Rust workspace rust/aimi-ml holds the AIMI ML kernel, the number rules of the AIMI dose
+# core and the lowest layer of the Medtrum pump protocol (medtrum-core). The gradle builds only
+# compile it; no other workflow runs its tests. This one does, and it
 # also builds the no_std crates for the watch microcontroller, so that code which only works with
 # an operating system is found here and not on the watch.
 on:
@@ -20,6 +21,10 @@ on:
       - 'plugins/aps/src/tfliteParity/modelUAM.tflite'
       - 'plugins/aps/src/tfliteParity/vectors.txt'
       - 'plugins/aps/src/tfliteParity/uam_truth_vectors.txt'
+      # The Medtrum vector file, which the tests of medtrum-core read, and the Kotlin code that
+      # writes it.
+      - 'pump/medtrum/src/commonTest/vectors/medtrum_core_p1.txt'
+      - 'pump/medtrum/src/commonTest/kotlin/app/aaps/pump/medtrum/rustcore/**'
   pull_request:
     paths:
       - 'rust/**'
@@ -28,6 +33,8 @@ on:
       - 'plugins/aps/src/tfliteParity/modelUAM.tflite'
       - 'plugins/aps/src/tfliteParity/vectors.txt'
       - 'plugins/aps/src/tfliteParity/uam_truth_vectors.txt'
+      - 'pump/medtrum/src/commonTest/vectors/medtrum_core_p1.txt'
+      - 'pump/medtrum/src/commonTest/kotlin/app/aaps/pump/medtrum/rustcore/**'
 
 # A newer push to the same branch makes an in-flight run pointless.
 concurrency:
@@ -59,12 +66,12 @@ jobs:
       - name: Test
         run: cargo test --locked
 
-      - name: Clippy on the dose core crates
-        run: cargo clippy --locked -p aimi-num -p aimi-uam --all-targets -- -D warnings
+      - name: Clippy on the dose core crates and the Medtrum core
+        run: cargo clippy --locked -p aimi-num -p aimi-uam -p medtrum-core --all-targets -- -D warnings
 
       - name: Build the no_std crates for the watch
         run: >
-          cargo build --locked --release -p aimi-num -p aimi-ml-core -p aimi-uam
+          cargo build --locked --release -p aimi-num -p aimi-ml-core -p aimi-uam -p medtrum-core
           --target thumbv8m.main-none-eabi
           --target thumbv8m.main-none-eabihf
           --target thumbv7em-none-eabi

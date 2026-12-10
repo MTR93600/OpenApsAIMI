@@ -241,6 +241,18 @@ QEMU).
 | **M7** dose, par paliers | 1) contre les émulateurs ; 2) arrêt seul sur seuil bas ; 3) SMB plafonné ; adulte volontaire d'abord | chaque palier validé par l'auteur ; revue clinique avant tout enfant |
 | **M8** cadran et menus (demande de l'auteur, 09/12/2026) | cadran : glycémie, tendance, insuline active, état de la boucle, âge de la donnée ; menus pour vivre sans le téléphone : lancer et arrêter un mode (repas, sport, arrêt), arrêter la boucle, voir pompe et capteur, acquitter une alarme. Un mode lancé sur la montre est la même note que sur le téléphone (entrée `AimiTherapyNotes` du tick) et revient au téléphone par la piste D. Les plafonds restent en lecture seule (invariant 4). La lecture seule peut commencer dès M3 ; les actions qui changent la dose attendent M7. | à définir avec l'auteur : liste des actions permises à un enfant, confirmation de chaque action, verrou parental ; revue clinique avant tout enfant |
 
+**M4, tranche P1, faite le 10/12/2026.** Crate `rust/aimi-ml/medtrum-core` : CRC8, `key_gen`,
+`simple_decrypt`, découpage des paquets sortants, réassemblage des paquets entrants. `no_std`,
+sans allocation, sans dépendance, sans `unsafe`. Preuve : 1724 lignes partagées dans
+`pump/medtrum/src/commonTest/vectors/medtrum_core_p1.txt`, égales en Rust, en Kotlin sur la
+JVM, sur le test hôte Android et sur le simulateur iOS (réécriture avec
+`MEDTRUM_VECTORS_WRITE=1`, numéros de série synthétiques seulement). Taille : 3,1 Ko de code
+pour `thumbv8m.main-none-eabi` ; RAM : 251 octets pour une commande en cours d'envoi, 255 pour
+un message en cours de lecture. Le crate se construit pour les cibles de la montre et il est
+dans `rust-ci.yml`. Jamais exécuté sur la montre, jamais contre une pompe ni un émulateur. Le
+comportement Kotlin est copié tel quel, y compris l'octet de taille lu comme un nombre signé et
+les résultats négatifs de `simpleDecrypt`.
+
 Invariants de sécurité de la montre (liste minimale, à compléter avec `BASE.md`) :
 1. Tout ordre expire seul sur la pompe.
 2. Tout doute → pas de nouvel ordre, basal de la pompe.

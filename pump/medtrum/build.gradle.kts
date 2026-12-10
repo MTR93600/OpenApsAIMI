@@ -134,6 +134,16 @@ kotlin {
     }
 }
 
+// MedtrumCoreVectorsTest reads this file by its path when it runs (JVM, Android host and iOS
+// simulator). Gradle must know it as an input of every test task. Without this, a test run after a
+// change of the file only is reported as up to date, or taken from the build cache, and is green
+// without having read the new file.
+tasks.withType<AbstractTestTask>().configureEach {
+    inputs.file(layout.projectDirectory.file("src/commonTest/vectors/medtrum_core_p1.txt"))
+        .withPropertyName("medtrumCoreVectors")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 tasks.withType<Test> {
     // useJUnitPlatform() and the heap cap come from kmp-test-defaults; only the JaCoCo part is
     // specific here. Restated from jacoco-module-dependencies, which applies com.android.library.
