@@ -211,6 +211,8 @@
     <string name="pref_summary_ns_receive_carbs">Accept carb entries from Nightscout.</string>
     <string name="pref_title_ns_receive_therapy_event">Receive therapy events from NS</string>
     <string name="pref_summary_ns_receive_therapy_event">Accept therapy events from Nightscout.</string>
+    <string name="pref_title_ns_upload_daily_physio">Send a daily physiology summary</string>
+    <string name="pref_summary_ns_upload_daily_physio">Once a day, after 10:00, send the summary of the day before to Nightscout: heart rate of the night, steps, sleep and HRV. These are health data. Off by default.</string>
     <string name="pref_title_ns_receive_running_mode">Receive running mode from NS</string>
     <string name="pref_summary_ns_receive_running_mode">Accept running mode changes from Nightscout.</string>
     <string name="pref_title_ns_receive_tbr_eb">Receive TBR/EB from NS</string>

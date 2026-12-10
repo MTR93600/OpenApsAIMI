@@ -111,7 +111,21 @@ internal data class RemoteTreatment(
     @SerialName("extendedEmulated") var extendedEmulated: RemoteTreatment? = null,  // Gson of emulated EB
     @SerialName("timeshift") @Serializable(with = WholeLongSerializer::class) val timeshift: Long? = null, // integer "Profile Switch"
     @SerialName("percentage") @Serializable(with = WholeIntSerializer::class) val percentage: Int? = null, // integer "Profile Switch"
-    @SerialName("isBasalInsulin") val isBasalInsulin: Boolean? = null      // boolean "Bolus"
+    @SerialName("isBasalInsulin") val isBasalInsulin: Boolean? = null,     // boolean "Bolus"
+
+    // "AIMI Daily Physio" (NSDailyPhysio): sent only, never read back.
+    @SerialName("localDate") val localDate: String? = null,
+    @SerialName("nightStart") @Serializable(with = WholeLongSerializer::class) val nightStart: Long? = null,
+    @SerialName("nightEnd") @Serializable(with = WholeLongSerializer::class) val nightEnd: Long? = null,
+    @SerialName("nightFromSleep") val nightFromSleep: Boolean? = null,
+    @SerialName("nightHrMean") val nightHrMean: Double? = null,
+    @SerialName("nightHrMin") val nightHrMin: Double? = null,
+    @SerialName("nightHrMax") val nightHrMax: Double? = null,
+    @SerialName("nightHrMinutes") @Serializable(with = WholeIntSerializer::class) val nightHrMinutes: Int? = null,
+    @SerialName("steps") @Serializable(with = WholeLongSerializer::class) val steps: Long? = null,
+    @SerialName("sleepMinutes") @Serializable(with = WholeIntSerializer::class) val sleepMinutes: Int? = null,
+    @SerialName("hrvMs") val hrvMs: Double? = null,
+    @SerialName("hrvMetric") val hrvMetric: String? = null
 ) {
 
     /**
