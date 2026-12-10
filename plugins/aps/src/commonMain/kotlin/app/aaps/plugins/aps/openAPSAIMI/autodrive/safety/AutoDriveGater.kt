@@ -41,6 +41,8 @@ class AutoDriveGater @Inject constructor(
         estimatedRa: Double = 0.0,
         mealChannelHint: MealChannelHint? = null,
         riseConfirmation: RiseConfirmation.Result? = null,
+        /** A 75-min minimum under this blocks the low-BG rise rule: a recent low. Lower in pregnancy (PostHypoThreshold). */
+        reboundLowMgdl: Double = CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL,
     ): GatingResult {
         // 1. Physiological Blockers (Exercise/Stress)
         // High Intensity HR Check (> 140 is a hard block regardless of BG)
@@ -84,7 +86,7 @@ class AutoDriveGater @Inject constructor(
             bg >= 150.0 -> combinedDelta > 0.8
             bg >= 120.0 -> combinedDelta > 1.2 ||
                 (combinedDelta > 0.8 && (uamConfidence >= 0.5 || estimatedRa >= 0.7))
-            else -> combinedDelta > 2.0 && minBgLookback75m >= CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL
+            else -> combinedDelta > 2.0 && minBgLookback75m >= reboundLowMgdl
         }
         val isMealRising = implicitMealContext && combinedDelta > 0.25
 

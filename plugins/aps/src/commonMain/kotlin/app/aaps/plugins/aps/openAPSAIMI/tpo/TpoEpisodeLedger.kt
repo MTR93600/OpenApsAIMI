@@ -135,7 +135,7 @@ data class TpoEpisodeLedger(
                 }
             }
 
-            if (input.minBgLookback75m < 70.0 || input.bgMgdl < 70.0) {
+            if (input.minBgLookback75m < input.hypoBelowMgdl || input.bgMgdl < input.hypoBelowMgdl) {
                 appendEpisode(TpoEpisodeType.HYPO, min(input.bgMgdl, input.minBgLookback75m))
             }
             if (input.bgMgdl >= 180.0) {

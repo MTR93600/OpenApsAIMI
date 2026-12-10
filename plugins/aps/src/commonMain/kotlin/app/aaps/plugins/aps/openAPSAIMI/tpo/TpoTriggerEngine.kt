@@ -9,14 +9,14 @@ internal object TpoTriggerEngine {
 
     private const val COOLDOWN_MS = 30L * 60L * 1000L
     private const val RECENT_HYPO_LEDGER_WINDOW_MS = 6L * 60L * 60L * 1000L
-    private const val RECENT_HYPO_MIN_BG_LOOKBACK_MGDL = 85.0
-
     /**
-     * Under this glucose, now or in the 75 min window, the low is a real hypo (the usual 70 mg/dL
-     * line). Only a real hypo may give a STRONG post-hypo session, and only a hypo happening now may
-     * pass the meal guard.
+     * A 75 min minimum under `hypo line + this` is a recent low that makes a post-hypo session
+     * actionable: 85 with the usual 70 line, 80 in pregnancy (65 line).
      */
-    private const val REAL_HYPO_MGDL = 70.0
+    private const val RECENT_HYPO_MARGIN_MGDL = 15.0
+
+    // The real hypo line is TpoTickInput.hypoBelowMgdl (usual 70 mg/dL, 65 in pregnancy). Only a real
+    // hypo may give a STRONG post-hypo session, and only a hypo happening now may pass the meal guard.
 
     data class Evaluation(
         val proposal: TpoProposal?,
@@ -89,7 +89,7 @@ internal object TpoTriggerEngine {
         // which lifts the patient mode: one gate decision shows up as four reasons at confidence 1.0.
         // So the confidence cannot say how bad the low was. The depth of the low can: only a real
         // hypo gives STRONG.
-        val realHypo = input.minBgLookback75m < REAL_HYPO_MGDL || input.bgMgdl < REAL_HYPO_MGDL
+        val realHypo = input.minBgLookback75m < input.hypoBelowMgdl || input.bgMgdl < input.hypoBelowMgdl
         val tier = when {
             realHypo && (input.reboundGuardActive || confidence >= 0.85) -> TuningStepTier.STRONG
             confidence >= 0.75 -> TuningStepTier.MODERATE
@@ -105,7 +105,7 @@ internal object TpoTriggerEngine {
 
     private fun hasActionableHypoContext(input: TpoTickInput, ledger: TpoEpisodeLedger): Boolean {
         if (input.reboundGuardActive) return true
-        if (input.minBgLookback75m < RECENT_HYPO_MIN_BG_LOOKBACK_MGDL) return true
+        if (input.minBgLookback75m < input.hypoBelowMgdl + RECENT_HYPO_MARGIN_MGDL) return true
         return ledger.hasHypoEpisodeWithin(RECENT_HYPO_LEDGER_WINDOW_MS, input.nowMs)
     }
 
@@ -175,11 +175,12 @@ internal object TpoTriggerEngine {
      * post-hypo during a meal. A declared meal counts even with no carbs entered (FCL enters none,
      * so COB is 0), and for 3 h after the note.
      *
-     * One exception: a post-hypo session may still start when glucose is under 70 right now. Then
+     * One exception: a post-hypo session may still start when glucose is under the hypo line (70, 65
+     * in pregnancy) right now. Then
      * the person is low, whatever was eaten.
      */
     private fun isMealGuardBlocked(packId: TpoPackId, input: TpoTickInput): Boolean {
-        if (packId == TpoPackId.POST_HYPO_RECOVERY && input.bgMgdl < REAL_HYPO_MGDL) return false
+        if (packId == TpoPackId.POST_HYPO_RECOVERY && input.bgMgdl < input.hypoBelowMgdl) return false
         if (input.declaredMealEpisode) return true
         if (isExplicitMealPatientMode(input)) return true
         return isActiveMealRise(input)

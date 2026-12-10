@@ -283,6 +283,7 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.AimiPhysioLatentCalls
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTubeAdvisorCalls
 import app.aaps.plugins.aps.openAPSAIMI.safety.HyperClampTubeBound
 import app.aaps.plugins.aps.openAPSAIMI.safety.TrajBridgeSurvival
+import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoThreshold
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTubeDoseBaseline
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideApplyTubeAdvisorFromDoseSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiAdvancedPredictionCalls
@@ -406,6 +407,7 @@ import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.TickSafety
 import app.aaps.plugins.aps.openAPSAIMI.smb.RiseCeilingGuard
 import app.aaps.plugins.aps.openAPSAIMI.smb.MaxSmbLadder
 import app.aaps.plugins.aps.openAPSAIMI.smb.SmbIntervalPolicy
+import app.aaps.plugins.aps.openAPSAIMI.smb.SmbMpcPiBlend
 import app.aaps.plugins.aps.openAPSAIMI.advisor.oref.OrefPredictionReasonSuffix
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryAnalysis
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryType
@@ -1260,6 +1262,21 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             },
             onFailure = { 0f },
         )
+    }
+
+    /**
+     * Minutes since the newest manual (NORMAL) bolus, or null when there is none. Read once per tick.
+     *
+     * Only a bolus the person gave counts as meal intent in [MealSafetyContext.manualBolusAgeMin]. The loop's
+     * own SMBs used to count too: then every SMB switched off the predictive hypo check for 45 min
+     * ([PredictiveHypoEvaluator]), which let the next SMB through, and so on.
+     */
+    private fun manualBolusAgeMin(): Double? {
+        // A failed read counts as "no manual bolus": no meal intent, so the hypo check stays on.
+        val lastMs = work.lastManualBolusMs ?: runCatching {
+            runBlocking { persistenceLayer.getNewestBolusOfType(BS.Type.NORMAL)?.timestamp ?: 0L }
+        }.getOrDefault(0L).also { work.lastManualBolusMs = it }
+        return lastMs.takeIf { it > 0L }?.let { (tickMsOrDateUtil() - it) / 60000.0 }
     }
 
     private fun latestSmbCached(): BS? {
@@ -3132,6 +3149,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             override fun cob() = work.cob.toDouble()
             override fun minBgLookback() = minBgInLastMinutes(AUTODRIVE_POST_HYPO_MIN_BG_LOOKBACK_MINUTES)
             override fun declaredMealEpisode() = declaredMealWindowActive()
+            override fun pregnancyApplied() = work.pregnancyApplied
             override fun writeMaxSmb(value: Double) {
                 work.maxSMB = value
             }
@@ -3291,6 +3309,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             latentState = latentState,
             recoveryBurden = thermalBelief?.recoveryBurden ?: 0.0,
             nowMs = nowMs,
+            hypoLineMgdl = PostHypoThreshold.mgdl(PatientEventMemoryCalculator.DEFAULT_HYPO_LINE_MGDL, work.pregnancyApplied),
         )
     }
 
@@ -4336,6 +4355,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     minBgLookback75m = minBg75,
                     estimatedRa = ra,
                     mealChannelHint = mealChannel,
+                    reboundLowMgdl = PostHypoThreshold.mgdl(CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL, work.pregnancyApplied),
                 )
             },
             riseConfirmationSource = AimiRiseConfirmation {
@@ -4400,7 +4420,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 refreshPhysiologicalPhase(rt, deltaNow, steps, hr, rhr, base)
                 work.lastPhysiologicalPhaseOutput
             },
-            mealSafety = AimiMealSafety { explicit, iobData -> buildMealSafetyContext(explicit, iobData) },
+            mealSafety = AimiMealSafety { explicit, _ -> buildMealSafetyContext(explicit) },
             absorption = AimiMealAbsorption { deltaNow, steps, hr, rhr, mealContext, lastBolus, nowMs ->
                 refreshMealAbsorptionPhase(deltaNow, steps, hr, rhr, mealContext, lastBolus, nowMs)
             },
@@ -5101,6 +5121,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             consoleLog = work.consoleLog,
             texts = rh,
             calls = object : AimiPkpdTargetCalls {
+                override fun declaredMeal() = work.lastDeclaredMeal
                 override fun mealAbsorptionOutput() = work.lastMealAbsorptionOutput
                 override fun uamHypothesis() = causalState.lastUamHypothesisState
                 override fun latentState() = causalState.lastPhysioLatentState
@@ -5159,7 +5180,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     return snap?.minPredMgdl to snap?.eventualMgdl
                 }
                 override fun mealSafetyContext(iobData: IobTotal) =
-                    buildMealSafetyContext(isExplicitAdvisorRun = false, iobData = iobData)
+                    buildMealSafetyContext(isExplicitAdvisorRun = false)
                 override fun mealCertainty() = work.lastMealCertainty
                 override fun setRiskEnvelope(envelope: AimiRiskEnvelope) {
                     cachedRiskEnvelopeDecision = envelope
@@ -6590,7 +6611,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     work.lastInsulinStackingEvaluation?.kind == InsulinStackingStance.Kind.SURVEILLANCE_IOB
                 override fun mealContext() = MealSafetyContext(
                     mealModeActive = work.mealTime || lunchTime || dinnerTime || work.snackTime || highCarbTime || bfastTime,
-                    manualBolusAgeMin = internalLastSmbMillis.takeIf { it > 0L }?.let { (dateUtil.now() - it) / 60000.0 },
+                    manualBolusAgeMin = manualBolusAgeMin(),
                     inferredMealSignal = inferredMealSafetyIntent(),
                 )
                 override fun sanitizedPredictedEventual(): Pair<Double, Double> =
@@ -6717,8 +6738,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun stackingKind() = work.lastInsulinStackingEvaluation?.kind
                 override fun mealModeActive() =
                     work.mealTime || lunchTime || dinnerTime || work.snackTime || highCarbTime || bfastTime
-                override fun manualBolusAgeMin() =
-                    internalLastSmbMillis.takeIf { it > 0L }?.let { (dateUtil.now() - it) / 60000.0 }
+                override fun manualBolusAgeMin() = this@DetermineBasalaimiSMB2.manualBolusAgeMin()
                 override fun inferredMealIntent() = inferredMealSafetyIntent()
                 override fun predictedBg() = this@DetermineBasalaimiSMB2.predictedBg
                 override fun eventualBg() = work.eventualBG
@@ -8834,7 +8854,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     recordPkpdSoftFloor(curves)
                 }
                 override fun mealSafetyContext(isExplicitAdvisorRun: Boolean, iobData: IobTotal) =
-                    buildMealSafetyContext(isExplicitAdvisorRun, iobData)
+                    buildMealSafetyContext(isExplicitAdvisorRun)
                 override fun phaseClassifierInput(
                     rT: RT,
                     combinedDelta: Float,
@@ -8934,7 +8954,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 consoleLog = work.consoleLog,
                 calls = object : AimiSafetyHaltCalls {
                     override fun mealSafetyContext(isExplicitAdvisorRun: Boolean, iobData: IobTotal) =
-                        buildMealSafetyContext(isExplicitAdvisorRun, iobData)
+                        buildMealSafetyContext(isExplicitAdvisorRun)
                     override fun projectionInput(
                         targetBgValue: Double,
                         cobValue: Double,
@@ -10526,6 +10546,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             isConfirmedHighRise = work.isConfirmedHighRiseThisTick,
             postHypoHint = postHypoHint,
             declaredMealEpisode = declaredMealWindowActive(),
+            reboundLowMgdl = PostHypoThreshold.mgdl(CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL, work.pregnancyApplied),
         )
     }
 
@@ -11048,7 +11069,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val floor = PredictiveHypoEvaluator.floor(hypoGuard)
         val effectiveMealContext = mealContext ?: MealSafetyContext(
             mealModeActive = work.mealTime || lunchTime || dinnerTime || work.snackTime || highCarbTime || bfastTime,
-            manualBolusAgeMin = internalLastSmbMillis.takeIf { it > 0L }?.let { (tickMsOrDateUtil() - it) / 60000.0 },
+            manualBolusAgeMin = manualBolusAgeMin(),
             inferredMealSignal = inferredMealSafetyIntent(),
         )
 
@@ -12226,6 +12247,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             lastHypoBelow70At = causalState.lastHypoBelow70At,
             now = now,
             uamConfidence = { work.uamConfidence },
+            hypoBelowMgdl = PostHypoThreshold.mgdl(AimiPostHypoClassifier.DEFAULT_HYPO_BELOW_MGDL, work.pregnancyApplied),
         )
         causalState.lastHypoBelow70At = step.lastHypoBelow70At
         if (step.reason.isNotEmpty()) reason.append(step.reason)
@@ -12927,6 +12949,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             preferences = preferences,
             consoleLog = work.consoleLog,
             calls = object : AimiPkpdCurveCalls {
+                override fun declaredMeal() = work.lastDeclaredMeal
                 override fun setAdvancedCurves(curves: AdvancedPredictionCurves) {
                     work.lastAdvancedPredictionCurves = curves
                 }
@@ -13344,6 +13367,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 } else 1.0,
                 isConfirmedHighRise = isConfirmedHighRise,
                 minBgLookbackMgdl = minBgLookbackMgdl,
+                postHypoLowMgdl = PostHypoThreshold.mgdl(SmbMpcPiBlend.POST_HYPO_BG_THRESHOLD_MGDL, work.pregnancyApplied),
             ),
             SmbInstructionExecutor.Hooks(
                 refineSmb = { combined, short, long, predicted, profileInput ->
@@ -13619,7 +13643,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     private fun postHypoRecoveryActive(): Boolean {
         val target = targetBg.toDouble().takeIf { it > 0.0 } ?: 100.0
         if (PostHypoAggressiveRiseExit.shouldExit(bg, target, delta.toDouble())) return false
-        return minBgInLastMinutes(45) < 60.0 || minBgInLastMinutes(30) < 70.0
+        // 60 is already under the pregnancy threshold; only the 30-min rule follows [PostHypoThreshold].
+        return minBgInLastMinutes(45) < 60.0 || minBgInLastMinutes(30) < PostHypoThreshold.mgdl(70.0, work.pregnancyApplied)
     }
 
     private fun refreshEffortActivityBelief() {
@@ -15674,15 +15699,13 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     }
 
     // Safety (LGS / hypo): [trySafetyStart] entry.
-    private fun buildMealSafetyContext(isExplicitAdvisorRun: Boolean, iobData: IobTotal): MealSafetyContext {
+    private fun buildMealSafetyContext(isExplicitAdvisorRun: Boolean): MealSafetyContext {
         val advisorTime = work.mealAdvisor.estimatedAtMs
         val advisorCarbs = work.mealAdvisor.estimatedCarbsG
         val advisorFresh = advisorCarbs > 0.0 && (tickMsOrDateUtil() - advisorTime) < 60 * 60_000L
-        val effectiveLastBolusMs = kotlin.math.max(iobData.lastBolusTime, internalLastSmbMillis).takeIf { it > 0L }
-        val manualBolusAgeMin = effectiveLastBolusMs?.let { (tickMsOrDateUtil() - it) / 60000.0 }
         return MealSafetyContext(
             mealModeActive = work.mealTime || lunchTime || dinnerTime || work.snackTime || highCarbTime || bfastTime,
-            manualBolusAgeMin = manualBolusAgeMin,
+            manualBolusAgeMin = manualBolusAgeMin(),
             mealAdvisorCarbsFresh = advisorFresh,
             explicitMealTrigger = isExplicitAdvisorRun,
             inferredMealSignal = inferredMealSafetyIntent(),

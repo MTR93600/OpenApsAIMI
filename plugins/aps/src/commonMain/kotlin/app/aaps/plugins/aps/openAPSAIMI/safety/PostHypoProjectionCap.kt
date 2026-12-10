@@ -24,6 +24,7 @@ object PostHypoProjectionCap {
         terminalMgdl: Double,
         minBgLookback75m: Double,
         hasIndependentMealEvidence: Boolean,
+        reboundLowMgdl: Double = CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL,
     ): Result {
         if (!terminalMgdl.isFinite()) {
             return Result(terminalMgdl, wasCapped = false, ceilingMgdl = terminalMgdl)
@@ -31,7 +32,7 @@ object PostHypoProjectionCap {
         if (hasIndependentMealEvidence) {
             return Result(terminalMgdl, wasCapped = false, ceilingMgdl = terminalMgdl)
         }
-        if (minBgLookback75m >= CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL) {
+        if (minBgLookback75m >= reboundLowMgdl) {
             return Result(terminalMgdl, wasCapped = false, ceilingMgdl = terminalMgdl)
         }
         val reboundBudgetMgdl = max(25.0, deltaMgdl5m * 12.0).coerceAtMost(60.0)

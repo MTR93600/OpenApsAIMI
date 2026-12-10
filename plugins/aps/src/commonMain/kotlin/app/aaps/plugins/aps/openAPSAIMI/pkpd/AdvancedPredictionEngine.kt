@@ -98,6 +98,7 @@ object AdvancedPredictionEngine {
         endogenousReversionEnabled: Boolean = false,
         hyperReversionEnabled: Boolean = false,
         stackAwareGuardBEnabled: Boolean = false,
+        hybridMomentumDecay: Double? = null,
     ): AdvancedPredictionCurves {
         val effectiveHorizonMinutes = maxOf(PREDICTION_GRAPH_MIN_MINUTES, horizonMinutes)
         val iobSeries = mutableListOf(currentBG)
@@ -143,6 +144,8 @@ object AdvancedPredictionEngine {
         }
         val momentumDecay = ((if (delta > 3.0) 0.92 else 0.85) * modulation.momentumDecayFactor)
             .coerceIn(0.72, 0.96)
+        // FclMealMomentum (trial option): a slower decay for the hybrid curve only, during an FCL meal.
+        val hybridDecay = hybridMomentumDecay?.takeIf { it.isFinite() }?.coerceIn(0.72, 1.0) ?: momentumDecay
 
         var lastIob = currentBG
         var lastCob = currentBG
@@ -244,7 +247,7 @@ object AdvancedPredictionEngine {
             } else if (endoActive && insulinNegligible) {
                 lastHybrid = applyEndogenousReversion(lastHybrid, endoBaseline)
             }
-            hybridMomentum *= momentumDecay
+            hybridMomentum *= hybridDecay
 
             softInsulinPathMin = min(softInsulinPathMin, min(lastIob, min(lastCob, min(lastUam, lastZt))))
 

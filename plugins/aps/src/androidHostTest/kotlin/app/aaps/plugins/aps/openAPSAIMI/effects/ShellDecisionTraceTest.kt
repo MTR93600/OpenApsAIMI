@@ -195,6 +195,7 @@ import org.mockito.Mockito.mock
 import org.mockito.invocation.InvocationOnMock
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import java.io.File
@@ -2801,7 +2802,7 @@ class ShellDecisionTraceTest {
         whenever(tpo.consumePrefsChangedThisTick()).thenReturn(true)
         whenever(
             tpo.onPatientStateReady(
-                any(), any(), any(), anyOrNull(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), anyOrNull(), any(), any(), any(), any(), any(), any(), eq(false),
             ),
         ).thenReturn(true)
         setField(tick, "tpoOrchestrator", tpo)
@@ -5411,7 +5412,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
-            READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
@@ -5437,7 +5437,6 @@ class ShellDecisionTraceTest {
             READ key=StringKey.AimiTuningContextSelection value=
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=DoubleKey.autodriveMaxBasal value=0.00
-            READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=BooleanKey.OApsAIMIEnableStepsFromWatch value=false
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=BooleanKey.OApsAIMIPredictionAuthorityShadow value=false
@@ -5453,7 +5452,6 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
-            READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=BooleanKey.OApsAIMISensorConfidenceCgmFirst value=false
             READ key=BooleanKey.OApsAIMIEffortActivityProtection value=false
@@ -5703,7 +5701,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
-            READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
@@ -5729,7 +5726,6 @@ class ShellDecisionTraceTest {
             READ key=StringKey.AimiTuningContextSelection value=
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=DoubleKey.autodriveMaxBasal value=0.00
-            READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=BooleanKey.OApsAIMIEnableStepsFromWatch value=false
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=BooleanKey.OApsAIMIPredictionAuthorityShadow value=false
@@ -5745,7 +5741,6 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
-            READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=BooleanKey.OApsAIMISensorConfidenceCgmFirst value=false
             READ key=BooleanKey.OApsAIMIEffortActivityProtection value=false
@@ -5825,7 +5820,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIMealConfirmedEarlyRelease value=false
             READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=false
             READ key=BooleanKey.OApsAIMIIobSurveillanceGuard value=false
-            READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.ApsSmbMaxIob value=10.00
             READ key=BooleanKey.OApsAIMIUnifiedReactivityEnabled value=false
@@ -6081,7 +6075,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
-            READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
@@ -6105,7 +6098,6 @@ class ShellDecisionTraceTest {
             READ key=StringKey.AimiTuningContextSelection value=
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=DoubleKey.autodriveMaxBasal value=0.00
-            READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.meal_modes_MaxBasal value=2.00
             EFFECT SetTbr rate=2.00 dur=30 override=true forceExact=false adaptive=1.00
             EFFECT Smb units=3.30 owner=MealAdvisor
@@ -6244,7 +6236,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
-            READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
@@ -6268,7 +6259,6 @@ class ShellDecisionTraceTest {
             READ key=StringKey.AimiTuningContextSelection value=
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=DoubleKey.autodriveMaxBasal value=0.00
-            READ key=AimiLongKey.LastPrebolusTime value=0
             EFFECT SetTbr rate=0.00 dur=30 override=true forceExact=false adaptive=1.00
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
             READ key=BooleanKey.OApsAIMIT3cAdaptiveBasalEnabled value=false
@@ -6809,7 +6799,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMITreeMealRiseFrontLoad value=false
             READ key=BooleanKey.OApsAIMIBasalChannelSafetyGuards value=false
             READ key=BooleanKey.OApsAIMIEffectiveIobReleaseEnabled value=false
-            READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             LOG 🌳 T3C_NATIVE: ready rate=1.30U/h demand=2.00U/h
@@ -6859,7 +6848,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             LOG PKPD_SOFT_FLOOR: raw=39 soft=39 hybT=39 hitFloor=true applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
@@ -6890,7 +6878,6 @@ class ShellDecisionTraceTest {
             LOG SCENARIO: floorT=39 bestT=43 floorMin=39 bestMin=39 gap=4 contrib=[PKPD_IOB_FLOOR,TARGET_BLEND]
             LOG PRED_PIPE: bg=100 delta=0.0 bestT=44 floorT=39 floorMin=39 min=44 th=70 noise=0.0 dataAge=1.0m pumpReachable=true sanity=ok
             LOG RISK_EARLY: compositeMin=39 hypoTh=70 predT=39 evT=43 pathRaw=n/a pathClamp=n/a
-            READ key=AimiLongKey.LastPrebolusTime value=0
             LOG RISK_SAFETY_EARLY: compositeMin=39 predT=39 evT=39 bestT=43 floorT=39 mealRise=false suppressed=false
             LOG 🟠 SAFETY_LGS_TIER2 LGS_PRED_LOW: pred=39 <= Th=70 (BG actuel=100 OK) — Basale réduite 25%
             LOG SAFETY_APPLIED_TBR intent=0.25 haltPipeline=false
@@ -7079,7 +7066,6 @@ class ShellDecisionTraceTest {
             LOG PRED_AUTHORITY: src=PKPD_ONLY predT=195 evT=195 pkpd=195 best=- mealSupp=false uplift=false no_scenario_projection [late_pkpd]
             LOG DOSE_TERMINAL_SNAPSHOT: ev=195 minPred=180 src=PKPD_RAW auth=false clamp=false plateauLift=false curves=false [late_pkpd]
             READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=false
-            READ key=AimiLongKey.LastPrebolusTime value=0
             LOG RISK_DECISION: compositeMin=180 hypoTh=110 predT=195 evT=195 pathRaw=180 pathClamp=180 iob=1.00→1.00(AAPS_DEFAULT) src=PKPD_ONLY pkpd=195
             LOG phrase
             LOG phrase
@@ -7088,7 +7074,6 @@ class ShellDecisionTraceTest {
         private val HARMONIA_RAMP_TRACE = """
             READ key=BooleanKey.OApsAIMIBasalChannelSafetyGuards value=false
             READ key=BooleanKey.OApsAIMIEffectiveIobReleaseEnabled value=false
-            READ key=AimiLongKey.LastPrebolusTime value=0
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             LOG 🌿 HARMONIA_PROD: ready action=BASAL_FIRST rate=1.30U/h requested=2.00U/h
@@ -7469,7 +7454,6 @@ READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
-READ key=AimiLongKey.LastPrebolusTime value=0
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=BooleanKey.OApsAIMISensorConfidenceCgmFirst value=false
 READ key=BooleanKey.OApsAIMIEffortActivityProtection value=false
@@ -7576,7 +7560,6 @@ READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
-READ key=AimiLongKey.LastPrebolusTime value=0
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 LOG 🍽️ MEAL_ABSORPTION: FIRST_WAVE B=0.68 pri=true waves=1 (FIRST_WAVE B=0.68 π=0.85 K=0.50 T=0.00 P=0.00)
 READ key=BooleanKey.OApsAIMISensorConfidenceCgmFirst value=false
@@ -7682,7 +7665,6 @@ READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
-READ key=AimiLongKey.LastPrebolusTime value=0
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 LOG 🍽️ MEAL_ABSORPTION: FIRST_WAVE B=0.68 pri=true waves=1 (FIRST_WAVE B=0.68 π=0.85 K=0.50 T=0.00 P=0.00)
 READ key=BooleanKey.OApsAIMISensorConfidenceCgmFirst value=false

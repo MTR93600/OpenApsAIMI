@@ -498,6 +498,7 @@ key_aimi_peak_governor_enabled|BooleanKey|true
 key_aimi_pkpd_curve_learning_gate|BooleanKey|true
 key_aimi_pkpd_enabled|BooleanKey|true
 key_aimi_pkpd_endo_reversion|BooleanKey|true
+key_aimi_pkpd_fcl_meal_momentum|BooleanKey|true
 key_aimi_pkpd_hyper_reversion|BooleanKey|true
 key_aimi_pkpd_pragmatic_relief_enabled|BooleanKey|true
 key_aimi_pkpd_setup_wizard_completed|BooleanNonKey|true

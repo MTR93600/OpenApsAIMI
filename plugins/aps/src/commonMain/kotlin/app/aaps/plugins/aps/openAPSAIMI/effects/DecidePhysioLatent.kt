@@ -57,6 +57,9 @@ internal interface AimiPhysioLatentCalls {
     fun minBgLookback(): Double
     /** A meal was declared recently (mode or note active, or meal note younger than 3 h). */
     fun declaredMealEpisode(): Boolean
+
+    /** The pregnancy mode is applied on this tick. */
+    fun pregnancyApplied(): Boolean = false
     fun writeMaxSmb(value: Double)
     fun maxSmb(): Double
     fun writeMaxSmbHb(value: Double)
@@ -133,6 +136,7 @@ internal fun decideUpdatePhysioLatentState(
                 minBgLookback75m = calls.minBgLookback(),
                 declaredMealEpisode = calls.declaredMealEpisode(),
                 nowMs = calls.nowMs(),
+                pregnancyApplied = calls.pregnancyApplied(),
             )
             if (tpo.consumePrefsChangedThisTick()) {
                 val maxSmb = preferences.get(DoubleKey.OApsAIMIMaxSMB)

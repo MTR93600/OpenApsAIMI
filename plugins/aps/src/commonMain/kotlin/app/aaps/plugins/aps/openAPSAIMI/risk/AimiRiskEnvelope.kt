@@ -6,6 +6,7 @@ import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 import app.aaps.plugins.aps.openAPSAIMI.patient.MealCertainty
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.InsulinActivityStage
 import app.aaps.plugins.aps.openAPSAIMI.physio.MealAbsorptionPhase
+import app.aaps.plugins.aps.openAPSAIMI.safety.CorrectionAggressionGate
 import app.aaps.plugins.aps.openAPSAIMI.safety.HypoThresholdMath
 import app.aaps.plugins.aps.openAPSAIMI.safety.MealSafetyContext
 
@@ -91,6 +92,7 @@ object AimiRiskEnvelopeBuilder {
         mealAbsorptionPhase: MealAbsorptionPhase = MealAbsorptionPhase.NONE,
         targetBgMgdl: Double = 100.0,
         minBgLookback75m: Double = Double.MAX_VALUE,
+        reboundLowMgdl: Double = CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL,
         hasIndependentMealEvidence: Boolean = true,
         mealCertainty: MealCertainty? = null,
     ): AimiRiskEnvelope {
@@ -106,6 +108,7 @@ object AimiRiskEnvelopeBuilder {
             mealAbsorptionPhase = mealAbsorptionPhase,
             targetBgMgdl = targetBgMgdl,
             minBgLookback75m = minBgLookback75m,
+            reboundLowMgdl = reboundLowMgdl,
             hasIndependentMealEvidence = hasIndependentMealEvidence,
             mealCertainty = mealCertainty,
         )

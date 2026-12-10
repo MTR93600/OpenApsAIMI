@@ -19,6 +19,9 @@ internal sealed class AimiPostHypoState {
 
 internal object AimiPostHypoClassifier {
 
+    /** A recent value under this starts the post-hypo window. [PostHypoThreshold] lowers it in pregnancy. */
+    const val DEFAULT_HYPO_BELOW_MGDL = 70.0
+
     data class Step(
         val state: AimiPostHypoState,
         val lastHypoBelow70At: Long,
@@ -39,9 +42,10 @@ internal object AimiPostHypoClassifier {
         lastHypoBelow70At: Long,
         now: Long,
         uamConfidence: () -> Double,
+        hypoBelowMgdl: Double = DEFAULT_HYPO_BELOW_MGDL,
     ): Step {
         var stamp = lastHypoBelow70At
-        val recentHypo = recentBGs.take(12).any { it < 70f }
+        val recentHypo = recentBGs.take(12).any { it < hypoBelowMgdl }
         if (recentHypo) stamp = now
         val sinceHypoMs = if (stamp > 0L) now - stamp else Long.MAX_VALUE
         if (stamp == 0L || sinceHypoMs > 45 * 60_000L) {

@@ -21,9 +21,12 @@ data class MealSafetyContext(
     /**
      * A meal the person declared: a meal mode, fresh advisor carbs, or an explicit trigger.
      *
-     * Unlike [hasMealIntent] it leaves out [manualBolusAgeMin] (which counts the loop's own SMBs) and
+     * Unlike [hasMealIntent] it leaves out [manualBolusAgeMin] (a manual bolus is not a declared meal) and
      * [inferredMealSignal] (which reads the meal-absorption phase of the previous tick). The
      * meal-absorption belief reads this one: with [hasMealIntent] it fed on its own output.
+     *
+     * [manualBolusAgeMin] counts only a bolus the person gave (NORMAL), never the loop's own SMBs: when it
+     * counted them, each SMB switched off the predictive hypo check for 45 min and let the next SMB through.
      */
     val declaredMealIntent: Boolean
         get() = mealModeActive || mealAdvisorCarbsFresh || explicitMealTrigger

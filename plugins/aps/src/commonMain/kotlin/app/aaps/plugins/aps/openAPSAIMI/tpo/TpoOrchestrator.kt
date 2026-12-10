@@ -18,6 +18,7 @@ import app.aaps.plugins.aps.openAPSAIMI.compose.authorityRank
 import app.aaps.plugins.aps.openAPSAIMI.compose.autonomyModeFromAutodrive
 import app.aaps.plugins.aps.openAPSAIMI.patient.PatientStateSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.safety.CorrectionAggressionGate
+import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoThreshold
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiKeyValueCache
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 import kotlinx.coroutines.CoroutineScope
@@ -145,6 +146,7 @@ class TpoOrchestrator @Inject constructor(
         minBgLookback75m: Double,
         declaredMealEpisode: Boolean,
         nowMs: Long,
+        pregnancyApplied: Boolean,
     ): Boolean = sessionLock.withLock {
         lastBoostTick = TpoBoostTick(
             nowMs = nowMs,
@@ -183,6 +185,7 @@ class TpoOrchestrator @Inject constructor(
             reboundGuardActive = correctionAggressionDecision?.tier == CorrectionAggressionGate.Tier.REBOUND_GUARD,
             dawnEndogenousDrive = patientState.endogenousGlucoseDrive,
             declaredMealEpisode = declaredMealEpisode,
+            hypoBelowMgdl = PostHypoThreshold.mgdl(TpoTickInput.DEFAULT_HYPO_BELOW_MGDL, pregnancyApplied),
         )
 
         val ledger = TpoEpisodeLedger.update(persistence.loadLedger(), input)
