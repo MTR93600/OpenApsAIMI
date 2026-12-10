@@ -34,6 +34,7 @@ import app.aaps.core.nssdk.localmodel.food.NSFood
 import app.aaps.core.nssdk.localmodel.treatment.NSBolus
 import app.aaps.core.nssdk.localmodel.treatment.NSBolusWizard
 import app.aaps.core.nssdk.localmodel.treatment.NSCarbs
+import app.aaps.core.nssdk.localmodel.treatment.NSDailyPhysio
 import app.aaps.core.nssdk.localmodel.treatment.NSEffectiveProfileSwitch
 import app.aaps.core.nssdk.localmodel.treatment.NSExtendedBolus
 import app.aaps.core.nssdk.localmodel.treatment.NSOfflineEvent
@@ -290,6 +291,9 @@ class NsIncomingDataProcessor(
                             treatment.toExtendedBolus().let { extendedBolus ->
                                 storeDataForDb.addToExtendedBoluses(extendedBolus)
                             }
+
+                    // Sent only, never stored: the mapper already gives no treatment for it.
+                    is NSDailyPhysio            -> Unit
                 }
             }
             if (advanceInitialLoadCursor && latestDateInReceivedData > 0)

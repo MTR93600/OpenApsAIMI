@@ -37,6 +37,9 @@ enum class EventType(val text: String) {
     @SerialName("Temp Basal Start") TEMPORARY_BASAL_START("Temp Basal Start"),
     @SerialName("Temp Basal End") TEMPORARY_BASAL_END("Temp Basal End"),
 
+    // Sent only: the daily physiology summary of AIMI (NSDailyPhysio). Never read back into the database.
+    @SerialName("AIMI Daily Physio") AIMI_DAILY_PHYSIO("AIMI Daily Physio"),
+
     @SerialName("") ERROR(""),
     @SerialName("<none>") NONE("<none>");
 
