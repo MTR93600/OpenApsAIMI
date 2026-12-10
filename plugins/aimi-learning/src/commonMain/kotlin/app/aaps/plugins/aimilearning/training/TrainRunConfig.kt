@@ -51,6 +51,21 @@ object TrainRunConstants {
     const val MIN_NATIVE_FOR_NATIVE_VALIDATION = 500
 
     /**
+     * Spec 7 D7-17, step 8: rows of an older coherent regime make at most this share of the train
+     * set, percent. Not in the run configuration: a fixed constant of the kernel
+     * (`OLD_REGIME_CAP_PERCENT` in `rust/aimi-ml/aimi-ml-train/src/pipeline.rs`), copied here for
+     * [TrainingSplit]. Keep both the same.
+     */
+    const val OLD_REGIME_CAP_PERCENT = 50
+
+    /**
+     * Spec 7 D7-17, step 8: with rows of an older regime in train, the validation may take every 4th,
+     * then every 3rd block of the current regime, not more. Kernel constant
+     * `MIN_VALIDATION_BLOCK_MODULO`, copied here for [TrainingSplit]. Keep both the same.
+     */
+    const val MIN_VALIDATION_BLOCK_MODULO = 3
+
+    /**
      * The `baselineFormulaVersion` of an AIMI VALUE run (spec 7 section 2.1, point 6): the baseline is
      * the `modelUAM.tflite` output. Same value as `AimiMlTick.HOST_BASELINE_VERSION` in `:plugins:aps`,
      * which this module cannot see. The training keeps only the rows of this version (step 5).

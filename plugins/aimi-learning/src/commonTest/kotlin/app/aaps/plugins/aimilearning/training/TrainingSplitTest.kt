@@ -84,4 +84,58 @@ class TrainingSplitTest {
         assertEquals(2044, split.missingRows)
         assertNull(split.readyAtMs)
     }
+
+    // ------------------------------------------------------------------ spec 7 D7-17: older regimes
+
+    /** Regime 7 for the first [older] rows, then regime 8. */
+    private fun regimes(count: Int, older: Int) = IntArray(count) { if (it < older) 7 else 8 }
+
+    @Test
+    fun rowsOfAnOlderCoherentProfileAreLearnedFrom() {
+        // The kernel test `an_older_coherent_regime_is_trained_on_after_a_washout`: 15 days, 1000
+        // older rows, 72 washout, 12 purge, 1220 current rows. Every 3rd block gives 404 validation
+        // rows, 816 current train rows, and the older rows are capped at 816.
+        val times = rows(15)
+        val split = TrainingSplit.estimate(times, tEnd, regimeIds = regimes(times.size, 1_000))
+
+        assertTrue(split.enough)
+        assertEquals(404, split.validationRows)
+        assertEquals(1_632, split.trainRows)
+        assertEquals(816, split.oldRegimeTrainRows)
+        assertEquals(184, split.oldRegimeLeftOutRows)
+        assertEquals(72, split.washoutRows)
+        assertEquals(times[1_000], split.currentRegimeSinceMs)
+    }
+
+    @Test
+    fun rowsOfAnIncoherentProfileAreNotUsedButStillGiveTheWashout() {
+        val times = rows(15)
+        val incoherent = BooleanArray(times.size) { it < 1_000 }
+        val split = TrainingSplit.estimate(times, tEnd, regimeIds = regimes(times.size, 1_000), incoherent = incoherent)
+
+        assertFalse(split.enough)
+        assertEquals(0, split.oldRegimeTrainRows)
+        assertEquals(1_000, split.oldRegimeLeftOutRows)
+        assertEquals(72, split.washoutRows)
+        // 1220 current rows, every 5th block: 240 validation, 980 to learn.
+        assertEquals(240, split.validationRows)
+        assertEquals(980, split.trainRows)
+    }
+
+    @Test
+    fun theOldRuleWithoutRegimesIsUnchanged() {
+        val times = rows(15)
+        assertEquals(TrainingSplit.estimate(times, tEnd), TrainingSplit.estimate(times, tEnd, regimeIds = IntArray(times.size) { 3 }))
+    }
+
+    @Test
+    fun olderRowsInsideTheLastSevenDaysAreNeitherHeldOutNorLearnedFrom() {
+        // Kernel test `older_rows_in_the_held_out_days_are_neither_held_out_nor_trained_on`.
+        val times = rows(15)
+        val split = TrainingSplit.estimate(times, tEnd, regimeIds = regimes(times.size, times.size - 3 * 288))
+
+        assertFalse(split.enough)
+        assertEquals(0, split.validationRows)
+        assertEquals(3 * 288 - 72, split.heldoutRows)
+    }
 }

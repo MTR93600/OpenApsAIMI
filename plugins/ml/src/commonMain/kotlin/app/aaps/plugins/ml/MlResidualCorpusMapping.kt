@@ -15,7 +15,7 @@ import app.aaps.plugins.aimilearning.inference.SmbTickValues
  * `activeModelId`, only on a tick where an ACTIVE model decided the dose (origin ML). `pluginValueU`
  * is the answer of any model, also a SHADOW one, so it is not the applied adjustment.
  */
-internal fun MlSampleRow.toResidualCorpusSample(regimeId: Int) = ResidualCorpusSample(
+internal fun MlSampleRow.toResidualCorpusSample(regimeId: Int, regimeIncoherent: Boolean = false) = ResidualCorpusSample(
     rowId = rowId,
     timestampMs = sample.timestamp,
     hostId = sample.hostId,
@@ -31,6 +31,7 @@ internal fun MlSampleRow.toResidualCorpusSample(regimeId: Int) = ResidualCorpusS
     decisionOrigin = sample.decisionOrigin.toSampleDecisionOrigin(),
     appliedAdjustmentU = sample.predictedActiveU,
     regimeId = regimeId,
+    regimeIncoherent = regimeIncoherent,
 )
 
 /**
