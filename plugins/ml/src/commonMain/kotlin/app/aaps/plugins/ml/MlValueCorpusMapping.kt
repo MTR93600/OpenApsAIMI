@@ -10,6 +10,7 @@ import app.aaps.plugins.aimilearning.corpus.value.SampleDecisionOrigin
 import app.aaps.plugins.aimilearning.corpus.value.SamplePhase
 import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusSample
 import app.aaps.plugins.aimilearning.inference.AimiUamTickValues
+import app.aaps.plugins.aimilearning.regime.RegimeAssignment
 import app.aaps.plugins.aimilearning.regime.RegimeEvent
 import app.aaps.plugins.aimilearning.regime.RegimeSample
 import app.aaps.plugins.aimilearning.regime.RegimeTimeline
@@ -19,9 +20,16 @@ import app.aaps.plugins.aimilearning.regime.RegimeTimeline
  * arrays, sorted by row id: about 12 bytes per row, so the ids of a whole window stay in memory
  * while the samples themselves are read page by page.
  */
-internal class HostRegimeIds(private val rowIds: LongArray, private val regimeIds: IntArray) {
+internal class HostRegimeIds(
+    private val rowIds: LongArray,
+    private val regimeIds: IntArray,
+    private val incoherentRegimeIds: Set<Int> = emptySet(),
+) {
 
     val size: Int get() = rowIds.size
+
+    /** True when the training must leave out the rows of [regimeId] (spec 7 D7-17, [RegimeAssignment.incoherentRegimeIds]). */
+    fun isIncoherent(regimeId: Int): Boolean = regimeId in incoherentRegimeIds
 
     /** The regime of [rowId], or null when the row was not in the timeline (written after it was read). */
     fun regimeOf(rowId: Long): Int? {
@@ -71,11 +79,12 @@ internal fun hostRegimeIds(rows: List<MlSampleRegimeRow>, regimeEvents: List<Reg
     return HostRegimeIds(
         rowIds = LongArray(hostIndexes.size) { rows[hostIndexes[it]].rowId },
         regimeIds = IntArray(hostIndexes.size) { assignment.regimeIds[hostIndexes[it]] },
+        incoherentRegimeIds = assignment.incoherentRegimeIds,
     )
 }
 
 /** The stored row as the VALUE corpus reads it (spec 7, lot L8), with its regime id ([hostRegimeIds]). */
-internal fun MlSampleRow.toValueCorpusSample(regimeId: Int) = ValueCorpusSample(
+internal fun MlSampleRow.toValueCorpusSample(regimeId: Int, regimeIncoherent: Boolean = false) = ValueCorpusSample(
     rowId = rowId,
     timestampMs = sample.timestamp,
     hostId = sample.hostId,
@@ -94,6 +103,7 @@ internal fun MlSampleRow.toValueCorpusSample(regimeId: Int) = ValueCorpusSample(
     phase = sample.phase.toSamplePhase(),
     activeModelId = sample.activeModelId,
     regimeId = regimeId,
+    regimeIncoherent = regimeIncoherent,
 )
 
 /** The 28 feature values of a stored sample, with the same meaning as at the call. */

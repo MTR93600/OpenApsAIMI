@@ -8,6 +8,7 @@ import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.plugins.aimilearning.corpus.CorpusEncoder
 import app.aaps.plugins.aimilearning.corpus.CorpusHeadMode
+import app.aaps.plugins.aimilearning.corpus.CorpusMarker
 import app.aaps.plugins.aimilearning.corpus.CorpusSchema
 import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusBuilder
 import app.aaps.plugins.aimilearning.enrich.ExclusionFlags
@@ -600,12 +601,18 @@ class MlTrainingWorkerTest {
             emptyList(),
             host,
         )
-        val atOnce = ValueCorpusBuilder.build(aimi.map { it.toValueCorpusSample(assertNotNull(regimes.regimeOf(it.rowId))) })
+        val atOnce = ValueCorpusBuilder.build(
+            aimi.map { row -> assertNotNull(regimes.regimeOf(row.rowId)).let { row.toValueCorpusSample(it, regimes.isIncoherent(it)) } },
+        )
         assertEquals(
             CorpusEncoder.encode(CorpusSchema.AIMI_UAM_V1, CorpusHeadMode.VALUE, host, 26, atOnce.rows).toList(),
             paged.bytes.toList(),
         )
         assertEquals(setOf(0, 2), atOnce.rows.map { it.regimeId }.toSet())
+        // Spec 7 D7-17: the rows before the host change are marked, the current rows are not.
+        assertTrue(atOnce.rows.filter { it.regimeId == 0 }.all { it.markers and CorpusMarker.REGIME_INCOHERENT != 0 })
+        assertTrue(atOnce.rows.filter { it.regimeId == 2 }.none { it.markers and CorpusMarker.REGIME_INCOHERENT != 0 })
+        assertTrue(paged.rowIncoherent.count { it } > 0)
     }
 
     @Test

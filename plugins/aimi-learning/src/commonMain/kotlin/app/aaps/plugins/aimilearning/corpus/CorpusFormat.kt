@@ -79,6 +79,14 @@ object CorpusMarker {
 
     /** The plugin model may have changed the dose of this tick (`ValueCorpusBuilder.isMlInfluenced`, `ResidualCorpusBuilder.isMlInfluenced`): the training does not use the row. */
     const val ML_INFLUENCED = 2
+
+    /**
+     * Spec 7 D7-17: the row belongs to an older regime that is not coherent with the current one
+     * ([app.aaps.plugins.aimilearning.regime.RegimeAssignment.incoherentRegimeIds]): the training
+     * does not use it, but it still counts for the regime events, so the washout after the change
+     * applies.
+     */
+    const val REGIME_INCOHERENT = 4
 }
 
 /**

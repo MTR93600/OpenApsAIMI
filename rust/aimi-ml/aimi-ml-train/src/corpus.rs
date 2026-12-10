@@ -53,6 +53,11 @@ pub mod marker {
     pub const SHADOW: u32 = 1 << 0;
     /// `decisionOrigin = ML` with `|a(t)| > 0.005 U` (spec 6 section 4.3).
     pub const ML_INFLUENCED: u32 = 1 << 1;
+    /// Spec 7 D7-17: the row belongs to an older regime whose profile is not coherent with the
+    /// current one (ISF, IC or basal mean of the day more than x2 or below /2), or that is cut
+    /// from it by a host or baseline version change. The row is not used, but it still counts
+    /// for the regime events (the washout after the change).
+    pub const REGIME_INCOHERENT: u32 = 1 << 2;
 }
 
 /// Where a row comes from (spec 1).

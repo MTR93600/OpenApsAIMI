@@ -67,8 +67,18 @@ data class RegimeChange(val timestampMs: Long, val regimeId: Int, val causes: Se
 /**
  * The result of [RegimeTimeline.assign]: [regimeIds] has one id per sample, in the order of the
  * samples given. [changes] lists the new regimes in time order.
+ *
+ * [incoherentRegimeIds] are the older regimes whose rows the training must leave out (spec 7
+ * D7-17): their profile is not coherent with the profile of the current (last) regime
+ * ([RegimeTimeline.coherent]), or a change of host or baseline version lies between them and the
+ * current regime. The rows of every other older regime are trained on. The current regime is
+ * never in it.
  */
-data class RegimeAssignment(val regimeIds: List<Int>, val changes: List<RegimeChange>)
+data class RegimeAssignment(
+    val regimeIds: List<Int>,
+    val changes: List<RegimeChange>,
+    val incoherentRegimeIds: Set<Int> = emptySet(),
+)
 
 /**
  * Gives each sample its regime id (spec 2 step 2, frame H-F, spec 6 section 5.2, decision D7-16 of
@@ -105,6 +115,12 @@ object RegimeTimeline {
     /** Floating point slack, so that 1.0 to 0.9 U/h (exactly 10 %) still counts. */
     private const val RATIO_SLACK = 1e-9
 
+    /**
+     * Spec 7 D7-17: an older profile stays coherent with the current one while the mean of the day
+     * of ISF, IC and basal each stays between /2 and x2 of the current one.
+     */
+    const val COHERENT_MEAN_RATIO = 2.0
+
     fun assign(samples: List<RegimeSample>, events: List<RegimeEvent>): RegimeAssignment {
         if (samples.isEmpty()) return RegimeAssignment(emptyList(), emptyList())
         // Stable sorts: same time keeps the order given, so the result never depends on chance.
@@ -118,6 +134,8 @@ object RegimeTimeline {
         var regimeId = 0
         val previousByProvenance = HashMap<CorpusProvenance, RegimeSample>()
         var first = true
+        // The profile in force at the last sample of each regime, by regime id.
+        val regimeProfiles = ArrayList<RegimeProfile?>()
 
         for (index in order) {
             val sample = samples[index]
@@ -149,9 +167,55 @@ object RegimeTimeline {
                 changes += RegimeChange(timestampMs = sample.timestampMs, regimeId = regimeId, causes = causes)
             }
             ids[index] = regimeId
+            if (regimeProfiles.size == regimeId) regimeProfiles += referenceProfile else regimeProfiles[regimeId] = referenceProfile
             previousByProvenance[sample.provenance] = sample
         }
-        return RegimeAssignment(regimeIds = ids.toList(), changes = changes)
+        return RegimeAssignment(regimeIds = ids.toList(), changes = changes, incoherentRegimeIds = incoherent(regimeProfiles, changes))
+    }
+
+    /**
+     * The older regimes the training leaves out (see [RegimeAssignment.incoherentRegimeIds]). A
+     * regime before the last change of host or baseline version is always left out: the label has
+     * another meaning there.
+     */
+    private fun incoherent(profiles: List<RegimeProfile?>, changes: List<RegimeChange>): Set<Int> {
+        val current = profiles.size - 1
+        if (current <= 0) return emptySet()
+        val lastHardCut = changes.lastOrNull { RegimeCause.HOST in it.causes || RegimeCause.BASELINE_VERSION in it.causes }?.regimeId ?: 0
+        return (0 until current).filterTo(LinkedHashSet()) { id -> id < lastHardCut || !coherent(profiles[id], profiles[current]) }
+    }
+
+    /**
+     * True when the rows of an older regime with profile [older] may be trained on while [current]
+     * is in force (spec 7 D7-17): the mean of the day of ISF, IC and basal each stays between /2 and
+     * x2 ([COHERENT_MEAN_RATIO]). Two unknown profiles are coherent (nothing changed that we know
+     * of); one unknown profile is not, nor a schedule that cannot be read.
+     */
+    fun coherent(older: RegimeProfile?, current: RegimeProfile?): Boolean {
+        if (older == null || current == null) return older == null && current == null
+        return meanCoherent(older.isfBlocks, current.isfBlocks) &&
+            meanCoherent(older.icBlocks, current.icBlocks) &&
+            meanCoherent(older.basalBlocks, current.basalBlocks)
+    }
+
+    private fun meanCoherent(older: List<ScheduleBlock>, current: List<ScheduleBlock>): Boolean {
+        if (!readable(older) || !readable(current)) return false
+        val a = dailyMean(older)
+        val b = dailyMean(current)
+        if (a == 0.0 || b == 0.0) return a == b
+        val ratio = b / a
+        return ratio <= COHERENT_MEAN_RATIO + RATIO_SLACK && ratio >= 1.0 / COHERENT_MEAN_RATIO - RATIO_SLACK
+    }
+
+    /** The mean over one day of a readable schedule. Past the end of the blocks, the last block holds. */
+    private fun dailyMean(blocks: List<ScheduleBlock>): Double {
+        val starts = blockStarts(blocks).filter { it < DAY_MS }
+        var sum = 0.0
+        for ((k, start) in starts.withIndex()) {
+            val end = if (k + 1 < starts.size) starts[k + 1] else DAY_MS
+            sum += valueAt(blocks, start) * (end - start)
+        }
+        return sum / DAY_MS
     }
 
     /**

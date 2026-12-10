@@ -5,27 +5,39 @@ import app.aaps.plugins.aimilearning.registry.DAY_MS
 import kotlin.math.ceil
 
 /**
- * How the training would cut the labelled rows, the same way as step 8 of the kernel
- * (`rust/aimi-ml/aimi-ml-train/src/pipeline.rs`), before the kernel is called.
+ * How the training would keep and cut the labelled rows, the same way as steps 2 and 8 of the
+ * kernel (`rust/aimi-ml/aimi-ml-train/src/pipeline.rs`), before the kernel is called.
  *
- * The kernel keeps the last [TrainRunConstants.HELDOUT_DAYS] days for the promotion check, drops
- * [TrainRunConstants.PURGE_ROWS] rows before them, and cuts the rest in blocks of
- * [TrainRunConstants.BLOCK_ROWS] rows: every [TrainRunConstants.VALIDATION_BLOCK_MODULO]th block is
- * validation, the others are training. It needs [TrainRunConstants.MIN_TRAIN_ROWS] training rows and
- * [TrainRunConstants.MIN_VALIDATION_ROWS] validation rows. So 2000 rows are not enough: about 14 days
- * of data are needed (7 days to learn and check, 7 days kept aside).
+ * Step 2 (spec 7 D7-17): the regime of the newest row is the current regime. A row of an older
+ * regime marked incoherent is left out. A row less than [TrainRunConstants.WASHOUT_HOURS] after a
+ * regime change is left out. Every other row of an older regime is kept, for training only.
  *
- * The kernel also drops rows of its own (regime washout, values out of range and more), so a split
- * that is [enough] here can still be refused by the kernel. A split that is not [enough] here is
- * always refused by it.
+ * Step 8: the kernel keeps the last [TrainRunConstants.HELDOUT_DAYS] days of the current regime for
+ * the promotion check (older rows in those days are not used), drops [TrainRunConstants.PURGE_ROWS]
+ * rows before them, and cuts the current regime in blocks of [TrainRunConstants.BLOCK_ROWS] rows:
+ * every [TrainRunConstants.VALIDATION_BLOCK_MODULO]th block is validation, the others are training.
+ * The kept rows of older regimes join the training, at most [TrainRunConstants.OLD_REGIME_CAP_PERCENT]
+ * of it. When that still gives too few validation rows, every 4th, then every 3rd block is tried
+ * ([TrainRunConstants.MIN_VALIDATION_BLOCK_MODULO]). It needs [TrainRunConstants.MIN_TRAIN_ROWS]
+ * training rows and [TrainRunConstants.MIN_VALIDATION_ROWS] validation rows. So 2000 rows are not
+ * enough: about 14 days of data are needed (7 days to learn and check, 7 days kept aside).
  *
- * @property heldoutRows rows of the last 7 days, kept for the promotion check
- * @property trainRows rows the model would learn from
+ * The kernel also drops rows of its own (values out of range and more), so a split that is [enough]
+ * here can still be refused by the kernel. A split that is not [enough] here is always refused by it.
+ *
+ * @property heldoutRows rows of the current regime in the last 7 days, kept for the promotion check
+ * @property trainRows rows the model would learn from, older regimes included
  * @property validationRows rows that would check the model during the training
  * @property enough true when [trainRows], [validationRows] and the number of rows reach the minimums
  * @property missingRows rows that still have to be older than the 7 days kept aside; 0 when [enough]
  * @property readyAtMs when [missingRows] are expected to be there, at the rate of the recent rows;
  *   null when [enough], or when the rate is not known
+ * @property oldRegimeTrainRows rows of older coherent regimes in [trainRows]
+ * @property oldRegimeLeftOutRows rows of older regimes left out: incoherent, over the cap, or inside
+ *   the held-out days
+ * @property washoutRows rows left out because they came less than 6 hours after a regime change
+ * @property currentRegimeSinceMs time of the first row of the current regime when an older regime is
+ *   in the window, else null
  */
 data class TrainingSplit(
     val heldoutRows: Int,
@@ -34,6 +46,10 @@ data class TrainingSplit(
     val enough: Boolean,
     val missingRows: Int,
     val readyAtMs: Long?,
+    val oldRegimeTrainRows: Int = 0,
+    val oldRegimeLeftOutRows: Int = 0,
+    val washoutRows: Int = 0,
+    val currentRegimeSinceMs: Long? = null,
 ) {
 
     companion object {
@@ -41,58 +57,135 @@ data class TrainingSplit(
         /** Above this many missing rows the search stops: more than 2 months of a 1-minute sensor. */
         private const val MAX_MISSING_ROWS = 200_000
 
+        private const val HOUR_MS = 60 * 60_000L
+
         /**
          * The split of the labelled rows at [timesMs] (sorted, oldest first) for a run that ends at
          * [tEndMs]. [native] tells for each row whether it was recorded live; when there are enough
          * live rows, the kernel keeps only live rows for validation (rows that are not live are then
-         * dropped, not trained on). Null [native]: every row is live.
+         * dropped, not trained on). Null [native]: every row is live. [regimeIds] and [incoherent]
+         * give the regime of each row and whether it is marked incoherent; null: one regime.
          */
-        fun estimate(timesMs: LongArray, tEndMs: Long, native: BooleanArray? = null): TrainingSplit {
-            require(native == null || native.size == timesMs.size) { "one native flag per row" }
+        fun estimate(
+            timesMs: LongArray,
+            tEndMs: Long,
+            native: BooleanArray? = null,
+            regimeIds: IntArray? = null,
+            incoherent: BooleanArray? = null,
+        ): TrainingSplit {
+            val n = timesMs.size
+            require(native == null || native.size == n) { "one native flag per row" }
+            require(regimeIds == null || regimeIds.size == n) { "one regime id per row" }
+            require(incoherent == null || incoherent.size == n) { "one incoherent flag per row" }
+            val isNative: (Int) -> Boolean = { index -> native == null || native[index] }
+
+            // Step 2: regime events on every row, then the rows kept.
+            val current = regimeIds?.lastOrNull()
+            val washoutMs = TrainRunConstants.WASHOUT_HOURS * HOUR_MS
+            var lastEventMs: Long? = null
+            var washout = 0
+            var incoherentRows = 0
+            var currentSince: Long? = null
+            var sawOlder = false
+            val kept = ArrayList<Int>(n)
+            for (i in 0 until n) {
+                if (regimeIds != null && i > 0 && regimeIds[i] != regimeIds[i - 1]) lastEventMs = timesMs[i]
+                val isCurrent = regimeIds == null || regimeIds[i] == current
+                if (!isCurrent) sawOlder = true
+                if (isCurrent && sawOlder && currentSince == null) currentSince = timesMs[i]
+                when {
+                    incoherent != null && incoherent[i]                  -> incoherentRows++
+                    lastEventMs.let { it != null && timesMs[i] < it + washoutMs } -> washout++
+                    else                                                 -> kept += i
+                }
+            }
+            val isCurrentRow: (Int) -> Boolean = { index -> regimeIds == null || regimeIds[index] == current }
+
+            // Step 8.
             val heldoutStart = tEndMs - TrainRunConstants.HELDOUT_DAYS * DAY_MS
-            val before = timesMs.count { it <= heldoutStart }
-            val nativeCount = native?.count { it } ?: timesMs.size
+            val before = kept.filter { timesMs[it] <= heldoutStart }
+            val heldoutWindow = kept.filter { timesMs[it] > heldoutStart }
+            val heldout = heldoutWindow.count(isCurrentRow)
+            val oldInHeldoutWindow = heldoutWindow.size - heldout
+            val nativeCount = kept.count(isNative)
             val nativeValidation = nativeCount >= TrainRunConstants.MIN_NATIVE_FOR_NATIVE_VALIDATION
-            val isNative: (Int) -> Boolean = { index -> native == null || index >= native.size || native[index] }
-            val now = split(before, nativeValidation, isNative)
-            val enough = now.isEnough() && timesMs.size >= TrainRunConstants.MIN_LABELLED_ROWS
-            val heldout = timesMs.size - before
-            if (enough) return TrainingSplit(heldout, now.train, now.validation, enough = true, missingRows = 0, readyAtMs = null)
-            // New rows are recorded live: they come after the rows there are now.
+            val now = split(before, 0, isNative, isCurrentRow, nativeValidation)
+            val enough = now.isEnough() && kept.size >= TrainRunConstants.MIN_LABELLED_ROWS
+            val oldLeftOut = incoherentRows + oldInHeldoutWindow + now.oldCapped
+            if (enough) {
+                return TrainingSplit(
+                    heldout, now.train, now.validation, enough = true, missingRows = 0, readyAtMs = null,
+                    oldRegimeTrainRows = now.oldTrain, oldRegimeLeftOutRows = oldLeftOut, washoutRows = washout, currentRegimeSinceMs = currentSince,
+                )
+            }
+            // New rows are recorded live, in the current regime: they come after the rows there are now.
             var more = 0
             while (more < MAX_MISSING_ROWS) {
                 more++
-                val next = split(before + more, nativeValidation, isNative)
-                if (next.isEnough() && timesMs.size + more >= TrainRunConstants.MIN_LABELLED_ROWS) break
+                val next = split(before, more, isNative, isCurrentRow, nativeValidation)
+                if (next.isEnough() && kept.size + more >= TrainRunConstants.MIN_LABELLED_ROWS) break
             }
             val rate = rowsPerDay(timesMs, tEndMs)
             val readyAt = if (rate == null || more >= MAX_MISSING_ROWS) null else tEndMs + ceil(more / rate * DAY_MS).toLong()
-            return TrainingSplit(heldout, now.train, now.validation, enough = false, missingRows = more, readyAtMs = readyAt)
+            return TrainingSplit(
+                heldout, now.train, now.validation, enough = false, missingRows = more, readyAtMs = readyAt,
+                oldRegimeTrainRows = now.oldTrain, oldRegimeLeftOutRows = oldLeftOut, washoutRows = washout, currentRegimeSinceMs = currentSince,
+            )
         }
 
-        /** The kernel split of the first [rows] rows before the held-out days. */
-        private fun split(rows: Int, nativeValidation: Boolean, isNative: (Int) -> Boolean): Counts {
-            val purge = minOf(rows, TrainRunConstants.PURGE_ROWS)
-            val rest = rows - purge
+        /**
+         * The kernel split of the kept rows [before] the held-out days, plus [extra] live rows of the
+         * current regime after them. With rows of an older regime and too few validation rows, a
+         * smaller validation modulo is tried, as the kernel does.
+         */
+        private fun split(before: List<Int>, extra: Int, isNative: (Int) -> Boolean, isCurrent: (Int) -> Boolean, nativeValidation: Boolean): Counts {
+            val total = before.size + extra
+            val purge = minOf(total, TrainRunConstants.PURGE_ROWS)
+            val rest = total - purge
+            // Older regimes come first in time: they are a prefix of the rows.
+            var old = 0
+            while (old < rest && old < before.size && !isCurrent(before[old])) old++
+            val currentRows = rest - old
+            // Index k of the current part -> live or not. Extra rows are live.
+            val currentNative: (Int) -> Boolean = { k ->
+                val index = old + k
+                index >= before.size || isNative(before[index])
+            }
+            val configured = TrainRunConstants.VALIDATION_BLOCK_MODULO
+            var chosen = blocks(currentRows, old, configured, currentNative, nativeValidation)
+            if (old > 0 && !chosen.isEnough() && configured > TrainRunConstants.MIN_VALIDATION_BLOCK_MODULO) {
+                for (modulo in configured - 1 downTo TrainRunConstants.MIN_VALIDATION_BLOCK_MODULO) {
+                    val candidate = blocks(currentRows, old, modulo, currentNative, nativeValidation)
+                    if (candidate.isEnough()) {
+                        chosen = candidate
+                        break
+                    }
+                }
+            }
+            return chosen
+        }
+
+        private fun blocks(currentRows: Int, old: Int, modulo: Int, isNative: (Int) -> Boolean, nativeValidation: Boolean): Counts {
             val block = TrainRunConstants.BLOCK_ROWS
-            val modulo = TrainRunConstants.VALIDATION_BLOCK_MODULO
-            var train = 0
+            var currentTrain = 0
             var validation = 0
             var validationBlocks = 0
             var start = 0
             var k = 0
-            while (start < rest) {
-                val end = minOf(start + block, rest)
+            while (start < currentRows) {
+                val end = minOf(start + block, currentRows)
                 if (k % modulo == modulo - 1) {
                     validationBlocks++
                     for (index in start until end) if (!nativeValidation || isNative(index)) validation++
                 } else {
-                    train += end - start
+                    currentTrain += end - start
                 }
                 start = end
                 k++
             }
-            return Counts(train, validation, validationBlocks)
+            val cap = TrainRunConstants.OLD_REGIME_CAP_PERCENT
+            val oldTrain = minOf(old, currentTrain * cap / (100 - cap))
+            return Counts(currentTrain + oldTrain, validation, validationBlocks, oldTrain, old - oldTrain)
         }
 
         /**
@@ -113,7 +206,7 @@ data class TrainingSplit(
         }
     }
 
-    private class Counts(val train: Int, val validation: Int, val validationBlocks: Int) {
+    private class Counts(val train: Int, val validation: Int, val validationBlocks: Int, val oldTrain: Int, val oldCapped: Int) {
 
         fun isEnough() = train >= TrainRunConstants.MIN_TRAIN_ROWS &&
             validation >= TrainRunConstants.MIN_VALIDATION_ROWS &&

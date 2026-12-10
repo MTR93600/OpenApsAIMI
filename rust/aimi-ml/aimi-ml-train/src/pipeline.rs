@@ -46,6 +46,11 @@ const MAX_NONZERO_WEIGHT: f64 = 3.0;
 const F32_CHECK_MAX_U: f64 = 0.001;
 /// Spec 2 step 12: fraction of the inter-decile spread.
 const SPREAD_FRACTION: f64 = 0.10;
+/// Spec 7 D7-17: rows of an older coherent regime make at most this share of the train set.
+const OLD_REGIME_CAP_PERCENT: usize = 50;
+/// Spec 7 D7-17: when the current regime gives too few validation rows and older rows are in
+/// train, every 4th, then every 3rd block of the current regime is validation, not fewer.
+const MIN_VALIDATION_BLOCK_MODULO: usize = 3;
 
 /// The closed list of run outcomes (spec 2 section 4). `REJETE_PAR_LES_PORTES` is not here:
 /// it is a registry verdict (spec 4), never a training outcome.
@@ -163,6 +168,8 @@ struct Lab<'a> {
     y: f64,
     baseline: Option<f64>,
     native: bool,
+    /// The row belongs to the current regime. A row of an older coherent regime is only trained on.
+    current: bool,
 }
 
 /// Every field of the journal that may stay `null` (spec 2 section 4, "jamais absents").
@@ -218,6 +225,9 @@ const JOURNAL_FIELDS: &[&str] = &[
     "rows_in_table",
     "rows_labelled",
     "rows_native_kept",
+    "rows_old_regime_capped_excluded",
+    "rows_old_regime_heldout_window_excluded",
+    "rows_old_regime_train",
     "rows_provenance_kept",
     "rows_purge_excluded",
     "rows_reconstructed_capped_excluded",
@@ -225,6 +235,7 @@ const JOURNAL_FIELDS: &[&str] = &[
     "rows_reconstructed_treatments_excluded",
     "rows_regime_excluded",
     "rows_regime_kept",
+    "rows_regime_old_kept",
     "rows_regime_washout_excluded",
     "rows_train_pre_balance",
     "rows_val",
@@ -250,6 +261,7 @@ const JOURNAL_FIELDS: &[&str] = &[
     "val_rmse_ratio_vs_mean",
     "val_spread_heldout",
     "val_steps_penalty_best",
+    "validation_block_modulo_used",
     "validation_native_lines",
     "validation_reconstructed_dropped",
     "validation_reconstructed_lines",
@@ -407,32 +419,41 @@ fn pipeline(
     let current = last.regime_id;
     let events: Vec<i64> =
         rows.windows(2).filter(|w| w[0].regime_id != w[1].regime_id).map(|w| w[1].ts_ms).collect();
+    // Spec 7 D7-17: a row of an older regime is kept for training when the shell found its
+    // profile coherent with the current one; else it carries `REGIME_INCOHERENT` and is left
+    // out. The regime events are read on every row, marked or not, so the washout after a
+    // change always applies.
     let washout = i64::from(c.washout_hours) * MS_PER_HOUR;
-    let (mut regime_excluded, mut washout_excluded) = (0usize, 0usize);
+    let (mut regime_excluded, mut washout_excluded, mut old_kept) = (0usize, 0usize, 0usize);
     let mut next_event = 0usize;
-    let mut kept = Vec::with_capacity(rows.len());
+    let mut kept: Vec<(&Row, bool)> = Vec::with_capacity(rows.len());
     for r in rows {
         while next_event < events.len() && events[next_event] <= r.ts_ms {
             next_event += 1;
         }
         let last_event = next_event.checked_sub(1).map(|k| events[k]);
-        if r.regime_id != current {
+        if r.marked(marker::REGIME_INCOHERENT) {
             regime_excluded += 1;
         } else if last_event.is_some_and(|e| r.ts_ms < e + washout) {
             washout_excluded += 1;
         } else {
-            kept.push(r);
+            let is_current = r.regime_id == current;
+            if !is_current {
+                old_kept += 1;
+            }
+            kept.push((r, is_current));
         }
     }
     j.set("regime_id_current", current);
     j.set("regime_events_in_window", events.len());
     j.set("rows_regime_excluded", regime_excluded);
     j.set("rows_regime_washout_excluded", washout_excluded);
+    j.set("rows_regime_old_kept", old_kept);
     j.set("rows_regime_kept", kept.len());
 
     // Rows rebuilt from treatments have neither label nor baseline (spec 1): never used.
     let before = kept.len();
-    kept.retain(|r| r.provenance != Provenance::ReconstructedTreatments);
+    kept.retain(|(r, _)| r.provenance != Provenance::ReconstructedTreatments);
     j.set("rows_reconstructed_treatments_excluded", before - kept.len());
 
     // ---------------------------------------------------------------- step 4: cleaning
@@ -440,7 +461,7 @@ fn pipeline(
     let (mut nan_inf, mut out_of_domain, mut incomplete) = (0usize, 0usize, 0usize);
     let mut domain_counts = vec![0u64; n];
     let mut clean = Vec::with_capacity(kept.len());
-    for r in kept {
+    for (r, is_current) in kept {
         let non_finite = r.features.iter().any(|v| !v.is_finite())
             || (r.has(presence::LABEL) && !r.label.is_finite())
             || (r.has(presence::BASELINE) && !r.baseline.is_finite());
@@ -461,7 +482,7 @@ fn pipeline(
             incomplete += 1;
             continue;
         }
-        clean.push(r);
+        clean.push((r, is_current));
     }
     j.set("clean_nan_inf_excluded", nan_inf);
     j.set("clean_out_of_domain_excluded", out_of_domain);
@@ -477,7 +498,7 @@ fn pipeline(
     let (mut homogeneity, mut missing, mut shadow, mut ml_influenced, mut outliers, mut out_of_range) =
         (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
     let mut labelled: Vec<Lab> = Vec::with_capacity(clean.len());
-    for r in clean {
+    for (r, is_current) in clean {
         let y = f64::from(r.label);
         if r.baseline_formula_version != config.baseline_formula_version {
             homogeneity += 1;
@@ -499,6 +520,7 @@ fn pipeline(
                 y,
                 baseline: if r.has(presence::BASELINE) { Some(f64::from(r.baseline)) } else { None },
                 native: r.provenance == Provenance::Native,
+                current: is_current,
             });
         }
     }
@@ -591,33 +613,42 @@ fn pipeline(
     control.at_step(8);
     let heldout_start = config.t_end_ms - i64::from(c.heldout_days) * MS_PER_DAY;
     let first_heldout = labelled.partition_point(|l| l.ts_ms <= heldout_start);
-    let (before_heldout, heldout) = labelled.split_at(first_heldout);
+    let (before_heldout, heldout_all) = labelled.split_at(first_heldout);
+    // Spec 7 D7-17: the promotion check is on the current regime only. A row of an older
+    // regime inside the held-out days is neither held out nor trained on.
+    let heldout: Vec<Lab> = heldout_all.iter().filter(|l| l.current).copied().collect();
+    j.set("rows_old_regime_heldout_window_excluded", heldout_all.len() - heldout.len());
     j.set("rows_heldout_promotion", heldout.len());
     j.set("heldout_native_lines", heldout.iter().filter(|l| l.native).count());
     j.set("heldout_reconstructed_lines", heldout.iter().filter(|l| !l.native).count());
     let purge = before_heldout.len().min(usize::from(c.purge_rows));
     let rest = &before_heldout[..before_heldout.len() - purge];
     j.set("rows_purge_excluded", purge);
+    // Older regimes come first in time (regime ids grow with time): the rows of older regimes
+    // are a prefix of `rest`. They are only trained on; the blocks cut the current regime only.
+    let first_current = rest.partition_point(|l| !l.current);
+    let (old_rows, current_rows) = rest.split_at(first_current);
     let native_validation = native >= c.min_native_for_native_validation as usize;
-    let modulo = usize::from(c.validation_block_modulo);
     let block = usize::from(c.block_rows).max(1);
-    let (mut train, mut val): (Vec<Lab>, Vec<Lab>) = (Vec::new(), Vec::new());
-    let (mut blocks_total, mut blocks_val, mut val_dropped) = (0usize, 0usize, 0usize);
-    for (k, chunk) in rest.chunks(block).enumerate() {
-        blocks_total += 1;
-        if modulo > 0 && k % modulo == modulo - 1 {
-            blocks_val += 1;
-            for l in chunk {
-                if native_validation && !l.native {
-                    val_dropped += 1;
-                } else {
-                    val.push(*l);
-                }
+    let configured = usize::from(c.validation_block_modulo);
+    let min_train = c.min_train_rows as usize;
+    let min_val = c.min_validation_rows as usize;
+    let mut chosen = split_blocks(current_rows, old_rows, block, configured, native_validation);
+    if !old_rows.is_empty() && !chosen.enough(min_train, min_val) && configured > MIN_VALIDATION_BLOCK_MODULO {
+        // Too few validation rows from the current regime alone: more of its blocks go to
+        // validation, while the older rows keep the train set large enough.
+        for modulo in (MIN_VALIDATION_BLOCK_MODULO..configured).rev() {
+            let candidate = split_blocks(current_rows, old_rows, block, modulo, native_validation);
+            if candidate.enough(min_train, min_val) {
+                chosen = candidate;
+                break;
             }
-        } else {
-            train.extend_from_slice(chunk);
         }
     }
+    let Split { train, val, blocks_total, blocks_val, val_dropped, modulo, old_train, old_capped } = chosen;
+    j.set("validation_block_modulo_used", modulo);
+    j.set("rows_old_regime_train", old_train);
+    j.set("rows_old_regime_capped_excluded", old_capped);
     j.set("blocks_total", blocks_total);
     j.set("blocks_val", blocks_val);
     j.set("rows_train_pre_balance", train.len());
@@ -902,6 +933,56 @@ fn pipeline(
 }
 
 /// P90 - P10 of the predictions, with the quantile `sorted[floor(q (n - 1))]`.
+/// One way to cut the rows before the held-out days (spec 2 step 8, spec 7 D7-17).
+struct Split<'a> {
+    train: Vec<Lab<'a>>,
+    val: Vec<Lab<'a>>,
+    blocks_total: usize,
+    blocks_val: usize,
+    val_dropped: usize,
+    modulo: usize,
+    old_train: usize,
+    old_capped: usize,
+}
+
+impl Split<'_> {
+    fn enough(&self, min_train: usize, min_val: usize) -> bool {
+        self.train.len() >= min_train && self.val.len() >= min_val && self.blocks_val > 0
+    }
+}
+
+/// Cuts [current] in blocks: every [modulo]th block is validation (live rows only when
+/// [native_validation]), the others are train. The rows of older regimes ([old], oldest first)
+/// are added to train in front, at most [OLD_REGIME_CAP_PERCENT] of the train set: the oldest go
+/// first. With no older row this is exactly the split of spec 2 step 8.
+fn split_blocks<'a>(current: &[Lab<'a>], old: &[Lab<'a>], block: usize, modulo: usize, native_validation: bool) -> Split<'a> {
+    let (mut current_train, mut val): (Vec<Lab>, Vec<Lab>) = (Vec::new(), Vec::new());
+    let (mut blocks_total, mut blocks_val, mut val_dropped) = (0usize, 0usize, 0usize);
+    for (k, chunk) in current.chunks(block).enumerate() {
+        blocks_total += 1;
+        if modulo > 0 && k % modulo == modulo - 1 {
+            blocks_val += 1;
+            for l in chunk {
+                if native_validation && !l.native {
+                    val_dropped += 1;
+                } else {
+                    val.push(*l);
+                }
+            }
+        } else {
+            current_train.extend_from_slice(chunk);
+        }
+    }
+    // old / (old + current_train) <= cap  <=>  old <= current_train * cap / (100 - cap).
+    let allowed = current_train.len() * OLD_REGIME_CAP_PERCENT / (100 - OLD_REGIME_CAP_PERCENT);
+    let old_train = old.len().min(allowed);
+    let old_capped = old.len() - old_train;
+    let mut train = Vec::with_capacity(old_train + current_train.len());
+    train.extend_from_slice(&old[old_capped..]);
+    train.extend(current_train);
+    Split { train, val, blocks_total, blocks_val, val_dropped, modulo, old_train, old_capped }
+}
+
 fn inter_decile_spread(predictions: &[f64]) -> Option<f64> {
     if predictions.is_empty() {
         return None;
