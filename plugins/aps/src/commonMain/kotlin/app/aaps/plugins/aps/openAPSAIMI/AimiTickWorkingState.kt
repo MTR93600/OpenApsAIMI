@@ -182,6 +182,10 @@ internal class AimiTickWorkingState {
      * The loop's own SMBs (and the FCL prebolus, sent as an SMB) are not in it: they must not count as a meal.
      */
     var lastManualBolusMs: Long? = null
+
+    /** True when the pregnancy mode is applied on this tick (set at tick start, see `gestationTargetCeilingMgdl`). */
+    val pregnancyApplied: Boolean
+        get() = gestationTargetCeilingMgdl != null
     var peakintermediaire = 0.0
     var latestAdjustedDia: Double = 0.0 // Captured for logging
     var insulinPeakTime = 0.0

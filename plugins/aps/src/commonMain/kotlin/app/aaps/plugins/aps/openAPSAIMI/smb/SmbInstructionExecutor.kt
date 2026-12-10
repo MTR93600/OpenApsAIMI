@@ -89,6 +89,8 @@ object SmbInstructionExecutor {
         val isConfirmedHighRise: Boolean = false, // 🚀 NEW: For meal confirmation
         /** Min BG (mg/dL) in lookback window; used for post-hypo MPC/PI blend dampening. */
         val minBgLookbackMgdl: Double = Double.MAX_VALUE,
+        /** A lookback minimum under this is a recent low for the blend. Lower in pregnancy (see `PostHypoThreshold`). */
+        val postHypoLowMgdl: Double = SmbMpcPiBlend.POST_HYPO_BG_THRESHOLD_MGDL,
     )
 
     data class Hooks(
@@ -332,7 +334,7 @@ object SmbInstructionExecutor {
         // Avoid over-amplifying by applying a softened factor in act-target path.
         val actTargetFactor = (1.0 + (factors - 1.0) * 0.5).coerceIn(0.80, 1.30)
         val actTarget = deltaGross / input.sens * actTargetFactor.toFloat()
-        val postHypoRecent = input.minBgLookbackMgdl < SmbMpcPiBlend.POST_HYPO_BG_THRESHOLD_MGDL
+        val postHypoRecent = input.minBgLookbackMgdl < input.postHypoLowMgdl
         val deltaScore = SmbMpcPiBlend.computeDeltaScore(
             delta = input.glucoseStatus.delta,
             bg = input.bg,

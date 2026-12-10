@@ -266,6 +266,7 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.AimiPhysioLatentCalls
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTubeAdvisorCalls
 import app.aaps.plugins.aps.openAPSAIMI.safety.HyperClampTubeBound
 import app.aaps.plugins.aps.openAPSAIMI.safety.TrajBridgeSurvival
+import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoThreshold
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTubeDoseBaseline
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideApplyTubeAdvisorFromDoseSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiAdvancedPredictionCalls
@@ -389,6 +390,7 @@ import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.TickSafety
 import app.aaps.plugins.aps.openAPSAIMI.smb.RiseCeilingGuard
 import app.aaps.plugins.aps.openAPSAIMI.smb.MaxSmbLadder
 import app.aaps.plugins.aps.openAPSAIMI.smb.SmbIntervalPolicy
+import app.aaps.plugins.aps.openAPSAIMI.smb.SmbMpcPiBlend
 import app.aaps.plugins.aps.openAPSAIMI.advisor.oref.OrefPredictionReasonSuffix
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryAnalysis
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryType
@@ -4064,6 +4066,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     minBgLookback75m = minBg75,
                     estimatedRa = ra,
                     mealChannelHint = mealChannel,
+                    reboundLowMgdl = PostHypoThreshold.mgdl(CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL, work.pregnancyApplied),
                 )
             },
             riseConfirmationSource = AimiRiseConfirmation {
@@ -10130,6 +10133,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             isConfirmedHighRise = work.isConfirmedHighRiseThisTick,
             postHypoHint = postHypoHint,
             declaredMealEpisode = declaredMealWindowActive(),
+            reboundLowMgdl = PostHypoThreshold.mgdl(CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL, work.pregnancyApplied),
         )
     }
 
@@ -11973,6 +11977,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             lastHypoBelow70At = causalState.lastHypoBelow70At,
             now = now,
             uamConfidence = { AimiUamHandler.confidenceOrZero() },
+            hypoBelowMgdl = PostHypoThreshold.mgdl(AimiPostHypoClassifier.DEFAULT_HYPO_BELOW_MGDL, work.pregnancyApplied),
         )
         causalState.lastHypoBelow70At = step.lastHypoBelow70At
         if (step.reason.isNotEmpty()) reason.append(step.reason)
@@ -13088,6 +13093,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 } else 1.0,
                 isConfirmedHighRise = isConfirmedHighRise,
                 minBgLookbackMgdl = minBgLookbackMgdl,
+                postHypoLowMgdl = PostHypoThreshold.mgdl(SmbMpcPiBlend.POST_HYPO_BG_THRESHOLD_MGDL, work.pregnancyApplied),
             ),
             SmbInstructionExecutor.Hooks(
                 refineSmb = { combined, short, long, predicted, profileInput ->
@@ -13360,7 +13366,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     private fun postHypoRecoveryActive(): Boolean {
         val target = targetBg.toDouble().takeIf { it > 0.0 } ?: 100.0
         if (PostHypoAggressiveRiseExit.shouldExit(bg, target, delta.toDouble())) return false
-        return minBgInLastMinutes(45) < 60.0 || minBgInLastMinutes(30) < 70.0
+        // 60 is already under the pregnancy threshold; only the 30-min rule follows [PostHypoThreshold].
+        return minBgInLastMinutes(45) < 60.0 || minBgInLastMinutes(30) < PostHypoThreshold.mgdl(70.0, work.pregnancyApplied)
     }
 
     private fun refreshEffortActivityBelief() {

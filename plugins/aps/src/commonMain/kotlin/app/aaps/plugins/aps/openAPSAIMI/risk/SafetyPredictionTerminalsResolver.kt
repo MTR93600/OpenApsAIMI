@@ -6,6 +6,7 @@ import app.aaps.plugins.aps.openAPSAIMI.scenario.ScenarioProjectionContext
 import app.aaps.plugins.aps.openAPSAIMI.scenario.ScenarioProjectionEngine
 import app.aaps.plugins.aps.openAPSAIMI.scenario.ScenarioProjectionPair
 import app.aaps.plugins.aps.openAPSAIMI.physio.MealAbsorptionPhase
+import app.aaps.plugins.aps.openAPSAIMI.safety.CorrectionAggressionGate
 import app.aaps.plugins.aps.openAPSAIMI.safety.MealSafetyContext
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoProjectionCap
 import app.aaps.plugins.aps.openAPSAIMI.safety.PredictiveHypoConstants
@@ -33,6 +34,7 @@ object SafetyPredictionTerminalsResolver {
         mealContext: MealSafetyContext,
         targetBgMgdl: Double = 100.0,
         minBgLookback75m: Double = Double.MAX_VALUE,
+        reboundLowMgdl: Double = CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL,
         hasIndependentMealEvidence: Boolean = true,
         cobG: Double = 0.0,
         mealCertainty: MealCertainty? = null,
@@ -49,6 +51,7 @@ object SafetyPredictionTerminalsResolver {
             mealRiseConfirmed = mealRiseConfirmed,
             targetBgMgdl = targetBgMgdl,
             minBgLookback75m = minBgLookback75m,
+            reboundLowMgdl = reboundLowMgdl,
             hasIndependentMealEvidence = hasIndependentMealEvidence,
         )
         val composite = PredictionPathMath.compositeMinMgdl(
@@ -76,6 +79,7 @@ object SafetyPredictionTerminalsResolver {
         mealAbsorptionPhase: MealAbsorptionPhase = MealAbsorptionPhase.NONE,
         targetBgMgdl: Double = 100.0,
         minBgLookback75m: Double = Double.MAX_VALUE,
+        reboundLowMgdl: Double = CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL,
         hasIndependentMealEvidence: Boolean = true,
         cobG: Double = 0.0,
         mealCertainty: MealCertainty? = null,
@@ -100,6 +104,7 @@ object SafetyPredictionTerminalsResolver {
             mealRiseConfirmed = mealRiseConfirmed,
             targetBgMgdl = targetBgMgdl,
             minBgLookback75m = minBgLookback75m,
+            reboundLowMgdl = reboundLowMgdl,
             hasIndependentMealEvidence = hasIndependentMealEvidence,
         )
         val composite = PredictionPathMath.compositeMinMgdl(
@@ -153,6 +158,7 @@ object SafetyPredictionTerminalsResolver {
         mealRiseConfirmed: Boolean,
         targetBgMgdl: Double = 100.0,
         minBgLookback75m: Double = Double.MAX_VALUE,
+        reboundLowMgdl: Double = CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL,
         hasIndependentMealEvidence: Boolean = true,
     ): Pair<Double, Double> {
         if (!mealRiseConfirmed || uamTerminal == null || !uamTerminal.isFinite()) {
@@ -163,6 +169,7 @@ object SafetyPredictionTerminalsResolver {
                 eventual = eventual,
                 targetBgMgdl = targetBgMgdl,
                 minBgLookback75m = minBgLookback75m,
+                reboundLowMgdl = reboundLowMgdl,
                 hasIndependentMealEvidence = hasIndependentMealEvidence,
             )
         }
@@ -185,6 +192,7 @@ object SafetyPredictionTerminalsResolver {
             eventual = adjEventual,
             targetBgMgdl = targetBgMgdl,
             minBgLookback75m = minBgLookback75m,
+            reboundLowMgdl = reboundLowMgdl,
             hasIndependentMealEvidence = hasIndependentMealEvidence,
         )
     }
@@ -196,6 +204,7 @@ object SafetyPredictionTerminalsResolver {
         eventual: Double,
         targetBgMgdl: Double,
         minBgLookback75m: Double,
+        reboundLowMgdl: Double,
         hasIndependentMealEvidence: Boolean,
     ): Pair<Double, Double> {
         val eventualCap = PostHypoProjectionCap.capTerminalMgdl(
@@ -204,6 +213,7 @@ object SafetyPredictionTerminalsResolver {
             deltaMgdl5m = delta.toDouble(),
             terminalMgdl = eventual,
             minBgLookback75m = minBgLookback75m,
+            reboundLowMgdl = reboundLowMgdl,
             hasIndependentMealEvidence = hasIndependentMealEvidence,
         )
         val predCap = PostHypoProjectionCap.capTerminalMgdl(
@@ -212,6 +222,7 @@ object SafetyPredictionTerminalsResolver {
             deltaMgdl5m = delta.toDouble(),
             terminalMgdl = pred,
             minBgLookback75m = minBgLookback75m,
+            reboundLowMgdl = reboundLowMgdl,
             hasIndependentMealEvidence = hasIndependentMealEvidence,
         )
         return predCap.cappedTerminalMgdl to eventualCap.cappedTerminalMgdl
@@ -232,6 +243,7 @@ object SafetyPredictionTerminalsResolver {
         mealAbsorptionPhase: MealAbsorptionPhase = MealAbsorptionPhase.NONE,
         targetBgMgdl: Double = 100.0,
         minBgLookback75m: Double = Double.MAX_VALUE,
+        reboundLowMgdl: Double = CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL,
         hasIndependentMealEvidence: Boolean = true,
         cobG: Double = 0.0,
         mealCertainty: MealCertainty? = null,
@@ -248,6 +260,7 @@ object SafetyPredictionTerminalsResolver {
             mealRiseConfirmed = mealRiseConfirmed,
             targetBgMgdl = targetBgMgdl,
             minBgLookback75m = minBgLookback75m,
+            reboundLowMgdl = reboundLowMgdl,
             hasIndependentMealEvidence = hasIndependentMealEvidence,
         )
     }

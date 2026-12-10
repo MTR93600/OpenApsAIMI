@@ -367,6 +367,7 @@ internal fun decidePredPipelineSafetyHalt(
         mealAbsorptionPhase = calls.mealAbsorptionPhase(),
         targetBgMgdl = projectionInput.targetBg,
         minBgLookback75m = projectionInput.minBgLookback75m,
+        reboundLowMgdl = projectionInput.reboundLowMgdl,
         hasIndependentMealEvidence = CorrectionAggressionGate.hasIndependentMealEvidence(projectionInput),
         cobG = calls.cob().toDouble(),
         mealCertainty = calls.mealCertainty(),

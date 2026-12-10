@@ -351,6 +351,7 @@ internal fun decidePkpdPredictionsAndNoisyTargets(
         mealAbsorptionPhase = calls.mealAbsorptionOutput()?.phase ?: MealAbsorptionPhase.NONE,
         targetBgMgdl = projectionInput.targetBg,
         minBgLookback75m = projectionInput.minBgLookback75m,
+        reboundLowMgdl = projectionInput.reboundLowMgdl,
         hasIndependentMealEvidence = CorrectionAggressionGate.hasIndependentMealEvidence(projectionInput),
         mealCertainty = calls.mealCertainty(),
     )
