@@ -136,6 +136,8 @@ interface AimiTpo {
         minBgLookback75m: Double,
         declaredMealEpisode: Boolean,
         nowMs: Long,
+        /** The pregnancy mode is applied: a past value of 65 or more is not a hypo (`PostHypoThreshold`). */
+        pregnancyApplied: Boolean = false,
     ): Boolean
 }
 

@@ -2863,6 +2863,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             override fun cob() = work.cob.toDouble()
             override fun minBgLookback() = minBgInLastMinutes(AUTODRIVE_POST_HYPO_MIN_BG_LOOKBACK_MINUTES)
             override fun declaredMealEpisode() = declaredMealWindowActive()
+            override fun pregnancyApplied() = work.pregnancyApplied
             override fun writeMaxSmb(value: Double) {
                 work.maxSMB = value
             }

@@ -86,7 +86,14 @@ data class TpoTickInput(
     val dawnEndogenousDrive: Double,
     /** A meal was declared recently: mode or note active, or meal note younger than 3 h (4 h high-carb). */
     val declaredMealEpisode: Boolean = false,
-)
+    /** Under this, now or in the 75 min window, the low is a real hypo. 65 in pregnancy (`PostHypoThreshold`). */
+    val hypoBelowMgdl: Double = DEFAULT_HYPO_BELOW_MGDL,
+) {
+    companion object {
+        /** The usual hypo line for TPO. */
+        const val DEFAULT_HYPO_BELOW_MGDL: Double = 70.0
+    }
+}
 
 data class TpoSessionDocument(
     val schemaVersion: Int = 1,

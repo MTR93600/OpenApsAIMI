@@ -187,6 +187,7 @@ import org.mockito.Mockito.mock
 import org.mockito.invocation.InvocationOnMock
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.whenever
 import java.io.File
 import org.mockito.stubbing.Answer
@@ -2759,7 +2760,7 @@ class ShellDecisionTraceTest {
         whenever(tpo.consumePrefsChangedThisTick()).thenReturn(true)
         whenever(
             tpo.onPatientStateReady(
-                any(), any(), any(), anyOrNull(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), anyOrNull(), any(), any(), any(), any(), any(), any(), eq(false),
             ),
         ).thenReturn(true)
         setField(tick, "tpoOrchestrator", tpo)
