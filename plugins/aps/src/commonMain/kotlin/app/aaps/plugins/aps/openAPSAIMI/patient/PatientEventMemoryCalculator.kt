@@ -14,7 +14,16 @@ object PatientEventMemoryCalculator {
 
     const val LOAD_LOOKBACK_MINUTES = 120
     const val HYPO_DECAY_HALF_LIFE_MINUTES = 90.0
-    private const val HYPO_LOW_THRESHOLD_MGDL = 85.0
+
+    /**
+     * The hypo line the load is built around: 70 mg/dL usually, 65 in pregnancy (`PostHypoThreshold`).
+     * The ramps sit just above it: history from line + 2 (72), lowest value from line + 5 (75), and a
+     * value under line + 15 (85) restarts the decay clock and counts for a crash after a high.
+     */
+    const val DEFAULT_HYPO_LINE_MGDL = 70.0
+    private const val HISTORY_RAMP_ABOVE_LINE_MGDL = 2.0
+    private const val FLOOR_RAMP_ABOVE_LINE_MGDL = 5.0
+    private const val LOW_ABOVE_LINE_MGDL = 15.0
 
     fun compute(
         currentBgMgdl: Double,
@@ -23,7 +32,11 @@ object PatientEventMemoryCalculator {
         latentState: PhysioLatentState?,
         recoveryBurden: Double,
         nowMs: Long,
+        hypoLineMgdl: Double = DEFAULT_HYPO_LINE_MGDL,
     ): PatientEventMemory {
+        val historyRampMgdl = hypoLineMgdl + HISTORY_RAMP_ABOVE_LINE_MGDL
+        val floorRampMgdl = hypoLineMgdl + FLOOR_RAMP_ABOVE_LINE_MGDL
+        val lowThresholdMgdl = hypoLineMgdl + LOW_ABOVE_LINE_MGDL
         val windowValues = windowedSamples
             .map { it.bgMgdl }
             .filter { it.isFinite() && it > 39.0 }
@@ -45,18 +58,18 @@ object PatientEventMemoryCalculator {
         }
 
         val hypoLoadFromHistory = if (windowValues.isEmpty()) {
-            ((72.0 - currentBgMgdl) / 25.0).coerceIn(0.0, 1.0)
+            ((historyRampMgdl - currentBgMgdl) / 25.0).coerceIn(0.0, 1.0)
         } else {
-            windowValues.map { ((72.0 - it) / 25.0).coerceIn(0.0, 1.0) }.average()
+            windowValues.map { ((historyRampMgdl - it) / 25.0).coerceIn(0.0, 1.0) }.average()
         }
 
         val rawHypoLoad = max(
             hypoLoadFromHistory,
-            ((75.0 - hypoFloor) / 25.0).coerceIn(0.0, 1.0),
+            ((floorRampMgdl - hypoFloor) / 25.0).coerceIn(0.0, 1.0),
         )
         val minutesSinceHypo = minutesSinceLastBgBelow(
             samples = windowedSamples,
-            thresholdMgdl = HYPO_LOW_THRESHOLD_MGDL,
+            thresholdMgdl = lowThresholdMgdl,
             nowMs = nowMs,
         )
         val hypoLoad = decayHypoLoad(
@@ -65,9 +78,9 @@ object PatientEventMemoryCalculator {
             halfLifeMinutes = HYPO_DECAY_HALF_LIFE_MINUTES,
         )
 
-        val hyperCrashScore = if (hyperPeak >= 180.0 && hypoFloor < HYPO_LOW_THRESHOLD_MGDL) {
+        val hyperCrashScore = if (hyperPeak >= 180.0 && hypoFloor < lowThresholdMgdl) {
             ((hyperPeak - 180.0) / 140.0).coerceIn(0.0, 1.0) *
-                ((HYPO_LOW_THRESHOLD_MGDL - hypoFloor) / 25.0).coerceIn(0.0, 1.0)
+                ((lowThresholdMgdl - hypoFloor) / 25.0).coerceIn(0.0, 1.0)
         } else {
             0.0
         }

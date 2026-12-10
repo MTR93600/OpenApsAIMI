@@ -3031,6 +3031,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             latentState = latentState,
             recoveryBurden = thermalBelief?.recoveryBurden ?: 0.0,
             nowMs = nowMs,
+            hypoLineMgdl = PostHypoThreshold.mgdl(PatientEventMemoryCalculator.DEFAULT_HYPO_LINE_MGDL, work.pregnancyApplied),
         )
     }
 
