@@ -4812,6 +4812,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             consoleLog = work.consoleLog,
             texts = rh,
             calls = object : AimiPkpdTargetCalls {
+                override fun declaredMeal() = work.lastDeclaredMeal
                 override fun mealAbsorptionOutput() = work.lastMealAbsorptionOutput
                 override fun uamHypothesis() = causalState.lastUamHypothesisState
                 override fun latentState() = causalState.lastPhysioLatentState
@@ -12671,6 +12672,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             preferences = preferences,
             consoleLog = work.consoleLog,
             calls = object : AimiPkpdCurveCalls {
+                override fun declaredMeal() = work.lastDeclaredMeal
                 override fun setAdvancedCurves(curves: AdvancedPredictionCurves) {
                     work.lastAdvancedPredictionCurves = curves
                 }

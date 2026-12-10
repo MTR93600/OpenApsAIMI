@@ -660,6 +660,7 @@ internal object AimiSettingsScreens {
         fields(
             AimiSettingsSectionId.TrajectoryPredictionGuards, AimiSettingsContentId.PreferencesTrajectory, AimiSettingsLevel.EXPERT,
             BooleanKey.OApsAIMIPkpdEndogenousReversion, BooleanKey.OApsAIMIPkpdHyperReversion, BooleanKey.OApsAIMIPkpdStackAwareGuardB,
+            BooleanKey.OApsAIMIPkpdFclMealMomentum,
         ),
         fields(
             AimiSettingsSectionId.TubeAdvancedTunables, AimiSettingsContentId.PreferencesTrajectory, AimiSettingsLevel.EXPERT,

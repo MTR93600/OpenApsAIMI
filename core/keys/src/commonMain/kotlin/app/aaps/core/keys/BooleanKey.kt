@@ -765,6 +765,15 @@ enum class BooleanKey(
         title = KeysStrings.pref_title_oaps_aimi_pkpd_stack_aware_guard_b,
         summary = KeysStrings.pref_summary_oaps_aimi_pkpd_stack_aware_guard_b,
     ),
+    /** Trial (2026-12, to remove if it does not help): during an FCL meal (< 120 min) the hybrid
+     *  prediction momentum decays by 0.97 per 5 min instead of 0.85, because FCL gives the curve no meal
+     *  size. Raises the eventual BG during FCL, so it can give more insulin. See `FclMealMomentum`. */
+    OApsAIMIPkpdFclMealMomentum(
+        key = "key_aimi_pkpd_fcl_meal_momentum",
+        defaultValue = false,
+        title = KeysStrings.pref_title_oaps_aimi_pkpd_fcl_meal_momentum,
+        summary = KeysStrings.pref_summary_oaps_aimi_pkpd_fcl_meal_momentum,
+    ),
     /** 🩸 pkpd DIA/peak learning gate read from the glucose curve (opt-in). The causal learning score
      *  rewards a confident meal guess, so on UAM days 65–77 % of the ticks that trained DIA/peak were
      *  inside a meal, where unannounced carbs make insulin look slower. When ON, learning needs no rise

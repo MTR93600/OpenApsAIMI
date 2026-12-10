@@ -710,6 +710,8 @@
     <string name="pref_title_oaps_aimi_pkpd_hyper_reversion">Prediction: hyper reversion</string>
     <string name="pref_summary_oaps_aimi_pkpd_hyper_reversion">ON by default. When glucose is clearly high (160 mg/dL or more), lets the pkpd prediction come off its 39 mg/dL floor even while insulin is still active, so a high glucose is not read as a coming low. Without it, a large insulin stack can predict a false low near 200 mg/dL and give less insulin. The guards for low and falling glucose stay on. Turn OFF only to go back to the old behaviour.</string>
     <string name="pref_title_oaps_aimi_pkpd_stack_aware_guard_b">Stack-aware hyper floor release</string>
+    <string name="pref_title_oaps_aimi_pkpd_fcl_meal_momentum">Prediction: FCL meal lasts longer (trial)</string>
+    <string name="pref_summary_oaps_aimi_pkpd_fcl_meal_momentum">OFF by default. Trial option. In the 2 hours after an FCL meal, the prediction keeps the effect of the meal longer, so it does not fall to 39 mg/dL because of the FCL insulin. The prediction is then higher during the meal, so AIMI can give more insulin. Watch the lows after meals when it is ON.</string>
     <string name="pref_summary_oaps_aimi_pkpd_stack_aware_guard_b">OFF by default. During a descent from a high glucose, releases the prediction floor as soon as the insulin on board can physiologically bring glucose down and glucose is no longer rising, so the basal cuts and holds instead of bouncing on sensor noise. May leave highs a little longer — turn ON only if you see the basal whipsawing with a large insulin stack.</string>
     <string name="pref_title_oaps_aimi_context_llm_enabled">AIMI context LLM enabled</string>
     <string name="pref_title_oaps_aimi_t3c_brittle_mode">AIMI T3C brittle mode</string>
