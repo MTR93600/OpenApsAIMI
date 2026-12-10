@@ -10,6 +10,7 @@ import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.ApsStrings
+import app.aaps.plugins.aps.openAPSAIMI.Therapy
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt0
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 import app.aaps.plugins.aps.openAPSAIMI.math.AimiTickPolicyMath
@@ -21,6 +22,7 @@ import app.aaps.plugins.aps.openAPSAIMI.physio.PhysioLatentState
 import app.aaps.plugins.aps.openAPSAIMI.physio.UamHypothesisState
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.AdvancedPredictionCurves
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.AdvancedPredictionEngine
+import app.aaps.plugins.aps.openAPSAIMI.pkpd.FclMealMomentum
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.InsulinActivityStage
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkPdRuntime
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkpdSoftFloorTelemetry
@@ -65,6 +67,9 @@ internal interface AimiPkpdCurveCalls {
 
     /** The hybrid series whose last point is the eventual BG this call gives back. For the ML plugin only. */
     fun setEventualSeries(series: List<Int>)
+
+    /** The last declared meal note, for [FclMealMomentum]. Null when there is none. */
+    fun declaredMeal(): Therapy.DeclaredMeal? = null
 }
 
 internal interface AimiPkpdTargetCalls : AimiPkpdCurveCalls {
@@ -147,6 +152,13 @@ internal fun decideComputePkpdPredictions(
     if (!predictionModulation.isNeutral() || predictionModulation.falseMealSuppression) {
         consoleLog.add(PredictionPhysioModulationResolver.formatLogLine(predictionModulation))
     }
+    val declaredMeal = calls.declaredMeal()
+    val hybridMomentumDecay = FclMealMomentum.hybridDecay(declaredMeal?.keyword, declaredMeal?.ageMin) {
+        preferences.get(BooleanKey.OApsAIMIPkpdFclMealMomentum)
+    }
+    if (hybridMomentumDecay != null) {
+        consoleLog.add("PKPD_FCL_MEAL_MOMENTUM: hybrid decay=$hybridMomentumDecay (fcl ${declaredMeal?.ageMin} min ago)")
+    }
     val curves = try {
         AdvancedPredictionEngine.predictCurves(
             currentBG = currentBg,
@@ -159,6 +171,7 @@ internal fun decideComputePkpdPredictions(
             endogenousReversionEnabled = preferences.get(BooleanKey.OApsAIMIPkpdEndogenousReversion),
             hyperReversionEnabled = preferences.get(BooleanKey.OApsAIMIPkpdHyperReversion),
             stackAwareGuardBEnabled = preferences.get(BooleanKey.OApsAIMIPkpdStackAwareGuardB),
+            hybridMomentumDecay = hybridMomentumDecay,
         )
     } catch (e: Exception) {
         consoleLog.add("Error in AdvancedPredictionEngine: ${e.message}")
@@ -338,6 +351,7 @@ internal fun decidePkpdPredictionsAndNoisyTargets(
         mealAbsorptionPhase = calls.mealAbsorptionOutput()?.phase ?: MealAbsorptionPhase.NONE,
         targetBgMgdl = projectionInput.targetBg,
         minBgLookback75m = projectionInput.minBgLookback75m,
+        reboundLowMgdl = projectionInput.reboundLowMgdl,
         hasIndependentMealEvidence = CorrectionAggressionGate.hasIndependentMealEvidence(projectionInput),
         mealCertainty = calls.mealCertainty(),
     )

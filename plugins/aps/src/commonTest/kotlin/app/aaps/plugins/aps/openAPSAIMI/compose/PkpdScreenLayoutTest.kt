@@ -104,6 +104,7 @@ class PkpdScreenLayoutTest {
             BooleanKey.OApsAIMIPkpdEndogenousReversion.key,
             BooleanKey.OApsAIMIPkpdHyperReversion.key,
             BooleanKey.OApsAIMIPkpdStackAwareGuardB.key,
+            BooleanKey.OApsAIMIPkpdFclMealMomentum.key,
         )
         assertEquals(emptySet(), drawn.intersect(guards))
     }
@@ -119,6 +120,7 @@ class PkpdScreenLayoutTest {
                 BooleanKey.OApsAIMIPkpdEndogenousReversion.key,
                 BooleanKey.OApsAIMIPkpdHyperReversion.key,
                 BooleanKey.OApsAIMIPkpdStackAwareGuardB.key,
+                BooleanKey.OApsAIMIPkpdFclMealMomentum.key,
             ),
             section.keys.map { it.key },
         )

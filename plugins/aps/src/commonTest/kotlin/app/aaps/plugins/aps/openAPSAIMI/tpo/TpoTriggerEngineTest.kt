@@ -4,8 +4,10 @@ import app.aaps.plugins.aps.openAPSAIMI.advisor.tuning.TuningStepTier
 import app.aaps.plugins.aps.openAPSAIMI.patient.CausalStateId
 import app.aaps.plugins.aps.openAPSAIMI.patient.PatientEventMemory
 import app.aaps.plugins.aps.openAPSAIMI.patient.PatientMode
+import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoThreshold
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -198,6 +200,57 @@ class TpoTriggerEngineTest {
         val duringMeal = TpoTriggerEngine.evaluate(sleepy.copy(declaredMealEpisode = true), TpoEpisodeLedger(), null, emptyMap())
         assertNull(duringMeal.proposal)
         assertEquals("meal_guard", duringMeal.blockedReason)
+    }
+
+    // Pregnancy (range 65-140): the TPO hypo line is 65, so a low of 66-69 is not a real hypo and the
+    // "recent low" margin ends at 80 instead of 85.
+
+    private fun pregnancyLine(pregnancy: Boolean) =
+        PostHypoThreshold.mgdl(TpoTickInput.DEFAULT_HYPO_BELOW_MGDL, pregnancy)
+
+    @Test
+    fun aMinimumOf82IsARecentLowOnlyOutsidePregnancy() {
+        fun input(pregnancy: Boolean) = baseInput().copy(
+            bgMgdl = 110.0,
+            deltaMgdl5m = 0.5,
+            minBgLookback75m = 82.0,
+            patientModeName = PatientMode.POST_HYPO_RECOVERY.name,
+            patientModeConfidence = 0.72,
+            hypoBelowMgdl = pregnancyLine(pregnancy),
+        )
+        assertEquals(TpoPackId.POST_HYPO_RECOVERY, TpoTriggerEngine.evaluate(input(false), TpoEpisodeLedger(), null, emptyMap()).proposal?.packId)
+        val pregnancy = TpoTriggerEngine.evaluate(input(true), TpoEpisodeLedger(), null, emptyMap())
+        assertNull(pregnancy.proposal)
+        assertEquals("no_trigger", pregnancy.blockedReason)
+    }
+
+    @Test
+    fun aLowOf68GivesAStrongSessionOnlyOutsidePregnancy() {
+        fun input(pregnancy: Boolean) = baseInput().copy(
+            bgMgdl = 90.0,
+            deltaMgdl5m = 0.5,
+            minBgLookback75m = 68.0,
+            reboundGuardActive = true,
+            hypoBelowMgdl = pregnancyLine(pregnancy),
+        )
+        assertEquals(TuningStepTier.STRONG, TpoTriggerEngine.evaluate(input(false), TpoEpisodeLedger(), null, emptyMap()).proposal?.tier)
+        val pregnancy = TpoTriggerEngine.evaluate(input(true), TpoEpisodeLedger(), null, emptyMap()).proposal
+        assertNotNull(pregnancy)
+        assertNotEquals(TuningStepTier.STRONG, pregnancy.tier)
+    }
+
+    @Test
+    fun aLowOf68IsAHypoEpisodeOnlyOutsidePregnancy() {
+        fun hypos(pregnancy: Boolean) = TpoEpisodeLedger.update(
+            TpoEpisodeLedger(),
+            baseInput().copy(bgMgdl = 90.0, minBgLookback75m = 68.0, hypoBelowMgdl = pregnancyLine(pregnancy)),
+        ).episodes.count { it.type == TpoEpisodeType.HYPO }
+        assertEquals(1, hypos(pregnancy = false))
+        assertEquals(0, hypos(pregnancy = true))
+        assertEquals(1, TpoEpisodeLedger.update(
+            TpoEpisodeLedger(),
+            baseInput().copy(bgMgdl = 90.0, minBgLookback75m = 62.0, hypoBelowMgdl = pregnancyLine(true)),
+        ).episodes.count { it.type == TpoEpisodeType.HYPO })
     }
 
     private fun baseInput() = TpoTickInput(

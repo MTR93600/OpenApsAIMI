@@ -63,6 +63,11 @@ object CorrectionAggressionGate {
          * see [isLowInsideDeclaredMeal].
          */
         val declaredMealEpisode: Boolean = false,
+        /**
+         * A minimum under this in the 75 min lookback is a recent low: [REBOUND_MIN_BG_LOOKBACK_MGDL], or
+         * the lower pregnancy value ([PostHypoThreshold]).
+         */
+        val reboundLowMgdl: Double = REBOUND_MIN_BG_LOOKBACK_MGDL,
     )
 
     data class Decision(
@@ -163,7 +168,7 @@ object CorrectionAggressionGate {
 
     internal fun isMealTierFull(input: Input): Boolean {
         if (hasIndependentMealEvidence(input)) return true
-        if (input.minBgLookback75m < REBOUND_MIN_BG_LOOKBACK_MGDL) {
+        if (input.minBgLookback75m < input.reboundLowMgdl) {
             return false
         }
         return hasRiseDerivedMealSignals(input)
@@ -218,7 +223,7 @@ object CorrectionAggressionGate {
     internal fun isReboundGuardPattern(input: Input, mealFull: Boolean): Boolean {
         if (mealFull) return false
         if (isLowInsideDeclaredMeal(input)) return false
-        if (input.minBgLookback75m >= REBOUND_MIN_BG_LOOKBACK_MGDL) return false
+        if (input.minBgLookback75m >= input.reboundLowMgdl) return false
         if (input.bg >= input.targetBg + REBOUND_BG_MARGIN_MGDL) return false
         if (input.postHypoHint == PostHypoHint.REBOUND_SUSPECTED) return true
         return true
