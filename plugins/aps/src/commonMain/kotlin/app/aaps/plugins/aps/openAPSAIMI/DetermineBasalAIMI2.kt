@@ -1009,6 +1009,21 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         )
     }
 
+    /**
+     * Minutes since the newest manual (NORMAL) bolus, or null when there is none. Read once per tick.
+     *
+     * Only a bolus the person gave counts as meal intent in [MealSafetyContext.manualBolusAgeMin]. The loop's
+     * own SMBs used to count too: then every SMB switched off the predictive hypo check for 45 min
+     * ([PredictiveHypoEvaluator]), which let the next SMB through, and so on.
+     */
+    private fun manualBolusAgeMin(): Double? {
+        // A failed read counts as "no manual bolus": no meal intent, so the hypo check stays on.
+        val lastMs = work.lastManualBolusMs ?: runCatching {
+            runBlocking { persistenceLayer.getNewestBolusOfType(BS.Type.NORMAL)?.timestamp ?: 0L }
+        }.getOrDefault(0L).also { work.lastManualBolusMs = it }
+        return lastMs.takeIf { it > 0L }?.let { (dateUtil.now() - it) / 60000.0 }
+    }
+
     private fun latestSmbCached(): BS? {
         refreshLatestSmbAsync()
         return lastSmbCache.get()
@@ -4113,7 +4128,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 refreshPhysiologicalPhase(rt, deltaNow, steps, hr, rhr, base)
                 work.lastPhysiologicalPhaseOutput
             },
-            mealSafety = AimiMealSafety { explicit, iobData -> buildMealSafetyContext(explicit, iobData) },
+            mealSafety = AimiMealSafety { explicit, _ -> buildMealSafetyContext(explicit) },
             absorption = AimiMealAbsorption { deltaNow, steps, hr, rhr, mealContext, lastBolus, nowMs ->
                 refreshMealAbsorptionPhase(deltaNow, steps, hr, rhr, mealContext, lastBolus, nowMs)
             },
@@ -4871,7 +4886,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     return snap?.minPredMgdl to snap?.eventualMgdl
                 }
                 override fun mealSafetyContext(iobData: IobTotal) =
-                    buildMealSafetyContext(isExplicitAdvisorRun = false, iobData = iobData)
+                    buildMealSafetyContext(isExplicitAdvisorRun = false)
                 override fun mealCertainty() = work.lastMealCertainty
                 override fun setRiskEnvelope(envelope: AimiRiskEnvelope) {
                     cachedRiskEnvelopeDecision = envelope
@@ -6302,7 +6317,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     work.lastInsulinStackingEvaluation?.kind == InsulinStackingStance.Kind.SURVEILLANCE_IOB
                 override fun mealContext() = MealSafetyContext(
                     mealModeActive = work.mealTime || lunchTime || dinnerTime || work.snackTime || highCarbTime || bfastTime,
-                    manualBolusAgeMin = internalLastSmbMillis.takeIf { it > 0L }?.let { (dateUtil.now() - it) / 60000.0 },
+                    manualBolusAgeMin = manualBolusAgeMin(),
                     inferredMealSignal = inferredMealSafetyIntent(),
                 )
                 override fun sanitizedPredictedEventual(): Pair<Double, Double> =
@@ -6429,8 +6444,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun stackingKind() = work.lastInsulinStackingEvaluation?.kind
                 override fun mealModeActive() =
                     work.mealTime || lunchTime || dinnerTime || work.snackTime || highCarbTime || bfastTime
-                override fun manualBolusAgeMin() =
-                    internalLastSmbMillis.takeIf { it > 0L }?.let { (dateUtil.now() - it) / 60000.0 }
+                override fun manualBolusAgeMin() = this@DetermineBasalaimiSMB2.manualBolusAgeMin()
                 override fun inferredMealIntent() = inferredMealSafetyIntent()
                 override fun predictedBg() = this@DetermineBasalaimiSMB2.predictedBg
                 override fun eventualBg() = work.eventualBG
@@ -8534,7 +8548,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     recordPkpdSoftFloor(curves)
                 }
                 override fun mealSafetyContext(isExplicitAdvisorRun: Boolean, iobData: IobTotal) =
-                    buildMealSafetyContext(isExplicitAdvisorRun, iobData)
+                    buildMealSafetyContext(isExplicitAdvisorRun)
                 override fun phaseClassifierInput(
                     rT: RT,
                     combinedDelta: Float,
@@ -8634,7 +8648,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 consoleLog = work.consoleLog,
                 calls = object : AimiSafetyHaltCalls {
                     override fun mealSafetyContext(isExplicitAdvisorRun: Boolean, iobData: IobTotal) =
-                        buildMealSafetyContext(isExplicitAdvisorRun, iobData)
+                        buildMealSafetyContext(isExplicitAdvisorRun)
                     override fun projectionInput(
                         targetBgValue: Double,
                         cobValue: Double,
@@ -10653,7 +10667,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val floor = PredictiveHypoEvaluator.floor(hypoGuard)
         val effectiveMealContext = mealContext ?: MealSafetyContext(
             mealModeActive = work.mealTime || lunchTime || dinnerTime || work.snackTime || highCarbTime || bfastTime,
-            manualBolusAgeMin = internalLastSmbMillis.takeIf { it > 0L }?.let { (dateUtil.now() - it) / 60000.0 },
+            manualBolusAgeMin = manualBolusAgeMin(),
             inferredMealSignal = inferredMealSafetyIntent(),
         )
 
@@ -15358,15 +15372,13 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     }
 
     // Safety (LGS / hypo): [trySafetyStart] entry.
-    private fun buildMealSafetyContext(isExplicitAdvisorRun: Boolean, iobData: IobTotal): MealSafetyContext {
+    private fun buildMealSafetyContext(isExplicitAdvisorRun: Boolean): MealSafetyContext {
         val advisorTime = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbTime).toLong()
         val advisorCarbs = preferences.get(DoubleKey.OApsAIMILastEstimatedCarbs)
         val advisorFresh = advisorCarbs > 0.0 && (dateUtil.now() - advisorTime) < 60 * 60_000L
-        val effectiveLastBolusMs = kotlin.math.max(iobData.lastBolusTime, internalLastSmbMillis).takeIf { it > 0L }
-        val manualBolusAgeMin = effectiveLastBolusMs?.let { (dateUtil.now() - it) / 60000.0 }
         return MealSafetyContext(
             mealModeActive = work.mealTime || lunchTime || dinnerTime || work.snackTime || highCarbTime || bfastTime,
-            manualBolusAgeMin = manualBolusAgeMin,
+            manualBolusAgeMin = manualBolusAgeMin(),
             mealAdvisorCarbsFresh = advisorFresh,
             explicitMealTrigger = isExplicitAdvisorRun,
             inferredMealSignal = inferredMealSafetyIntent(),

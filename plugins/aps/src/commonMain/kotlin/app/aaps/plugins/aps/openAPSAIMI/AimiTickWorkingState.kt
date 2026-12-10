@@ -176,6 +176,12 @@ internal class AimiTickWorkingState {
 
     /** Last declared meal note, up to 5 h back. The *runtime clocks above stop at 60 min. PK/PD curve gate only. */
     var lastDeclaredMeal: Therapy.DeclaredMeal? = null
+
+    /**
+     * Time of the newest manual (NORMAL) bolus, read once per tick; 0 = none; null = not read yet.
+     * The loop's own SMBs (and the FCL prebolus, sent as an SMB) are not in it: they must not count as a meal.
+     */
+    var lastManualBolusMs: Long? = null
     var peakintermediaire = 0.0
     var latestAdjustedDia: Double = 0.0 // Captured for logging
     var insulinPeakTime = 0.0
