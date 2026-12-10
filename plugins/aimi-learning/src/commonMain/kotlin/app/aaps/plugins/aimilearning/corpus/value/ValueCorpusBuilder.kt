@@ -38,7 +38,7 @@ data class ValueCorpusSample(
     val predBg30Mgdl: Double?,
     /** maxSMB of the tick, the upper bound of the label (spec 7 section 7). */
     val maxSmbU: Double?,
-    /** The host baseline: for the VALUE head, the `modelUAM.tflite` output. */
+    /** The host baseline: for the VALUE head, the UAM model output. */
     val baselineSmbU: Double?,
     val baselineFormulaVersion: Int,
     /** `exclusionFlags` of the sample ([ExclusionFlags]). */
@@ -151,7 +151,7 @@ data class ValueCorpus(
  * `stepsAvailable` = 1. The block is never masked here: the training decides that.
  *
  * Filter F6 (SMB shadow) becomes the [CorpusMarker.SHADOW] marker. Filter F9 is not read: it
- * judges the residual label (`labelSmbU`, the TFLite output on a VALUE row), not the D7-3 label.
+ * judges the residual label (`labelSmbU`, the UAM model output on a VALUE row), not the D7-3 label.
  */
 object ValueCorpusBuilder {
 

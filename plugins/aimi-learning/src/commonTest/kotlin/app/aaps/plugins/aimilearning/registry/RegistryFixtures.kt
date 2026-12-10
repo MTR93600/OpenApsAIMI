@@ -52,7 +52,7 @@ internal object RegistryFixtures {
         toMs = shadowStart + days * DAY,
         predictions = 4_000,
         modelMaeU = 0.20,
-        tfliteMaeU = 0.25,
+        uamModelMaeU = 0.25,
         hypo = HypoVetoSummary(hypoSetTicks = 12, vetoEvents = 0, maxExcessU = 0.01, worstTickMs = shadowStart + DAY),
         recordedAtMs = shadowStart + days * DAY,
     )

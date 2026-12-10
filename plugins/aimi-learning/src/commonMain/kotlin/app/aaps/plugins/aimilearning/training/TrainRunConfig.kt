@@ -67,7 +67,7 @@ object TrainRunConstants {
 
     /**
      * The `baselineFormulaVersion` of an AIMI VALUE run (spec 7 section 2.1, point 6): the baseline is
-     * the `modelUAM.tflite` output. Same value as `AimiMlTick.HOST_BASELINE_VERSION` in `:plugins:aps`,
+     * the UAM model output. Same value as `AimiMlTick.HOST_BASELINE_VERSION` in `:plugins:aps`,
      * which this module cannot see. The training keeps only the rows of this version (step 5).
      */
     const val AIMI_VALUE_BASELINE_VERSION = 3

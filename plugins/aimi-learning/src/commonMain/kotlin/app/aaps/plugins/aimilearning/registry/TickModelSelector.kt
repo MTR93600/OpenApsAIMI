@@ -4,7 +4,7 @@ package app.aaps.plugins.aimilearning.registry
 /** How the model of a tick answers. */
 enum class TickAnswer {
 
-    /** No model: the host keeps its fallback (TFLite for AIMI, its own baseline for OpenAPS SMB). */
+    /** No model: the host keeps its fallback (the UAM model for AIMI, its own baseline for OpenAPS SMB). */
     NONE,
 
     /** A model answers, but the answer is only recorded (spec 7 section 2.2). */

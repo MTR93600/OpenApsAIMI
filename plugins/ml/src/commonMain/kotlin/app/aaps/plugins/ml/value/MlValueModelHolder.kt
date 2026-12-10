@@ -70,7 +70,7 @@ class MlValueModelHolder(
         hypo = { it.hypo },
         sameMeasures = { old, new ->
             old.predictions == new.predictions && old.modelMaeU == new.modelMaeU &&
-                old.tfliteMaeU == new.tfliteMaeU && old.hypo == new.hypo
+                old.uamModelMaeU == new.uamModelMaeU && old.hypo == new.hypo
         },
     )
 
@@ -84,7 +84,7 @@ class MlValueModelHolder(
     /**
      * The ACTIVE model [model] gave the dose of the tick at [tickMs]: keeps it for the live hypo veto
      * (D7-14, D7-15). [usedU] is the value the host received, `min(value ; maxSMB)`; [baselineU] is
-     * the TFLite value of the host for the same tick. The excess is
+     * the UAM model value of the host for the same tick. The excess is
      * [HypoVetoRule.valueExcessU]. Memory work only.
      */
     fun recordActiveTick(model: LoadedModel, tickMs: Long, usedU: Double, maxSmbU: Double?, baselineU: Double) =

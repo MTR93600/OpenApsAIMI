@@ -187,7 +187,7 @@ class MlValueModelGestureTest {
         var reg = applied(RegistryMachine.addChallenger(r, c, start))
         val end = start + 14 * day
         val evidence = ShadowEvidence(
-            fromMs = start, toMs = end, predictions = 4_000, modelMaeU = 0.20, tfliteMaeU = 0.25,
+            fromMs = start, toMs = end, predictions = 4_000, modelMaeU = 0.20, uamModelMaeU = 0.25,
             hypo = HypoVetoSummary(hypoSetTicks = 12, vetoEvents = 0, maxExcessU = 0.01, worstTickMs = start + day),
             recordedAtMs = end,
         )

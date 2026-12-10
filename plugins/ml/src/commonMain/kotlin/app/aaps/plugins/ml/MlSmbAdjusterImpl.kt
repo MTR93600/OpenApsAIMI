@@ -55,7 +55,7 @@ import kotlinx.datetime.TimeZone
  *   and OpenAPS SMB keeps its own SMB. The tick also drives the training and the silent evaluation
  *   of the OpenAPS SMB model.
  * - [predictValue] (VALUE, AIMI) answers with the registry model when the switch
- *   `aimi_ml_aimi_inference` is on ([MlValuePath]); else null, and AIMI keeps its TFLite value.
+ *   `aimi_ml_aimi_inference` is on ([MlValuePath]); else null, and AIMI keeps its UAM model value.
  */
 @ContributesBinding(AppScope::class)
 @SingleIn(AppScope::class)

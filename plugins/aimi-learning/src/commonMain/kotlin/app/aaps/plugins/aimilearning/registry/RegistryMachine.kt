@@ -65,7 +65,7 @@ enum class AutoRollback {
     /** The previous valid model of the ring is ACTIVE again (decision by AUTO, code `ROLLBACK_AUTO`). */
     RESTORED,
 
-    /** No valid model to go back to. No model is active: the host uses its fallback (TFLite for AIMI). */
+    /** No valid model to go back to. No model is active: the host uses its fallback (the UAM model for AIMI). */
     NO_CANDIDATE,
 
     /**
@@ -137,7 +137,7 @@ data class NewChallenger(
  * first, reads that file, then calls the safety action. Without bytes, or with bytes of another
  * model, the stop still happens and no model is active ([AutoRollback.NOT_VERIFIED]). With bytes that
  * do not match, the candidate is quarantined too ([AutoRollback.CANDIDATE_QUARANTINED]). The safety
- * stop is never refused because of the rollback. With no candidate, the host falls back to TFLite.
+ * stop is never refused because of the rollback. With no candidate, the host falls back to the UAM model.
  */
 object RegistryMachine {
 
@@ -248,7 +248,7 @@ object RegistryMachine {
                     state = ModelState.SHADOW,
                     decisionCode = DecisionCode.SHADOW_STARTED,
                     decisionBy = DecisionBy.AUTO,
-                    decisionDetail = "back to shadow: ${blocks.joinToString()}",
+                    decisionDetail = "back to shadow: ${blocks.joinToString { it.storedName }}",
                     readyAtMs = null,
                 )
                 return applied(registry.replace(back))
@@ -297,7 +297,7 @@ object RegistryMachine {
                     state = ModelState.SHADOW,
                     decisionCode = DecisionCode.SHADOW_STARTED,
                     decisionBy = DecisionBy.AUTO,
-                    decisionDetail = "back to shadow: ${blocks.joinToString()}",
+                    decisionDetail = "back to shadow: ${blocks.joinToString { it.storedName }}",
                     readyAtMs = null,
                 )
                 return applied(registry.replace(back))
@@ -361,7 +361,7 @@ object RegistryMachine {
     /**
      * ACTIVE to RETIRED. The model stays in the ring.
      * - by [DecisionBy.USER]: code `BASELINE_ONLY_MANUAL` (button "turn the ML off"). The host falls
-     *   back to TFLite at the next tick; the user can turn the model on again with [rollbackByUser].
+     *   back to the UAM model at the next tick; the user can turn the model on again with [rollbackByUser].
      *   [rollback] is not used: the user asked for no model.
      * - by [DecisionBy.VETO] or [DecisionBy.AUTO]: code `BASELINE_ONLY_AUDIT`, a safety action (for
      *   example the live hypo veto). The model is marked as stopped by a safety action for ever, and
@@ -560,7 +560,7 @@ object RegistryMachine {
     /**
      * Spec 7 D7-14. [stopped] is the registry right after the safety action took the active model
      * [stoppedId] out, so it has no active model. Turns on the [autoRollbackTarget] when [observed]
-     * is for that model and matches it. Any doubt leaves no active model (the host uses TFLite).
+     * is for that model and matches it. Any doubt leaves no active model (the host uses the UAM model).
      */
     private fun autoRollBack(stopped: ModelRegistry, stoppedId: String, observed: ObservedArtifact?, nowMs: Long): RegistryOutcome.Applied {
         val target = autoRollbackTarget(stopped) ?: return RegistryOutcome.Applied(stopped, autoRollback = AutoRollback.NO_CANDIDATE)
@@ -666,7 +666,7 @@ object RegistryMachine {
             HeadMode.VALUE    -> m.shadowEvidence?.let { PromotionRule.blocks(it, lastActivationMs, nowMs) }
             HeadMode.RESIDUAL -> m.residualEvidence?.let { ResidualPromotionRule.blocks(it, lastActivationMs, nowMs) }
         } ?: return refused(RefusalReason.PROMOTION_BLOCKED, "no evidence", listOf(PromotionBlock.SHADOW_TOO_SHORT))
-        return if (blocks.isEmpty()) null else refused(RefusalReason.PROMOTION_BLOCKED, blocks.joinToString(), blocks)
+        return if (blocks.isEmpty()) null else refused(RefusalReason.PROMOTION_BLOCKED, blocks.joinToString { it.storedName }, blocks)
     }
 
     private fun evidenceProblem(m: ModelEntry, e: ShadowEvidence, nowMs: Long): String? {
@@ -679,7 +679,7 @@ object RegistryMachine {
             e.toMs < e.fromMs -> "evidence ends before it starts"
             e.toMs > nowMs -> "evidence ends in the future"
             e.predictions < 0 -> "negative prediction count"
-            !e.modelMaeU.isFinite() || !e.tfliteMaeU.isFinite() || e.modelMaeU < 0.0 || e.tfliteMaeU < 0.0 -> "errors must be finite and not negative"
+            !e.modelMaeU.isFinite() || !e.uamModelMaeU.isFinite() || e.modelMaeU < 0.0 || e.uamModelMaeU < 0.0 -> "errors must be finite and not negative"
             e.hypo.hypoSetTicks < 0 || e.hypo.vetoEvents < 0 || e.hypo.vetoEvents > e.hypo.hypoSetTicks -> "bad hypo counts"
             else -> null
         }

@@ -293,7 +293,7 @@ class ValueCorpusBuilderTest {
     fun callStillFallsBackWhereTheCorpusKeepsTheRow() {
         val tick = f.dayTick.copy(cobG = 520.0)
         val call = AimiUamFeatureVector.build(tick, stepsBlockMasked = false)
-        assertEquals(AimiUamInput.FallBackTflite(ValueFallBackReason.OUT_OF_DOMAIN, 6), call)
+        assertEquals(AimiUamInput.FallBackToUamModel(ValueFallBackReason.OUT_OF_DOMAIN, 6), call)
         assertEquals(520.0, only(f.sample(tick = tick)).features[5])
     }
 }

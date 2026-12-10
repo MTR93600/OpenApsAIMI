@@ -205,7 +205,7 @@ class RegistryMachineTest {
             good.copy(toMs = now + 1),
             good.copy(predictions = -1),
             good.copy(modelMaeU = Double.NaN),
-            good.copy(tfliteMaeU = -0.1),
+            good.copy(uamModelMaeU = -0.1),
             good.copy(hypo = HypoVetoSummary(1, 2, null, null)),
         )) {
             assertEquals(RefusalReason.BAD_EVIDENCE, refused(RegistryMachine.recordShadowEvidence(r, "m1", bad, now)).reason, bad.toString())
@@ -315,7 +315,7 @@ class RegistryMachineTest {
         val out = refused(RegistryMachine.promoteToReady(r, "m1", T0 + 13 * DAY))
         assertEquals(RefusalReason.PROMOTION_BLOCKED, out.reason)
         assertEquals(
-            listOf(PromotionBlock.SHADOW_TOO_SHORT, PromotionBlock.TOO_FEW_PREDICTIONS, PromotionBlock.NOT_BETTER_THAN_TFLITE),
+            listOf(PromotionBlock.SHADOW_TOO_SHORT, PromotionBlock.TOO_FEW_PREDICTIONS, PromotionBlock.NOT_BETTER_THAN_UAM_MODEL),
             out.promotionBlocks,
         )
     }

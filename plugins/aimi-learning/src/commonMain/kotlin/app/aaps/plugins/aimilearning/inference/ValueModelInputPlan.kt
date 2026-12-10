@@ -12,7 +12,7 @@ package app.aaps.plugins.aimilearning.inference
  *     spec 7 section 7.1 passed (more steps never give more than 0.01 U more dose).
  * - the share of training rows with `stepsAvailable = 0`, in per mille (u16). The training side
  *   computes it with FLOOR: `floor(1000 * missingRows / allRows)`. So 4.99 % is written as 49 and
- *   falls back to TFLite in [ValueModelCallRule]. A masked block always writes 0.
+ *   falls back to the UAM model in [ValueModelCallRule]. A masked block always writes 0.
  *
  * The call rule ([ValueModelCallRule]) and the feature vector ([AimiUamFeatureVector]) read this
  * plan. Steps count as "present" only when all six windows are known (0 or more): night rows with
@@ -53,7 +53,7 @@ data class ValueModelInputPlan(
          * - a per mille value out of 0..[PERMILLE_MAX];
          * - a masked block with a per mille value other than 0.
          *
-         * A null plan means the model must not be used (the host keeps the TFLite value). Never throws.
+         * A null plan means the model must not be used (the host keeps the UAM model value). Never throws.
          */
         fun fromModelFile(blockMask: Int, missingPermille: Int): ValueModelInputPlan? {
             if (blockMask and KNOWN_BLOCK_BITS.inv() != 0) return null

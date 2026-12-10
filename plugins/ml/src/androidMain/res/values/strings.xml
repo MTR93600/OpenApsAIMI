@@ -114,7 +114,7 @@
     <!-- Model section of the AIMI host (spec 7). Only real state. -->
     <string name="ml_refresh">Refresh</string>
     <string name="ml_model_title">AIMI model</string>
-    <string name="ml_model_usual_value">AIMI\'s usual value: the SMB that AIMI computes today with its own built-in model (the TFLite file). A model of this plugin can take its place only when you turned that model on yourself.</string>
+    <string name="ml_model_usual_value">AIMI\'s usual value: the SMB that AIMI computes today with its own built-in model. A model of this plugin can take its place only when you turned that model on yourself.</string>
     <string name="ml_model_load_failed">The state of the AIMI model could not be read. Tap Refresh to try again.</string>
 
     <string name="ml_model_engine_title">Model engine</string>

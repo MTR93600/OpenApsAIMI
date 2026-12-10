@@ -186,10 +186,10 @@ class MlShadowEvaluatorTest {
 
     /**
      * One shadow tick of [modelId]. The label D7-3 is `0.4 + (130 - 100) / 50` = 1.0 U. With the
-     * defaults the model (1.0) has no error and TFLite (1.2) an error of 0.2 U; the model gives less
-     * than TFLite, so it never has an excess.
+     * defaults the model (1.0) has no error and the UAM model (1.2) an error of 0.2 U; the model gives less
+     * than the UAM model, so it never has an excess.
      */
-    private fun row(rowId: Long, at: Long, model: Double = 1.0, tflite: Double = 1.2, modelId: String = "s1") = MlSampleRow(
+    private fun row(rowId: Long, at: Long, model: Double = 1.0, uamModel: Double = 1.2, modelId: String = "s1") = MlSampleRow(
         rowId,
         MlSample(
             timestamp = at,
@@ -205,7 +205,7 @@ class MlShadowEvaluatorTest {
             hourOfDay = 0,
             isWeekend = 0,
             predBg30Mgdl = 100.0,
-            baselineSmbU = tflite,
+            baselineSmbU = uamModel,
             baselineFormulaVersion = 3,
             predictedShadowU = model,
             shadowModelId = modelId,
@@ -223,11 +223,11 @@ class MlShadowEvaluatorTest {
         days: Int,
         from: Long = t0,
         model: Double = 1.0,
-        tflite: Double = 1.2,
+        uamModel: Double = 1.2,
         firstRowId: Long = 1,
         stepMin: Int = 5,
     ): List<MlSampleRow> =
-        (0 until days * 24 * 60 / stepMin).map { row(firstRowId + it, from + it * stepMin * minute, model, tflite) }
+        (0 until days * 24 * 60 / stepMin).map { row(firstRowId + it, from + it * stepMin * minute, model, uamModel) }
 
     /**
      * Glucose at 120 mg/dL every 5 minutes, plus one reading of 65 mg/dL at noon on days 1 to 12.
@@ -265,7 +265,7 @@ class MlShadowEvaluatorTest {
         assertEquals(clock - ShadowSchedule.EVIDENCE_LAG_MS, check.evidence.toMs)
         assertEquals(15 * 24 * 12, check.evidence.predictions)
         assertEquals(0.0, check.evidence.modelMaeU, 1e-9)
-        assertEquals(0.2, check.evidence.tfliteMaeU, 1e-9)
+        assertEquals(0.2, check.evidence.uamModelMaeU, 1e-9)
         assertEquals(12 * 12, check.evidence.hypo.hypoSetTicks)
         assertEquals(0, check.evidence.hypo.vetoEvents)
         val entry = assertNotNull(registry().byId("s1"))
@@ -297,16 +297,16 @@ class MlShadowEvaluatorTest {
     }
 
     @Test
-    fun the_model_error_must_be_strictly_below_the_tflite_error() = runTest {
+    fun the_model_error_must_be_strictly_below_the_uam_model_error() = runTest {
         putShadow()
-        // Model and TFLite give the same value: the same error, so no promotion.
-        samples.rows = ticks(15, model = 1.0, tflite = 1.0)
+        // Model and the UAM model give the same value: the same error, so no promotion.
+        samples.rows = ticks(15, model = 1.0, uamModel = 1.0)
         history.glucose = glucose(16)
 
         val check = evaluated(evaluator().evaluateNow())
 
-        assertEquals(check.evidence.modelMaeU, check.evidence.tfliteMaeU)
-        assertEquals(listOf(PromotionBlock.NOT_BETTER_THAN_TFLITE), PromotionRule.blocks(check.evidence, lastActivationMs = null, nowMs = clock))
+        assertEquals(check.evidence.modelMaeU, check.evidence.uamModelMaeU)
+        assertEquals(listOf(PromotionBlock.NOT_BETTER_THAN_UAM_MODEL), PromotionRule.blocks(check.evidence, lastActivationMs = null, nowMs = clock))
         assertEquals(ShadowEvidenceWrite.STILL_SHADOW, check.write)
         assertEquals(ModelState.SHADOW, registry().byId("s1")?.state)
     }
@@ -314,8 +314,8 @@ class MlShadowEvaluatorTest {
     @Test
     fun one_hypo_veto_event_rejects_the_model_and_deletes_its_file() = runTest {
         putShadow()
-        // Day 3, 11:30: the model gives 1.0 U where TFLite gave 0, and a low of 65 mg/dL follows at noon.
-        val veto = row(rowId = 100_000, at = t0 + 3 * day + 11 * hour + 30 * minute, model = 1.0, tflite = 0.0)
+        // Day 3, 11:30: the model gives 1.0 U where the UAM model gave 0, and a low of 65 mg/dL follows at noon.
+        val veto = row(rowId = 100_000, at = t0 + 3 * day + 11 * hour + 30 * minute, model = 1.0, uamModel = 0.0)
         samples.rows = ticks(15).filter { it.sample.timestamp != veto.sample.timestamp } + veto
         history.glucose = glucose(16)
 
@@ -338,9 +338,9 @@ class MlShadowEvaluatorTest {
         val evaluator = evaluator()
         assertEquals(ShadowEvidenceWrite.PROMOTED, evaluated(evaluator.evaluateNow()).write)
 
-        // Ten more days where the model is much worse than TFLite (model 2.0, label 1.0, TFLite 1.0).
-        // It gives more than TFLite, but no low follows: no veto event.
-        samples.rows = samples.rows + ticks(10, from = t0 + 15 * day, model = 2.0, tflite = 1.0, firstRowId = 50_000)
+        // Ten more days where the model is much worse than the UAM model (model 2.0, label 1.0, UAM model 1.0).
+        // It gives more than the UAM model, but no low follows: no veto event.
+        samples.rows = samples.rows + ticks(10, from = t0 + 15 * day, model = 2.0, uamModel = 1.0, firstRowId = 50_000)
         clock += 10 * day
 
         assertEquals(ShadowEvidenceWrite.BACK_TO_SHADOW, evaluated(evaluator.evaluateNow()).write)
@@ -438,8 +438,8 @@ class MlShadowEvaluatorTest {
     @Test
     fun evidence_with_no_new_answer_is_not_written_again() = runTest {
         putShadow()
-        // Not better than TFLite: the model stays in shadow.
-        samples.rows = ticks(15, model = 1.0, tflite = 1.0)
+        // Not better than the UAM model: the model stays in shadow.
+        samples.rows = ticks(15, model = 1.0, uamModel = 1.0)
         history.glucose = glucose(16)
         val evaluator = evaluator()
         assertEquals(ShadowEvidenceWrite.STILL_SHADOW, evaluated(evaluator.evaluateNow()).write)

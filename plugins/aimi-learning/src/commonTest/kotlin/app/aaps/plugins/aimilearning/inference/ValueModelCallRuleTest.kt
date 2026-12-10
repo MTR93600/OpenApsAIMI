@@ -21,8 +21,8 @@ class ValueModelCallRuleTest {
 
     @Test
     fun missing_steps_fall_back_only_under_fifty_per_mille() {
-        assertEquals(ValueModelCallDecision.FALL_BACK_TFLITE, ValueModelCallRule.decide(kept(0), stepsAvailable = false))
-        assertEquals(ValueModelCallDecision.FALL_BACK_TFLITE, ValueModelCallRule.decide(kept(49), stepsAvailable = false))
+        assertEquals(ValueModelCallDecision.FALL_BACK_TO_UAM_MODEL, ValueModelCallRule.decide(kept(0), stepsAvailable = false))
+        assertEquals(ValueModelCallDecision.FALL_BACK_TO_UAM_MODEL, ValueModelCallRule.decide(kept(49), stepsAvailable = false))
         assertEquals(ValueModelCallDecision.USE_MODEL, ValueModelCallRule.decide(kept(50), stepsAvailable = false))
         assertEquals(ValueModelCallDecision.USE_MODEL, ValueModelCallRule.decide(kept(1000), stepsAvailable = false))
         assertEquals(50, ValueModelCallRule.FALL_BACK_BELOW_MISSING_PERMILLE)

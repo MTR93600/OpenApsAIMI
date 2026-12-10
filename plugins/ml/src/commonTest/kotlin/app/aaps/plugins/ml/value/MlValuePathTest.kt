@@ -214,7 +214,7 @@ class MlValuePathTest {
         var reg = add(r, c, start, kernel, store)
         val end = start + 14 * day
         val evidence = ShadowEvidence(
-            fromMs = start, toMs = end, predictions = 4_000, modelMaeU = 0.20, tfliteMaeU = 0.25,
+            fromMs = start, toMs = end, predictions = 4_000, modelMaeU = 0.20, uamModelMaeU = 0.25,
             hypo = HypoVetoSummary(hypoSetTicks = 12, vetoEvents = 0, maxExcessU = 0.01, worstTickMs = start + day),
             recordedAtMs = end,
         )
@@ -594,7 +594,7 @@ class MlValuePathTest {
 
     // ---- S2: live hypo veto -----------------------------------------------------------------------
 
-    /** m2 ACTIVE gives [m2Output] on one tick (TFLite baseline 0.3 U, maxSMB 1 U). Returns the tick time. */
+    /** m2 ACTIVE gives [m2Output] on one tick (UAM model baseline 0.3 U, maxSMB 1 U). Returns the tick time. */
     private fun TestScope.oneActiveTick(s: Setup, m2Output: Float): Long {
         twoActivated(s)
         s.kernel.outputs["m2"] = KernelResult.Ok(m2Output)
@@ -660,7 +660,7 @@ class MlValuePathTest {
     @Test
     fun an_excess_of_one_hundredth_of_a_unit_is_no_veto() = runTest {
         val s = setup()
-        // 0.31 U against a TFLite value of 0.30 U.
+        // 0.31 U against a UAM model value of 0.30 U.
         val tick = oneActiveTick(s, 0.31f)
         glucoseAt(s, tick + 30 * 60_000L, 60.0)
         checkAt(s, tick + 61 * 60_000L)

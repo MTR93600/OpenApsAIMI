@@ -13,7 +13,7 @@ import kotlin.math.min
  *
  * - [modelValueU]: the value of the challenger on this tick, in U (stored `predictedShadowU` of
  *   the row whose `shadowModelId` is the challenger).
- * - [tfliteValueU]: the `modelUAM.tflite` output of the same tick (stored `baselineSmbU`, baseline
+ * - [uamModelValueU]: the UAM model output of the same tick (stored `baselineSmbU`, baseline
  *   version 3 for AIMI, spec 7 section 2.1 point 6).
  * - the other fields are the inputs of the label D7-3 ([ValueLabel]) and the `exclusionFlags` of
  *   the row.
@@ -21,7 +21,7 @@ import kotlin.math.min
 data class ShadowTick(
     val tickMs: Long,
     val modelValueU: Double,
-    val tfliteValueU: Double?,
+    val uamModelValueU: Double?,
     val maxSmbU: Double?,
     val deliveredSmbU: Double?,
     val outcomeBg30Mgdl: Double?,
@@ -39,20 +39,20 @@ data class ShadowTick(
  * sliding window is refused by [RegistryMachine.recordShadowEvidence]). A tick outside this range
  * is not counted.
  *
- * Error part (the promotion rule needs "model error < TFLite error on the same ticks"):
- * - a tick counts as one prediction only when the label D7-3 is known, the TFLite value is known
+ * Error part (the promotion rule needs "model error < UAM model error on the same ticks"):
+ * - a tick counts as one prediction only when the label D7-3 is known, the UAM model value is known
  *   and finite, and the row passes the same filters as the training corpus (F1, F4, F5, F8, F10,
  *   F11, see `ValueCorpusBuilder`). So the model is judged on the kind of rows it learned from;
  * - both values are compared as the host would use them: the model value as `min(value ; maxSMB)`
- *   (spec 7 section 2.1 point 3), and the TFLite value also bounded to `[0 ; maxSMB]`, the range of
- *   the label. Without this bound, a TFLite value above maxSMB would count as a TFLite error that
+ *   (spec 7 section 2.1 point 3), and the UAM model value also bounded to `[0 ; maxSMB]`, the range of
+ *   the label. Without this bound, a UAM model value above maxSMB would count as a UAM model error that
  *   the host never makes (its later caps cut it), and the model would look better than it is;
  * - with no prediction at all, both errors are 0.0. The promotion rule still refuses (too few
  *   predictions, and 0.0 is not strictly below 0.0).
  *
  * Hypo veto part (spec 4 section 1 step 3, D7-15): every tick where the model answered is checked,
  * with no filter, because safety must see every row. The excess is
- * [HypoVetoRule.valueExcessU]: `min(value ; maxSMB) - TFLite`. When the TFLite value is unknown,
+ * [HypoVetoRule.valueExcessU]: `min(value ; maxSMB) - UAM model`. When the UAM model value is unknown,
  * 0 is used in its place: the reading that gives the larger excess, so the one that rejects more.
  * The lowest reading in `(t ; t + 60 min]` comes from the [GlucoseEntry] list given with the page.
  * A tick whose 60 minutes are not over at [glucoseKnownUntilMs] is not in the set `H`.
@@ -65,7 +65,7 @@ class ShadowEvidenceBuilder(
 
     private var predictions = 0
     private var modelErrorSumU = 0.0
-    private var tfliteErrorSumU = 0.0
+    private var uamModelErrorSumU = 0.0
 
     /** Only the ticks of the set `H` (followed by a low) are kept: they are few. */
     private val hypoSetTicks = mutableListOf<VetoTick>()
@@ -84,7 +84,7 @@ class ShadowEvidenceBuilder(
             addError(tick)
             val veto = VetoTick(
                 tickMs = tick.tickMs,
-                excessU = HypoVetoRule.valueExcessU(tick.modelValueU, tick.maxSmbU, tick.tfliteValueU?.takeIf { it.isFinite() } ?: 0.0),
+                excessU = HypoVetoRule.valueExcessU(tick.modelValueU, tick.maxSmbU, tick.uamModelValueU?.takeIf { it.isFinite() } ?: 0.0),
                 lowestBgNext60MinMgdl = HypoVetoRule.lowestReadingAfter(readings, tick.tickMs),
                 horizonComplete = tick.tickMs + HypoVetoRule.HORIZON_MS <= glucoseKnownUntilMs,
             )
@@ -98,7 +98,7 @@ class ShadowEvidenceBuilder(
         toMs = toMs,
         predictions = predictions,
         modelMaeU = if (predictions == 0) 0.0 else modelErrorSumU / predictions,
-        tfliteMaeU = if (predictions == 0) 0.0 else tfliteErrorSumU / predictions,
+        uamModelMaeU = if (predictions == 0) 0.0 else uamModelErrorSumU / predictions,
         hypo = HypoVetoRule.summarize(hypoSetTicks),
         recordedAtMs = recordedAtMs,
     )
@@ -112,13 +112,13 @@ class ShadowEvidenceBuilder(
             maxSmbU = tick.maxSmbU,
         ) ?: return
         if (ValueCorpusBuilder.exclusionFromFlags(tick.exclusionFlags) != null) return
-        val tflite = tick.tfliteValueU?.takeIf { it.isFinite() } ?: return
+        val uamModel = tick.uamModelValueU?.takeIf { it.isFinite() } ?: return
         // A label exists, so maxSMB is known, finite and 0 or more.
         val maxSmb = tick.maxSmbU ?: return
         val model = min(tick.modelValueU, maxSmb).coerceAtLeast(0.0)
-        val baseline = tflite.coerceIn(0.0, maxSmb)
+        val baseline = uamModel.coerceIn(0.0, maxSmb)
         predictions++
         modelErrorSumU += abs(model - label)
-        tfliteErrorSumU += abs(baseline - label)
+        uamModelErrorSumU += abs(baseline - label)
     }
 }

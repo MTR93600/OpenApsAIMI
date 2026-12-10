@@ -25,7 +25,11 @@ import kotlinx.serialization.json.put
  * Reading is strict: a missing required field, a wrong type, an unknown enum name, a format version
  * other than [FORMAT_VERSION], or a registry that breaks a rule ([ModelRegistry.problems]) gives
  * null. A null registry means no model of the host is served, and the host keeps its fallback
- * (TFLite for AIMI). Unknown extra fields are ignored. Never throws.
+ * (the UAM model for AIMI). Unknown extra fields are ignored. Never throws.
+ *
+ * The field `tfliteMaeU` holds [ShadowEvidence.uamModelMaeU]. The stored name is from the time the
+ * UAM model was a TensorFlow Lite file. It must not change: a registry written by an older app has
+ * it, and reading is strict.
  *
  * The RESIDUAL fields `trainingReference` and `residualEvidence` came later: a file without them is
  * still read (both null), and they are written only when they have a value, so a VALUE registry is
@@ -118,7 +122,7 @@ object ModelRegistryJson {
         put("toMs", e.toMs)
         put("predictions", e.predictions)
         put("modelMaeU", e.modelMaeU)
-        put("tfliteMaeU", e.tfliteMaeU)
+        put("tfliteMaeU", e.uamModelMaeU)
         put("recordedAtMs", e.recordedAtMs)
         hypoFields(e.hypo)
     }
@@ -213,7 +217,7 @@ object ModelRegistryJson {
         toMs = o.reqLong("toMs") ?: return null,
         predictions = o.reqInt("predictions") ?: return null,
         modelMaeU = o.reqDouble("modelMaeU") ?: return null,
-        tfliteMaeU = o.reqDouble("tfliteMaeU") ?: return null,
+        uamModelMaeU = o.reqDouble("tfliteMaeU") ?: return null,
         hypo = hypoFromTree(o) ?: return null,
         recordedAtMs = o.reqLong("recordedAtMs") ?: return null,
     )

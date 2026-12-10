@@ -26,7 +26,7 @@ class ShadowEvidenceBuilderTest {
     private fun tick(
         at: Long,
         model: Double,
-        tflite: Double? = 0.5,
+        uamModel: Double? = 0.5,
         maxSmb: Double? = 2.0,
         delivered: Double? = 0.5,
         outcome: Double? = 130.0,
@@ -34,7 +34,7 @@ class ShadowEvidenceBuilderTest {
     ) = ShadowTick(
         tickMs = at,
         modelValueU = model,
-        tfliteValueU = tflite,
+        uamModelValueU = uamModel,
         maxSmbU = maxSmb,
         deliveredSmbU = delivered,
         outcomeBg30Mgdl = outcome,
@@ -47,14 +47,14 @@ class ShadowEvidenceBuilderTest {
         (0..((to - from) / (5 * minute))).map { GlucoseEntry(from + it * 5 * minute, mgdl) }
 
     @Test
-    fun mae_of_model_and_tflite_on_the_same_labelled_ticks() {
+    fun mae_of_model_and_uam_model_on_the_same_labelled_ticks() {
         val b = builder()
         val t1 = start + day
         val t2 = start + 2 * day
-        // t1: label 1.1, model 1.0 (error 0.1), TFLite 0.5 (error 0.6).
-        // t2: label 0.0 (delivered 0, outcome = pred), model 0.2 (error 0.2), TFLite 0.0 (error 0.0).
+        // t1: label 1.1, model 1.0 (error 0.1), UAM model 0.5 (error 0.6).
+        // t2: label 0.0 (delivered 0, outcome = pred), model 0.2 (error 0.2), UAM model 0.0 (error 0.0).
         b.add(listOf(tick(t1, model = 1.0)), flat(t1, t1 + 60 * minute))
-        b.add(listOf(tick(t2, model = 0.2, tflite = 0.0, delivered = 0.0, outcome = 100.0)), flat(t2, t2 + 60 * minute))
+        b.add(listOf(tick(t2, model = 0.2, uamModel = 0.0, delivered = 0.0, outcome = 100.0)), flat(t2, t2 + 60 * minute))
 
         val e = b.build(recordedAtMs = end)
 
@@ -62,7 +62,7 @@ class ShadowEvidenceBuilderTest {
         assertEquals(end, e.toMs)
         assertEquals(2, e.predictions)
         assertEquals(0.15, e.modelMaeU, eps)
-        assertEquals(0.30, e.tfliteMaeU, eps)
+        assertEquals(0.30, e.uamModelMaeU, eps)
         assertEquals(0, e.hypo.hypoSetTicks)
         assertEquals(0, e.hypo.vetoEvents)
     }
@@ -77,8 +77,8 @@ class ShadowEvidenceBuilderTest {
                 tick(t + 5 * minute, model = 1.0, maxSmb = null),
                 tick(t + 10 * minute, model = 1.0, flags = ExclusionFlags.F1_CGM_GAP),
                 tick(t + 15 * minute, model = 1.0, flags = ExclusionFlags.F11_LABEL_WINDOW_DISTURBED),
-                tick(t + 20 * minute, model = 1.0, tflite = null),
-                tick(t + 25 * minute, model = 1.0, tflite = Double.NaN),
+                tick(t + 20 * minute, model = 1.0, uamModel = null),
+                tick(t + 25 * minute, model = 1.0, uamModel = Double.NaN),
                 // F6 (SMB shadow) is a marker in the corpus, not a filter: this one counts.
                 tick(t + 30 * minute, model = 1.0, flags = ExclusionFlags.F6_SMB_SHADOW),
             ),
@@ -92,17 +92,17 @@ class ShadowEvidenceBuilderTest {
     }
 
     @Test
-    fun the_tflite_value_is_bounded_to_max_smb_like_the_label() {
+    fun the_uam_model_value_is_bounded_to_max_smb_like_the_label() {
         val b = builder()
         val t = start + day
-        // Label 1.1 bounded to maxSmb 1.0 = 1.0. TFLite 3.0 is read as 1.0, model 1.5 as 1.0.
-        b.add(listOf(tick(t, model = 1.5, tflite = 3.0, maxSmb = 1.0)), flat(t, t + 60 * minute))
+        // Label 1.1 bounded to maxSmb 1.0 = 1.0. The UAM model value 3.0 is read as 1.0, model 1.5 as 1.0.
+        b.add(listOf(tick(t, model = 1.5, uamModel = 3.0, maxSmb = 1.0)), flat(t, t + 60 * minute))
 
         val e = b.build(end)
 
         assertEquals(1, e.predictions)
         assertEquals(0.0, e.modelMaeU, eps)
-        assertEquals(0.0, e.tfliteMaeU, eps)
+        assertEquals(0.0, e.uamModelMaeU, eps)
     }
 
     @Test
@@ -111,7 +111,7 @@ class ShadowEvidenceBuilderTest {
         val t = start + day
         // Excess min(0.5 ; 2.0) - 0.1 = 0.4 U, above 0.02 U. A reading of 65 mg/dL 30 minutes later.
         val glucose = flat(t, t + 60 * minute) + GlucoseEntry(t + 30 * minute + 1, 65.0)
-        b.add(listOf(tick(t, model = 0.5, tflite = 0.1)), glucose)
+        b.add(listOf(tick(t, model = 0.5, uamModel = 0.1)), glucose)
 
         val e = b.build(end)
 
@@ -126,7 +126,7 @@ class ShadowEvidenceBuilderTest {
         val b = builder()
         val t = start + day
         // Excess 0.51 - 0.5 = 0.01 U: not above 0.02 U.
-        b.add(listOf(tick(t, model = 0.51, tflite = 0.5)), flat(t, t + 60 * minute, mgdl = 60.0))
+        b.add(listOf(tick(t, model = 0.51, uamModel = 0.5)), flat(t, t + 60 * minute, mgdl = 60.0))
 
         val e = b.build(end)
 
@@ -141,7 +141,7 @@ class ShadowEvidenceBuilderTest {
         val t2 = start + 2 * day
         val t3 = start + 3 * day
         b.add(
-            listOf(tick(t1, model = 1.0, tflite = 0.0), tick(t2, model = 1.0, tflite = 0.0), tick(t3, model = 1.0, tflite = 0.0)),
+            listOf(tick(t1, model = 1.0, uamModel = 0.0), tick(t2, model = 1.0, uamModel = 0.0), tick(t3, model = 1.0, uamModel = 0.0)),
             listOf(
                 // At the tick itself: not after it.
                 GlucoseEntry(t1, 50.0),
@@ -160,10 +160,10 @@ class ShadowEvidenceBuilderTest {
     }
 
     @Test
-    fun an_unknown_tflite_value_counts_as_zero_for_the_veto() {
+    fun an_unknown_uam_model_value_counts_as_zero_for_the_veto() {
         val b = builder()
         val t = start + day
-        b.add(listOf(tick(t, model = 0.1, tflite = null)), flat(t, t + 60 * minute, mgdl = 60.0))
+        b.add(listOf(tick(t, model = 0.1, uamModel = null)), flat(t, t + 60 * minute, mgdl = 60.0))
 
         val e = b.build(end)
 
@@ -175,7 +175,7 @@ class ShadowEvidenceBuilderTest {
     fun a_tick_whose_hour_is_not_over_is_not_in_the_set() {
         val t = end - 10 * minute
         val b = builder(glucoseKnownUntilMs = end)
-        b.add(listOf(tick(t, model = 1.0, tflite = 0.0)), flat(t, t + 60 * minute, mgdl = 50.0))
+        b.add(listOf(tick(t, model = 1.0, uamModel = 0.0)), flat(t, t + 60 * minute, mgdl = 50.0))
 
         assertEquals(0, b.build(end).hypo.hypoSetTicks)
     }
@@ -184,7 +184,7 @@ class ShadowEvidenceBuilderTest {
     fun ticks_outside_the_shadow_range_are_not_counted() {
         val b = builder()
         b.add(
-            listOf(tick(start - 1, model = 1.0, tflite = 0.0), tick(end + 1, model = 1.0, tflite = 0.0)),
+            listOf(tick(start - 1, model = 1.0, uamModel = 0.0), tick(end + 1, model = 1.0, uamModel = 0.0)),
             flat(start - 60 * minute, end + 2 * 60 * minute, mgdl = 50.0),
         )
 
@@ -201,10 +201,10 @@ class ShadowEvidenceBuilderTest {
 
         assertEquals(0, e.predictions)
         assertEquals(0.0, e.modelMaeU)
-        assertEquals(0.0, e.tfliteMaeU)
+        assertEquals(0.0, e.uamModelMaeU)
         assertNull(e.hypo.worstTickMs)
         val blocks = PromotionRule.blocks(e, lastActivationMs = null, nowMs = end)
         assertTrue(PromotionBlock.TOO_FEW_PREDICTIONS in blocks)
-        assertTrue(PromotionBlock.NOT_BETTER_THAN_TFLITE in blocks)
+        assertTrue(PromotionBlock.NOT_BETTER_THAN_UAM_MODEL in blocks)
     }
 }

@@ -4,7 +4,7 @@ package app.aaps.plugins.ml.kernel
 /**
  * The kernel when there is no native library: on the desktop, in a build made without Rust, or when
  * the library did not load. Every call fails with [failure]. It never gives a number, so the host
- * keeps its own baseline (for AIMI, the TFLite value).
+ * keeps its own baseline (for AIMI, the UAM model value).
  */
 internal class UnavailableAimiMlKernel(
     private val reason: String,

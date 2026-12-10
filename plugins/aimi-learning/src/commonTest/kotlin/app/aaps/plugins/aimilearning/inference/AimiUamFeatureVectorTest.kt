@@ -70,7 +70,7 @@ class AimiUamFeatureVectorTest {
     private fun features(input: AimiUamInput): List<Double> = assertIs<AimiUamInput.UseModel>(input).features
 
     private fun assertFallBack(input: AimiUamInput, reason: ValueFallBackReason, featureId: Int?) {
-        val fallBack = assertIs<AimiUamInput.FallBackTflite>(input)
+        val fallBack = assertIs<AimiUamInput.FallBackToUamModel>(input)
         assertEquals(reason, fallBack.reason)
         assertEquals(featureId, fallBack.featureId)
     }
@@ -170,7 +170,7 @@ class AimiUamFeatureVectorTest {
         assertEquals(400.0, TrainedBgRange.MAX_MGDL)
         for (bg in listOf(39.0, 39.99, 40.0, 150.0, 400.0, 400.01, 401.0)) {
             val call = AimiUamFeatureVector.prepare(tick.copy(bgMgdl = bg), keptRare)
-            assertEquals(SampleFilters.isBgOutOfRange(bg), call is AimiUamInput.FallBackTflite, "bg $bg")
+            assertEquals(SampleFilters.isBgOutOfRange(bg), call is AimiUamInput.FallBackToUamModel, "bg $bg")
         }
     }
 
@@ -195,7 +195,7 @@ class AimiUamFeatureVectorTest {
     }
 
     @Test
-    fun missing_steps_fall_back_to_tflite_under_fifty_per_mille() {
+    fun missing_steps_fall_back_to_uam_model_under_fifty_per_mille() {
         val missing = noSteps(tick)
         for (permille in listOf(0, 49)) {
             val plan = ValueModelInputPlan(stepsBlockMasked = false, trainingMissingPermille = permille)

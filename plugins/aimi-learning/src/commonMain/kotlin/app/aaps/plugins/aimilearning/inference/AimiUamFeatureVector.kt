@@ -51,7 +51,7 @@ data class AimiUamTickValues(
     val mealSignalAgeMin: Int?,
 )
 
-/** Why the model is not called on this tick. In every case the host keeps the TFLite value. */
+/** Why the model is not called on this tick. In every case the host keeps the UAM model value. */
 enum class ValueFallBackReason {
 
     /** The `STEPS` block is kept, the tick has no steps, and the training almost never had this case. */
@@ -80,7 +80,7 @@ sealed interface AimiUamInput {
     data class UseModel(val features: List<Double>) : AimiUamInput
 
     /** Do not call the model. [featureId] is the feature at fault, or null when no single feature is. */
-    data class FallBackTflite(val reason: ValueFallBackReason, val featureId: Int?) : AimiUamInput
+    data class FallBackToUamModel(val reason: ValueFallBackReason, val featureId: Int?) : AimiUamInput
 }
 
 /** One problem of a feature in [AimiUamRow]: [featureId] is the feature at fault. */
@@ -113,7 +113,7 @@ internal data class AimiUamRow(val features: List<Double>, val faults: List<Aimi
  *      call ([ValueFallBackReason.REQUIRED_FEATURE_MISSING]);
  *    - a value outside the feature domain is **not clamped**: the call stops
  *      ([ValueFallBackReason.OUT_OF_DOMAIN]). The training excludes such rows (spec 2 step 4), so
- *      the model never learned them, and the TFLite value is the safe answer.
+ *      the model never learned them, and the UAM model value is the safe answer.
  * 4. Call only, not the training row: BG outside [TrainedBgRange] (40 to 400 mg/dL, the range
  *    filter F8 keeps for the training) stops the call
  *    ([ValueFallBackReason.BG_OUTSIDE_TRAINED_RANGE]). The `bg` domain (39 to 401) is wider, so
@@ -132,8 +132,8 @@ object AimiUamFeatureVector {
 
     fun prepare(values: AimiUamTickValues, plan: ValueModelInputPlan): AimiUamInput {
         val stepsAvailable = stepsAvailable(values)
-        if (ValueModelCallRule.decide(plan, stepsAvailable) == ValueModelCallDecision.FALL_BACK_TFLITE) {
-            return AimiUamInput.FallBackTflite(ValueFallBackReason.STEPS_MISSING_RARE_IN_TRAINING, featureId = null)
+        if (ValueModelCallRule.decide(plan, stepsAvailable) == ValueModelCallDecision.FALL_BACK_TO_UAM_MODEL) {
+            return AimiUamInput.FallBackToUamModel(ValueFallBackReason.STEPS_MISSING_RARE_IN_TRAINING, featureId = null)
         }
         return build(values, stepsBlockMasked = plan.stepsBlockMasked)
     }
@@ -146,10 +146,10 @@ object AimiUamFeatureVector {
     internal fun build(values: AimiUamTickValues, stepsBlockMasked: Boolean): AimiUamInput {
         val row = row(values, stepsBlockMasked)
         val fault = row.faults.firstOrNull()
-        if (fault != null) return AimiUamInput.FallBackTflite(fault.reason, fault.featureId)
+        if (fault != null) return AimiUamInput.FallBackToUamModel(fault.reason, fault.featureId)
         // No fault: BG is a real, finite value here (a missing BG is a REQUIRED_FEATURE_MISSING fault).
         if (!TrainedBgRange.contains(row.features[BG_ID - 1])) {
-            return AimiUamInput.FallBackTflite(ValueFallBackReason.BG_OUTSIDE_TRAINED_RANGE, BG_ID)
+            return AimiUamInput.FallBackToUamModel(ValueFallBackReason.BG_OUTSIDE_TRAINED_RANGE, BG_ID)
         }
         return AimiUamInput.UseModel(row.features)
     }

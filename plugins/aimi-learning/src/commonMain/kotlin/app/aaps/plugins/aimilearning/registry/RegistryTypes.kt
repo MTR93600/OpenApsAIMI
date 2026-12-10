@@ -13,7 +13,7 @@ enum class HeadMode(val code: Int) {
     /** A bounded change of the host SMB (spec 6). Host V1: OpenAPS SMB. */
     RESIDUAL(0),
 
-    /** A full SMB dose in U, in place of the `modelUAM.tflite` output (spec 7). Host V1: AIMI. */
+    /** A full SMB dose in U, in place of the UAM model output (spec 7). Host V1: AIMI. */
     VALUE(1),
 }
 

@@ -27,7 +27,7 @@ interface MlSmbAdjuster {
     /**
      * VALUE mode (spec 7 section 2.1). Returns a full SMB for this tick, in U, or null.
      * null, or an answer in state [MlValueState.SHADOW], means: the host keeps its own value
-     * (today the output of `modelUAM.tflite`). The call never blocks, does no I/O and never throws.
+     * (today the output of the UAM model). The call never blocks, does no I/O and never throws.
      * Like [adjust], it records the tick: the plugin keeps one sample per tick and host, even when
      * a host calls both functions on the same tick.
      */
@@ -99,7 +99,7 @@ data class MlSmbRequest(
     val insulinEndHours: Double?,
     /**
      * RESIDUAL mode: SMB the host wants before its caps, in U. Deterministic, no ML, no boost
-     * (rules A3 to A5). VALUE mode: the value the plugin would replace (AIMI: the TFLite output).
+     * (rules A3 to A5). VALUE mode: the value the plugin would replace (AIMI: the UAM model output).
      */
     val baselineSmbU: Double,
     val eventualBgMgdl: Double?,

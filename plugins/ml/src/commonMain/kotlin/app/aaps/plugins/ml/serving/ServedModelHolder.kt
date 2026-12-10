@@ -114,7 +114,7 @@ sealed interface RegistryStatus {
  * SHA-256 takes milliseconds to tens of milliseconds on a slow phone and can block on storage. So
  * the tick only does [onTick] (a time check that may post a job) and [snapshot] (a memory read). All
  * work runs, one job at a time, on one coroutine of `scope`. Until the first load is done, the snapshot is empty: the tick gets
- * "no model" and the host keeps its own value (AIMI its TFLite value, OpenAPS SMB its own SMB),
+ * "no model" and the host keeps its own value (AIMI its UAM model value, OpenAPS SMB its own SMB),
  * which is today's behaviour. The price is that a new model starts to answer one loop run after its
  * registry changed.
  *
@@ -217,7 +217,7 @@ abstract class ServedModelHolder(
 
     /**
      * One tick of the ACTIVE model for the live hypo veto. [excessU] is the insulin the model added
-     * on this tick, as the subclass reads it (AIMI: `min(value ; maxSMB) - TFLite`; OpenAPS SMB:
+     * on this tick, as the subclass reads it (AIMI: `min(value ; maxSMB) - UAM model`; OpenAPS SMB:
      * `a(t)`, spec 6 section 5.4).
      */
     private class ActiveTick(

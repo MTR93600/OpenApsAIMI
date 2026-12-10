@@ -90,7 +90,7 @@ object TrainingRules {
      * - a SHADOW model keeps its place during its first [PromotionRule.MIN_SHADOW_DAYS] days;
      * - after that, while the stored evidence only lacks time or data ([WAITING_BLOCKS]), or no
      *   evidence is stored yet, up to [MAX_SHADOW_HOLD_MS] after its shadow start. When the evidence
-     *   shows that it is not better than its reference (TFLite for a VALUE model, the training
+     *   shows that it is not better than its reference (the UAM model for a VALUE model, the training
      *   constants for a RESIDUAL model, read with [ResidualPromotionRule]), or its errors are not
      *   valid, it makes room at once;
      * - a READY model, VALUE or RESIDUAL, keeps its place for [READY_GRACE_MS] after it became

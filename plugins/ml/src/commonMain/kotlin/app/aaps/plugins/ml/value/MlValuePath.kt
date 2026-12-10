@@ -33,7 +33,7 @@ import kotlin.time.Instant
  * Steps, in this order:
  * 1. Switch [isInferenceOn] off, another host, or not the VALUE mode: no model is touched. Switch
  *    off also empties the holder ([MlValueModelHolder.onSwitchOff]).
- * 2. [TickModelSelector.choose] on the snapshot of [holder]. NONE: no answer (the host keeps TFLite).
+ * 2. [TickModelSelector.choose] on the snapshot of [holder]. NONE: no answer (the host keeps the UAM model).
  *    An ACTIVE model that was not turned on on this phone, or whose registry was not read with
  *    success for [ServedModelHolder.ACTIVE_MAX_AGE_MS], gives no answer
  *    ([ModelSnapshot.activeBlock]); the challenger is still recorded.
@@ -169,7 +169,7 @@ class MlValuePath(
         val plan = ValueModelInputPlan.fromModelFile(model.info.blockMask, model.info.stepsMissingPermille)
             ?: return Run.Skipped(OUTCOME_PLAN_NOT_VALID)
         val features = when (val input = AimiUamFeatureVector.prepare(values, plan)) {
-            is AimiUamInput.FallBackTflite -> return Run.Skipped("$OUTCOME_FALLBACK${input.reason}" + (input.featureId?.let { ":$it" } ?: ""))
+            is AimiUamInput.FallBackToUamModel -> return Run.Skipped("$OUTCOME_FALLBACK${input.reason}" + (input.featureId?.let { ":$it" } ?: ""))
             is AimiUamInput.UseModel -> input.features
         }
         val floats = FloatArray(features.size) { features[it].toFloat() }
@@ -251,7 +251,7 @@ class MlValuePath(
         /** Followed by the `NoModelReason` of the tick, or `NOT_LOADED`. */
         const val OUTCOME_NO_MODEL = "no_model:"
 
-        /** Followed by the reason of `AimiUamInput.FallBackTflite`, and the feature id when there is one. */
+        /** Followed by the reason of `AimiUamInput.FallBackToUamModel`, and the feature id when there is one. */
         const val OUTCOME_FALLBACK = "fallback:"
 
         /** Followed by the [KernelFailure] of a kernel call that failed (not a numeric failure). */

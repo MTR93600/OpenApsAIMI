@@ -6,7 +6,7 @@ package app.aaps.plugins.aimilearning.schema
  *
  * Two places use it, and must use the same numbers:
  * - the training rows: filter F8 (spec 1 section 4) leaves out a row outside this range;
- * - the call of a VALUE model: outside this range the host keeps its TFLite value, because the
+ * - the call of a VALUE model: outside this range the host keeps its UAM model value, because the
  *   model never learned such a tick.
  *
  * It is narrower than the domain of the `bg` feature (39 to 401 mg/dL in [SmbFeatureSchemaV1]),

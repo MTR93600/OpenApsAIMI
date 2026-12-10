@@ -114,7 +114,7 @@ class MlSampleEnrichmentTest {
     @Test
     fun a_clean_value_row_is_written_but_kept_out_of_the_residual_corpus() = runTest {
         val store = FakeSampleTable()
-        // The same clean ticks as above, from the AIMI VALUE host (spec 7: baseline = TFLite output).
+        // The same clean ticks as above, from the AIMI VALUE host (spec 7: baseline = UAM model output).
         runTicks(capture(store, FakeHistory(cleanHistory()))) {
             it.copy(hostId = "AIMI", hostBaselineVersion = 3, headMode = MlHeadMode.VALUE, maxSmbU = 1.0)
         }

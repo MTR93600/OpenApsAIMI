@@ -3,7 +3,7 @@ package app.aaps.plugins.aimilearning.schema
 
 /**
  * The feature schema of the VALUE head of the AIMI host (spec 7 section 4): the model that gives
- * the full SMB in place of `modelUAM.tflite`. Exactly 28 features, in this order:
+ * the full SMB in place of the UAM model. Exactly 28 features, in this order:
  *
  * - ids 1 to 20 are the features of [SmbFeatureSchemaV1], unchanged (same ids, names, units,
  *   domains and neutral values);

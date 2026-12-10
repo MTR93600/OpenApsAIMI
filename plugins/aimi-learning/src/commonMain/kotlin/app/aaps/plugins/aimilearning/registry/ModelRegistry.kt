@@ -28,8 +28,8 @@ data class HypoVetoSummary(
  * because it could forget a hypo veto event that happened earlier in the shadow.
  *
  * - [predictions]: ticks where the model answered and the label D7-3 is known.
- * - [modelMaeU] and [tfliteMaeU]: mean absolute error, in U, against the label D7-3, of the model
- *   and of `modelUAM.tflite`, on these same ticks.
+ * - [modelMaeU] and [uamModelMaeU]: mean absolute error, in U, against the label D7-3, of the model
+ *   and of the UAM model, on these same ticks.
  * - [hypo]: the live hypo veto over the same ticks.
  */
 data class ShadowEvidence(
@@ -37,7 +37,7 @@ data class ShadowEvidence(
     val toMs: Long,
     val predictions: Int,
     val modelMaeU: Double,
-    val tfliteMaeU: Double,
+    val uamModelMaeU: Double,
     val hypo: HypoVetoSummary,
     val recordedAtMs: Long,
 )

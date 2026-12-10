@@ -7,8 +7,8 @@ enum class ValueModelCallDecision {
     /** Call the model. */
     USE_MODEL,
 
-    /** Do not call the model on this tick: the host keeps the output of `modelUAM.tflite`. */
-    FALL_BACK_TFLITE,
+    /** Do not call the model on this tick: the host keeps the output of the UAM model. */
+    FALL_BACK_TO_UAM_MODEL,
 }
 
 /**
@@ -27,14 +27,14 @@ object ValueModelCallRule {
     /**
      * Spec 7 section 4.1: when the `STEPS` block is kept and the tick has no steps, the model is
      * used only if at least 5 % (50 per mille) of its training rows had no steps. Below that, the
-     * model has almost never seen the case and the host falls back to the TFLite value.
+     * model has almost never seen the case and the host falls back to the UAM model value.
      */
     const val FALL_BACK_BELOW_MISSING_PERMILLE = 50
 
     /**
      * - `STEPS` block masked: [ValueModelCallDecision.USE_MODEL] (the steps are set to neutral).
      * - Block kept and [stepsAvailable] true (also 0 steps at night): [ValueModelCallDecision.USE_MODEL].
-     * - Block kept and [stepsAvailable] false: [ValueModelCallDecision.FALL_BACK_TFLITE] when the
+     * - Block kept and [stepsAvailable] false: [ValueModelCallDecision.FALL_BACK_TO_UAM_MODEL] when the
      *   training had fewer than [FALL_BACK_BELOW_MISSING_PERMILLE] per mille of rows with no steps,
      *   else [ValueModelCallDecision.USE_MODEL].
      *
@@ -44,7 +44,7 @@ object ValueModelCallRule {
     fun decide(plan: ValueModelInputPlan, stepsAvailable: Boolean): ValueModelCallDecision = when {
         plan.stepsBlockMasked -> ValueModelCallDecision.USE_MODEL
         stepsAvailable -> ValueModelCallDecision.USE_MODEL
-        plan.trainingMissingPermille < FALL_BACK_BELOW_MISSING_PERMILLE -> ValueModelCallDecision.FALL_BACK_TFLITE
+        plan.trainingMissingPermille < FALL_BACK_BELOW_MISSING_PERMILLE -> ValueModelCallDecision.FALL_BACK_TO_UAM_MODEL
         else -> ValueModelCallDecision.USE_MODEL
     }
 }

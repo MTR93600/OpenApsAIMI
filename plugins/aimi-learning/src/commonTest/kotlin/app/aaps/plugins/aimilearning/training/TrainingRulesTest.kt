@@ -76,7 +76,7 @@ class TrainingRulesTest {
     }
 
     @Test
-    fun a_model_not_better_than_tflite_makes_room_after_14_days() {
+    fun a_model_not_better_than_the_uam_model_makes_room_after_14_days() {
         val evidence = RegistryFixtures.goodEvidence(T0, days = 14).copy(modelMaeU = 0.30)
         val registry = withEvidence(evidence, T0 + 14 * DAY)
 

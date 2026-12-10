@@ -35,17 +35,17 @@ class PromotionRuleTest {
     }
 
     @Test
-    fun model_error_must_be_strictly_smaller_than_tflite_error() {
+    fun model_error_must_be_strictly_smaller_than_uam_model_error() {
         val ev = goodEvidence(T0)
-        assertEquals(listOf(PromotionBlock.NOT_BETTER_THAN_TFLITE), PromotionRule.blocks(ev.copy(modelMaeU = 0.25, tfliteMaeU = 0.25), null, now))
-        assertEquals(listOf(PromotionBlock.NOT_BETTER_THAN_TFLITE), PromotionRule.blocks(ev.copy(modelMaeU = 0.30, tfliteMaeU = 0.25), null, now))
-        assertTrue(PromotionRule.blocks(ev.copy(modelMaeU = 0.2499, tfliteMaeU = 0.25), null, now).isEmpty())
+        assertEquals(listOf(PromotionBlock.NOT_BETTER_THAN_UAM_MODEL), PromotionRule.blocks(ev.copy(modelMaeU = 0.25, uamModelMaeU = 0.25), null, now))
+        assertEquals(listOf(PromotionBlock.NOT_BETTER_THAN_UAM_MODEL), PromotionRule.blocks(ev.copy(modelMaeU = 0.30, uamModelMaeU = 0.25), null, now))
+        assertTrue(PromotionRule.blocks(ev.copy(modelMaeU = 0.2499, uamModelMaeU = 0.25), null, now).isEmpty())
     }
 
     @Test
     fun not_finite_or_negative_errors_block() {
         val ev = goodEvidence(T0)
-        for (bad in listOf(ev.copy(modelMaeU = Double.NaN), ev.copy(tfliteMaeU = Double.POSITIVE_INFINITY), ev.copy(modelMaeU = -0.1))) {
+        for (bad in listOf(ev.copy(modelMaeU = Double.NaN), ev.copy(uamModelMaeU = Double.POSITIVE_INFINITY), ev.copy(modelMaeU = -0.1))) {
             assertEquals(listOf(PromotionBlock.ERROR_NOT_VALID), PromotionRule.blocks(bad, null, now), bad.toString())
         }
     }
@@ -78,14 +78,14 @@ class PromotionRuleTest {
     @Test
     fun every_failing_check_is_listed() {
         val ev = ShadowEvidence(
-            fromMs = T0, toMs = T0 + DAY, predictions = 10, modelMaeU = 0.5, tfliteMaeU = 0.4,
+            fromMs = T0, toMs = T0 + DAY, predictions = 10, modelMaeU = 0.5, uamModelMaeU = 0.4,
             hypo = HypoVetoSummary(2, 1, 0.1, T0), recordedAtMs = T0 + DAY,
         )
         assertEquals(
             listOf(
                 PromotionBlock.SHADOW_TOO_SHORT,
                 PromotionBlock.TOO_FEW_PREDICTIONS,
-                PromotionBlock.NOT_BETTER_THAN_TFLITE,
+                PromotionBlock.NOT_BETTER_THAN_UAM_MODEL,
                 PromotionBlock.HYPO_VETO,
                 PromotionBlock.TOO_SOON_AFTER_LAST_ACTIVATION,
             ),
@@ -140,11 +140,11 @@ class PromotionRuleTest {
     }
 
     @Test
-    fun value_excess_is_the_capped_value_minus_tflite() {
-        assertEquals(0.2, HypoVetoRule.valueExcessU(pluginValueU = 0.7, maxSmbU = 0.6, tfliteValueU = 0.4), 1e-12)
-        assertEquals(0.3, HypoVetoRule.valueExcessU(pluginValueU = 0.7, maxSmbU = null, tfliteValueU = 0.4), 1e-12)
-        assertEquals(-0.1, HypoVetoRule.valueExcessU(pluginValueU = 0.3, maxSmbU = 1.0, tfliteValueU = 0.4), 1e-12)
-        assertEquals(0.3, HypoVetoRule.valueExcessU(pluginValueU = 0.7, maxSmbU = Double.NaN, tfliteValueU = 0.4), 1e-12)
+    fun value_excess_is_the_capped_value_minus_uam_model() {
+        assertEquals(0.2, HypoVetoRule.valueExcessU(pluginValueU = 0.7, maxSmbU = 0.6, uamModelValueU = 0.4), 1e-12)
+        assertEquals(0.3, HypoVetoRule.valueExcessU(pluginValueU = 0.7, maxSmbU = null, uamModelValueU = 0.4), 1e-12)
+        assertEquals(-0.1, HypoVetoRule.valueExcessU(pluginValueU = 0.3, maxSmbU = 1.0, uamModelValueU = 0.4), 1e-12)
+        assertEquals(0.3, HypoVetoRule.valueExcessU(pluginValueU = 0.7, maxSmbU = Double.NaN, uamModelValueU = 0.4), 1e-12)
     }
 
     @Test

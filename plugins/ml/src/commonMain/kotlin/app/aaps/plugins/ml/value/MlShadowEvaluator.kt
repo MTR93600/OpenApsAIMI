@@ -126,7 +126,7 @@ class MlShadowEvaluator(
         val evidence = builder.build(recordedAtMs = now())
         log(
             "AIMI_ML shadow evaluation of ${challenger.modelId}: ${builder.answeredTicks} answers, ${evidence.predictions} predictions, " +
-                "MAE model ${evidence.modelMaeU} U, TFLite ${evidence.tfliteMaeU} U, hypo set ${evidence.hypo.hypoSetTicks}, veto events ${evidence.hypo.vetoEvents}",
+                "MAE model ${evidence.modelMaeU} U, UAM model ${evidence.uamModelMaeU} U, hypo set ${evidence.hypo.hypoSetTicks}, veto events ${evidence.hypo.vetoEvents}",
         )
         val write = holder.recordShadowEvidence(challenger.modelId, evidence)
         return MlShadowCheck.Evaluated(challenger.modelId, evidence, write)
@@ -154,7 +154,7 @@ internal fun MlSample.toShadowTick(modelId: String): ShadowTick? {
     return ShadowTick(
         tickMs = timestamp,
         modelValueU = value,
-        tfliteValueU = baselineSmbU,
+        uamModelValueU = baselineSmbU,
         maxSmbU = maxSmbU,
         deliveredSmbU = deliveredSmbU,
         outcomeBg30Mgdl = outcomeBg30Mgdl,

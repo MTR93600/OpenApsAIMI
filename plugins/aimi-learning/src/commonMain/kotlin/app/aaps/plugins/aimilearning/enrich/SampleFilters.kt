@@ -34,7 +34,7 @@ data class SampleFacts(
     val fromTreatmentsOnly: Boolean = false,
     /**
      * True for a row of the VALUE head (spec 7, `headMode = VALUE`, AIMI). Its baseline is the
-     * output of `modelUAM.tflite`, not a residual baseline, so it never enters the residual corpus.
+     * output of the UAM model, not a residual baseline, so it never enters the residual corpus.
      * The filter of the VALUE corpus is the job of lot L8 (spec 7 section 7).
      */
     val valueHead: Boolean = false,

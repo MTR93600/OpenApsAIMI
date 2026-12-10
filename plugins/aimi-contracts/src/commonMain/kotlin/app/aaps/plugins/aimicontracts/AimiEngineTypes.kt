@@ -13,7 +13,7 @@ data class AimiEngineState(
 )
 
 /**
- * Models resolved for this tick. The engine must not open `modelUAM.tflite` itself.
+ * Models resolved for this tick. The engine must not open the file of the UAM model itself.
  * [uamSha256] is the expected digest; a missing file is [uamSha256] = null.
  */
 @Serializable

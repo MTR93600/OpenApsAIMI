@@ -53,7 +53,7 @@ class ResidualCorpusTest {
 
     @Test
     fun a_value_row_never_enters_the_residual_corpus() {
-        // Spec 7: the baseline of a VALUE row is the TFLite output. The VALUE corpus is lot L8's job.
+        // Spec 7: the baseline of a VALUE row is the UAM model output. The VALUE corpus is lot L8's job.
         assertFalse(inCorpus(facts(valueHead = true)))
     }
 }
