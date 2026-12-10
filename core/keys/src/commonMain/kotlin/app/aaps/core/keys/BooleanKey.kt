@@ -263,6 +263,8 @@ enum class BooleanKey(
     NsClientAcceptCarbs("ns_receive_carbs", false, KeysStrings.pref_title_ns_receive_carbs, KeysStrings.pref_summary_ns_receive_carbs, showInNsClientMode = false, hideParentScreenIfHidden = true, defaultedByHardenedMode = true),
     NsClientAcceptTherapyEvent("ns_receive_therapy_events", false, KeysStrings.pref_title_ns_receive_therapy_event, KeysStrings.pref_summary_ns_receive_therapy_event, showInNsClientMode = false, hideParentScreenIfHidden = true, defaultedByHardenedMode = true),
     NsClientAcceptRunningMode("ns_receive_running_mode", false, KeysStrings.pref_title_ns_receive_running_mode, KeysStrings.pref_summary_ns_receive_running_mode, showInNsClientMode = false, hideParentScreenIfHidden = true, defaultedByHardenedMode = true),
+    // Off by default: health data. Sends one physiology summary a day (night heart rate, steps, sleep, HRV).
+    NsClientUploadDailyPhysio("ns_upload_daily_physio", false, KeysStrings.pref_title_ns_upload_daily_physio, KeysStrings.pref_summary_ns_upload_daily_physio, showInNsClientMode = false),
     NsClientAcceptTbrEb("ns_receive_tbr_eb", false, KeysStrings.pref_title_ns_receive_tbr_eb, KeysStrings.pref_summary_ns_receive_tbr_eb, showInNsClientMode = false, engineeringModeOnly = true, defaultedByHardenedMode = true),
     // Follower only, off by default; start time never moved.
     NsClientAcceptTreatmentCorrections(

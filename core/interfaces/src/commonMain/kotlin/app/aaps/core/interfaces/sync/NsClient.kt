@@ -181,4 +181,13 @@ interface NsClient : Sync {
      * Next synchronization will start from scratch
      */
     suspend fun resetToFullSync()
+
+    /**
+     * Sends [summary] to Nightscout as one `AIMI Daily Physio` treatment. A second call for the same
+     * day updates the same document (same time and event type).
+     *
+     * @return true when Nightscout stored it; false when it was not sent (not connected, upload off,
+     *   or an error). The caller tries again later.
+     */
+    suspend fun uploadDailyPhysio(summary: DailyPhysioSummary): Boolean = false
 }

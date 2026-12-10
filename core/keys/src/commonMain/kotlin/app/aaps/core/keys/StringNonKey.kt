@@ -13,6 +13,8 @@ enum class StringNonKey(
 ) : StringNonPreferenceKey {
 
     QuickWizard(key = "QuickWizard", defaultValue = "[]", sync = SyncSpec(SyncChannel.Cold, SyncDirection.Bidirectional)),
+    /** The days of the daily physiology summary already in Nightscout, with a hash of what was sent. Belongs to this phone. */
+    NsClientDailyPhysioSent(key = "ns_daily_physio_sent", defaultValue = "", exportable = false),
     WearCwfWatchfaceName(key = "wear_cwf_watchface_name", defaultValue = ""),
     WearCwfAuthorVersion(key = "wear_cwf_author_version", defaultValue = ""),
     WearCwfFileName(key = "wear_cwf_filename", defaultValue = ""),

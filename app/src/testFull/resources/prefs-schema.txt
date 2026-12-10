@@ -687,6 +687,7 @@ ns_client_paused|NsclientBooleanKey|true
 ns_client_v3_last_modified|NsclientStringKey|false
 ns_create_announcements_from_carbs_req|BooleanKey|true
 ns_create_announcements_from_errors|BooleanKey|true
+ns_daily_physio_sent|StringNonKey|false
 ns_device_status_last_synced_id|NsclientLongKey|false
 ns_effective_profile_switch_last_synced_id|NsclientLongKey|false
 ns_extended_bolus_last_synced_id|NsclientLongKey|false
@@ -709,6 +710,7 @@ ns_sync_slow|BooleanKey|true
 ns_temporary_basal_last_synced_id|NsclientLongKey|false
 ns_temporary_target_last_sync|NsclientLongKey|false
 ns_therapy_event_last_sync|NsclientLongKey|false
+ns_upload_daily_physio|BooleanKey|true
 ns_upload|BooleanKey|true
 ns_use_ws|BooleanKey|true
 ns_wifi_ssids|StringKey|true

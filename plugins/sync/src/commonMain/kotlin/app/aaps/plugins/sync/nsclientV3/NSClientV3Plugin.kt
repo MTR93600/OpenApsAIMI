@@ -31,6 +31,7 @@ import app.aaps.core.interfaces.rx.collectResilient
 import app.aaps.core.interfaces.rx.events.EventAppExit
 import app.aaps.core.interfaces.rx.events.EventSWSyncStatus
 import app.aaps.core.interfaces.source.NSClientSource
+import app.aaps.core.interfaces.sync.DailyPhysioSummary
 import app.aaps.core.interfaces.sync.DataSyncSelector
 import app.aaps.core.interfaces.sync.NsClient
 import app.aaps.core.interfaces.sync.Sync
@@ -63,6 +64,7 @@ import app.aaps.plugins.sync.nsclientV3.clientcontrol.OrphanDetector
 import app.aaps.plugins.sync.nsclientV3.clientcontrol.PreferencesClientPublisher
 import app.aaps.plugins.sync.nsclientV3.clientcontrol.storeClientControlSwitchIfUnset
 import app.aaps.plugins.sync.nsclientV3.compose.NSClientComposeContent
+import app.aaps.plugins.sync.nsclientV3.extensions.toNSDailyPhysio
 import app.aaps.plugins.sync.nsclientV3.extensions.toNSBolus
 import app.aaps.plugins.sync.nsclientV3.extensions.toNSBolusWizard
 import app.aaps.plugins.sync.nsclientV3.extensions.toNSCarbs
@@ -116,6 +118,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
@@ -812,6 +815,34 @@ class NSClientV3Plugin(
         nsConnection.acknowledgeAlarm(originalAlarm, silenceTimeInMilliseconds)
     }
 
+    override suspend fun uploadDailyPhysio(summary: DailyPhysioSummary): Boolean {
+        // Only the phone that runs the loop sends it, and only when it may send data at all.
+        if (!isEnabled() || config.AAPSCLIENT || !isAllowed) return false
+        if (!preferences.get(BooleanKey.NsClientUploadData)) return false
+        val client = nsAndroidClient ?: return false
+        val data = summary.toNSDailyPhysio()
+        return try {
+            nsClientRepository.addLog("► ADD treatments", "Sent AIMI Daily Physio ${summary.localDate}", Json.encodeToJsonElement(data))
+            val result = client.createTreatment(data)
+            when (result.response) {
+                200, 201 -> {
+                    nsClientRepository.addLog("◄ ADDED", "OK AIMI Daily Physio ${summary.localDate}")
+                    true
+                }
+
+                else     -> {
+                    nsClientRepository.addLog("◄ ERROR", "AIMI Daily Physio ${summary.localDate} ${result.errorResponse}")
+                    false
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            aapsLogger.error(LTag.NSCLIENT, "Daily physio upload exception", e)
+            false
+        }
+    }
+
     // --- Bounded retry for transient NS UPDATE failures ---
     // A 404 on an UPDATE previously fell through to `return true`, advancing the per-collection sync
     // cursor and permanently dropping the change. Worst case: NS returns 404 to a PATCH issued ~1-2s
@@ -1343,7 +1374,8 @@ class NSClientV3Plugin(
                     BooleanKey.NsClientAcceptCarbs,
                     BooleanKey.NsClientAcceptTherapyEvent,
                     BooleanKey.NsClientAcceptRunningMode,
-                    BooleanKey.NsClientAcceptTbrEb
+                    BooleanKey.NsClientAcceptTbrEb,
+                    BooleanKey.NsClientUploadDailyPhysio
                 )
             ),
             PreferenceSubScreenDef(
