@@ -7,6 +7,7 @@ import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.plugins.aimilearning.corpus.CorpusEncoder
 import app.aaps.plugins.aimilearning.corpus.CorpusHeadMode
+import app.aaps.plugins.aimilearning.corpus.CorpusMarker
 import app.aaps.plugins.aimilearning.corpus.CorpusProvenance
 import app.aaps.plugins.aimilearning.corpus.CorpusRow
 import app.aaps.plugins.aimilearning.corpus.CorpusSchema
@@ -34,6 +35,9 @@ internal const val CORPUS_PAGE_ROWS = 2_000
  * @property rowTimesMs the time of each row with a label, in corpus order (oldest first), for
  *   [app.aaps.plugins.aimilearning.training.TrainingSplit]
  * @property rowNative for each row of [rowTimesMs]: true when it was recorded live
+ * @property rowRegimeIds for each row of [rowTimesMs]: its regime id
+ * @property rowIncoherent for each row of [rowTimesMs]: true when its regime is marked incoherent
+ *   ([CorpusMarker.REGIME_INCOHERENT])
  */
 internal class EncodedCorpus(
     val labelledRows: Int,
@@ -42,13 +46,17 @@ internal class EncodedCorpus(
     val leftOut: LeftOut = LeftOut(),
     val rowTimesMs: LongArray = LongArray(0),
     val rowNative: BooleanArray = BooleanArray(0),
+    val rowRegimeIds: IntArray = IntArray(0),
+    val rowIncoherent: BooleanArray = BooleanArray(0),
 )
 
-/** The time and the origin of each labelled row, in primitive arrays (16 bytes or less per row). */
+/** The time, the origin and the regime of each labelled row, in primitive arrays (16 bytes or less per row). */
 internal class RowTimes {
 
     private var times = LongArray(1_024)
     private var native = BooleanArray(1_024)
+    private var regimes = IntArray(1_024)
+    private var incoherent = BooleanArray(1_024)
     private var size = 0
 
     fun add(rows: List<CorpusRow>) {
@@ -56,9 +64,13 @@ internal class RowTimes {
             if (size == times.size) {
                 times = times.copyOf(size * 2)
                 native = native.copyOf(size * 2)
+                regimes = regimes.copyOf(size * 2)
+                incoherent = incoherent.copyOf(size * 2)
             }
             times[size] = row.timestampMs
             native[size] = row.provenance == CorpusProvenance.NATIVE
+            regimes[size] = row.regimeId
+            incoherent[size] = row.markers and CorpusMarker.REGIME_INCOHERENT != 0
             size++
         }
     }
@@ -66,6 +78,10 @@ internal class RowTimes {
     fun times(): LongArray = times.copyOf(size)
 
     fun native(): BooleanArray = native.copyOf(size)
+
+    fun regimes(): IntArray = regimes.copyOf(size)
+
+    fun incoherent(): BooleanArray = incoherent.copyOf(size)
 }
 
 /**
@@ -106,7 +122,7 @@ internal suspend fun readValueCorpus(
     val rowTimes = RowTimes()
     // The AIMI host has no imported rows (live loop only), so the first native row is not needed here.
     val pages = readCorpusPages(samples, regimeEvents, hostId, fromMs, toMs, pageRows) { page, regimes, _ ->
-        val corpusSamples = page.mapNotNull { row -> row.corpusSampleOrNull(regimes, leftOut) { regime -> row.toValueCorpusSample(regime) } }
+        val corpusSamples = page.mapNotNull { row -> row.corpusSampleOrNull(regimes, leftOut) { regime -> row.toValueCorpusSample(regime, regimes.isIncoherent(regime)) } }
         val built = ValueCorpusBuilder.build(corpusSamples)
         leftOut.addAll(built.excluded)
         rowTimes.add(built.rows)
@@ -118,6 +134,8 @@ internal suspend fun readValueCorpus(
         leftOut = leftOut,
         rowTimesMs = rowTimes.times(),
         rowNative = rowTimes.native(),
+        rowRegimeIds = rowTimes.regimes(),
+        rowIncoherent = rowTimes.incoherent(),
     )
 }
 
@@ -150,7 +168,7 @@ internal suspend fun readResidualCorpus(
             if (row.isImportedTwin(firstNativeMs)) {
                 leftOut.add(LEFT_OUT_IMPORTED_TWIN)
                 null
-            } else row.corpusSampleOrNull(regimes, leftOut) { regime -> row.toResidualCorpusSample(regime) }
+            } else row.corpusSampleOrNull(regimes, leftOut) { regime -> row.toResidualCorpusSample(regime, regimes.isIncoherent(regime)) }
         }
         val built = ResidualCorpusBuilder.build(corpusSamples)
         leftOut.addAll(built.excluded)
@@ -165,6 +183,8 @@ internal suspend fun readResidualCorpus(
         leftOut = leftOut,
         rowTimesMs = rowTimes.times(),
         rowNative = rowTimes.native(),
+        rowRegimeIds = rowTimes.regimes(),
+        rowIncoherent = rowTimes.incoherent(),
     )
 }
 

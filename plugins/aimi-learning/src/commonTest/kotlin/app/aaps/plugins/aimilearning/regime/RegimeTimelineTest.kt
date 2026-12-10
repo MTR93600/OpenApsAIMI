@@ -293,4 +293,67 @@ class RegimeTimelineTest {
         val events = (0 until 10).map { applied(t0 + it * 23 * minute, profile(isf = 50.0 + it * 10.0)) }
         assertEquals(RegimeTimeline.assign(s, events), RegimeTimeline.assign(s, events))
     }
+
+    // ------------------------------------------------------------------ spec 7 D7-17: coherence
+
+    @Test
+    fun aCoherentOlderProfileIsNotMarked() {
+        // ISF 50 -> 90 all day: a regime change (+80 %), but the mean stays under x2.
+        val events = listOf(applied(t0, profile(isf = 50.0)), applied(t0 + 10 * minute, profile(isf = 90.0)))
+        val result = RegimeTimeline.assign(samples(4), events)
+        assertEquals(listOf(0, 0, 1, 1), result.regimeIds)
+        assertTrue(result.incoherentRegimeIds.isEmpty())
+    }
+
+    @Test
+    fun anOlderProfileWithMoreThanTwiceTheMeanIsMarked() {
+        val events = listOf(applied(t0, profile(basal = 0.5)), applied(t0 + 10 * minute, profile(basal = 1.1)))
+        val result = RegimeTimeline.assign(samples(4), events)
+        assertEquals(setOf(0), result.incoherentRegimeIds)
+    }
+
+    @Test
+    fun exactlyTwiceOrHalfTheMeanIsStillCoherent() {
+        assertTrue(RegimeTimeline.coherent(profile(ic = 10.0), profile(ic = 20.0)))
+        assertTrue(RegimeTimeline.coherent(profile(ic = 10.0), profile(ic = 5.0)))
+        assertFalse(RegimeTimeline.coherent(profile(ic = 10.0), profile(ic = 4.9)))
+    }
+
+    @Test
+    fun aBigChangeOnFewHoursKeepsTheMeanCoherent() {
+        // Basal x3 on 2 hours only: the mean of the day moves by 1/6, far under x2.
+        val day = profile()
+        val peak = day.copy(basalBlocks = listOf(ScheduleBlock(4 * hour, 1.0), ScheduleBlock(2 * hour, 3.0), ScheduleBlock(18 * hour, 1.0)))
+        assertTrue(RegimeTimeline.coherent(day, peak))
+    }
+
+    @Test
+    fun coherenceIsMeasuredAgainstTheCurrentProfileNotTheNextOne() {
+        // 50 -> 80 -> 120: each step is coherent, but 50 against 120 is more than x2.
+        val events = listOf(
+            applied(t0, profile(isf = 50.0)),
+            applied(t0 + 10 * minute, profile(isf = 80.0)),
+            applied(t0 + 20 * minute, profile(isf = 120.0)),
+        )
+        val result = RegimeTimeline.assign(samples(6), events)
+        assertEquals(listOf(0, 0, 1, 1, 2, 2), result.regimeIds)
+        assertEquals(setOf(0), result.incoherentRegimeIds)
+    }
+
+    @Test
+    fun regimesBeforeAHostOrBaselineChangeAreAlwaysMarked() {
+        val s = samples(2) + samples(2, start = t0 + 10 * minute, version = 2) + samples(2, start = t0 + 20 * minute, version = 2)
+        val events = listOf(applied(t0, profile(isf = 50.0)), applied(t0 + 20 * minute, profile(isf = 60.0)))
+        val result = RegimeTimeline.assign(s, events)
+        assertEquals(listOf(0, 0, 1, 1, 2, 2), result.regimeIds)
+        // Regime 0 is before the baseline change; regime 1 is after it and coherent with regime 2.
+        assertEquals(setOf(0), result.incoherentRegimeIds)
+    }
+
+    @Test
+    fun anUnreadableOlderProfileIsMarked() {
+        val broken = profile().copy(isfBlocks = emptyList())
+        val result = RegimeTimeline.assign(samples(4), listOf(applied(t0, broken), applied(t0 + 10 * minute, profile())))
+        assertEquals(setOf(0), result.incoherentRegimeIds)
+    }
 }

@@ -279,7 +279,7 @@ class MlTrainingWorker(
         val leftOut = corpus.leftOut.toString().ifEmpty { "-" }
         // The kernel keeps the last 7 days aside and cuts the rest (TrainingSplit): 2000 rows are not
         // enough on their own. A run the kernel would refuse for its split is not started.
-        val split = TrainingSplit.estimate(corpus.rowTimesMs, startMs, corpus.rowNative)
+        val split = TrainingSplit.estimate(corpus.rowTimesMs, startMs, corpus.rowNative, corpus.rowRegimeIds, corpus.rowIncoherent)
         if (!TrainingRules.enoughRows(labelled) || !split.enough) {
             return outcome(
                 startMs, TrainingOutcomeKind.NOT_ENOUGH_DATA, corpusRows = labelled,
@@ -497,7 +497,8 @@ class MlTrainingWorker(
 
         /**
          * [split] as `Split: train=680/1500 val=170/400 heldout=2020 missing=1320 readyAt=1796...`
-         * (`readyAt` only when it is known). Read back by the status screen ([parseSplit]).
+         * (`readyAt` only when it is known). After a profile change (spec 7 D7-17) it ends with
+         * `since=1796... old=520 oldOut=0 washout=72`. Read back by the status screen ([parseSplit]).
          */
         fun splitText(split: TrainingSplit): String = buildString {
             append(SPLIT_MARKER)
@@ -505,6 +506,9 @@ class MlTrainingWorker(
             append("val=${split.validationRows}/${TrainRunConstants.MIN_VALIDATION_ROWS} ")
             append("heldout=${split.heldoutRows} missing=${split.missingRows}")
             split.readyAtMs?.let { append(" readyAt=$it") }
+            split.currentRegimeSinceMs?.let {
+                append(" since=$it old=${split.oldRegimeTrainRows} oldOut=${split.oldRegimeLeftOutRows} washout=${split.washoutRows}")
+            }
         }
 
         /** The numbers [splitText] wrote in [detail], or null when there are none. */
@@ -518,7 +522,12 @@ class MlTrainingWorker(
             val train = fields["train"]?.substringBefore('/')?.toIntOrNull() ?: return null
             val validation = fields["val"]?.substringBefore('/')?.toIntOrNull() ?: return null
             val heldout = fields["heldout"]?.toIntOrNull() ?: return null
-            return StoredSplit(train, validation, heldout, fields["missing"]?.toIntOrNull() ?: 0, fields["readyAt"]?.toLongOrNull())
+            return StoredSplit(
+                train, validation, heldout, fields["missing"]?.toIntOrNull() ?: 0, fields["readyAt"]?.toLongOrNull(),
+                currentRegimeSinceMs = fields["since"]?.toLongOrNull(),
+                oldRegimeTrainRows = fields["old"]?.toIntOrNull() ?: 0,
+                oldRegimeLeftOutRows = (fields["oldOut"]?.toIntOrNull() ?: 0) + (fields["washout"]?.toIntOrNull() ?: 0),
+            )
         }
 
         /** [ms] as `13 h 10 min`, or `0 min` when it is over. */
@@ -554,4 +563,16 @@ class MlTrainingWorker(
  * The split numbers of a run that stopped for its split, read back from the stored detail
  * ([MlTrainingWorker.parseSplit]). [readyAtMs] is when the missing rows are expected, or null.
  */
-data class StoredSplit(val trainRows: Int, val validationRows: Int, val heldoutRows: Int, val missingRows: Int, val readyAtMs: Long?)
+data class StoredSplit(
+    val trainRows: Int,
+    val validationRows: Int,
+    val heldoutRows: Int,
+    val missingRows: Int,
+    val readyAtMs: Long?,
+    /** First row of the current profile when an older profile is in the window (spec 7 D7-17), else null. */
+    val currentRegimeSinceMs: Long? = null,
+    /** Rows of the older profiles the training learns from. */
+    val oldRegimeTrainRows: Int = 0,
+    /** Rows of the older profiles not used, the 6 hours after each change included. */
+    val oldRegimeLeftOutRows: Int = 0,
+)

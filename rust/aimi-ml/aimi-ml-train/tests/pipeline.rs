@@ -259,18 +259,89 @@ fn residual_outliers_are_excluded() {
 }
 
 #[test]
-fn only_the_current_regime_is_kept_with_a_washout() {
+fn an_older_coherent_regime_is_trained_on_after_a_washout() {
     let mut c = residual_corpus();
-    // The first 1 000 rows belong to an older regime.
+    // The first 1 000 rows belong to an older regime whose profile is coherent (no marker).
     for r in c.rows.iter_mut().take(1_000) {
         r.regime_id = 7;
     }
     let r = train(&c);
-    assert_eq!(field(&r.journal, "rows_regime_excluded"), Some(1_000.0));
+    assert_eq!(field(&r.journal, "rows_regime_excluded"), Some(0.0));
+    assert_eq!(field(&r.journal, "rows_regime_old_kept"), Some(1_000.0));
     // 6 hours of 5-minute ticks after the event.
     assert_eq!(field(&r.journal, "rows_regime_washout_excluded"), Some(72.0));
     assert_eq!(field(&r.journal, "regime_events_in_window"), Some(1.0));
     assert_eq!(field(&r.journal, "regime_id_current"), Some(1.0));
+    // 2 304 rows before the held-out days: 1 000 older, 72 washout, 12 purge, 1 220 current.
+    // Every 5th block gives 240 validation rows, every 4th 300: too few. Every 3rd gives 34
+    // blocks, the last one of 8 rows: 404. That leaves 816 current train rows, so the older rows
+    // are capped at 816.
+    assert_eq!(field(&r.journal, "validation_block_modulo_used"), Some(3.0));
+    assert_eq!(field(&r.journal, "rows_val"), Some(404.0));
+    assert_eq!(field(&r.journal, "rows_old_regime_train"), Some(816.0));
+    assert_eq!(field(&r.journal, "rows_old_regime_capped_excluded"), Some(184.0));
+    assert_eq!(field(&r.journal, "rows_train_pre_balance"), Some(1_632.0));
+    assert_eq!(field(&r.journal, "rows_old_regime_heldout_window_excluded"), Some(0.0));
+}
+
+#[test]
+fn an_incoherent_regime_is_left_out_and_still_gives_a_washout() {
+    let mut c = residual_corpus();
+    for r in c.rows.iter_mut().take(1_000) {
+        r.regime_id = 7;
+        r.markers |= marker::REGIME_INCOHERENT;
+    }
+    let r = train(&c);
+    assert_eq!(field(&r.journal, "rows_regime_excluded"), Some(1_000.0));
+    assert_eq!(field(&r.journal, "rows_regime_old_kept"), Some(0.0));
+    assert_eq!(field(&r.journal, "rows_regime_washout_excluded"), Some(72.0));
+    assert_eq!(field(&r.journal, "regime_events_in_window"), Some(1.0));
+    assert_eq!(field(&r.journal, "rows_old_regime_train"), Some(0.0));
+    assert_eq!(field(&r.journal, "validation_block_modulo_used"), Some(5.0));
+}
+
+#[test]
+fn validation_takes_more_current_blocks_when_older_rows_fill_train() {
+    let mut c = residual_corpus();
+    for r in c.rows.iter_mut().take(800) {
+        r.regime_id = 7;
+    }
+    let r = train(&c);
+    assert_eq!(field(&r.journal, "validation_block_modulo_used"), Some(3.0));
+    assert!(field(&r.journal, "rows_val").unwrap() >= 400.0);
+    assert!(field(&r.journal, "rows_train_pre_balance").unwrap() >= 1_500.0);
+    assert_eq!(field(&r.journal, "rows_old_regime_train"), Some(800.0));
+    assert_eq!(r.outcome, Outcome::CandidateProduced, "journal: {}", r.journal);
+}
+
+#[test]
+fn older_rows_make_at_most_half_of_train() {
+    let mut c = residual_corpus();
+    for r in c.rows.iter_mut().take(1_500) {
+        r.regime_id = 7;
+    }
+    let r = train(&c);
+    let old = field(&r.journal, "rows_old_regime_train").unwrap();
+    let train_rows = field(&r.journal, "rows_train_pre_balance").unwrap();
+    assert!(old > 0.0);
+    assert_eq!(old * 2.0, train_rows, "the older rows are capped at the current train rows");
+    assert_eq!(field(&r.journal, "rows_old_regime_capped_excluded"), Some(1_500.0 - old));
+}
+
+#[test]
+fn older_rows_in_the_held_out_days_are_neither_held_out_nor_trained_on() {
+    let mut c = residual_corpus();
+    // The profile changed 3 days before the end: the older regime reaches into the held-out days.
+    let older = ROWS - 3 * 288;
+    for r in c.rows.iter_mut().take(older) {
+        r.regime_id = 7;
+    }
+    let r = train(&c);
+    let in_window = field(&r.journal, "rows_old_regime_heldout_window_excluded").unwrap();
+    assert!(in_window > 0.0);
+    // No current row before the held-out days: no validation, no model.
+    assert_eq!(field(&r.journal, "rows_val"), Some(0.0));
+    assert_eq!(r.outcome, Outcome::InsufficientData);
 }
 
 #[test]

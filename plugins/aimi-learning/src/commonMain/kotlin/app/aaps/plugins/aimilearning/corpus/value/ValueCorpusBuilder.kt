@@ -51,6 +51,11 @@ data class ValueCorpusSample(
     val activeModelId: String?,
     /** Regime id of the row: a change of id between two rows in time order is a regime event (spec 2 step 2). */
     val regimeId: Int,
+    /**
+     * True when the regime of the row is not coherent with the current regime (spec 7 D7-17): the
+     * row gets [CorpusMarker.REGIME_INCOHERENT] and the training leaves it out.
+     */
+    val regimeIncoherent: Boolean = false,
 )
 
 /** Same values as the stored `decisionOrigin` of a sample. */
@@ -245,6 +250,7 @@ object ValueCorpusBuilder {
         var markers = 0
         if (sample.exclusionFlags and ExclusionFlags.F6_SMB_SHADOW != 0) markers = markers or CorpusMarker.SHADOW
         if (isMlInfluenced(sample)) markers = markers or CorpusMarker.ML_INFLUENCED
+        if (sample.regimeIncoherent) markers = markers or CorpusMarker.REGIME_INCOHERENT
         return CorpusRow(
             timestampMs = sample.timestampMs,
             rowId = sample.rowId,

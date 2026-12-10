@@ -590,6 +590,10 @@ private fun TrainingPart(training: MlTrainingSection, texts: TrainingTexts, form
                     )
                 )
                 SmallText(stringResource(MlStrings.ml_training_split_why))
+                split.currentRegimeSinceMs?.let { since ->
+                    SmallText(stringResource(MlStrings.ml_training_profile_change, formatDateTime(since), split.oldRegimeTrainRows))
+                    if (split.oldRegimeLeftOutRows > 0) SmallText(stringResource(MlStrings.ml_training_profile_change_not_used, split.oldRegimeLeftOutRows))
+                }
                 split.readyAtMs?.let { BodyText(stringResource(MlStrings.ml_training_ready_around, formatDateTime(it))) }
             }
             last.leftOut?.let { SmallText(stringResource(MlStrings.ml_training_left_out, it)) }
