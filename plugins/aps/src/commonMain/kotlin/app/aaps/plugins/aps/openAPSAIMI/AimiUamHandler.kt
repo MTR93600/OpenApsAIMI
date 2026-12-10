@@ -56,20 +56,18 @@ object AimiUamHandler {
     /**
      * Runs the UAM model of [predictor] on [features].
      *
-     * @param predictor the predictor of the tick. Null means no model: only a test replay of a
-     *   capture written before the model calls were recorded passes null.
+     * @param predictor the predictor of the tick
      * @param features ready FloatArray (UAM size/order)
      * @param reason optional StringBuilder for visible logs
      * @param rh text resolver for reason lines
-     * @return raw SMB (>= 0); 0f when there is no predictor or the predictor fails. Callers coerce as needed.
+     * @return raw SMB (>= 0); 0f when the predictor fails. Callers coerce as needed.
      */
     fun predictSmbUam(
-        predictor: AimiUamPredictor?,
+        predictor: AimiUamPredictor,
         features: FloatArray,
         reason: StringBuilder?,
         rh: TextResolver,
     ): Float {
-        if (predictor == null) return 0f
         return try {
             predictor.predict(features, reason, rh).coerceAtLeast(0f)
         } catch (_: Throwable) {

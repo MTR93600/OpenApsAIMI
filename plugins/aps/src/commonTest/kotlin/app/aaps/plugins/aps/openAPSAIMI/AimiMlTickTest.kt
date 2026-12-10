@@ -28,7 +28,7 @@ import kotlin.test.fail
 /**
  * The AIMI host of the AIMI ML plugin in VALUE mode (spec 7 section 2.1, spec 6 rules A1, A2, A10,
  * A12 and H6-1), on [AimiMlTick]. That `finalizeAndCapSMB` no longer calls the plugin, and that
- * `calculateSMBFromModel` keeps the TFLite value without an ACTIVE answer, is tested on the real
+ * `calculateSMBFromModel` keeps the UAM model value without an ACTIVE answer, is tested on the real
  * engine in `ShellDecisionTraceTest`.
  */
 class AimiMlTickTest {
@@ -124,11 +124,11 @@ class AimiMlTickTest {
 
     private fun modelValue(
         tick: AimiMlTick,
-        tfliteU: Float,
+        uamModelU: Float,
         rT: RT? = rt(),
         cap: AimiMlValueCap = cap(),
         state: () -> AimiMlTickState = { liveState() },
-    ): Float = tick.modelValue(tfliteU, rT, { cap }, log, state)
+    ): Float = tick.modelValue(uamModelU, rT, { cap }, log, state)
 
     /** The request of one tick that reached calculateSMBFromModel with [state]. */
     private fun requestFor(
@@ -149,7 +149,7 @@ class AimiMlTickTest {
         assertEquals("AIMI", AimiMlTick.HOST_ID)
         assertTrue(AimiMlTick.HOST_ID.length <= 16)
         assertTrue(AimiMlTick.HOST_ID.all { it.code in 0x20..0x7E })
-        // Spec 7 section 2.1, point 6: the baseline is the TFLite output.
+        // Spec 7 section 2.1, point 6: the baseline is the UAM model output.
         assertEquals(3, AimiMlTick.HOST_BASELINE_VERSION)
     }
 
@@ -174,12 +174,12 @@ class AimiMlTickTest {
     }
 
     @Test
-    fun withoutAnAnswerALaterCallKeepsItsOwnTfliteValue() {
+    fun withoutAnAnswerALaterCallKeepsItsOwnUamModelValue() {
         val adjuster = RecordingAdjuster(null)
         val tick = newTick(adjuster)
 
         assertEquals(0.2f, modelValue(tick, 0.2f))
-        // The second call recomputes TFLite, as before: its own value comes back.
+        // The second call recomputes the UAM model value, as before: its own value comes back.
         assertEquals(0.25f, modelValue(tick, 0.25f, rT = null))
         assertEquals(1, adjuster.requests.size)
     }
@@ -198,8 +198,8 @@ class AimiMlTickTest {
     // --- the value rule (spec 7 section 2.1, point 3) ------------------------------------------------
 
     @Test
-    fun everyAnswerThatIsNotAnActiveUsableValueGivesTheTfliteValueExactly() {
-        val tfliteU = 0.37f
+    fun everyAnswerThatIsNotAnActiveUsableValueGivesTheUamModelValueExactly() {
+        val uamModelU = 0.37f
         val cases = listOf(
             RecordingAdjuster(null),
             RecordingAdjuster(value(0.9, MlValueState.SHADOW)),
@@ -209,7 +209,7 @@ class AimiMlTickTest {
             RecordingAdjuster(throwOnValue = true),
         )
         for (adjuster in cases) {
-            assertEquals(tfliteU, modelValue(newTick(adjuster), tfliteU))
+            assertEquals(uamModelU, modelValue(newTick(adjuster), uamModelU))
             assertEquals(1, adjuster.requests.size)
         }
     }
@@ -230,12 +230,12 @@ class AimiMlTickTest {
         assertEquals(0.3f, modelValue(newTick(RecordingAdjuster(value(0.3))), 0.1f, cap = normal), 1e-6f)
         // Above maxSMB 0.5: cut to 0.5.
         assertEquals(0.5f, modelValue(newTick(RecordingAdjuster(value(2.0))), 0.1f, cap = normal), 1e-6f)
-        // An active 0 means no model SMB, even when TFLite asked for some.
+        // An active 0 means no model SMB, even when the UAM model asked for some.
         assertEquals(0.0f, modelValue(newTick(RecordingAdjuster(value(0.0))), 0.4f, cap = normal))
     }
 
     @Test
-    fun aCapThatThrowsOrIsNotFiniteKeepsTheTfliteValue() {
+    fun aCapThatThrowsOrIsNotFiniteKeepsTheUamModelValue() {
         val tick = newTick(RecordingAdjuster(value(0.3)))
         assertEquals(0.2f, tick.modelValue(0.2f, rt(), { throw IllegalStateException("no cap") }, log) { liveState() })
 
@@ -302,12 +302,12 @@ class AimiMlTickTest {
     }
 
     @Test
-    fun aCapThatFailsOnTheFirstCallKeepsTheTfliteValueForTheWholeTick() {
+    fun aCapThatFailsOnTheFirstCallKeepsTheUamModelValueForTheWholeTick() {
         val adjuster = RecordingAdjuster(value(0.3))
         val tick = newTick(adjuster)
 
         assertEquals(0.2f, tick.modelValue(0.2f, rt(), { throw IllegalStateException("no cap") }, log) { liveState() })
-        // A later call with a readable cap still keeps its own TFLite value.
+        // A later call with a readable cap still keeps its own UAM model value.
         assertEquals(0.25f, modelValue(tick, 0.25f, rT = null))
         // The plugin was still asked, with an unknown maxSMB.
         assertEquals(1, adjuster.requests.size)

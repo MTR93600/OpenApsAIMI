@@ -982,22 +982,18 @@ front rather than discovering it file by file.
 common tests can use it, but `migratedModules` feeds the exported framework header, and test helpers
 do not belong in the API Swift sees. There is a `filterNot` in `ios/shell/build.gradle.kts` for this.
 
-### Two prerequisites that are not Gradle's job, and make a gate silently unavailable
+### One prerequisite that is not Gradle's job, and makes a gate silently unavailable
 
-Both were met on this machine and then lost, and each costs an hour to diagnose from the symptom.
+It was met on this machine and then lost, and it costs an hour to diagnose from the symptom.
 
-1. **The iOS simulator runtime** is a separate Xcode download. Without it, `iosSimulatorArm64Test`
-   reports `Xcode does not support simulator tests for ios_simulator_arm64`. Install with
-   `xcodebuild -downloadPlatform iOS`.
-2. **The TensorFlow Lite static library.** `plugins/aps`'s iOS link takes a TFLite C 2.4.0 `.a` that
-   **Gradle does not build**: `plugins/aps/build.gradle.kts` says "the scripts under
-   `src/tfliteParity` produce the two static libraries before this link". Run
-   `bash plugins/aps/src/tfliteParity/build-uam24-sim-arm64.sh` once per checkout **and once per agent
-   worktree**, since the artefact lives under `build/`. Without it the link dies with
-   `ld: library '…/tflite-24-sim-arm64/libtensorflow-lite.a' not found`, and the Kotlin/Native
-   compiler cache is a red herring - `-Pkotlin.native.cacheKind.iosSimulatorArm64=none` fails
-   identically. The script takes about four minutes and ends by printing `identical 67 / 67`, its own
-   proof that the simulator build matches the Android arm64-v8a reference bit for bit.
+**The iOS simulator runtime** is a separate Xcode download. Without it, `iosSimulatorArm64Test`
+reports `Xcode does not support simulator tests for ios_simulator_arm64`. Install with
+`xcodebuild -downloadPlatform iOS`.
+
+`plugins/aps` no longer needs a TensorFlow Lite static library for its iOS link: the UAM model is
+the pure Kotlin function `UamPureModel`, and the cinterop, the linker options and the
+`build-uam24-*.sh` scripts were removed. An `ld: library '…/libtensorflow-lite.a' not found` error
+now means a stale branch or a stale build file, not a missing build step.
 
 **A stale KSP residue can also stop `:app`.** If `:app:compileFullDebugJavaWithJavac` fails on
 `dagger.hilt` or `dagger.android` imports in `app/build/generated/ksp/`, that is output from before

@@ -1529,13 +1529,44 @@ sur x86_64 n'a pas été exécuté ici sur les 8327 lignes (la CI Rust le fera).
 x86_64 change de bits : TensorFlow Lite x86_64 ne donnait pas les bits d'arm64, la fonction
 pure donne partout ceux d'arm64. Rien n'a tourné sur la cible de la montre.
 
-**Câblage TensorFlow Lite : laissé en place.** Plus aucun code de l'application n'appelle
-TensorFlow Lite ; seul le test iOS `UamTfliteIosParityTest` l'appelle encore, comme
-référence. Restent à retirer, après une construction complète des applications (APK, et
-`xcodebuild` pour iOS, qui lie l'archive) : les trois dépendances `org.tensorflow` de
-`:plugins:aps`, le cinterop `tflite` et les options de lien (`plugins/aps` et `ios/shell`),
-l'archive et la copie du modèle dans le projet Xcode, les scripts `uam24` de
-`tfliteParity` et leurs étapes dans `ios-ci.yml`.
+**Câblage TensorFlow Lite : laissé en place ce jour-là, retiré le 10/12/2026** (section
+suivante). Le 09/12, plus aucun code de l'application n'appelait TensorFlow Lite ; seul le
+test iOS `UamTfliteIosParityTest` l'appelait encore, comme référence.
+
+### Fait le 10/12/2026 : le câblage TensorFlow Lite est retiré
+
+**Vérifié avant.** Recherche de `org.tensorflow`, `tflite`, `TfLite`, `litert` dans les
+sources principales de tous les modules, Android et iOS : il ne reste que des noms et des
+commentaires, aucun appel.
+
+**Retiré.** Les trois dépendances `org.tensorflow` de `:plugins:aps` ; le cinterop `tflite`
+(`tflite.def`, `uam_tflite.h`) et les options de lien dans `plugins/aps` et `ios/shell` ;
+dans le projet Xcode, l'archive `libtensorflow-lite.a`, `-force_load`, `-lc++`,
+`-framework CoreFoundation`, le réglage `AAPS_TFLITE_KIND`, la construction de l'archive et
+la copie de `modelUAM.tflite` dans l'application ; les scripts `uam24` de `tfliteParity`
+(`build-uam24-*.sh`, `check-uam24-*.sh`, `run-uam24-x64.sh`, `uam24-common.sh`,
+`uam24_runner.c`) et leurs étapes dans `ios-ci.yml` ; la référence iOS `IosUamTflite` et son
+test `UamTfliteIosParityTest`, qui avaient besoin de la bibliothèque C.
+
+**Gardé.** Le dossier `tfliteParity` garde son nom. Il contient `modelUAM.tflite` (origine
+des poids), `vectors.txt`, `uam_truth_vectors.txt`, et les tests purs `UamPureModelTest` et
+`UamTruthVectorsTest`, qui tournent toujours sur la JVM, sur le test hôte Android et sur le
+simulateur iOS. Les trois tables de mesure `android-arm64.txt`, `android-x86_64.txt` et
+`x64-against-arm64.txt`, que plus rien ne lisait, sont supprimées (elles restent dans
+l'historique git ; l'écart arm64 / x86_64 est écrit plus haut : 18 sur 67 égaux, 56 ULP au
+plus). Les vecteurs ne peuvent plus être refaits depuis ce dépôt : les scripts qui
+construisaient TensorFlow Lite 2.4.0 sont dans l'historique git (commit `7d715077b0` et
+avant).
+
+**Noms.** Dans le tick, `calculateSMBFromTflite` devient `calculateSMBFromUamModel` et
+`tfliteU` devient `uamModelU` ; les lignes du journal ML disent « UAM model value » au lieu
+de « TFLite value ». Aucun nom écrit dans un fichier ne change : champs de la capture,
+valeurs du journal, clés de réglage, colonnes CSV, `tfliteMaeU` du registre des modèles.
+
+**Le modèle est obligatoire dans le tick.** L'argument `uamPredictor` de `determine_basal`
+n'accepte plus null, et le code qui traitait null est retiré. Une ancienne capture sans
+`uamCalls` se lit toujours ; son rejeu appelle la fonction pure, avec une note (avant : pas
+de modèle, donc 0).
 
 ### Différences sur un téléphone, à faire valider
 
@@ -1573,6 +1604,7 @@ pour être reportée dans le cœur Rust.
 | 2026-12-09 | commit « second prebolus, advisor hold, E9 » | `effects`, `keys` | Après un redémarrage, le second prébolus (P2) est tenu pour déjà tiré d'après sa propre heure gardée (`AimiLongKey.LastLegacySecondPrebolusTime`, écrite quand P2 part avec plus de 0 U). Un second prébolus décidé mais non confirmé en base reste reporté. Scénario « restart after the second prebolus ». | état porté (C2.5) | non |
 | 2026-12-09 | commit « second prebolus, advisor hold, E9 » | coque (`AimiLoopIntervalHold`) | Quand la boucle annule le SMB d'un tick pour l'intervalle minimal entre SMB et que ce tick avait calculé un bolus du conseiller de repas, la coque n'applique pas l'effacement du déclencheur : le tick suivant rejoue la commande. Le tick le signale par un `Ack` de nom distinct (`mealAdvisor.triggerAfterBolus:<id>`) ; les deux autres consommations (levée du plafond SMB sans bolus du conseiller, refus) gardent `mealAdvisor.trigger:<id>` et sont toujours effacées. Après une erreur du tick, rien ne change. Scénarios `mealAdvisorRunHeldByLoopInterval`, `mealAdvisorLimitLiftHeldByLoopInterval`, « meal advisor command with a small estimate ». | coque (application des effets) | sans objet |
 | 2026-12-09 | commit « les téléphones appellent la fonction pure » | `uam`, `OpenAPSAIMIPlugin`, `DetermineBasalAIMI2` | Le modèle UAM est la fonction pure `UamPureModel` sur toutes les plateformes ; il n'y a plus de fichier modèle ni de chemin « pas de modèle ». Avec un fichier lisible sur arm64, la valeur est la même au bit près. Elle change là où TensorFlow Lite ne répondait pas ou répondait autrement : téléphone dont le fichier manquait ou ne se lisait pas (0 avant, la valeur du modèle maintenant), émulateur x86_64 (autres bits). L'argument `uamModelPresent` du tick et le compteur `UAM_MODEL_MISSING` écrit par le tick sont retirés. Verrou : aucun des 62 scénarios ne change, les 62 jumeaux sans modèle sont retirés. Le cœur Rust ne doit pas porter de chemin « pas de modèle ». | C3 (tranche UAM), entrées du tick | non |
+| 2026-12-10 | non commité (retrait du câblage TensorFlow Lite) | `uam`, `DetermineBasalAIMI2`, `AimiUamHandler` | Pas de changement de dose. L'argument `uamPredictor` du tick n'accepte plus null ; `AimiUamHandler.predictSmbUam` ne rend plus 0 pour « pas de prédicteur » (il rend encore 0 si le prédicteur échoue). `calculateSMBFromTflite` s'appelle `calculateSMBFromUamModel`. Verrou : les deux fichiers ne changent pas. Le cœur Rust reçoit toujours un modèle. | C3 (tranche UAM), entrées du tick | non |
 
 ### État des lieux après le rattrapage des autres branches (06/12/2026)
 

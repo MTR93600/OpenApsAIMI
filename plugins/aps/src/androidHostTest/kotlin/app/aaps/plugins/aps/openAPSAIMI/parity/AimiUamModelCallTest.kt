@@ -129,12 +129,14 @@ class AimiUamModelCallTest {
     }
 
     /**
-     * A capture written before the calls were recorded replays with no model, with a note. It is
-     * exact for a session whose model answered 0 and wrote no line, which is what "no model" gives.
+     * A capture written before the calls were recorded replays with the shipped model as a pure
+     * function, with a note. It is exact for a session that ran the shipped model: the replay asks
+     * the same model again and gets the same answers and the same lines.
      */
     @Test
-    fun `a capture with no record of the calls replays with no model`() {
-        val session = AimiReplayRig.record(scenario, uamStandIn = RigSilentZeroStandIn)
+    fun `a capture with no record of the calls replays with the shipped model`() {
+        val session = AimiReplayRig.record(scenario)
+        assertTrue("the shipped model proposed insulin in no tick", callsOf(session).flatten().any { it.output > 0f })
         val old = session.captures.map { it.copy(uamCalls = null) }
 
         val found = diffs(session, replay(old, session))
@@ -157,18 +159,12 @@ class AimiUamModelCallTest {
         }
     }
 
-    /** Test stand-in that answers 0 and writes no line, as a tick with no model gets. */
-    private object RigSilentZeroStandIn : AimiUamHandler.AimiUamPredictor {
-
-        override fun predict(features: FloatArray, reason: StringBuilder?, rh: TextResolver): Float = 0f
-    }
-
     private companion object {
 
-        /** The number of features of `calculateSMBFromTflite`. */
+        /** The number of features of `calculateSMBFromUamModel`. */
         const val UAM_FEATURE_COUNT = 18
 
-        /** The positions of the glucose value and of the delta in the features of `calculateSMBFromTflite`. */
+        /** The positions of the glucose value and of the delta in the features of `calculateSMBFromUamModel`. */
         const val BG_FEATURE = 2
         const val DELTA_FEATURE = 5
     }

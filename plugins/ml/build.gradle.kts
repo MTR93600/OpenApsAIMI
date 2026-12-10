@@ -307,8 +307,8 @@ kotlin {
 
     // iOS: cinterop on aimi_ml.h, and libaimi_kernel.a linked into the test binaries of this module.
     // The iOS app framework (:ios:shell) is static, so it cannot carry the archive: the Xcode project
-    // links build/aimi-kernel/<target>/libaimi_kernel.a itself (OTHER_LDFLAGS), as it does for
-    // TensorFlow Lite. :ios:shell makes its framework and test links depend on
+    // links build/aimi-kernel/<target>/libaimi_kernel.a itself (OTHER_LDFLAGS). :ios:shell makes
+    // its framework and test links depend on
     // aimiKernelForApp<Target>, so the archive is always there when they run. Without Rust that task
     // writes a placeholder archive (see PlaceholderKernelArchive): the Kotlin side then has the "not
     // available" kernel and references no aimi_ml_* symbol, but the Xcode link still finds its file.

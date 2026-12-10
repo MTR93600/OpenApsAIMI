@@ -70,9 +70,7 @@ jobs:
     # 57 minutes or more in all. With 60 such runs were cut off before the end, so they never saved the
     # cache, and the next run started cold again. A fork PR into a branch other than dev always starts
     # cold: a PR can only read the cache of its target branch and of master.
-    # This fork also runs the AIMI suite (about an hour) and, on a cache miss, a cold TFLite 2.4.0
-    # iossimulator-arm64 source build. The static library is cached; a hit skips the compile and
-    # still runs the 67 parity vectors. So the limit here is 150, not 90.
+    # This fork also runs the AIMI suite (about an hour). So the limit here is 150, not 90.
     timeout-minutes: 150
 
     # First line: do not run inside somebody's fork. A fork PR against nightscout/AndroidAPS runs in
@@ -124,50 +122,6 @@ jobs:
             exit 1
           fi
           echo "No commas in backticked names."
-
-      # Android ships org.tensorflow:tensorflow-lite:2.4.0. The reference words
-      # are the arm64-v8a slice of that AAR. This step runs the published 2.4.0
-      # x86_64 simulator slice, one thread, no delegate. It passes only when
-      # the printed gap equals the recorded x86_64-versus-arm64 table.
-      - name: Compare UAM vectors with TensorFlow Lite C 2.4.0 x86_64
-        run: plugins/aps/src/tfliteParity/run-uam24-x64.sh
-
-      - name: Cache TFLite 2.4.0 iossimulator-arm64
-        uses: actions/cache@v4
-        with:
-          path: |
-            plugins/aps/build/tflite-24-sim-arm64/libtensorflow-lite.a
-            plugins/aps/build/tflite-24-sim-arm64/flags.txt
-            plugins/aps/build/tflite-24-sim-arm64/compile-line.txt
-            plugins/aps/build/tflite-24-sim-arm64/clang-version.txt
-            plugins/aps/build/tflite-24-sim-arm64/archive.sha256
-          key: tflite-2.4.0-iossim-arm64-v3-${{ hashFiles('plugins/aps/src/tfliteParity/build-uam24-sim-arm64.sh', 'plugins/aps/src/tfliteParity/uam24-common.sh') }}
-
-      # Source build of tag v2.4.0 for iossimulator-arm64. The published 2.4.0
-      # framework has no such slice. A compile failure, a spawn failure, or
-      # any word that differs from the Android arm64-v8a reference fails the
-      # job. The gap is printed. It is not rewritten into the fixtures.
-      - name: Compare UAM vectors with TFLite C 2.4.0 built for iossimulator-arm64
-        run: plugins/aps/src/tfliteParity/build-uam24-sim-arm64.sh
-
-      - name: Cache TFLite 2.4.0 iphoneos-arm64
-        uses: actions/cache@v4
-        with:
-          path: |
-            plugins/aps/build/tflite-24-device-arm64/libtensorflow-lite.a
-            plugins/aps/build/tflite-24-device-arm64/flags.txt
-            plugins/aps/build/tflite-24-device-arm64/compile-line.txt
-            plugins/aps/build/tflite-24-device-arm64/clang-version.txt
-            plugins/aps/build/tflite-24-device-arm64/archive.sha256
-          key: tflite-2.4.0-iphoneos-arm64-v2-${{ hashFiles('plugins/aps/src/tfliteParity/build-uam24-device-arm64.sh', 'plugins/aps/src/tfliteParity/uam24-common.sh') }}
-
-      # Same tag and the same parity flags, for the device SDK. The library is
-      # linked below. It is not executed: this runner has no iPhone.
-      - name: Build TFLite C 2.4.0 for iphoneos-arm64
-        run: plugins/aps/src/tfliteParity/build-uam24-device-arm64.sh
-
-      - name: Assert simulator and device TFLite builds use the same flags
-        run: plugins/aps/src/tfliteParity/check-uam24-flags.sh
 
       - name: Load jdk version
         run: |
@@ -247,10 +201,8 @@ jobs:
             echo "::error::An iOS compile task was skipped instead of executed."
             exit 1
           fi
-          # Device test binary of :plugins:aps. The next step proves it links
-          # only the source-built iphoneos-arm64 libtensorflow-lite.a.
-          # The simulator test binary links the matching iossimulator library
-          # and is what iosSimulatorArm64Test executes.
+          # Device test binary of :plugins:aps: the link for a real phone must work too.
+          # The simulator test binary is what iosSimulatorArm64Test executes.
           if ! grep -E "Task :plugins:aps:linkDebugTestIosArm64( |$)" compile.log | grep -vE "SKIPPED|NO-SOURCE" >/dev/null; then
             echo "::error::The device test link did not execute."
             exit 1
@@ -265,9 +217,6 @@ jobs:
               echo "core/$m $t -> $(grep native_targets "$MANIFEST")"
             done
           done
-
-      - name: Prove the device test binary links only the source TFLite archive
-        run: plugins/aps/src/tfliteParity/check-uam24-linked.sh device
 
       # The part that only exists here. commonTest runs through Kotlin/Native against the real
       # NSNumberFormatter and NSTimeZone, which is what no other host can do.
@@ -380,14 +329,12 @@ jobs:
           done
           exit $fail
 
-      - name: Prove the simulator test binary links only the source TFLite archive
-        run: plugins/aps/src/tfliteParity/check-uam24-linked.sh simulator
-
       # The steps above compile only Kotlin. The Swift app files (AapsApp.swift, the Connect IQ
       # bridge) were compiled only by ios-testflight.yml, so a broken Swift commit stayed green here
       # until someone tried to ship. Build the app itself, unsigned. Use the device destination: the
-      # generic simulator one also builds x86_64, and the TFLite archive here is arm64 only, so it
-      # fails at the link for a reason that is not in the code. AAPS2 shares every source file.
+      # generic simulator one also builds x86_64, and the Kotlin framework and the AIMI ML kernel
+      # archive are arm64 only, so it fails for a reason that is not in the code. AAPS2 shares
+      # every source file.
       - name: Build the iOS app (Swift)
         run: |
           set -o pipefail

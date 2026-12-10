@@ -69,7 +69,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * @property uamCalls the calls the tick made to the UAM model, in order: what it asked with and what
  * it got, see [AimiRecordedUamCall]. An empty list says the tick made no call. Null in a file written
  * before this field was added, and for a tick whose caller did not let the recorder see the model:
- * such a capture cannot give the answers of the model back.
+ * such a capture cannot give the answers of the model back, and a replay runs the shipped model.
  */
 @Serializable
 data class AimiReplayCapture(
@@ -110,8 +110,8 @@ data class AimiReplayCapture(
  *
  * @property features the feature vector the tick asked with, in the order of the model.
  * @property withReason true when the tick gave a text builder for the visible log lines of the model.
- * @property output the model SMB the tick got, in units: 0 when there was no predictor, no model
- * file, or the predictor failed.
+ * @property output the model SMB the tick got, in units: 0 when the predictor failed. In a file
+ * written before 2026-12-09 it is also 0 when there was no predictor or no model file.
  * @property reasonText what the call added to the text builder of the tick (the status lines of the
  * model). Empty when it added nothing.
  */

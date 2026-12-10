@@ -12575,31 +12575,31 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     )
 
     /**
-     * The UAM model SMB of this tick: the output of `modelUAM.tflite`, or the AIMI ML plugin value in
-     * VALUE mode (spec 7 section 2.1). The TFLite output is always computed.
+     * The UAM model SMB of this tick: the output of the shipped UAM model (`UamPureModel`), or the AIMI
+     * ML plugin value in VALUE mode (spec 7 section 2.1). The UAM model output is always computed.
      *
      * Entry point of the plugin value, rule D7-7: the value returned here is used UPSTREAM of every
      * AIMI guard and cap (hypo and post-hypo guards, executor, `finalizeAndCapSMB`), which all still
-     * apply to it. If a cap is ever added between the TFLite output and this point, it must also be
+     * apply to it. If a cap is ever added between the UAM model output and this point, it must also be
      * applied to the plugin value in [AimiMlTick.modelValue].
      *
      * The plugin is asked once per tick, on the first call that has [rT] (from the UAM stage); later
      * calls of the same tick (`neuralnetwork5`) reuse its answer. Without a plugin tick
-     * (simulations, replays, tests), or when the plugin gives no ACTIVE value, the result is the TFLite
-     * output itself, exactly as before.
+     * (simulations, replays, tests), or when the plugin gives no ACTIVE value, the result is the UAM
+     * model output itself, exactly as before.
      */
     private fun calculateSMBFromModel(reason: StringBuilder? = null, rT: RT? = null): Float {
-        val tfliteSmb = calculateSMBFromTflite(reason)
-        val mlTick = work.mlTick ?: return tfliteSmb
+        val uamModelSmb = calculateSMBFromUamModel(reason)
+        val mlTick = work.mlTick ?: return uamModelSmb
         return mlTick.modelValue(
-            tfliteU = tfliteSmb,
+            uamModelU = uamModelSmb,
             rT = rT,
             cap = { mlValueCap() },
             log = { work.consoleLog.add(it) },
         ) { if (rT != null) mlTickState(rT, live = true) else AimiMlTickState() }
     }
 
-    private fun calculateSMBFromTflite(reason: StringBuilder?): Float {
+    private fun calculateSMBFromUamModel(reason: StringBuilder?): Float {
         val smb = AimiUamHandler.predictSmbUam(
             work.uamPredictor,
             floatArrayOf(
@@ -15183,11 +15183,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      *   be a confidence nobody chose, and a caller that forgot the input would dose with it and nothing would
      *   show it.
      * @param uamPredictor The UAM model of this tick. The app passes `UamPurePredictor`, the shipped model as a
-     *   pure function. Null means no model, and the model SMB is then 0: only a test replay of a capture written
-     *   before the model calls were recorded passes null. The model is not an input value: the tick calls it with
-     *   features it works out itself, so a capture holds each call (`AimiReplayCapture.uamCalls`). It changes
-     *   the dose. It has no default on purpose: a caller that forgot it would dose with no model and nothing
-     *   would show it.
+     *   pure function; a test or a replay can pass another one. The model is not an input value: the tick calls
+     *   it with features it works out itself, so a capture holds each call (`AimiReplayCapture.uamCalls`). It
+     *   changes the dose. It has no default on purpose: the caller must choose the model.
      * @param extraDebug Optional debug string injected from external gateways (e.g., Cosine Gate).
      * @param mlTick Connects this tick to the AIMI ML plugin (spec 7, section 2.1). Only [OpenAPSAIMIPlugin]
      *   passes one. Without it (simulations, replays, tests) the tick runs exactly as before. See [AimiMlTick].
@@ -15205,7 +15203,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         glucose: AimiGlucoseInput,
         mealAdvisor: AimiMealAdvisorInput,
         uamConfidence: Double,
-        uamPredictor: AimiUamHandler.AimiUamPredictor?,
+        uamPredictor: AimiUamHandler.AimiUamPredictor,
         pkpd_iob_data_array: Array<IobTotal>? = null,
         effective_dia_hours: Double? = null,
         effective_peak_minutes: Double? = null,

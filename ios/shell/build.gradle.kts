@@ -258,26 +258,8 @@ kotlin {
     }
 }
 
-// :plugins:aps has a cinterop of TensorFlow Lite C, so a binary that links the app graph gets the
-// same archive as the :plugins:aps tests: here, the test binary. AapsShared itself is a static
-// framework, so the app gets the archive from the Xcode project (OTHER_LDFLAGS) instead.
-// The archives are built by plugins/aps/src/tfliteParity/build-uam24-*.sh.
-// Since 2026-12-09 no app code calls TensorFlow Lite (the UAM model is a pure function). This
-// wiring stays until the iOS app is built with Xcode without the archive.
-kotlin.targets.withType<KotlinNativeTarget>().configureEach {
-    val libDir = when (name) {
-        "iosArm64" -> "tflite-24-device-arm64"
-        "iosSimulatorArm64" -> "tflite-24-sim-arm64"
-        else -> return@configureEach
-    }
-    val staticLib = project(":plugins:aps").layout.buildDirectory.file("$libDir/libtensorflow-lite.a").get().asFile.absolutePath
-    binaries.withType<TestExecutable>().configureEach {
-        linkerOpts("-force_load", staticLib, "-lc++", "-framework", "CoreFoundation")
-    }
-}
-
 // The AIMI ML kernel (Rust, :plugins:ml) is in the dose path, so every binary that links the app
-// graph needs libaimi_kernel.a, like TensorFlow Lite above. The test binary gets it here. AapsShared
+// graph needs libaimi_kernel.a. The test binary gets it here. AapsShared
 // is static and cannot carry it, so the Xcode project links the archive (OTHER_LDFLAGS); the framework
 // link only depends on the task, so the file exists when Xcode links the app. A build without Rust
 // gets a placeholder archive and the "not available" kernel (see plugins/ml/build.gradle.kts).

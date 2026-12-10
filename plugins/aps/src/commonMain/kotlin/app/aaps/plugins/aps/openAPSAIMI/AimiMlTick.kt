@@ -96,12 +96,12 @@ class AimiMlUamMemory {
  * ## Entry point and rule D7-7
  *
  * The plugin value enters AIMI at ONE place: `calculateSMBFromModel` in [DetermineBasalaimiSMB2],
- * through [modelValue]. That is where the output of `modelUAM.tflite` is made, and every path that
+ * through [modelValue]. That is where the output of the shipped UAM model is made, and every path that
  * reads it (`work.predictedSMB`, the hypo and post-hypo guards, the executor, `neuralnetwork5`,
  * `finalizeAndCapSMB`) reads the plugin value in the same way (decision D7-8).
  *
  * Rule D7-7: the plugin value enters the dose UPSTREAM of every AIMI guard and cap. Today no cap
- * runs between the TFLite output and this point, and [modelValue] applies `min(value, maxSMB)` with
+ * runs between the UAM model output and this point, and [modelValue] applies `min(value, maxSMB)` with
  * the same maxSMB choice as the executor. **If a cap is ever added upstream of
  * `calculateSMBFromModel`, it must also be applied to the plugin value here.** This rule is checked
  * in code review.
@@ -110,10 +110,10 @@ class AimiMlUamMemory {
  *
  * The tick calls [MlSmbAdjuster.predictValue] exactly once and [MlSmbAdjuster.reportFinal] once:
  * - [modelValue], from `calculateSMBFromModel`: the first call of the tick asks the plugin, with the
- *   TFLite output as the baseline. `calculateSMBFromModel` runs more than once per tick
+ *   UAM model output as the baseline. `calculateSMBFromModel` runs more than once per tick
  *   (`neuralnetwork5` calls it again), so the answer is kept for the whole tick;
  * - [endOfTick], at the end of `determine_basal`: if the tick never reached `calculateSMBFromModel`,
- *   the call is made here so the plugin still sees the tick. There is no TFLite output on such a
+ *   the call is made here so the plugin still sees the tick. There is no UAM model output on such a
  *   tick, so the baseline is sent as NaN (stored as null: "not computed"), and the answer is ignored;
  * - [finish], from [OpenAPSAIMIPlugin] after the loop interval hold: the same call if it was not
  *   made yet (a tick that failed or was skipped), then `reportFinal` with the SMB really decided.
@@ -153,7 +153,7 @@ class AimiMlTick(
      */
     private var tickCapU: Double? = null
 
-    /** True when the cap could not be read on the first call: the TFLite value is kept for the whole tick. */
+    /** True when the cap could not be read on the first call: the UAM model value is kept for the whole tick. */
     private var tickCapFailed = false
     private var finished = false
 
@@ -180,26 +180,26 @@ class AimiMlTick(
 
     /**
      * The VALUE mode entry point (spec 7 section 2.1), called by `calculateSMBFromModel` with
-     * [tfliteU], the output of `modelUAM.tflite` that the host computed in any case.
+     * [uamModelU], the output of the shipped UAM model that the host computed in any case.
      *
      * Rule D7-7 (see the class KDoc): the value returned here is used UPSTREAM of every AIMI guard
      * and cap, which all still apply to it. A cap added one day upstream of this point must also be
      * applied to the plugin value here.
      *
      * - The first call of the tick that has an [rT] calls [MlSmbAdjuster.predictValue] once, with
-     *   the TFLite output as the baseline. Later calls of the same tick reuse that answer and never
+     *   the UAM model output as the baseline. Later calls of the same tick reuse that answer and never
      *   call the plugin again. A call without [rT] before that (none today) does not call the
-     *   plugin and returns [tfliteU].
+     *   plugin and returns [uamModelU].
      * - The plugin value is used only when the answer is [MlValueState.ACTIVE], finite and >= 0,
      *   and then as `min(value, maxSMB)`, maxSMB from [cap] and [valueCapU]. [cap] is read once, on
      *   the first call (before the request is built, the request carries it as
      *   [MlSmbRequest.maxSmbU]), and that cap is used for every later call of the tick.
      * - Anything else (no answer, [MlValueState.SHADOW], NaN, a negative value, an exception in the
-     *   plugin, in [state] or in [cap]) returns [tfliteU] itself: exactly the behaviour without the
+     *   plugin, in [state] or in [cap]) returns [uamModelU] itself: exactly the behaviour without the
      *   plugin.
      */
     internal fun modelValue(
-        tfliteU: Float,
+        uamModelU: Float,
         rT: RT?,
         cap: () -> AimiMlValueCap,
         log: (String) -> Unit,
@@ -207,27 +207,27 @@ class AimiMlTick(
     ): Float {
         val firstCall = !called
         if (firstCall) {
-            if (rT == null) return tfliteU
+            if (rT == null) return uamModelU
             tickCapU = try {
                 valueCapU(cap(), inputs?.slopeFromMinDeviation)
             } catch (e: Exception) {
                 tickCapFailed = true
-                log("ML: SMB cap not readable, TFLite value kept: ${e.message}")
+                log("ML: SMB cap not readable, UAM model value kept: ${e.message}")
                 null
             }
-            valueAnswer = callPredict(request(rT, tfliteU.toDouble(), readState(state, log), MlHeadMode.VALUE, maxSmbU = tickCapU), log)
+            valueAnswer = callPredict(request(rT, uamModelU.toDouble(), readState(state, log), MlHeadMode.VALUE, maxSmbU = tickCapU), log)
         }
-        val answer = valueAnswer ?: return tfliteU
-        if (tickCapFailed) return tfliteU
+        val answer = valueAnswer ?: return uamModelU
+        if (tickCapFailed) return uamModelU
         val capU = tickCapU
-        val chosen = chooseValue(tfliteU, answer, capU)
+        val chosen = chooseValue(uamModelU, answer, capU)
         if (firstCall) {
             val model = answer.modelId
             when {
-                answer.state != MlValueState.ACTIVE -> log("ML: value ${answer.valueU} U in shadow, TFLite value $tfliteU U kept (model $model)")
-                !usable(answer.valueU)              -> log("ML: value ${answer.valueU} U ignored, TFLite value $tfliteU U kept (model $model)")
-                capU == null || !usable(capU)       -> log("ML: no usable SMB cap ($capU), TFLite value $tfliteU U kept (model $model)")
-                else                                -> log("ML: value $chosen U used instead of TFLite $tfliteU U (plugin ${answer.valueU} U, cap $capU U, model $model)")
+                answer.state != MlValueState.ACTIVE -> log("ML: value ${answer.valueU} U in shadow, UAM model value $uamModelU U kept (model $model)")
+                !usable(answer.valueU)              -> log("ML: value ${answer.valueU} U ignored, UAM model value $uamModelU U kept (model $model)")
+                capU == null || !usable(capU)       -> log("ML: no usable SMB cap ($capU), UAM model value $uamModelU U kept (model $model)")
+                else                                -> log("ML: value $chosen U used instead of the UAM model value $uamModelU U (plugin ${answer.valueU} U, cap $capU U, model $model)")
             }
         }
         return chosen
@@ -266,7 +266,7 @@ class AimiMlTick(
         return try {
             adjuster.predictValue(request)
         } catch (e: Exception) {
-            log("ML: predictValue failed, TFLite value kept: ${e.message}")
+            log("ML: predictValue failed, UAM model value kept: ${e.message}")
             null
         }
     }
@@ -364,7 +364,7 @@ class AimiMlTick(
 
         /**
          * Rule A2. 3 = VALUE mode (spec 7 section 2.1, point 6): the baseline is the output of
-         * `modelUAM.tflite`. Versions 1 and 2 belong to the RESIDUAL capture of spec 6.
+         * the shipped UAM model. Versions 1 and 2 belong to the RESIDUAL capture of spec 6.
          */
         const val HOST_BASELINE_VERSION = 3
 
@@ -388,12 +388,12 @@ class AimiMlTick(
         /**
          * The dose of the tick in VALUE mode (spec 7 section 2.1, point 3): the plugin value only when
          * [answer] is [MlValueState.ACTIVE], finite and >= 0, and then `min(value, capU)`. In every
-         * other case [tfliteU] itself, unchanged.
+         * other case [uamModelU] itself, unchanged.
          */
-        internal fun chooseValue(tfliteU: Float, answer: MlSmbValue?, capU: Double?): Float {
-            if (answer == null || answer.state != MlValueState.ACTIVE) return tfliteU
-            if (!usable(answer.valueU)) return tfliteU
-            val cap = capU?.takeIf { usable(it) } ?: return tfliteU
+        internal fun chooseValue(uamModelU: Float, answer: MlSmbValue?, capU: Double?): Float {
+            if (answer == null || answer.state != MlValueState.ACTIVE) return uamModelU
+            if (!usable(answer.valueU)) return uamModelU
+            val cap = capU?.takeIf { usable(it) } ?: return uamModelU
             return min(answer.valueU, cap).toFloat()
         }
 

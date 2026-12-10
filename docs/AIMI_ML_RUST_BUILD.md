@@ -97,8 +97,8 @@ To check the APK itself: **Build > Analyze APK**, open `lib/arm64-v8a` and look 
 You need a Mac. A Mac with Apple silicon (M1 or newer) is recommended. The iPhone must run
 **iOS 18.5 or newer**.
 
-The first build is long (often more than 30 minutes): it builds TensorFlow Lite, the Rust engine
-and all the Kotlin code. It needs an internet connection.
+The first build is long (often more than 30 minutes): it builds the Rust engine and all the
+Kotlin code. It needs an internet connection.
 
 ### 2.1 Install the tools (once)
 

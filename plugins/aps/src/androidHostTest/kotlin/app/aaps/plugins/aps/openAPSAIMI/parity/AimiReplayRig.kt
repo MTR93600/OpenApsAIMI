@@ -342,7 +342,7 @@ private class RigDrainedWrites(
  * @property tickEffects the effects the replayed tick gave back, in order, as the tick gave them.
  * @property uamCallDifferences what differs between the calls the recorded tick made to the UAM model
  * (`AimiReplayCapture.uamCalls`) and the calls of the replayed tick, see [ReplayUamPredictor]. Empty
- * for a capture that holds no calls: the replay then runs with no model.
+ * for a capture that holds no calls: the replay then runs the shipped model (`UamPurePredictor`).
  */
 internal class AimiReplayedTick(
     val result: JsonElement,
@@ -368,7 +368,7 @@ internal class AimiReplayedTick(
  * The UAM model of a replayed tick. It runs no model: for each call it gives back the answer and the
  * text lines of the recorded call at the same position, and it notes every call that is not the
  * recorded one (other features, or a text builder where the record had none). A call past the end of
- * the record is answered with 0, as with no model, and noted.
+ * the record is answered with 0 and noted.
  */
 internal class ReplayUamPredictor(private val recorded: List<AimiRecordedUamCall>) : AimiUamHandler.AimiUamPredictor {
 
@@ -654,7 +654,7 @@ internal object AimiReplayRig {
      * The UAM model needs no such trap: the tick gets [uamPredictor] as an argument and
      * `AimiUamHandler` holds no predictor any more, so there is no other model the tick could use.
      */
-    private fun AimiRigEngine.tick(arguments: AimiRigArguments, uamPredictor: AimiUamHandler.AimiUamPredictor?): AimiTickOutcome {
+    private fun AimiRigEngine.tick(arguments: AimiRigArguments, uamPredictor: AimiUamHandler.AimiUamPredictor): AimiTickOutcome {
         val handlerReads = AtomicInteger(0)
         AimiUamHandler.installConfidenceSupplier {
             handlerReads.incrementAndGet()
@@ -668,7 +668,7 @@ internal object AimiReplayRig {
         }
     }
 
-    private fun AimiRigEngine.tickWith(arguments: AimiRigArguments, uamPredictor: AimiUamHandler.AimiUamPredictor?): AimiTickOutcome = engine.determine_basal(
+    private fun AimiRigEngine.tickWith(arguments: AimiRigArguments, uamPredictor: AimiUamHandler.AimiUamPredictor): AimiTickOutcome = engine.determine_basal(
         glucose_status = arguments.glucoseStatus,
         currenttemp = arguments.currentTemp,
         iob_data_array = arguments.iobArray,
@@ -1455,10 +1455,11 @@ internal object AimiReplayRig {
                 for (cache in seams.caches) observeCache(cache) { name -> if (gate.onTickThread) cacheReads += name }
                 seams.invocationCaches.observe { name, _ -> if (gate.onTickThread) cacheReads += name }
                 val arguments = captureArguments(capture, argumentNotes)
-                // The model of the replay is the record of the calls. A capture with no such record
-                // replays with no model, which is what the rig gave to every tick before the calls were recorded.
-                val uamPredictor = capture.uamCalls?.let { ReplayUamPredictor(it) }
-                if (uamPredictor == null) argumentNotes += "uamCalls: not in the capture, the replay runs with no UAM model"
+                // The model of the replay is the record of the calls. A capture with no such record (written
+                // before the calls were recorded) replays with the shipped model as a pure function, with a note.
+                val recordedUamCalls = capture.uamCalls?.let { ReplayUamPredictor(it) }
+                if (recordedUamCalls == null) argumentNotes += "uamCalls: not in the capture, the replay runs the shipped UAM model"
+                val uamPredictor: AimiUamHandler.AimiUamPredictor = recordedUamCalls ?: UamPurePredictor
                 restoreTpoState(capture, storage, rig.tpo.orchestrator)
                 // The shell of the replay notes the ISF of the profile before the tick, as the shell of the
                 // recording did, from the capture. The tick reads it from `IsfSourceTelemetry`. A capture
@@ -1536,7 +1537,7 @@ internal object AimiReplayRig {
                     argumentNotes = argumentNotes,
                     sideEffects = sideEffects,
                     tickEffects = tickEffects,
-                    uamCallDifferences = uamPredictor?.differences().orEmpty(),
+                    uamCallDifferences = recordedUamCalls?.differences().orEmpty(),
                 )
             }
         } finally {

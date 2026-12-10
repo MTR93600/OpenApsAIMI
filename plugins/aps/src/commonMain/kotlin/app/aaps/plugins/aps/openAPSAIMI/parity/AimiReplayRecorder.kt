@@ -164,7 +164,7 @@ internal class AimiReplayRecorder(
          * answer is passed on unchanged. Never throws: it runs inside the dose path. A call from
          * another thread than the tick thread is answered and not noted, and the capture is dropped.
          */
-        fun recordUamCall(real: AimiUamHandler.AimiUamPredictor?, features: FloatArray, reason: StringBuilder?, rh: TextResolver): Float {
+        fun recordUamCall(real: AimiUamHandler.AimiUamPredictor, features: FloatArray, reason: StringBuilder?, rh: TextResolver): Float {
             val lengthBefore = reason?.length ?: 0
             val output = AimiUamHandler.predictSmbUam(real, features, reason, rh)
             try {
@@ -216,11 +216,11 @@ internal class AimiReplayRecorder(
      * inside the block of [recordTick], as the argument of the tick.
      *
      * When no tick is being recorded this is [real] itself. When a tick is being recorded, it is a
-     * predictor that asks [real] in the same way the tick would (`AimiUamHandler.predictSmbUam`, so
-     * also with no predictor) and notes each call for [AimiReplayCapture.uamCalls]. The tick gets
-     * the same number and the same text lines in both cases.
+     * predictor that asks [real] in the same way the tick would (`AimiUamHandler.predictSmbUam`)
+     * and notes each call for [AimiReplayCapture.uamCalls]. The tick gets the same number and the
+     * same text lines in both cases.
      */
-    fun uamPredictorForTick(real: AimiUamHandler.AimiUamPredictor?): AimiUamHandler.AimiUamPredictor? {
+    fun uamPredictorForTick(real: AimiUamHandler.AimiUamPredictor): AimiUamHandler.AimiUamPredictor {
         val tick = openTick ?: return real
         tick.uamCalls = mutableListOf()
         return AimiUamHandler.AimiUamPredictor { features, reason, rh -> tick.recordUamCall(real, features, reason, rh) }

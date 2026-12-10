@@ -16,7 +16,8 @@ import kotlin.test.assertEquals
  * the 8327 lines in the ranges the tick really gives and beyond.
  *
  * This file is in `src/tfliteParity/kotlin`, the home of the corpus. That folder is a part of
- * `jvmTest`, `iosTest` and `androidHostTest`, so the checks run on the JVM and on the iOS simulator.
+ * `jvmTest`, `iosTest` and `androidHostTest`, so the checks run on the JVM, on the Android host
+ * and on the iOS simulator. No TensorFlow Lite library is used: the reference words are in the files.
  */
 class UamPureModelTest {
 

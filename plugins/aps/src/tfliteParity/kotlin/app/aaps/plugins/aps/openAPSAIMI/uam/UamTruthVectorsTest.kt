@@ -16,7 +16,9 @@ import kotlin.test.assertEquals
  * The inputs are synthetic (a seeded generator and fixed grids, no user data): 4000 in the ranges
  * the tick gives, 2000 over wide ranges, 96 on a grid, 41 at the limits, 2040 next to the zero of
  * each hidden unit and 150 with a positive last unit. The outputs were made on 2026-12-09 by the
- * TensorFlow Lite 2.4.0 library built for the arm64 iOS simulator, with `modelUAM.tflite`.
+ * TensorFlow Lite 2.4.0 library built for the arm64 iOS simulator, with `modelUAM.tflite`. The
+ * scripts that built that library were removed from the repository on 2026-12-10, with the rest of
+ * the TensorFlow Lite build wiring; they are in the git history (`build-uam24-sim-arm64.sh`).
  *
  * The Rust crate `aimi-uam` reads the same file in its test `vectors.rs`.
  */

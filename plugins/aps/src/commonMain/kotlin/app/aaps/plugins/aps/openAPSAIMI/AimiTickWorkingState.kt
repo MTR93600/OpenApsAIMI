@@ -42,6 +42,7 @@ import app.aaps.plugins.aps.openAPSAIMI.safety.CorrectionAggressionGate
 import app.aaps.plugins.aps.openAPSAIMI.safety.HyperClampTubeBound
 import app.aaps.plugins.aps.openAPSAIMI.safety.InsulinStackingStance
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoDeliveryAuthority
+import app.aaps.plugins.aps.openAPSAIMI.uam.UamPurePredictor
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleInfo
 import kotlinx.serialization.json.JsonObject
 
@@ -72,11 +73,11 @@ internal class AimiTickWorkingState {
     var uamConfidence: Double = 0.0
 
     /**
-     * The `uamPredictor` argument of this tick: the UAM model the tick calls, or null when there is
-     * none. Read by `calculateSMBFromTflite` only. Set at the start of every tick, never carried to
-     * the next tick.
+     * The `uamPredictor` argument of this tick: the UAM model the tick calls. Read by
+     * `calculateSMBFromUamModel` only. Set at the start of every tick, never carried to the next
+     * tick. Until a tick sets it, it is the shipped model, the one the app passes.
      */
-    var uamPredictor: AimiUamHandler.AimiUamPredictor? = null
+    var uamPredictor: AimiUamHandler.AimiUamPredictor = UamPurePredictor
 
     /**
      * The AIMI ML plugin tick of this run, or null (simulations, replays, tests). Set by

@@ -764,20 +764,20 @@ class ShellDecisionTraceTest {
     }
 
     @Test
-    fun calculateSmbFromModelWithAShadowValueIsTheTfliteValue() {
+    fun calculateSmbFromModelWithAShadowValueIsTheUamModelValue() {
         armFinalizeCapScene()
         val adjuster = RecordingMlAdjuster(MlSmbValue(valueU = 0.40, modelId = "test", state = MlValueState.SHADOW))
         setField(tick, "mlTick", AimiMlTick(adjuster, insulinEndHours = 5.0))
-        val tflite = invokeNamed("calculateSMBFromTflite", listOf(null)) as Float
+        val uamModel = invokeNamed("calculateSMBFromUamModel", listOf(null)) as Float
 
         val first = invokeNamed("calculateSMBFromModel", listOf(null, RT(runningDynamicIsf = false))) as Float
         // neuralnetwork5 calls it again without RT: the plugin is not asked a second time.
         val second = invokeNamed("calculateSMBFromModel", listOf(null, null)) as Float
 
-        assertEquals(tflite, first, 0f)
-        assertEquals(tflite, second, 0f)
+        assertEquals(uamModel, first, 0f)
+        assertEquals(uamModel, second, 0f)
         assertEquals(1, adjuster.valueRequests.size)
-        assertEquals(tflite.toDouble(), adjuster.valueRequests.single().baselineSmbU, 0.0)
+        assertEquals(uamModel.toDouble(), adjuster.valueRequests.single().baselineSmbU, 0.0)
         assertEquals(MlHeadMode.VALUE, adjuster.valueRequests.single().headMode)
         assertEquals(AimiMlTick.HOST_BASELINE_VERSION, adjuster.valueRequests.single().hostBaselineVersion)
         assertTrue(adjuster.adjustRequests.isEmpty())
@@ -4908,7 +4908,17 @@ class ShellDecisionTraceTest {
             dynamicBasalController = mock(DynamicBasalController::class.java),
             autodriveEngine = engine,
             rh = rh,
-        )
+        ).also { (getField(it, "work") as AimiTickWorkingState).uamPredictor = SilentUamModel }
+    }
+
+    /**
+     * The UAM model of the slices of this test. A slice runs a stage outside `determine_basal`, so no
+     * caller gives a model. The traces here were written with a model SMB of 0 and no line of the
+     * model, and this stand-in keeps that scene: the tests are about the stages, not about the model.
+     */
+    private object SilentUamModel : AimiUamHandler.AimiUamPredictor {
+
+        override fun predict(features: FloatArray, reason: StringBuilder?, rh: TextResolver): Float = 0f
     }
 
     private fun recordingPreferences(

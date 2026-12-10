@@ -79,8 +79,8 @@ when an APK or AAR is packaged, never for unit tests. Check: `unzip -l app-full-
 `aimi_ml.h`; the archive is linked into the test binaries of `:plugins:ml` only. The app framework
 (`:ios:shell`) does not link it yet: nothing outside `:plugins:ml` calls the kernel, so the Kotlin
 code that calls it is removed from the framework (checked: no undefined `aimi_ml_*` symbol). When
-the dose path calls it, the Xcode project must add the archive to `OTHER_LDFLAGS`, as it does for
-TensorFlow Lite. The Rust std archive needs only `-lSystem -lc -lm`.
+the dose path calls it, the Xcode project must add the archive to `OTHER_LDFLAGS`. The Rust std
+archive needs only `-lSystem -lc -lm`.
 
 **Without Rust.** When cargo, a Rust target or the NDK is missing, the build goes on and prints a
 `w: AIMI ML kernel: ...` warning: the APK has no `.so` (the Kotlin side then reports "library not
@@ -89,6 +89,6 @@ instead of the cinterop code. `-PaimiMl.nativeKernel=false` does the same on pur
 Android host unit tests never need the library.
 
 Notes: the release profile keeps `panic = "unwind"` so that the C ABI can turn a panic into the
-`INTERNAL` code. Remember the trap noted for TFLite: a static framework can hide undefined
-symbols until the app itself is linked. Build the iOS app with `xcodebuild`, not only the Gradle
+`INTERNAL` code. Remember the trap first seen with TensorFlow Lite (its build wiring was removed on
+2026-12-10): a static framework can hide undefined symbols until the app itself is linked. Build the iOS app with `xcodebuild`, not only the Gradle
 link task.

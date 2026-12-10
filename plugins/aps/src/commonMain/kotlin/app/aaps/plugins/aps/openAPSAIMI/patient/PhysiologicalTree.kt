@@ -414,7 +414,7 @@ internal object PhysiologicalTreeBuilder {
                 confidence = 1.0,
                 intensity = 0.0,
                 label = "Async ML only",
-                // Scope: THIS root only — the tree adds no *synchronous* ML call; ML (SMB TFLite, basal NN) runs
+                // Scope: THIS root only — the tree adds no *synchronous* ML call; ML (SMB UAM model, basal NN) runs
                 // async and feeds dosing through its own paths. Not a statement about the tree's authority
                 // (the tree drives Harmonia which reaches the pump — see basalState note above).
                 reasons = listOf("no synchronous ML call inside the tree; ML runs async"),

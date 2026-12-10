@@ -1,5 +1,3 @@
-import java.net.URI
-
 plugins {
     id("kmp-android-library")
     alias(libs.plugins.compose.compiler)
@@ -61,6 +59,11 @@ kotlin {
             }
         }
         jvmTest.get().dependsOn(appleJvmTest)
+        // src/tfliteParity/kotlin: the tests of the UAM model as a pure function (UamPureModelTest,
+        // UamTruthVectorsTest) and their reference vectors. The same files run on the JVM, on the
+        // Android host and on the iOS simulator. No TensorFlow Lite library is used: the folder keeps
+        // its name because the vectors came from TensorFlow Lite 2.4.0.
+        // src/tfliteJvm/kotlin: the JVM reader of the files of src/tfliteParity (the iOS one is in iosTest).
         jvmTest {
             kotlin.srcDir("src/tfliteParity/kotlin")
             kotlin.srcDir("src/tfliteJvm/kotlin")
@@ -106,23 +109,12 @@ kotlin {
                 // :plugins:aimi-contracts has no Android target and does not need one: an Android
                 // consumer resolves its jvm variant, the same way :core:data is consumed here.
                 implementation(project(":plugins:aimi-contracts"))
-                // TensorFlow Lite. No code uses it any more: since 2026-12-09 the UAM model is the pure
-                // function UamPureModel, and AimiModelHandler (the TFLite interpreter) is gone. The three
-                // lines stay until the app is built and checked without them (APK packaging, R8,
-                // manifest merge). See docs/aimi-ml-plugin/plan-coeur-rust-et-montre.md.
-                //
-                // No tensorflow-lite-gpu: this 2.4.0 (2020) release of it shares AGP's unique-namespace
-                // check with tensorflow-lite itself (both declare org.tensorflow.lite), which fails
-                // :app's manifest merge.
-                implementation("org.tensorflow:tensorflow-lite:2.4.0")
-                implementation("org.tensorflow:tensorflow-lite-support:0.1.0")
-                implementation("org.tensorflow:tensorflow-lite-metadata:0.1.0")
                 // ONNX Runtime for OrefOnnxScorer's hypo/hyper/bg-change classifiers (assets/oref/*.onnx).
-                // Same story as TensorFlow Lite above: dropped when upstream rewrote this module for KMP,
-                // restored here because the exported models stay. Android only.
+                // Dropped when upstream rewrote this module for KMP, restored here because the exported
+                // models stay. Android only.
                 implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
                 // Health Connect for AIMIPhysioDataRepositoryMTR's HRV/sleep/temperature/steps read path.
-                // Same story again: dropped in the KMP rewrite, restored for the same reason.
+                // Same story: dropped in the KMP rewrite, restored for the same reason.
                 implementation("androidx.health.connect:connect-client:1.1.0")
                 // Compose preview comes from commonMain (jetbrains ui-tooling-preview). The androidx
                 // alias is gone from the catalog since dev dropped the androidx Compose BOM.
@@ -172,39 +164,6 @@ kotlin {
                 runtimeOnly(libs.org.junit.vintage.engine)
                 runtimeOnly(libs.org.junit.platform.launcher)
             }
-        }
-    }
-
-    // TensorFlow Lite C 2.4.0 built from tag v2.4.0. The scripts under
-    // src/tfliteParity produce the two static libraries before this link, on
-    // macOS only. Kotlin 2.4 cinterop ignores -linker-option, so the archive
-    // is named here. The published TensorFlowLiteC pod is not a linker input.
-    // -force_load keeps the RUY kernels. CoreFoundation resolves absl cctz.
-    // -map records which archive the link pulled. One thread and no delegate
-    // are in IosUamTflite and the header.
-    //
-    // Since 2026-12-09 no app code calls TensorFlow Lite: the UAM model is the pure
-    // function UamPureModel. Only the iOS test UamTfliteIosParityTest still calls the
-    // library (through IosUamTflite, in iosTest), as the reference for the pure function.
-    // This wiring stays until the iOS app is built with Xcode without the archive.
-    targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
-        if (name != "iosArm64" && name != "iosSimulatorArm64") return@configureEach
-        val libDir = if (name == "iosArm64") "tflite-24-device-arm64" else "tflite-24-sim-arm64"
-        val include = layout.projectDirectory.dir("src/nativeInterop/cinterop").asFile.absolutePath
-        val staticLib = layout.buildDirectory.file("$libDir/libtensorflow-lite.a").get().asFile.absolutePath
-        compilations.getByName("main").cinterops.create("tflite") {
-            definitionFile.set(layout.projectDirectory.file("src/nativeInterop/cinterop/tflite.def"))
-            extraOpts("-compiler-option", "-I$include")
-        }
-        binaries.configureEach {
-            val binaryName = this.name
-            val mapFile = layout.buildDirectory.file("$libDir/$binaryName-link.map").get().asFile.absolutePath
-            linkerOpts(
-                "-force_load", staticLib,
-                "-lc++",
-                "-framework", "CoreFoundation",
-                "-map", mapFile,
-            )
         }
     }
 }
