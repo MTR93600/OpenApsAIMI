@@ -8,8 +8,9 @@ import app.aaps.plugins.libre3.Libre3WarmupState
 import kotlin.math.abs
 
 /**
- * Pure gate and mapping helpers for Libre 3 to [GV] ingest. Kept beside `Libre3NativePlugin` so
- * later UI work stays out of the insert path.
+ * Pure gate and mapping helpers for Libre 3 to [GV] ingest. Kept out of the plugin classes so
+ * later UI work stays out of the insert path. Android and iPhone both use this object. The two
+ * plugins are never in the same process, so they do not share its memory.
  *
  * Two gates guard the loop, and they are on purpose in two different places:
  *
