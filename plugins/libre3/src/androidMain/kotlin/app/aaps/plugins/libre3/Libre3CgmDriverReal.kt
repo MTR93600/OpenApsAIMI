@@ -197,6 +197,9 @@ class Libre3CgmDriverReal(
         gatt?.setLowPower(backOff)
     }
 
+    /** True while this instance is backed off, see [setRadioBackOff]. For tests. */
+    fun isRadioBackedOff(): Boolean = radioBackOff
+
     /**
      * Ends a running session from **any** thread.
      *

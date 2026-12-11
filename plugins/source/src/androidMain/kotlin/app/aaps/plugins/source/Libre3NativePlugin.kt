@@ -41,6 +41,7 @@ import app.aaps.core.keys.interfaces.withClick
 import app.aaps.core.ui.R as CoreUiR
 import app.aaps.core.ui.compose.icons.IcPluginByoda
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
+import app.aaps.plugins.libre3.Libre3CgmDriver
 import app.aaps.plugins.libre3.Libre3CgmDriverReal
 import app.aaps.plugins.libre3.Libre3CgmDrivers
 import app.aaps.plugins.libre3.Libre3GlucoseSample
@@ -76,6 +77,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -259,7 +261,24 @@ class Libre3NativePlugin @Inject constructor(
     private var reconnectWatchdog: Job? = null
 
     /** Watches who owns the radio, so both slots back off while a pump setup runs. */
+    @Volatile
     private var radioLeaseWatcher: Job? = null
+
+    /**
+     * One answer about the radio lease at a time, see [watchRadioLease] and [tellRadioLease].
+     * Without it a driver attached while the owner changes could keep the old answer.
+     */
+    private val radioLeaseLock = AapsLock()
+
+    /**
+     * The answer the running watcher gave last: true is "back off". Null while no watcher has given
+     * one. Read and written only under [radioLeaseLock].
+     *
+     * [tellRadioLease] repeats this answer and never reads the owner itself. So a driver never
+     * knows more than the watcher does, and the watcher is the one that takes a back off away
+     * again. See [tellRadioLease] for the case this is for.
+     */
+    private var radioBackOffApplied: Boolean? = null
 
     /**
      * The production driver, asked of the registry on every use and never kept in a field.
@@ -702,9 +721,18 @@ class Libre3NativePlugin @Inject constructor(
      * through a pump change. The reconnect below is for the one case where the link had already
      * gone before the lease was taken: the driver was held off the air while it was lent out, so
      * somebody has to ask again once it is not.
+     *
+     * Only the instances that exist are told, as in [onStop]. Asking the registry for "the driver"
+     * builds one, and this block runs on its own thread: it can still run after [onStop] has
+     * finished, and a driver built then is never shut down. A driver that is built or attached
+     * later is told by [tellRadioLease].
      */
     private fun watchRadioLease() {
         radioLeaseWatcher?.cancel()
+        // A new watcher starts with no answer. Under the lock, so a block of the old watcher that
+        // is still running has either finished its answer before this line, or finds itself
+        // cancelled and gives none.
+        radioLeaseLock.withLock { radioBackOffApplied = null }
         radioLeaseWatcher = ioScope()?.launch {
             var wasLentOut = false
             bleRadioPriority.owner.collect { owner ->
@@ -713,18 +741,79 @@ class Libre3NativePlugin @Inject constructor(
                     LTag.BGSOURCE,
                     "${Libre3LogMarkers.SESSION}: radio lease owner=$owner, backing off=$lentOut",
                 )
-                driver.setRadioBackOff(lentOut)
-                // The pre-soak is a second link on the same radio. Only an instance that really
-                // exists is asked, so a phone without a pre-soak never builds one here.
-                runCatching { Libre3CgmDrivers.stagingOrNull()?.setRadioBackOff(lentOut) }
+                radioLeaseLock.withLock {
+                    // A watcher that was cancelled while it waited for the lock must not give an
+                    // old answer to a driver of the next start.
+                    ensureActive()
+                    radioBackOffApplied = lentOut
+                    // Each on its own, so a throw of one driver cannot skip the other one or end
+                    // the watcher.
+                    runCatching { Libre3CgmDrivers.productionOrNull()?.setRadioBackOff(lentOut) }
+                    // The pre-soak is a second link on the same radio. Only an instance that really
+                    // exists is asked, so a phone without a pre-soak never builds one here.
+                    runCatching { Libre3CgmDrivers.stagingOrNull()?.setRadioBackOff(lentOut) }
+                }
                 // Only a lease that has just ended needs a session asked for again. The first value
                 // of the flow is the state as it already is, and onStart connects for that one, so
                 // reacting to it here as well would ask for two sessions at start up.
-                if (wasLentOut && !lentOut && !driver.isSessionUp()) {
-                    sensorStore.loadIdentity()?.let { connectStoredSensor(it.bleAddress) }
-                }
+                if (wasLentOut && !lentOut) reconnectAfterRadioLease()
                 wasLentOut = lentOut
             }
+        }
+    }
+
+    /**
+     * Asks for a session again after the radio came back, when the production link is down.
+     *
+     * The production driver is read from the registry again here, not taken from the step before:
+     * a promotion in between has put another instance in its place, and asking for a connect
+     * because the old instance has no session would drop the live link of the promoted sensor.
+     *
+     * With no production driver there is no session either. [connectStoredSensor] then builds and
+     * attaches one, and it refuses while the plugin is stopped.
+     *
+     * A failure here costs one log line. It must not end the watcher, because then no driver would
+     * ever be told again that the radio is free.
+     */
+    private fun CoroutineScope.reconnectAfterRadioLease() {
+        try {
+            ensureActive()
+            if (Libre3CgmDrivers.productionOrNull()?.isSessionUp() == true) return
+            sensorStore.loadIdentity()?.let { connectStoredSensor(it.bleAddress) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            aapsLogger.error(
+                LTag.BGSOURCE,
+                "${Libre3LogMarkers.SESSION}: reconnect after the radio lease failed, ${t.message}",
+                t,
+            )
+        }
+    }
+
+    /**
+     * Gives [target], a driver that was just built or attached, the last answer of the watcher.
+     *
+     * [watchRadioLease] tells only the drivers that exist when the owner changes, so a driver built
+     * after the change would not know about a lease that is still held.
+     *
+     * The answer is the one the watcher gave last ([radioBackOffApplied]), not the owner as it is
+     * right now. The watcher sees only the values it collects, and a lease that is taken and given
+     * back before the watcher runs is never collected. A back off set here from the owner itself
+     * could then stay for ever, because the driver has no expiry and the watcher would have nothing
+     * to take away. With the watcher's own answer, the driver is at most as late as the watcher is.
+     *
+     * Nothing is said while no watcher runs, or before the watcher has given its first answer.
+     * Nothing is lost by that: every caller builds the driver before it calls this, and the watcher
+     * tells every driver that exists when it gives an answer. So the first answer reaches a driver
+     * that was built before it. That holds for all four callers: [attachProductionDriver],
+     * [beginStaging], [connectStagingSensor] and [resumeStagingSessionIfStored].
+     */
+    private fun tellRadioLease(target: Libre3CgmDriver) {
+        if (radioLeaseWatcher?.isActive != true) return
+        radioLeaseLock.withLock {
+            val backOff = radioBackOffApplied ?: return
+            runCatching { target.setRadioBackOff(backOff) }
         }
     }
 
@@ -863,6 +952,9 @@ class Libre3NativePlugin @Inject constructor(
         stopStep("watchdog cancel") { cancelReconnectWatchdog() }
         stopStep("radio lease watcher cancel") { radioLeaseWatcher?.cancel() }
         radioLeaseWatcher = null
+        // After the cancel and under the lock: no block of the stopped watcher can give an answer
+        // after this line, see [watchRadioLease].
+        radioLeaseLock.withLock { radioBackOffApplied = null }
         // The pre-soak link goes down with the plugin, but the pre-soak file is kept on purpose:
         // the plugin being switched off must not throw a soak of many hours away.
         Libre3CgmDrivers.releaseStagingInstance()?.let { presoak ->
@@ -905,6 +997,8 @@ class Libre3NativePlugin @Inject constructor(
     fun attachProductionDriver() {
         val current = driver
         current.setContext(context)
+        // The registry may have built this instance just now, after the last change of the lease.
+        tellRadioLease(current)
         current.addWatcher(productionWatcher)
     }
 
@@ -1150,6 +1244,7 @@ class Libre3NativePlugin @Inject constructor(
         return runCatching {
             val presoak = stagingDriver
             presoak.setContext(context)
+            tellRadioLease(presoak)
             // The NFC scan has already written the new sensor into this file, so the stored serial
             // is the new one by now. The activation time tells a re-scan of the same sensor from a
             // different one.
@@ -1203,6 +1298,8 @@ class Libre3NativePlugin @Inject constructor(
         runCatching {
             val presoak = stagingDriver
             presoak.setContext(context)
+            // Before the connect, so a driver built here does not scan while the radio is lent out.
+            tellRadioLease(presoak)
             presoak.connect(deviceAddress)
             aapsLogger.info(LTag.BGSOURCE, "${Libre3LogMarkers.PRESOAK}: BLE connect requested")
         }.onFailure { t ->
@@ -1267,6 +1364,7 @@ class Libre3NativePlugin @Inject constructor(
             _stagingCurve.value = emptyList()
             val presoak = stagingDriver
             presoak.setContext(context)
+            tellRadioLease(presoak)
             presoak.addWatcher(stagingWatcher)
             refreshStagingLifecycle()
             refreshStagingState()
