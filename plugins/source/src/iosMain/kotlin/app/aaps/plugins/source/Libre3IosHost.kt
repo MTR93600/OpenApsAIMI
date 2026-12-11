@@ -1,0 +1,208 @@
+package app.aaps.plugins.source
+
+import app.aaps.core.interfaces.logging.AAPSLogger
+import app.aaps.core.interfaces.logging.LTag
+import app.aaps.core.keys.interfaces.TextRef
+import app.aaps.plugins.libre3.Libre3CgmDriver
+import app.aaps.plugins.libre3.Libre3CgmDrivers
+import app.aaps.plugins.libre3.Libre3CommLog
+import app.aaps.plugins.libre3.Libre3IosPlatform
+import app.aaps.plugins.libre3.Libre3LogMarkers
+import app.aaps.plugins.libre3.Libre3Platform
+import app.aaps.plugins.libre3.Libre3WarmupState
+import app.aaps.plugins.libre3.sensorStore
+import app.aaps.plugins.libre3.identity.Libre3SensorIdentity
+import app.aaps.plugins.libre3.identity.Libre3SensorStore
+import app.aaps.plugins.libre3.libre3IosLoadIdentity
+import app.aaps.plugins.source.compose.Libre3IosStatusInput
+import app.aaps.plugins.source.compose.Libre3IosStatusState
+import app.aaps.plugins.source.compose.Libre3IosStatusUi
+import app.aaps.plugins.source.compose.Libre3ScanNotice
+import app.aaps.plugins.source.compose.Libre3SlotInput
+import app.aaps.plugins.source.compose.Libre3SlotKind
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlin.concurrent.Volatile
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * What the iPhone Libre 3 plugin needs from this phone.
+ *
+ * ## Bluetooth stays closed until the plugin starts
+ *
+ * [platform] is built by [ensurePlatform], and only that method builds it. [Libre3IosPlatform]
+ * opens a `CBCentralManager` in its constructor, which is what asks iOS for Bluetooth. The
+ * dependency graph constructs this host at startup and must not be the thing that asks. Opening
+ * the status screen does not call [ensurePlatform] either: a stored serial is read with
+ * [libre3IosLoadIdentity], which does not open Bluetooth.
+ *
+ * ## Not the default source
+ *
+ * [isDefaultBgSource] is false. [libre3IosPluginDescription] copies that into
+ * `PluginDescription.setDefault`. The source is listed, and the person opts in with the switch.
+ * This build has not been proven on a real Libre 3.
+ */
+@SingleIn(AppScope::class)
+@Inject
+class Libre3IosHost(
+    private val aapsLogger: AAPSLogger,
+) {
+
+    /**
+     * False on purpose. A fresh install must not select Libre 3. See [libre3IosPluginDescription].
+     */
+    val isDefaultBgSource: Boolean = false
+
+    /** Replaces the plugin description, in the place the person switches the source on. */
+    val platformNote: TextRef = SourceStrings.libre3_ios_caution
+
+    /**
+     * Tests replace this so they never construct [Libre3IosPlatform]. The default is the real
+     * platform, and it runs only from [ensurePlatform].
+     */
+    internal var platformFactory: () -> Libre3Platform = { Libre3IosPlatform() }
+
+    /** Tests replace this. The screen reads [Libre3IosNfc.hook] unless a test says otherwise. */
+    internal var nfcHook: () -> Libre3NfcScanHook? = { Libre3IosNfc.hook }
+
+    private val gate = Libre3LazyPlatform { platformFactory() }
+
+    /** True after [ensurePlatform] has run. Reading this does not open Bluetooth. */
+    val platformBuilt: Boolean get() = gate.isBuilt
+
+    @Volatile
+    private var started = false
+
+    /** The plugin calls this at the start of [Libre3IosPlugin.onStart], and not before. */
+    fun markStarted() {
+        started = true
+    }
+
+    /** The plugin calls this at the start of [Libre3IosPlugin.onStop]. */
+    fun markStopped() {
+        started = false
+    }
+
+    fun isPluginStarted(): Boolean = started
+
+    /**
+     * The platform, created on the first call.
+     *
+     * ⚠️ This opens Bluetooth. Call it from the plugin start path only.
+     */
+    fun ensurePlatform(): Libre3Platform = gate.getOrCreate()
+
+    /** The store of one slot. Builds the platform on first use. See [ensurePlatform]. */
+    fun sensorStore(namespace: String?): Libre3SensorStore = ensurePlatform().sensorStore(namespace)
+
+    /**
+     * The stored Bluetooth address of one slot, or null when no sensor is stored.
+     *
+     * Does not call [ensurePlatform].
+     */
+    fun storedBleAddress(namespace: String?): String? = loadIdentity(namespace)?.bleAddress
+
+    private val scanNoticeFlow = MutableStateFlow<Libre3ScanNotice?>(null)
+
+    /** The latest scan result, or null when nobody has scanned in this process. */
+    val scanNotice: StateFlow<Libre3ScanNotice?> = scanNoticeFlow.asStateFlow()
+
+    /**
+     * Asks the plugged-in reader to scan, if there is one and it says it can.
+     *
+     * Does nothing when [Libre3IosNfc.hook] is null. Does not build the platform: a reader that
+     * needs the store asks for it itself, from the scan, not from here.
+     *
+     * ⚠️ ASYNC IMPACT: [Libre3NfcScanHook.startScan] may call back on a background thread. The
+     * notice is a [StateFlow], so the screen can collect it from any thread.
+     */
+    fun startNfcScan() {
+        val hook = nfcHook()
+        if (hook == null || !hook.availability().available) return
+        hook.startScan { outcome ->
+            scanNoticeFlow.value = Libre3IosStatusState.noticeFor(outcome)
+        }
+    }
+
+    /** Why Bluetooth must not start, or null when the pairing files are present. */
+    fun tablesBlockedReason(): String? = Libre3CgmDrivers.realDriverBlockedReason()
+
+    /**
+     * The status screen, right now.
+     *
+     * Does not call [ensurePlatform]. A driver that was never built stays absent, and the serial
+     * comes from [libre3IosLoadIdentity].
+     */
+    fun readStatus(nowMs: Long): Libre3IosStatusUi {
+        val productionDriver = Libre3CgmDrivers.productionOrNull()
+        val productionWarmup = productionDriver?.warmupState() ?: Libre3WarmupState(Libre3WarmupState.Phase.IDLE)
+        val productionIdentity = loadIdentity(null)
+        val stagingDriver = Libre3CgmDrivers.stagingOrNull()
+        val stagingIdentity = loadIdentity(Libre3CgmDrivers.STAGING_NAMESPACE)
+        val staging = if (stagingDriver == null && stagingIdentity == null) {
+            null
+        } else {
+            slotInput(
+                kind = Libre3SlotKind.STAGING,
+                warmup = stagingDriver?.warmupState() ?: Libre3WarmupState(Libre3WarmupState.Phase.IDLE),
+                sessionUp = stagingDriver?.isSessionUp() == true,
+                identity = stagingIdentity,
+            )
+        }
+        return Libre3IosStatusState.assemble(
+            Libre3IosStatusInput(
+                pluginStarted = started,
+                production = slotInput(
+                    kind = Libre3SlotKind.PRODUCTION,
+                    warmup = productionWarmup,
+                    sessionUp = productionDriver?.isSessionUp() == true,
+                    identity = productionIdentity,
+                ),
+                staging = staging,
+                tablesBlockedReason = tablesBlockedReason(),
+                nfcHook = nfcHook(),
+                logLines = Libre3CommLog.shared.lines(nowMs),
+                nowMs = nowMs,
+            ),
+        )
+    }
+
+    /** The driver log, oldest first, already scrubbed, already limited to 24 hours. */
+    fun readLogLines(nowMs: Long): List<String> =
+        Libre3CommLog.shared.lines(nowMs).map(Libre3IosStatusState::formatLogLine)
+
+    /** Gives [driver] this phone. Builds the platform on first use. */
+    fun attach(driver: Libre3CgmDriver) {
+        driver.attach(ensurePlatform())
+    }
+
+    private fun loadIdentity(namespace: String?): Libre3SensorIdentity? = try {
+        libre3IosLoadIdentity(namespace)
+    } catch (t: Throwable) {
+        aapsLogger.error(
+            LTag.BGSOURCE,
+            "${Libre3LogMarkers.SESSION}: could not read the sensor store, ${t.message}",
+            t,
+        )
+        null
+    }
+
+    private fun slotInput(
+        kind: Libre3SlotKind,
+        warmup: Libre3WarmupState,
+        sessionUp: Boolean,
+        identity: Libre3SensorIdentity?,
+    ) = Libre3SlotInput(
+        kind = kind,
+        phase = warmup.phase,
+        sessionUp = sessionUp,
+        serial = identity?.serialNumber,
+        mac = identity?.bleAddress,
+        message = warmup.message,
+        remainingMs = warmup.remainingMs,
+        endsAtEpochMs = warmup.endsAtEpochMs,
+    )
+}
