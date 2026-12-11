@@ -164,22 +164,50 @@ pub fn cancel_temp_basal() -> Request<TempBasalAnswer> {
 
 /// The basal that runs, as the pump tells it in the answer of a basal command. It is a part of
 /// [`ProfileAnswer`], [`TempBasalAnswer`] and [`crate::ActivateAnswer`].
+///
+/// Only a `decode` function makes this value: it cannot be written or changed by hand outside
+/// this crate. Its values are read with the functions below.
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BasalAnswer {
-    /// The kind of basal.
-    pub basal_type: BasalType,
-    /// The rate in steps of 0.05 U/h, 2 bytes.
-    pub rate_steps: u16,
-    /// The sequence number of the basal, 2 bytes.
-    pub sequence: u16,
-    /// The patch id, 2 bytes.
-    pub patch_id: u16,
-    /// The start of the basal, in pump seconds (since 2014).
-    pub start_seconds: u32,
+    pub(crate) basal_type: BasalType,
+    pub(crate) rate_steps: u16,
+    pub(crate) sequence: u16,
+    pub(crate) patch_id: u16,
+    pub(crate) start_seconds: u32,
 }
 
 impl BasalAnswer {
+    /// The kind of basal.
+    #[must_use]
+    pub const fn basal_type(&self) -> BasalType {
+        self.basal_type
+    }
+
+    /// The rate in steps of 0.05 U/h, 2 bytes.
+    #[must_use]
+    pub const fn rate_steps(&self) -> u16 {
+        self.rate_steps
+    }
+
+    /// The sequence number of the basal, 2 bytes.
+    #[must_use]
+    pub const fn sequence(&self) -> u16 {
+        self.sequence
+    }
+
+    /// The patch id, 2 bytes.
+    #[must_use]
+    pub const fn patch_id(&self) -> u16 {
+        self.patch_id
+    }
+
+    /// The start of the basal, in pump seconds (since 2014).
+    #[must_use]
+    pub const fn start_seconds(&self) -> u32 {
+        self.start_seconds
+    }
+
     /// The rate in units per hour. Kotlin: `toInt() * 0.05`.
     #[must_use]
     pub fn units_per_hour(&self) -> f64 {

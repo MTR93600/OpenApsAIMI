@@ -103,18 +103,29 @@ pub enum PatchIdError {
 }
 
 /// The answer of activate.
+///
+/// Only `decode` makes this value: it cannot be written or changed by hand outside this crate.
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActivateAnswer {
     /// The id of the new patch as it came: 4 bytes. See [`ActivateAnswer::known_patch_id`].
     patch_id: u32,
-    /// The time of the pump, in pump seconds (since 2014).
-    pub pump_seconds: u32,
-    /// The basal that runs now.
-    pub basal: BasalAnswer,
+    pub(crate) pump_seconds: u32,
+    pub(crate) basal: BasalAnswer,
 }
 
 impl ActivateAnswer {
+    /// The time of the pump, in pump seconds (since 2014).
+    #[must_use]
+    pub const fn pump_seconds(&self) -> u32 {
+        self.pump_seconds
+    }
+
+    /// The basal that runs now.
+    pub const fn basal(&self) -> BasalAnswer {
+        self.basal
+    }
+
     /// The id of the new patch, as the value that [`crate::parse_status`],
     /// [`crate::parse_notification`] and [`crate::get_record`] take.
     ///
@@ -168,13 +179,27 @@ pub fn stop_patch() -> Request<StopPatchAnswer> {
 }
 
 /// The answer of stop patch.
+///
+/// Only `decode` makes this value: it cannot be written or changed by hand outside this crate.
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StopPatchAnswer {
+    pub(crate) sequence: u16,
+    pub(crate) patch_id: u16,
+}
+
+impl StopPatchAnswer {
     /// The sequence number of the stop.
-    pub sequence: u16,
+    #[must_use]
+    pub const fn sequence(&self) -> u16 {
+        self.sequence
+    }
+
     /// The patch id.
-    pub patch_id: u16,
+    #[must_use]
+    pub const fn patch_id(&self) -> u16 {
+        self.patch_id
+    }
 }
 
 impl Expected<StopPatchAnswer> {

@@ -561,8 +561,8 @@ fn every_status_error_tells_whether_kotlin_throws() {
 #[test]
 fn no_known_patch_id_takes_every_patch_and_a_known_one_takes_only_itself() {
     let storage_of_patch_1235 = [0x00, 0x01, 0x07, 0x00, 0x35, 0x12];
-    assert_eq!(parse_status(&storage_of_patch_1235, None).unwrap().storage.unwrap().patch_id, 0x1235);
-    assert_eq!(parse_status(&storage_of_patch_1235, NonZeroU16::new(0x1235)).unwrap().storage.unwrap().patch_id, 0x1235);
+    assert_eq!(parse_status(&storage_of_patch_1235, None).unwrap().storage().unwrap().patch_id(), 0x1235);
+    assert_eq!(parse_status(&storage_of_patch_1235, NonZeroU16::new(0x1235)).unwrap().storage().unwrap().patch_id(), 0x1235);
     assert_eq!(parse_status(&storage_of_patch_1235, NonZeroU16::new(0x1234)), Err(StatusError::PatchIdMismatch { got: 0x1235 }));
     // A storage field that tells patch 0 is another patch than a known one.
     assert_eq!(parse_status(&[0x00, 0x01, 0, 0, 0, 0], NonZeroU16::new(1)), Err(StatusError::PatchIdMismatch { got: 0 }));
@@ -572,10 +572,10 @@ fn no_known_patch_id_takes_every_patch_and_a_known_one_takes_only_itself() {
 #[test]
 fn the_bolus_type_is_the_low_7_bits_of_its_byte() {
     for first in 0..=u8::MAX {
-        let bolus = parse_status(&[0x02, 0x00, first, 40, 0], None).unwrap().normal_bolus.unwrap();
-        assert_eq!(bolus.bolus_type, first & 0x7f, "first byte {first}");
-        assert_eq!(bolus.completed, first >= 0x80, "first byte {first}");
-        assert_eq!(bolus.delivered_steps, 40);
+        let bolus = parse_status(&[0x02, 0x00, first, 40, 0], None).unwrap().normal_bolus().unwrap();
+        assert_eq!(bolus.bolus_type(), first & 0x7f, "first byte {first}");
+        assert_eq!(bolus.completed(), first >= 0x80, "first byte {first}");
+        assert_eq!(bolus.delivered_steps(), 40);
     }
 }
 

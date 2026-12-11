@@ -19,7 +19,7 @@
 //! their paths with synthetic numbers only.
 
 use medtrum_core::{
-    authorize, crc8, get_record, pump_seconds_from_unix_millis, AuthorizeAnswer, BolusType, NotReady, ReadData, Record, RecordIndex,
+    authorize, crc8, get_record, pump_seconds_from_unix_millis, BolusType, NotReady, ReadData, Record, RecordIndex,
 };
 use std::num::NonZeroU16;
 
@@ -116,12 +116,15 @@ fn given_correct_bytes_expect_packet_not_failed() {
     // The joined message reads as the record that was built.
     let (_, expected) = get_record(RecordIndex::new(RECORD_SEQUENCE), NonZeroU16::new(PATCH_ID)).into_parts();
     let answer = expected.decode(message).unwrap();
-    assert_eq!((answer.header, answer.record_type, answer.serial, answer.patch_id, answer.sequence), (170, 1, SERIAL, PATCH_ID, RECORD_SEQUENCE));
-    let Record::Bolus(bolus) = answer.record else { panic!("not a bolus record: {:?}", answer.record) };
+    assert_eq!(
+        (answer.header(), answer.record_type(), answer.serial(), answer.patch_id(), answer.sequence()),
+        (170, 1, SERIAL, PATCH_ID, RECORD_SEQUENCE)
+    );
+    let Record::Bolus(bolus) = answer.record() else { panic!("not a bolus record: {:?}", answer.record()) };
     assert_eq!(bolus.start_unix_millis(), START_MILLIS);
-    assert_eq!((bolus.normal_amount_steps, bolus.normal_delivered_steps), (20, 20));
-    assert_eq!((bolus.extended_amount_steps, bolus.extended_duration_minutes, bolus.extended_delivered_steps), (0, 0, 0));
-    assert_eq!((bolus.carbs, bolus.glucose, bolus.bolus_type, bolus.wizard), (0, 0, BolusType::Normal, false));
+    assert_eq!((bolus.normal_amount_steps(), bolus.normal_delivered_steps()), (20, 20));
+    assert_eq!((bolus.extended_amount_steps(), bolus.extended_duration_minutes(), bolus.extended_delivered_steps()), (0, 0, 0));
+    assert_eq!((bolus.carbs(), bolus.glucose(), bolus.bolus_type(), bolus.wizard()), (0, 0, BolusType::Normal, false));
 }
 
 #[test]
@@ -190,7 +193,8 @@ fn given_correct_bytes_one_chunk_expect_packet_not_failed() {
     assert_eq!(packet.unchecked_data(), &chunk[..14]);
     // Made-up numbers: the answer is read with the `Expected` value of any authorize request.
     let (_, expected) = authorize(1, 2).into_parts();
-    assert_eq!(expected.decode(packet.message().unwrap()), Ok(AuthorizeAnswer { device_type: 80, version: [1, 2, 3] }));
+    let answer = expected.decode(packet.message().unwrap()).unwrap();
+    assert_eq!((answer.device_type(), answer.version()), (80, [1, 2, 3]));
 }
 
 #[test]

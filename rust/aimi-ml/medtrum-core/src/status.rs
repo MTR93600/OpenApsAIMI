@@ -99,17 +99,35 @@ impl StatusError {
 }
 
 /// The bolus field of a status.
+///
+/// Only a reader of a status makes this value: it cannot be written or changed by hand outside
+/// this crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BolusStatus {
-    /// The low 7 bits of the first byte. Kotlin: `bolusType`.
-    pub bolus_type: u8,
-    /// The high bit of the first byte: the bolus is done. Kotlin: `bolusCompleted`.
-    pub completed: bool,
-    /// The insulin given so far, in steps of 0.05 U.
-    pub delivered_steps: u16,
+    pub(crate) bolus_type: u8,
+    pub(crate) completed: bool,
+    pub(crate) delivered_steps: u16,
 }
 
 impl BolusStatus {
+    /// The low 7 bits of the first byte. Kotlin: `bolusType`.
+    #[must_use]
+    pub const fn bolus_type(&self) -> u8 {
+        self.bolus_type
+    }
+
+    /// The high bit of the first byte: the bolus is done. Kotlin: `bolusCompleted`.
+    #[must_use]
+    pub const fn completed(&self) -> bool {
+        self.completed
+    }
+
+    /// The insulin given so far, in steps of 0.05 U.
+    #[must_use]
+    pub const fn delivered_steps(&self) -> u16 {
+        self.delivered_steps
+    }
+
     /// The insulin given so far, in units. Kotlin: `toInt() * 0.05`.
     #[must_use]
     pub fn delivered_units(&self) -> f64 {
@@ -118,23 +136,56 @@ impl BolusStatus {
 }
 
 /// The basal field of a status.
+///
+/// Only a reader of a status makes this value: it cannot be written or changed by hand outside
+/// this crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BasalStatus {
-    /// The kind of basal.
-    pub basal_type: BasalType,
-    /// The sequence number of the basal.
-    pub sequence: u16,
-    /// The patch id.
-    pub patch_id: u16,
-    /// The start of the basal, in pump seconds (since 2014).
-    pub start_seconds: u32,
-    /// The rate, in steps of 0.05 U/h: the low 12 bits of the last 3 bytes.
-    pub rate_steps: u16,
-    /// What was given, in steps of 0.05 U: the high 12 bits. Kotlin reads it for its log only.
-    pub delivered_steps: u16,
+    pub(crate) basal_type: BasalType,
+    pub(crate) sequence: u16,
+    pub(crate) patch_id: u16,
+    pub(crate) start_seconds: u32,
+    pub(crate) rate_steps: u16,
+    pub(crate) delivered_steps: u16,
 }
 
 impl BasalStatus {
+    /// The kind of basal.
+    #[must_use]
+    pub const fn basal_type(&self) -> BasalType {
+        self.basal_type
+    }
+
+    /// The sequence number of the basal.
+    #[must_use]
+    pub const fn sequence(&self) -> u16 {
+        self.sequence
+    }
+
+    /// The patch id.
+    #[must_use]
+    pub const fn patch_id(&self) -> u16 {
+        self.patch_id
+    }
+
+    /// The start of the basal, in pump seconds (since 2014).
+    #[must_use]
+    pub const fn start_seconds(&self) -> u32 {
+        self.start_seconds
+    }
+
+    /// The rate, in steps of 0.05 U/h: the low 12 bits of the last 3 bytes.
+    #[must_use]
+    pub const fn rate_steps(&self) -> u16 {
+        self.rate_steps
+    }
+
+    /// What was given, in steps of 0.05 U: the high 12 bits. Kotlin reads it for its log only.
+    #[must_use]
+    pub const fn delivered_steps(&self) -> u16 {
+        self.delivered_steps
+    }
+
     /// The rate in units per hour. Kotlin: `(value and 0xFFF) * 0.05`.
     #[must_use]
     pub fn units_per_hour(&self) -> f64 {
@@ -155,15 +206,28 @@ impl BasalStatus {
 }
 
 /// The battery field of a status: two numbers of 12 bits.
+///
+/// Only a reader of a status makes this value: it cannot be written or changed by hand outside
+/// this crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BatteryStatus {
-    /// The low 12 bits. Kotlin: `batteryVoltage_A` before the division.
-    pub voltage_a_raw: u16,
-    /// The high 12 bits. Kotlin: `batteryVoltage_B` before the division.
-    pub voltage_b_raw: u16,
+    pub(crate) voltage_a_raw: u16,
+    pub(crate) voltage_b_raw: u16,
 }
 
 impl BatteryStatus {
+    /// The low 12 bits. Kotlin: `batteryVoltage_A` before the division.
+    #[must_use]
+    pub const fn voltage_a_raw(&self) -> u16 {
+        self.voltage_a_raw
+    }
+
+    /// The high 12 bits. Kotlin: `batteryVoltage_B` before the division.
+    #[must_use]
+    pub const fn voltage_b_raw(&self) -> u16 {
+        self.voltage_b_raw
+    }
+
     /// Kotlin: `(parameter and 0xFFF) / 512.0`.
     #[must_use]
     pub fn voltage_a(&self) -> f64 {
@@ -178,65 +242,184 @@ impl BatteryStatus {
 }
 
 /// The storage field of a status.
+///
+/// Only a reader of a status makes this value: it cannot be written or changed by hand outside
+/// this crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StorageStatus {
+    pub(crate) sequence: u16,
+    pub(crate) patch_id: u16,
+}
+
+impl StorageStatus {
     /// The newest sequence number in the history of the pump.
-    pub sequence: u16,
+    #[must_use]
+    pub const fn sequence(&self) -> u16 {
+        self.sequence
+    }
+
     /// The patch id.
-    pub patch_id: u16,
+    #[must_use]
+    pub const fn patch_id(&self) -> u16 {
+        self.patch_id
+    }
 }
 
 /// The alarm field of a status.
+///
+/// Only a reader of a status makes this value: it cannot be written or changed by hand outside
+/// this crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AlarmStatus {
+    pub(crate) flags: u16,
+    pub(crate) parameter: u16,
+}
+
+impl AlarmStatus {
     /// One bit per alarm. Kotlin looks at bits 0 to 3 (the first four entries of `AlarmState`).
-    pub flags: u16,
+    #[must_use]
+    pub const fn flags(&self) -> u16 {
+        self.flags
+    }
+
     /// Kotlin reads it for its log only.
-    pub parameter: u16,
+    #[must_use]
+    pub const fn parameter(&self) -> u16 {
+        self.parameter
+    }
 }
 
 /// The fields of one status. A field that the mask does not name is `None`.
+///
+/// Only a reader of a status makes this value ([`parse_status`], [`parse_notification`] and the
+/// `decode` of a synchronize request): it cannot be written or changed by hand outside this
+/// crate.
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StatusFields {
-    /// The field mask as it came (for the answer of synchronize: after the extended bolus bit
-    /// was taken out, as Kotlin does).
-    pub field_mask: u16,
-    /// When the pump was suspended, in pump seconds. Kotlin: `suspendTime`.
-    pub suspend_seconds: Option<u32>,
-    /// The bolus that runs or just ended.
-    pub normal_bolus: Option<BolusStatus>,
-    /// The 3 bytes of an extended bolus as one number. Kotlin logs them and does no more.
-    pub extended_bolus_raw: Option<u32>,
-    /// The basal that runs.
-    pub basal: Option<BasalStatus>,
-    /// How far priming is. Kotlin: `primeProgress`.
-    pub prime_progress: Option<u8>,
-    /// The insulin left, in steps of 0.05 U. Kotlin: `reservoir` before `* 0.05`.
-    pub reservoir_steps: Option<u16>,
-    /// When the patch was started, in pump seconds. Kotlin: `patchStartTime`.
-    pub patch_start_seconds: Option<u32>,
-    /// The battery.
-    pub battery: Option<BatteryStatus>,
-    /// The history position and the patch id.
-    pub storage: Option<StorageStatus>,
-    /// The alarm flags.
-    pub alarm: Option<AlarmStatus>,
-    /// The age of the patch as the pump tells it. Kotlin: `patchAge`, not converted.
-    pub patch_age: Option<u32>,
-    /// Kotlin logs it and does no more.
-    pub magneto_place: Option<u16>,
-    /// The 5 bytes of the CGM field as one number. Kotlin logs them and does no more.
-    pub unused_cgm_raw: Option<u64>,
-    /// Kotlin logs it and does no more.
-    pub unused_command_confirm: Option<u16>,
-    /// Kotlin logs it and does no more.
-    pub unused_auto_status: Option<u16>,
-    /// Kotlin logs it and does no more.
-    pub unused_legacy: Option<u16>,
+    pub(crate) field_mask: u16,
+    pub(crate) suspend_seconds: Option<u32>,
+    pub(crate) normal_bolus: Option<BolusStatus>,
+    pub(crate) extended_bolus_raw: Option<u32>,
+    pub(crate) basal: Option<BasalStatus>,
+    pub(crate) prime_progress: Option<u8>,
+    pub(crate) reservoir_steps: Option<u16>,
+    pub(crate) patch_start_seconds: Option<u32>,
+    pub(crate) battery: Option<BatteryStatus>,
+    pub(crate) storage: Option<StorageStatus>,
+    pub(crate) alarm: Option<AlarmStatus>,
+    pub(crate) patch_age: Option<u32>,
+    pub(crate) magneto_place: Option<u16>,
+    pub(crate) unused_cgm_raw: Option<u64>,
+    pub(crate) unused_command_confirm: Option<u16>,
+    pub(crate) unused_auto_status: Option<u16>,
+    pub(crate) unused_legacy: Option<u16>,
 }
 
 impl StatusFields {
+    /// The field mask as it came (for the answer of synchronize: after the extended bolus bit
+    /// was taken out, as Kotlin does).
+    #[must_use]
+    pub const fn field_mask(&self) -> u16 {
+        self.field_mask
+    }
+
+    /// When the pump was suspended, in pump seconds. Kotlin: `suspendTime`.
+    #[must_use]
+    pub const fn suspend_seconds(&self) -> Option<u32> {
+        self.suspend_seconds
+    }
+
+    /// The bolus that runs or just ended.
+    #[must_use]
+    pub const fn normal_bolus(&self) -> Option<BolusStatus> {
+        self.normal_bolus
+    }
+
+    /// The 3 bytes of an extended bolus as one number. Kotlin logs them and does no more.
+    #[must_use]
+    pub const fn extended_bolus_raw(&self) -> Option<u32> {
+        self.extended_bolus_raw
+    }
+
+    /// The basal that runs.
+    #[must_use]
+    pub const fn basal(&self) -> Option<BasalStatus> {
+        self.basal
+    }
+
+    /// How far priming is. Kotlin: `primeProgress`.
+    #[must_use]
+    pub const fn prime_progress(&self) -> Option<u8> {
+        self.prime_progress
+    }
+
+    /// The insulin left, in steps of 0.05 U. Kotlin: `reservoir` before `* 0.05`.
+    #[must_use]
+    pub const fn reservoir_steps(&self) -> Option<u16> {
+        self.reservoir_steps
+    }
+
+    /// When the patch was started, in pump seconds. Kotlin: `patchStartTime`.
+    #[must_use]
+    pub const fn patch_start_seconds(&self) -> Option<u32> {
+        self.patch_start_seconds
+    }
+
+    /// The battery.
+    #[must_use]
+    pub const fn battery(&self) -> Option<BatteryStatus> {
+        self.battery
+    }
+
+    /// The history position and the patch id.
+    #[must_use]
+    pub const fn storage(&self) -> Option<StorageStatus> {
+        self.storage
+    }
+
+    /// The alarm flags.
+    #[must_use]
+    pub const fn alarm(&self) -> Option<AlarmStatus> {
+        self.alarm
+    }
+
+    /// The age of the patch as the pump tells it. Kotlin: `patchAge`, not converted.
+    #[must_use]
+    pub const fn patch_age(&self) -> Option<u32> {
+        self.patch_age
+    }
+
+    /// Kotlin logs it and does no more.
+    #[must_use]
+    pub const fn magneto_place(&self) -> Option<u16> {
+        self.magneto_place
+    }
+
+    /// The 5 bytes of the CGM field as one number. Kotlin logs them and does no more.
+    #[must_use]
+    pub const fn unused_cgm_raw(&self) -> Option<u64> {
+        self.unused_cgm_raw
+    }
+
+    /// Kotlin logs it and does no more.
+    #[must_use]
+    pub const fn unused_command_confirm(&self) -> Option<u16> {
+        self.unused_command_confirm
+    }
+
+    /// Kotlin logs it and does no more.
+    #[must_use]
+    pub const fn unused_auto_status(&self) -> Option<u16> {
+        self.unused_auto_status
+    }
+
+    /// Kotlin logs it and does no more.
+    #[must_use]
+    pub const fn unused_legacy(&self) -> Option<u16> {
+        self.unused_legacy
+    }
+
     /// The insulin left in units. Kotlin: `toInt() * 0.05`.
     #[must_use]
     pub fn reservoir_units(&self) -> Option<f64> {
@@ -425,13 +608,18 @@ pub(crate) fn parse_status_for(data: &[u8], known_patch_id: u32) -> Result<Statu
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Notification {
-    /// The state of the pump: the first byte.
-    pub pump_state: PumpState,
+    pub(crate) pump_state: PumpState,
     /// The rest. Private, so that a refusal is read through [`Notification::status`].
     status: Result<Option<StatusFields>, StatusError>,
 }
 
 impl Notification {
+    /// The state of the pump: the first byte. It cannot be changed by hand outside this crate.
+    #[must_use]
+    pub const fn pump_state(&self) -> PumpState {
+        self.pump_state
+    }
+
     /// The part of the notification after the state byte:
     /// - `Ok(None)`: the notification has 3 bytes or fewer in all, only the state byte counts
     ///   (Kotlin: `notification.size > 3` is false, nothing more is read);
@@ -480,13 +668,18 @@ pub(crate) fn parse_notification_for(data: &[u8], known_patch_id: u32) -> Result
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SynchronizeAnswer {
-    /// The state of the pump: byte 6.
-    pub pump_state: PumpState,
+    pub(crate) pump_state: PumpState,
     /// The status. Private, so that a refusal is read through [`SynchronizeAnswer::status`].
     status: Result<StatusFields, StatusError>,
 }
 
 impl SynchronizeAnswer {
+    /// The state of the pump: byte 6. It cannot be changed by hand outside this crate.
+    #[must_use]
+    pub const fn pump_state(&self) -> PumpState {
+        self.pump_state
+    }
+
     /// The status of the answer. On `Err`, Kotlin `handleResponse` gives false and `failed`
     /// stays false (or it throws, see [`StatusError::kotlin_throws`]), and the new pump state
     /// is kept all the same, and so [`SynchronizeAnswer::pump_state`] is there. The fields of a

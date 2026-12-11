@@ -88,11 +88,18 @@ let answer = sent.expected.decode(message)?;    // refuses the answer of another
   known yet. `decode` takes `&self`, because after the answer "wait" the real answer comes and
   is read with the same value; so nothing here stops a caller from reading and storing one
   good answer twice. That is open for the session slice.
-- **Some answers can only come from `decode`.** `Ack`, `TimeZoneAck`, `ProfileAnswer`,
-  `TempBasalAnswer` and `ActivateAnswer` cannot be written by hand outside the crate. The
-  answer of set basal profile and the answer of a temporary basal command are two types, and
-  the answer of set time zone holds the offset that was sent. `StopPatchAnswer`, `TimeAnswer`,
-  `AuthorizeAnswer` and `RecordAnswer` still have public fields and can be written by hand.
+- **An answer can only come from a reader.** No answer type and no status type can be written
+  by hand outside the crate, and none can be changed after it was read: `Ack`, `TimeZoneAck`,
+  `ProfileAnswer`, `TempBasalAnswer`, `BasalAnswer`, `ActivateAnswer`, `StopPatchAnswer`,
+  `TimeAnswer`, `AuthorizeAnswer`, `DeviceTypeAnswer`, `RecordAnswer` with `BolusRecord`,
+  `BasalRecord` and `TddRecord`, `SynchronizeAnswer`, `Notification`, and `StatusFields` with
+  `BolusStatus`, `BasalStatus`, `BatteryStatus`, `StorageStatus` and `AlarmStatus`. Their
+  fields are not public; each value is read with a function of the same name
+  (`answer.sequence()`). So what `State::apply_stop_patch`, `apply_time`, `apply_authorize`,
+  `apply_record` and the other `apply_...` functions take was read from a checked message with
+  the `Expected` value of its command. The answer of set basal profile and the answer of a
+  temporary basal command are two types, and the answer of set time zone holds the offset that
+  was sent.
 - **A known patch id is `Option<NonZeroU16>`.** "No patch id" is `None`. Kotlin uses a `Long`
   where 0 means none. `parse_status`, `parse_notification`, the answer of `synchronize` and
   `get_record` all take this type; for `get_record`, `None` writes 0, which is what Kotlin
@@ -105,7 +112,8 @@ let answer = sent.expected.decode(message)?;    // refuses the answer of another
 - **A refused status cannot be ignored without a warning.** The status of a notification and
   of the answer of `synchronize` is private. `Notification::status()` and
   `SynchronizeAnswer::status()` give it as a `Result`, and both are `#[must_use]`. The pump
-  state byte is public in both, because Kotlin keeps it also when the status is refused.
+  state byte can be read in both (`pump_state()`), because Kotlin keeps it also when the status
+  is refused.
 
 ## How the pump state is used
 

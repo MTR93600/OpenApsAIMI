@@ -8,11 +8,11 @@ use common::{bits, bits32, bytes, check_file, double, hex, outcome_word, same, t
 use medtrum_core::bytes::le_uint;
 use medtrum_core::num::{kotlin_round_to_int, kotlin_to_int, steps_to_units, UNITS_PER_STEP};
 use medtrum_core::{
-    activate, authorize, cancel_bolus, cancel_temp_basal, clear_alarm, get_device_type, get_record, get_time, prime,
+    activate, authorize, cancel_bolus, cancel_temp_basal, clear_alarm, get_device_type, get_record, get_time, parse_status, prime,
     pump_seconds_from_unix_millis, pump_seconds_to_unix_millis, resume_pump, set_basal_profile, set_bolus, set_patch, set_temp_basal,
     set_time, set_time_zone, stop_patch, subscribe, synchronize, AlarmSetting, AnswerError, BasalAnswer, BasalEndReason, BasalEntry,
-    BasalProfile, BasalType, BatteryStatus, BolusType, CommandPackets, EncodeError, Message, Minutes, PatchSettings, ProfileError,
-    PumpState, RecordIndex, Request, Steps, StepsError, StepsPerHour, TimeError, Units, UnitsPerHour, PUMP_EPOCH_MILLIS,
+    BasalProfile, BasalType, BolusType, CommandPackets, EncodeError, Message, Minutes, PatchSettings, ProfileError, PumpState,
+    RecordIndex, Request, Steps, StepsError, StepsPerHour, TimeError, Units, UnitsPerHour, PUMP_EPOCH_MILLIS,
 };
 use std::cell::Cell;
 use std::num::NonZeroU16;
@@ -140,7 +140,17 @@ fn check_num(words: &[&str]) -> Result<(), String> {
         }
         ["volt", raw, want] => {
             let raw: u16 = raw.parse().unwrap();
-            let battery = BatteryStatus { voltage_a_raw: raw, voltage_b_raw: raw };
+            if raw > 0xfff {
+                return Err("a battery number over 12 bits".into());
+            }
+            // A battery value comes only from a status. This status has the battery field alone
+            // (mask 0x0080): 3 bytes that hold the number twice, in the low and the high 12 bits.
+            let [b0, b1, b2, _] = (u32::from(raw) | u32::from(raw) << 12).to_le_bytes();
+            let status = parse_status(&[0x80, 0x00, b0, b1, b2], None).map_err(|error| format!("the status is refused: {error:?}"))?;
+            let battery = status.battery().ok_or("the status has no battery field")?;
+            if (battery.voltage_a_raw(), battery.voltage_b_raw()) != (raw, raw) {
+                return Err(format!("the battery field reads as {battery:?}"));
+            }
             same(&bits(battery.voltage_a()), want)?;
             same(&bits(battery.voltage_b()), want)
         }
@@ -399,10 +409,10 @@ fn check_enc(words: &[&str]) -> Result<(), String> {
 fn basal_text(basal: &BasalAnswer) -> String {
     format!(
         "{} {} {} {} {}",
-        basal.basal_type.index(),
+        basal.basal_type().index(),
         bits(basal.units_per_hour()),
-        basal.sequence,
-        basal.patch_id,
+        basal.sequence(),
+        basal.patch_id(),
         basal.start_unix_millis()
     )
 }
@@ -426,8 +436,8 @@ fn decode(name: &str, message: Message<'_>) -> Result<Result<String, AnswerError
             .into_parts()
             .1
             .decode(message)
-            .map(|a| format!("ok {} {}.{}.{}", a.device_type, a.version[0], a.version[1], a.version[2])),
-        "get_device_type" => get_device_type().into_parts().1.decode(message).map(|a| format!("ok {} {}", a.device_type, a.serial)),
+            .map(|a| format!("ok {} {}.{}.{}", a.device_type(), a.version()[0], a.version()[1], a.version()[2])),
+        "get_device_type" => get_device_type().into_parts().1.decode(message).map(|a| format!("ok {} {}", a.device_type(), a.serial())),
         "get_time" => get_time().into_parts().1.decode(message).map(|a| format!("ok {}", a.unix_millis())),
         // The answers of the profile command and of the two temporary basal commands have two
         // types; both are read as the values of a `BasalAnswer`.
@@ -442,8 +452,8 @@ fn decode(name: &str, message: Message<'_>) -> Result<Result<String, AnswerError
             .into_parts()
             .1
             .decode(message)
-            .map(|a| format!("ok {} {} {}", a.raw_patch_id(), pump_seconds_to_unix_millis(a.pump_seconds), basal_text(&a.basal))),
-        "stop_patch" => stop_patch().into_parts().1.decode(message).map(|a| format!("ok {} {}", a.sequence, a.patch_id)),
+            .map(|a| format!("ok {} {} {}", a.raw_patch_id(), pump_seconds_to_unix_millis(a.pump_seconds()), basal_text(&a.basal()))),
+        "stop_patch" => stop_patch().into_parts().1.decode(message).map(|a| format!("ok {} {}", a.sequence(), a.patch_id())),
         "subscribe" => ack(subscribe()),
         "set_time" => ack(set_time(0)),
         "set_time_zone" => set_time_zone(60, 0).unwrap().into_parts().1.decode(message).map(|_| "ok".to_string()),

@@ -39,23 +39,23 @@ fn record_text(record: &Record) -> String {
             bits(bolus.extended_amount_units()),
             bolus.extended_duration_millis(),
             bits(bolus.extended_delivered_units()),
-            bolus.carbs,
-            bolus.glucose,
-            bolus.bolus_type.index(),
-            u8::from(bolus.wizard)
+            bolus.carbs(),
+            bolus.glucose(),
+            bolus.bolus_type().index(),
+            u8::from(bolus.wizard())
         ),
         Record::Basal(basal) => {
-            let reason = basal.end_reason.map(|reason| reason.index().to_string()).unwrap_or("-".into());
+            let reason = basal.end_reason().map(|reason| reason.index().to_string()).unwrap_or("-".into());
             // The raw number and the list entry must tell the same.
-            assert_eq!(basal.end_reason.map(|reason| reason.index()), (basal.end_reason_raw < 26).then_some(basal.end_reason_raw));
+            assert_eq!(basal.end_reason().map(|reason| reason.index()), (basal.end_reason_raw() < 26).then_some(basal.end_reason_raw()));
             format!(
                 "basal {} {} {} {} {} {} {} {} {reason}",
-                basal.basal_type.index(),
+                basal.basal_type().index(),
                 bits(basal.units_per_hour()),
                 bits(basal.delivered_units()),
-                basal.percent,
-                basal.sequence,
-                basal.patch_id,
+                basal.percent(),
+                basal.sequence(),
+                basal.patch_id(),
                 basal.start_unix_millis(),
                 basal.end_unix_millis()
             )
@@ -64,8 +64,8 @@ fn record_text(record: &Record) -> String {
         Record::Tdd(tdd) => format!(
             "tdd {} {} {} {}",
             tdd.unix_millis(),
-            bits(f64::from(tdd.tdd)),
-            bits(f64::from(tdd.basal_tdd)),
+            bits(f64::from(tdd.tdd())),
+            bits(f64::from(tdd.basal_tdd())),
             bits(f64::from(tdd.bolus_tdd()))
         ),
     }
@@ -74,12 +74,12 @@ fn record_text(record: &Record) -> String {
 fn answer_text(answer: &RecordAnswer) -> String {
     format!(
         "ok {} {} {} {} {} {}",
-        answer.header,
-        answer.record_type,
-        answer.serial,
-        answer.patch_id,
-        answer.sequence,
-        record_text(&answer.record)
+        answer.header(),
+        answer.record_type(),
+        answer.serial(),
+        answer.patch_id(),
+        answer.sequence(),
+        record_text(&answer.record())
     )
 }
 
@@ -101,7 +101,7 @@ fn check_line(words: &[&str], not_run: &Cell<usize>) -> Result<(), String> {
         };
     };
     // The kind of the case names the error that this crate must give.
-    let right_error = match (*kind, &got) {
+    let right_error = match (*kind, got.as_ref().map(RecordAnswer::record)) {
         ("truncated", Err(AnswerError::Truncated)) => true,
         ("truncated", _) => false,
         ("short", Err(AnswerError::TooShort)) => true,
@@ -110,13 +110,13 @@ fn check_line(words: &[&str], not_run: &Cell<usize>) -> Result<(), String> {
         ("bad_bolus_type", _) => false,
         ("bad_basal_type", Err(AnswerError::UnknownBasalType(_))) => true,
         ("bad_basal_type", _) => false,
-        ("bolus", Ok(RecordAnswer { record: Record::Bolus(_), .. })) => true,
+        ("bolus", Ok(Record::Bolus(_))) => true,
         ("bolus", _) => false,
-        ("basal", Ok(RecordAnswer { record: Record::Basal(_), .. })) => true,
+        ("basal", Ok(Record::Basal(_))) => true,
         ("basal", _) => false,
-        ("tdd", Ok(RecordAnswer { record: Record::Tdd(_), .. })) => true,
+        ("tdd", Ok(Record::Tdd(_))) => true,
         ("tdd", _) => false,
-        ("not_read" | "bad_header", Ok(RecordAnswer { record: Record::NotRead, .. })) => true,
+        ("not_read" | "bad_header", Ok(Record::NotRead)) => true,
         ("not_read" | "bad_header", _) => false,
         _ => true,
     };

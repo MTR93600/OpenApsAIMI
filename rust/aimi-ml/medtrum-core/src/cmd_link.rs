@@ -28,13 +28,27 @@ pub fn authorize(session_token: u32, pump_serial: i64) -> Request<AuthorizeAnswe
 }
 
 /// The answer of authorize.
+///
+/// Only `decode` makes this value: it cannot be written or changed by hand outside this crate.
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AuthorizeAnswer {
+    pub(crate) device_type: u8,
+    pub(crate) version: [u8; 3],
+}
+
+impl AuthorizeAnswer {
     /// The device type, one byte. Kotlin: `deviceType`.
-    pub device_type: u8,
+    #[must_use]
+    pub const fn device_type(&self) -> u8 {
+        self.device_type
+    }
+
     /// The three numbers of the software version. Kotlin joins them with points (`swVersion`).
-    pub version: [u8; 3],
+    #[must_use]
+    pub const fn version(&self) -> [u8; 3] {
+        self.version
+    }
 }
 
 impl Expected<AuthorizeAnswer> {
@@ -54,13 +68,27 @@ pub fn get_device_type() -> Request<DeviceTypeAnswer> {
 }
 
 /// The answer of get device type.
+///
+/// Only `decode` makes this value: it cannot be written or changed by hand outside this crate.
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeviceTypeAnswer {
+    pub(crate) device_type: u8,
+    pub(crate) serial: u32,
+}
+
+impl DeviceTypeAnswer {
     /// The device type, one byte.
-    pub device_type: u8,
+    #[must_use]
+    pub const fn device_type(&self) -> u8 {
+        self.device_type
+    }
+
     /// The serial number of the pump, 4 bytes.
-    pub serial: u32,
+    #[must_use]
+    pub const fn serial(&self) -> u32 {
+        self.serial
+    }
 }
 
 impl Expected<DeviceTypeAnswer> {
@@ -81,14 +109,21 @@ pub fn get_time() -> Request<TimeAnswer> {
 }
 
 /// The answer of get time.
+///
+/// Only `decode` makes this value: it cannot be written or changed by hand outside this crate.
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TimeAnswer {
-    /// The time of the pump, in seconds since 2014.
-    pub pump_seconds: u32,
+    pub(crate) pump_seconds: u32,
 }
 
 impl TimeAnswer {
+    /// The time of the pump, in seconds since 2014.
+    #[must_use]
+    pub const fn pump_seconds(&self) -> u32 {
+        self.pump_seconds
+    }
+
     /// The time of the pump in milliseconds since 1970, which is what Kotlin stores.
     #[must_use]
     pub fn unix_millis(&self) -> i64 {

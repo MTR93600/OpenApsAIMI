@@ -53,60 +53,60 @@ const EXPECTED_COUNTS: &[(&str, usize)] = &[
 /// The fields as the file lists them: one entry per field that is there, in the mask order.
 fn fields_text(fields: &StatusFields) -> String {
     let mut parts: Vec<String> = Vec::new();
-    if let Some(seconds) = fields.suspend_seconds {
+    if let Some(seconds) = fields.suspend_seconds() {
         parts.push(format!("sus:{}", pump_seconds_to_unix_millis(seconds)));
     }
-    if let Some(bolus) = fields.normal_bolus {
-        parts.push(format!("bol:{}:{}:{}", bolus.bolus_type, u8::from(bolus.completed), bits(bolus.delivered_units())));
+    if let Some(bolus) = fields.normal_bolus() {
+        parts.push(format!("bol:{}:{}:{}", bolus.bolus_type(), u8::from(bolus.completed()), bits(bolus.delivered_units())));
     }
-    if let Some(raw) = fields.extended_bolus_raw {
+    if let Some(raw) = fields.extended_bolus_raw() {
         parts.push(format!("ext:{raw}"));
     }
-    if let Some(basal) = fields.basal {
+    if let Some(basal) = fields.basal() {
         parts.push(format!(
             "bas:{}:{}:{}:{}:{}:{}",
-            basal.basal_type.index(),
-            basal.sequence,
-            basal.patch_id,
+            basal.basal_type().index(),
+            basal.sequence(),
+            basal.patch_id(),
             basal.start_unix_millis(),
             bits(basal.units_per_hour()),
             bits(basal.delivered_units())
         ));
     }
-    if let Some(progress) = fields.prime_progress {
+    if let Some(progress) = fields.prime_progress() {
         parts.push(format!("pri:{progress}"));
     }
     if let Some(units) = fields.reservoir_units() {
         parts.push(format!("res:{}", bits(units)));
     }
-    if let Some(seconds) = fields.patch_start_seconds {
+    if let Some(seconds) = fields.patch_start_seconds() {
         parts.push(format!("st:{}", pump_seconds_to_unix_millis(seconds)));
     }
-    if let Some(battery) = fields.battery {
+    if let Some(battery) = fields.battery() {
         parts.push(format!("bat:{}:{}", bits(battery.voltage_a()), bits(battery.voltage_b())));
     }
-    if let Some(storage) = fields.storage {
-        parts.push(format!("sto:{}:{}", storage.sequence, storage.patch_id));
+    if let Some(storage) = fields.storage() {
+        parts.push(format!("sto:{}:{}", storage.sequence(), storage.patch_id()));
     }
-    if let Some(alarm) = fields.alarm {
-        parts.push(format!("alm:{}:{}", alarm.flags, alarm.parameter));
+    if let Some(alarm) = fields.alarm() {
+        parts.push(format!("alm:{}:{}", alarm.flags(), alarm.parameter()));
     }
-    if let Some(age) = fields.patch_age {
+    if let Some(age) = fields.patch_age() {
         parts.push(format!("age:{age}"));
     }
-    if let Some(value) = fields.magneto_place {
+    if let Some(value) = fields.magneto_place() {
         parts.push(format!("mag:{value}"));
     }
-    if let Some(value) = fields.unused_cgm_raw {
+    if let Some(value) = fields.unused_cgm_raw() {
         parts.push(format!("cgm:{value}"));
     }
-    if let Some(value) = fields.unused_command_confirm {
+    if let Some(value) = fields.unused_command_confirm() {
         parts.push(format!("cc:{value}"));
     }
-    if let Some(value) = fields.unused_auto_status {
+    if let Some(value) = fields.unused_auto_status() {
         parts.push(format!("as:{value}"));
     }
-    if let Some(value) = fields.unused_legacy {
+    if let Some(value) = fields.unused_legacy() {
         parts.push(format!("leg:{value}"));
     }
     if parts.is_empty() {
@@ -174,7 +174,7 @@ fn check_line(words: &[&str], not_run: &Cell<usize>, sync_not_run: &Cell<usize>)
                     Ok(Some(fields)) => status_text(&Ok(fields)),
                     Err(error) => status_text(&Err(error)),
                 };
-                format!("{} {rest}", notification.pump_state.byte())
+                format!("{} {rest}", notification.pump_state().byte())
             }
         },
         // The answer goes through `ReadData` as packets with good checksums, and it is read with
@@ -189,7 +189,7 @@ fn check_line(words: &[&str], not_run: &Cell<usize>, sync_not_run: &Cell<usize>)
                 };
             }
             Some(Err(error)) => outcome_word(error).to_string(),
-            Some(Ok(answer)) => format!("{} {}", answer.pump_state.byte(), status_text(&answer.status())),
+            Some(Ok(answer)) => format!("{} {}", answer.pump_state().byte(), status_text(&answer.status())),
         },
         _ => return Err("unknown kind of line".into()),
     };

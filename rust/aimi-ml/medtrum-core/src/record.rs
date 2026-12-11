@@ -73,32 +73,85 @@ impl RecordIndex {
 }
 
 /// A bolus record. Kotlin: `MedtrumBolusRecord`, before its conversions.
+///
+/// Only the `decode` of a get record request makes this value: it cannot be written or changed
+/// by hand outside this crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BolusRecord {
-    /// The start of the bolus, in pump seconds (since 2014). Kotlin: `timestamp`, in
-    /// milliseconds since 1970.
-    pub start_seconds: u32,
-    /// The normal part that was asked, in steps of 0.05 U.
-    pub normal_amount_steps: u16,
-    /// The normal part that was given, in steps of 0.05 U.
-    pub normal_delivered_steps: u16,
-    /// The extended part that was asked, in steps of 0.05 U.
-    pub extended_amount_steps: u16,
-    /// The length of the extended part, in minutes. Kotlin: `extendedDurationMs`, times 60000.
-    pub extended_duration_minutes: u16,
-    /// The extended part that was given, in steps of 0.05 U.
-    pub extended_delivered_steps: u16,
-    /// The carbs, as the pump tells them.
-    pub carbs: u16,
-    /// The glucose, as the pump tells it.
-    pub glucose: u16,
-    /// The kind of bolus: the low 4 bits of the first byte.
-    pub bolus_type: BolusType,
-    /// True when one of the high 4 bits of the first byte is set. Kotlin: `bolusWizard`.
-    pub wizard: bool,
+    pub(crate) start_seconds: u32,
+    pub(crate) normal_amount_steps: u16,
+    pub(crate) normal_delivered_steps: u16,
+    pub(crate) extended_amount_steps: u16,
+    pub(crate) extended_duration_minutes: u16,
+    pub(crate) extended_delivered_steps: u16,
+    pub(crate) carbs: u16,
+    pub(crate) glucose: u16,
+    pub(crate) bolus_type: BolusType,
+    pub(crate) wizard: bool,
 }
 
 impl BolusRecord {
+    /// The start of the bolus, in pump seconds (since 2014). Kotlin: `timestamp`, in
+    /// milliseconds since 1970.
+    #[must_use]
+    pub const fn start_seconds(&self) -> u32 {
+        self.start_seconds
+    }
+
+    /// The normal part that was asked, in steps of 0.05 U.
+    #[must_use]
+    pub const fn normal_amount_steps(&self) -> u16 {
+        self.normal_amount_steps
+    }
+
+    /// The normal part that was given, in steps of 0.05 U.
+    #[must_use]
+    pub const fn normal_delivered_steps(&self) -> u16 {
+        self.normal_delivered_steps
+    }
+
+    /// The extended part that was asked, in steps of 0.05 U.
+    #[must_use]
+    pub const fn extended_amount_steps(&self) -> u16 {
+        self.extended_amount_steps
+    }
+
+    /// The length of the extended part, in minutes. Kotlin: `extendedDurationMs`, times 60000.
+    #[must_use]
+    pub const fn extended_duration_minutes(&self) -> u16 {
+        self.extended_duration_minutes
+    }
+
+    /// The extended part that was given, in steps of 0.05 U.
+    #[must_use]
+    pub const fn extended_delivered_steps(&self) -> u16 {
+        self.extended_delivered_steps
+    }
+
+    /// The carbs, as the pump tells them.
+    #[must_use]
+    pub const fn carbs(&self) -> u16 {
+        self.carbs
+    }
+
+    /// The glucose, as the pump tells it.
+    #[must_use]
+    pub const fn glucose(&self) -> u16 {
+        self.glucose
+    }
+
+    /// The kind of bolus: the low 4 bits of the first byte.
+    #[must_use]
+    pub const fn bolus_type(&self) -> BolusType {
+        self.bolus_type
+    }
+
+    /// True when one of the high 4 bits of the first byte is set. Kotlin: `bolusWizard`.
+    #[must_use]
+    pub const fn wizard(&self) -> bool {
+        self.wizard
+    }
+
     /// Kotlin: `timestamp`.
     #[must_use]
     pub fn start_unix_millis(&self) -> i64 {
@@ -137,31 +190,84 @@ impl BolusRecord {
 }
 
 /// A basal record. Kotlin: `MedtrumBasalRecord`, before its conversions.
+///
+/// Only the `decode` of a get record request makes this value: it cannot be written or changed
+/// by hand outside this crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BasalRecord {
-    /// The kind of basal.
-    pub basal_type: BasalType,
-    /// The rate, in steps of 0.05 U/h.
-    pub rate_steps: u16,
-    /// What was given, in steps of 0.05 U.
-    pub delivered_steps: u16,
-    /// The percent of a relative temporary basal, as the pump tells it.
-    pub percent: u16,
-    /// The sequence number of the record (from the head of the answer).
-    pub sequence: u16,
-    /// The patch id (from the head of the answer).
-    pub patch_id: u16,
-    /// The start of the basal, in pump seconds.
-    pub start_seconds: u32,
-    /// The end of the basal, in pump seconds.
-    pub end_seconds: u32,
-    /// Why it ended. `None` for a number that is not in the list, as in Kotlin (`getOrNull`).
-    pub end_reason: Option<BasalEndReason>,
-    /// The number of the end reason as it came.
-    pub end_reason_raw: u8,
+    pub(crate) basal_type: BasalType,
+    pub(crate) rate_steps: u16,
+    pub(crate) delivered_steps: u16,
+    pub(crate) percent: u16,
+    pub(crate) sequence: u16,
+    pub(crate) patch_id: u16,
+    pub(crate) start_seconds: u32,
+    pub(crate) end_seconds: u32,
+    pub(crate) end_reason: Option<BasalEndReason>,
+    pub(crate) end_reason_raw: u8,
 }
 
 impl BasalRecord {
+    /// The kind of basal.
+    #[must_use]
+    pub const fn basal_type(&self) -> BasalType {
+        self.basal_type
+    }
+
+    /// The rate, in steps of 0.05 U/h.
+    #[must_use]
+    pub const fn rate_steps(&self) -> u16 {
+        self.rate_steps
+    }
+
+    /// What was given, in steps of 0.05 U.
+    #[must_use]
+    pub const fn delivered_steps(&self) -> u16 {
+        self.delivered_steps
+    }
+
+    /// The percent of a relative temporary basal, as the pump tells it.
+    #[must_use]
+    pub const fn percent(&self) -> u16 {
+        self.percent
+    }
+
+    /// The sequence number of the record (from the head of the answer).
+    #[must_use]
+    pub const fn sequence(&self) -> u16 {
+        self.sequence
+    }
+
+    /// The patch id (from the head of the answer).
+    #[must_use]
+    pub const fn patch_id(&self) -> u16 {
+        self.patch_id
+    }
+
+    /// The start of the basal, in pump seconds.
+    #[must_use]
+    pub const fn start_seconds(&self) -> u32 {
+        self.start_seconds
+    }
+
+    /// The end of the basal, in pump seconds.
+    #[must_use]
+    pub const fn end_seconds(&self) -> u32 {
+        self.end_seconds
+    }
+
+    /// Why it ended. `None` for a number that is not in the list, as in Kotlin (`getOrNull`).
+    #[must_use]
+    pub const fn end_reason(&self) -> Option<BasalEndReason> {
+        self.end_reason
+    }
+
+    /// The number of the end reason as it came.
+    #[must_use]
+    pub const fn end_reason_raw(&self) -> u8 {
+        self.end_reason_raw
+    }
+
     /// Kotlin: `basalRate`, in units per hour.
     #[must_use]
     pub fn units_per_hour(&self) -> f64 {
@@ -190,17 +296,35 @@ impl BasalRecord {
 /// A daily total record. Kotlin: `MedtrumTddRecord`, before its conversions.
 ///
 /// The pump sends 32-bit floating point numbers. They are kept as they came.
+///
+/// Only the `decode` of a get record request makes this value: it cannot be written or changed
+/// by hand outside this crate.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TddRecord {
-    /// The time of the record, in pump seconds.
-    pub pump_seconds: u32,
-    /// All insulin of the day, in units.
-    pub tdd: f32,
-    /// The basal insulin of the day, in units.
-    pub basal_tdd: f32,
+    pub(crate) pump_seconds: u32,
+    pub(crate) tdd: f32,
+    pub(crate) basal_tdd: f32,
 }
 
 impl TddRecord {
+    /// The time of the record, in pump seconds.
+    #[must_use]
+    pub const fn pump_seconds(&self) -> u32 {
+        self.pump_seconds
+    }
+
+    /// All insulin of the day, in units.
+    #[must_use]
+    pub const fn tdd(&self) -> f32 {
+        self.tdd
+    }
+
+    /// The basal insulin of the day, in units.
+    #[must_use]
+    pub const fn basal_tdd(&self) -> f32 {
+        self.basal_tdd
+    }
+
     /// Kotlin: `timestamp`.
     #[must_use]
     pub fn unix_millis(&self) -> i64 {
@@ -229,22 +353,58 @@ pub enum Record {
 }
 
 /// One answer of get record.
+///
+/// Only `decode` makes this value: it cannot be written or changed by hand outside this crate.
+/// The same holds for the record in it: a [`Record`] with a bolus, a basal or a daily total
+/// needs a record value, and only `decode` makes one.
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RecordAnswer {
+    pub(crate) header: u8,
+    pub(crate) record_type: u8,
+    pub(crate) serial: u32,
+    pub(crate) patch_id: u16,
+    pub(crate) sequence: u16,
+    pub(crate) record: Record,
+}
+
+impl RecordAnswer {
     /// Byte 6. [`RECORD_VALID_HEADER`] for a good record.
-    pub header: u8,
+    #[must_use]
+    pub const fn header(&self) -> u8 {
+        self.header
+    }
+
     /// Byte 8.
-    pub record_type: u8,
+    #[must_use]
+    pub const fn record_type(&self) -> u8 {
+        self.record_type
+    }
+
     /// The serial number of the pump, bytes 10 to 13. Kotlin reads it for its log only.
-    pub serial: u32,
+    #[must_use]
+    pub const fn serial(&self) -> u32 {
+        self.serial
+    }
+
     /// The patch id.
-    pub patch_id: u16,
+    #[must_use]
+    pub const fn patch_id(&self) -> u16 {
+        self.patch_id
+    }
+
     /// The sequence number of the record. Kotlin stores it as `syncedSequenceNumber`, also for
     /// a record that it does not read.
-    pub sequence: u16,
+    #[must_use]
+    pub const fn sequence(&self) -> u16 {
+        self.sequence
+    }
+
     /// The record.
-    pub record: Record,
+    #[must_use]
+    pub const fn record(&self) -> Record {
+        self.record
+    }
 }
 
 impl Expected<RecordAnswer> {

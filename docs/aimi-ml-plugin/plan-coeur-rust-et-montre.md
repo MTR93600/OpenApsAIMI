@@ -311,7 +311,12 @@ de relais : un dernier bolus qui n'est pas un nombre, négatif ou infini est ref
 
 L'API ferme plusieurs mauvais usages : un accusé de réception, la réponse d'un profil basal et
 celle d'un basal temporaire ne se fabriquent pas à la main et ont chacun leur type ; la réponse
-du fuseau horaire porte le décalage envoyé. Restent ouverts pour la tranche session : une même
+du fuseau horaire porte le décalage envoyé. Fermé aussi, le même jour : plus aucune réponse ni
+aucun statut ne s'écrit ou ne se modifie à la main hors du crate (arrêt du patch, heure,
+autorisation, type d'appareil, activation, basal, enregistrements d'historique, champs d'un
+statut). Leurs champs ne sont plus publics ; chaque valeur se lit par une fonction du même nom.
+Ce que l'état range vient donc d'un message vérifié, lu avec la valeur `Expected` de sa
+commande. Restent ouverts pour la tranche session : une même
 réponse peut être lue et rangée deux fois (la réponse « attendre » oblige à relire avec la même
 valeur), le profil donné avec la réponse d'activation n'est pas lié à la commande envoyée, la
 durée du basal temporaire peut rester à 0 si l'appelant oublie le second appel, `done` du bolus
