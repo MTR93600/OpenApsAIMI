@@ -33,7 +33,7 @@ internal object UamDoseStepsVectors {
     const val KIND_DOSE = "dose"
 
     /** The number of case lines of each kind. The same numbers are in the Rust test `dose_steps.rs`. */
-    val COUNTS = mapOf(KIND_TICK to 559, KIND_DOSE to 2929)
+    val COUNTS = mapOf(KIND_TICK to 561, KIND_DOSE to 2935)
 
     fun kindOf(line: String): String = line.substringBefore(' ')
 
@@ -59,8 +59,35 @@ internal object UamDoseStepsVectors {
         }
         for (value in EXTREME_VALUES) rows += FloatArray(UamPureModel.INPUTS) { value }
         for (value in listOf(1e38f, Float.MAX_VALUE)) rows += FloatArray(UamPureModel.INPUTS) { if (it % 2 == 0) value else -value }
+        rows += edgeRows().toList()
         return rows
     }
+
+    /**
+     * Two rows right at the 30 U bound of `AimiUamInference.UAM_MAX_PLAUSIBLE_ANSWER_U`: they differ
+     * by one float step in one input. The first gives the largest raw output that is not above
+     * 30 U, the second gives a raw output just above it.
+     *
+     * They are [ORDINARY_ROW] with one input made larger: the first input that gives a finite raw
+     * output above 30 U when it is one million. The exact value of that input is found by halving
+     * the range of its float bits, so nothing here depends on a table or on a rounded decimal.
+     */
+    fun edgeRows(): Pair<FloatArray, FloatArray> {
+        fun rawWith(slot: Int, value: Float): Float = UamPureModel.predict(ORDINARY_ROW.copyOf().also { it[slot] = value })
+        fun above(raw: Float): Boolean = raw.isFinite() && raw > AimiUamInference.UAM_MAX_PLAUSIBLE_ANSWER_U
+        val slot = (0 until UamPureModel.INPUTS).first { !above(rawWith(it, ORDINARY_ROW[it])) && above(rawWith(it, EDGE_SEARCH_TOP)) }
+        // Both ends are zero or positive floats, so the order of their bits is the order of the values.
+        var low = ORDINARY_ROW[slot].toRawBits()
+        var high = EDGE_SEARCH_TOP.toRawBits()
+        while (high - low > 1) {
+            val middle = low + (high - low) / 2
+            if (above(rawWith(slot, Float.fromBits(middle)))) high = middle else low = middle
+        }
+        return ORDINARY_ROW.copyOf().also { it[slot] = Float.fromBits(low) } to ORDINARY_ROW.copyOf().also { it[slot] = Float.fromBits(high) }
+    }
+
+    /** The top of the search of [edgeRows]: far above every real input, far below an overflow. */
+    private const val EDGE_SEARCH_TOP = 1e6f
 
     /** The raw outputs of the `dose` lines, in the order of the file. */
     fun rawOutputs(): List<Float> {
@@ -75,6 +102,11 @@ internal object UamDoseStepsVectors {
             raws += Float.fromBits(exact.toRawBits() + 1)
             if (step > 0) raws += Float.fromBits(exact.toRawBits() - 1)
         }
+        // Right at the 30 U bound: the float just under 30, the float just over it, and values near it.
+        // 30 itself is in the list below.
+        raws += listOf(
+            Float.fromBits(30f.toRawBits() - 1), Float.fromBits(30f.toRawBits() + 1), 29.9999f, 30.00005f, 30.0001f, 31f,
+        )
         // The limits: zero, tiny values, the largest whole number of the cut, huge values, not a number.
         raws += listOf(
             -0.0f, Float.MIN_VALUE, -Float.MIN_VALUE, 1e-5f, -1e-5f, 0.99999f, 1.00009f, 25.00005f, 30f, 100f, -0.5f, -30f,

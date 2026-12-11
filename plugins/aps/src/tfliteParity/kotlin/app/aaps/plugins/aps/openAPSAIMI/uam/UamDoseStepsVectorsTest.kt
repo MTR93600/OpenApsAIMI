@@ -2,6 +2,7 @@ package app.aaps.plugins.aps.openAPSAIMI.uam
 
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.keys.interfaces.TextRef
+import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.openAPSAIMI.AimiUamHandler
 import app.aaps.plugins.aps.openAPSAIMI.AimiUamInference
 import app.aaps.plugins.aps.openAPSAIMI.ml.readTfliteParityFile
@@ -17,12 +18,15 @@ import kotlin.test.fail
  * that are far from real life, infinite or not a number.
  *
  * What these tests show about such inputs (see "Inputs far from real life" in `UamPureModel`):
- * - The model has no upper limit. A finite input far outside real life gives a very large dose, up
- *   to 214748.36 U (the largest value `AimiUamInference.round4` can give). The steps tested here are
- *   NOT a safety limit; the limits are in the tick, the max SMB and max IOB caps applied after the
- *   model. The rows with a dose above 30 U are counted in [TICK_ROWS_WITH_A_DOSE_ABOVE_30_U].
- * - Only when a sum inside the model goes past the largest float32 is the raw output not finite,
- *   and the dose is then 0. That needs an input near 1e38 and happens for 5 of the 18 inputs.
+ * - The model has no upper limit. A finite input far outside real life gives a raw output of
+ *   thousands of units. A raw output above 30 U (`AimiUamInference.UAM_MAX_PLAUSIBLE_ANSWER_U`) is
+ *   not believed: the dose is 0 and the predictor writes the same "not usable" line as for a raw
+ *   output that is not finite. Exactly 30 U is still accepted. No row has a dose above 30 U, and the
+ *   rows that were bounded are counted in [TICK_ROWS_WITH_A_RAW_OUTPUT_ABOVE_30_U].
+ * - This bound is a plausibility check, NOT a safety limit; the safety limits are the caps of the
+ *   tick, the max SMB and max IOB caps applied after the model.
+ * - When a sum inside the model goes past the largest float32, the raw output is not finite, and
+ *   the dose is 0. That needs an input near 1e38 and happens for 5 of the 18 inputs.
  * - An input that is infinite or not a number is replaced by 0 before the call. A row where every
  *   input is replaced gives the dose of the all-zero row, about 1.24 U, not 0.
  *
@@ -37,6 +41,16 @@ class UamDoseStepsVectorsTest {
         override fun gs(ref: TextRef): String = "text"
         override fun gs(ref: TextRef, vararg args: Any?): String = "text"
         override fun gsNotLocalised(ref: TextRef): String = "text"
+    }
+
+    /** Keeps which texts were asked for, in order. */
+    private class RecordingText : TextResolver {
+
+        val asked = mutableListOf<TextRef>()
+
+        override fun gs(ref: TextRef): String = "text".also { asked += ref }
+        override fun gs(ref: TextRef, vararg args: Any?): String = "text".also { asked += ref }
+        override fun gsNotLocalised(ref: TextRef): String = "text".also { asked += ref }
     }
 
     @Test
@@ -89,9 +103,53 @@ class UamDoseStepsVectorsTest {
     }
 
     /**
+     * A raw output above 30 U takes the very same path as a raw output that is not finite: the dose
+     * is 0 and the last line of the predictor is the "not usable" line. Every other row gets the
+     * dose line.
+     */
+    @Test
+    fun aRawOutputAbove30UnitsIsHandledLikeARawOutputThatIsNotFinite() {
+        var notUsableLines = 0
+        for (features in UamDoseStepsVectors.tickInputs()) {
+            val (inputs, _) = AimiUamInference.sanitizeWithCount(features)
+            val raw = UamPureModel.predict(inputs)
+            val text = RecordingText()
+            val reason = StringBuilder()
+            val dose = UamPurePredictor.predict(features.copyOf(), reason, text)
+
+            if (!raw.isFinite() || raw > 30f) {
+                notUsableLines += 1
+                assertEquals(0, dose.toRawBits(), "raw $raw gave insulin")
+                assertEquals(ApsStrings.uam_invalid, text.asked.last(), "the line for raw $raw")
+            } else {
+                assertEquals(ApsStrings.uam_executed, text.asked.last(), "the line for raw $raw")
+            }
+            assertTrue(reason.endsWith("text\n"), "one line for the answer")
+        }
+        assertEquals(TICK_ROWS_WITH_A_RAW_OUTPUT_THAT_IS_NOT_FINITE + TICK_ROWS_WITH_A_RAW_OUTPUT_ABOVE_30_U, notUsableLines)
+    }
+
+    /** The two rows right at the bound: one float step in one input is the step from a dose near 30 U to 0. */
+    @Test
+    fun theRowsAtTheEdgeOf30UnitsAreOnBothSidesOfTheBound() {
+        val (under, over) = UamDoseStepsVectors.edgeRows()
+        val rawUnder = UamPureModel.predict(under)
+        val rawOver = UamPureModel.predict(over)
+        println("UAM dose steps: edge rows, raw $rawUnder and raw $rawOver")
+
+        assertTrue(rawUnder <= 30f && rawUnder > 29.9f, "raw under the bound: $rawUnder")
+        assertTrue(rawOver > 30f && rawOver < 30.1f, "raw over the bound: $rawOver")
+        assertEquals(AimiUamInference.round4(rawUnder).toRawBits(), UamPurePredictor.predict(under.copyOf(), null, StubText).toRawBits())
+        assertTrue(UamPurePredictor.predict(under.copyOf(), null, StubText) > 29.9f)
+        assertEquals(0, UamPurePredictor.predict(over.copyOf(), null, StubText).toRawBits())
+        assertEquals(0, AimiUamHandler.predictSmbUam(UamPurePredictor, over.copyOf(), StringBuilder(), StubText).toRawBits())
+    }
+
+    /**
      * A finite input far from real life: the dose is never a value that is not a number, never
-     * negative, never infinite. It is 0 when a sum of the model goes past the largest float32, and
-     * it is very large for the other large inputs, because the model has no upper limit.
+     * negative, never infinite, and never above 30 U. It is 0 when a sum of the model goes past the
+     * largest float32, and 0 when the raw output is above 30 U, because such an answer is not
+     * believed.
      *
      * The number of rows of each of these two outcomes is fixed here, so a change is seen.
      */
@@ -100,6 +158,8 @@ class UamDoseStepsVectorsTest {
         var overflowRows = 0
         var overflowRowsWithDose = 0
         var rowsAbove30U = 0
+        var boundedRows = 0
+        var boundedRowsWithDose = 0
         for (features in UamDoseStepsVectors.tickInputs()) {
             val (inputs, _) = AimiUamInference.sanitizeWithCount(features)
             val raw = UamPureModel.predict(inputs)
@@ -110,15 +170,22 @@ class UamDoseStepsVectorsTest {
                 overflowRows += 1
                 if (dose != 0f) overflowRowsWithDose += 1
             }
+            if (raw.isFinite() && raw > 30f) {
+                boundedRows += 1
+                if (dose != 0f) boundedRowsWithDose += 1
+            }
             if (dose > 30f) rowsAbove30U += 1
         }
         println(
             "UAM dose steps: $overflowRows rows with a raw output that is not finite, $overflowRowsWithDose of them with a dose above 0, " +
+                "$boundedRows rows with a raw output above 30 U, $boundedRowsWithDose of them with a dose above 0, " +
                 "$rowsAbove30U rows with a dose above 30 U"
         )
         assertEquals(TICK_ROWS_WITH_A_RAW_OUTPUT_THAT_IS_NOT_FINITE, overflowRows, "rows with a raw output that is not finite")
         assertEquals(0, overflowRowsWithDose, "a raw output that is not finite gave insulin")
-        assertEquals(TICK_ROWS_WITH_A_DOSE_ABOVE_30_U, rowsAbove30U, "rows with a dose above 30 U")
+        assertEquals(TICK_ROWS_WITH_A_RAW_OUTPUT_ABOVE_30_U, boundedRows, "rows with a raw output above 30 U")
+        assertEquals(0, boundedRowsWithDose, "a raw output above 30 U gave insulin")
+        assertEquals(0, rowsAbove30U, "rows with a dose above 30 U")
     }
 
     private companion object {
@@ -130,11 +197,10 @@ class UamDoseStepsVectorsTest {
         const val TICK_ROWS_WITH_A_RAW_OUTPUT_THAT_IS_NOT_FINITE = 64
 
         /**
-         * A known open point, not a wanted result: the `tick` rows where a large finite input gives a
-         * dose above 30 U. The model has no upper limit and the steps around it are NOT a safety
-         * limit; the limits are in the tick. The number is fixed so that a change is seen. The same
-         * number is in the Rust test `dose_steps.rs`.
+         * The `tick` rows where a large finite input gives a raw output above 30 U: it is not believed
+         * and the dose is 0. The number is fixed so that a change is seen. The same number is in the
+         * Rust test `dose_steps.rs`.
          */
-        const val TICK_ROWS_WITH_A_DOSE_ABOVE_30_U = 350
+        const val TICK_ROWS_WITH_A_RAW_OUTPUT_ABOVE_30_U = 351
     }
 }

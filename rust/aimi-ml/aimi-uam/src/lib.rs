@@ -31,26 +31,31 @@
 //! No heap, no I/O, no clock. Inputs must be finite; the caller replaces a non-finite input by
 //! 0 before the call, as it did before TFLite ([`sanitize_with_count`]).
 //!
-//! Inputs far from real life. The model has no upper limit: its answer grows with the size of an
-//! input. A finite input far outside real life gives a very large answer, up to 214748.36 U (the
-//! largest value [`round4`] can give). This crate is NOT a safety limit. The limits are in the
-//! tick of the Kotlin code: the max SMB and max IOB caps applied after the model.
+//! Inputs far from real life. The model has no upper limit: the answer of [`predict`] grows with
+//! the size of an input, and a finite input far outside real life gives an answer of thousands of
+//! units. Such an answer is not believed: [`dose_from_raw`] gives 0 for a raw output above
+//! [`UAM_MAX_PLAUSIBLE_ANSWER_U`] (30 U; exactly 30 U is still accepted), the same as for a raw
+//! output that is not finite. So the dose is never above 30 U. Why 30: no cap of the loop is
+//! above 30 U, and real inputs stay below. This bound is a plausibility check, NOT a safety
+//! limit. The safety limits are in the tick of the Kotlin code: the max SMB and max IOB caps
+//! applied after the model.
 //!
-//! Only when a sum inside the model goes past the largest float32 is the answer of [`predict`]
-//! not finite (an infinity, then a NaN), and [`dose_from_raw`] then gives 0. That needs an input
-//! near 1e38 and happens for 5 of the 18 inputs.
+//! When a sum inside the model goes past the largest float32, the answer of [`predict`] is not
+//! finite (an infinity, then a NaN), and [`dose_from_raw`] gives 0. That needs an input near 1e38
+//! and happens for 5 of the 18 inputs.
 //!
 //! An input that is infinite or not a number is replaced by 0 before the call. A row where every
 //! input is replaced gives the answer of the all-zero row, about 1.24 U, not 0.
 //!
-//! TensorFlow Lite gave the same large answers for large finite inputs. It differed only at the
-//! overflow, where it cut the sum to the largest float32.
+//! TensorFlow Lite gave the same large raw answers for large finite inputs. It differed only at
+//! the overflow, where it cut the sum to the largest float32.
 //!
 //! The lines of `plugins/aps/src/tfliteParity/uam_dose_steps.txt` hold all of this for both
 //! languages.
 //!
 //! The steps from the inputs to the dose (the Kotlin `AimiUamInference`) are in the module
-//! `dose`: [`sanitize_with_count`], [`round4`], [`dose_from_raw`] and [`predict_dose`].
+//! `dose`: [`sanitize_with_count`], [`round4`], [`is_plausible_answer`], [`dose_from_raw`] and
+//! [`predict_dose`].
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -62,7 +67,9 @@
 mod dose;
 mod weights;
 
-pub use dose::{dose_from_raw, is_usable, predict_dose, round4, sanitize_with_count};
+pub use dose::{
+    dose_from_raw, is_plausible_answer, is_usable, predict_dose, round4, sanitize_with_count, UAM_MAX_PLAUSIBLE_ANSWER_U,
+};
 use weights::{B1, B2, B3, B4, NORM_MUL, NORM_SUB, PRELU_ALPHA, W1, W2, W3, W4};
 
 /// The number of input features.

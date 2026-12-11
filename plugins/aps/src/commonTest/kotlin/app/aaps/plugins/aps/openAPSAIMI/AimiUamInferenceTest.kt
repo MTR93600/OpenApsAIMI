@@ -27,6 +27,25 @@ class AimiUamInferenceTest {
     }
 
     @Test
+    fun `an output of exactly 30 U and the float just under it still give an SMB`() {
+        assertEquals(30f, AimiUamInference.UAM_MAX_PLAUSIBLE_ANSWER_U)
+        assertEquals(30f, AimiUamInference.doseFromRaw(30f))
+        assertEquals(29.9999f, AimiUamInference.doseFromRaw(Float.fromBits(30f.toRawBits() - 1)))
+        assertEquals(29.9999f, AimiUamInference.doseFromRaw(29.9999f))
+    }
+
+    @Test
+    fun `an output above 30 U is not believed and gives no SMB`() {
+        assertEquals(0f, AimiUamInference.doseFromRaw(Float.fromBits(30f.toRawBits() + 1)))
+        assertEquals(0f, AimiUamInference.doseFromRaw(30.00005f))
+        assertEquals(0f, AimiUamInference.doseFromRaw(30.0001f))
+        assertEquals(0f, AimiUamInference.doseFromRaw(31f))
+        assertEquals(0f, AimiUamInference.doseFromRaw(12082.292f))
+        assertEquals(0f, AimiUamInference.doseFromRaw(214748.36f))
+        assertEquals(0f, AimiUamInference.doseFromRaw(Float.MAX_VALUE))
+    }
+
+    @Test
     fun `inputs that are not finite become 0 and are counted`() {
         val (out, replaced) = AimiUamInference.sanitizeWithCount(floatArrayOf(1f, Float.NaN, Float.NEGATIVE_INFINITY, 2f))
 

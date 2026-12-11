@@ -15,6 +15,10 @@ import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
  * ([AimiUamInference.sanitizeWithCount]), a wrong number of inputs gives 0, and the raw output
  * becomes the dose with [AimiUamInference.doseFromRaw].
  *
+ * A raw output that is not believed gives the dose 0 and the "not usable" line. That is a raw output
+ * that is not finite, or one above [AimiUamInference.UAM_MAX_PLAUSIBLE_ANSWER_U] (30 U): the two
+ * cases take the same path, see [AimiUamInference.isPlausibleAnswer].
+ *
  * It writes two kinds of text lines: the count of replaced inputs, and the dose or the unusable
  * output. There is no model file and no cache, so there is no line about them.
  */
@@ -30,7 +34,7 @@ internal object UamPurePredictor : AimiUamHandler.AimiUamPredictor {
         }
         val raw = UamPureModel.predict(inputs)
         val dose = AimiUamInference.doseFromRaw(raw)
-        if (AimiUamInference.isUsable(raw)) reason?.appendLine(rh.gs(ApsStrings.uam_executed, aimiFmt2(dose)))
+        if (AimiUamInference.isPlausibleAnswer(raw)) reason?.appendLine(rh.gs(ApsStrings.uam_executed, aimiFmt2(dose)))
         else reason?.appendLine(rh.gs(ApsStrings.uam_invalid, raw))
         return dose
     }

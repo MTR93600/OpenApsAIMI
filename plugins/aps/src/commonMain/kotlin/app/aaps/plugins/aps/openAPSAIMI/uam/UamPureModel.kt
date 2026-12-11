@@ -34,19 +34,22 @@ package app.aaps.plugins.aps.openAPSAIMI.uam
  * [predict] returns the raw output. The steps around the model (`AimiUamInference`: a non-finite
  * input becomes 0, the output is cut to 4 decimals and is never negative) are in [UamPurePredictor].
  *
- * Inputs far from real life. The model has no upper limit: its answer grows with the size of an
- * input. A finite input far outside real life gives a very large answer, up to 214748.36 U (the
- * largest value `AimiUamInference.round4` can give). This function is NOT a safety limit. The limits
- * are in the tick: the max SMB and max IOB caps applied after the model.
+ * Inputs far from real life. The model has no upper limit: the answer of [predict] grows with the
+ * size of an input, and a finite input far outside real life gives an answer of thousands of units.
+ * Such an answer is not believed: `AimiUamInference.doseFromRaw` gives 0 for a raw output above
+ * `AimiUamInference.UAM_MAX_PLAUSIBLE_ANSWER_U` (30 U; exactly 30 U is still accepted), the same as
+ * for a raw output that is not finite. So the dose is never above 30 U. Why 30: no cap of the loop
+ * is above 30 U, and real inputs stay below. This bound is a plausibility check, NOT a safety
+ * limit. The safety limits are in the tick: the max SMB and max IOB caps applied after the model.
  *
- * Only when a sum inside the model goes past the largest float32 is the answer of [predict] not
- * finite (an infinity, then a NaN), and `AimiUamInference.doseFromRaw` then gives 0. That needs an
- * input near 1e38 and happens for 5 of the 18 inputs.
+ * When a sum inside the model goes past the largest float32, the answer of [predict] is not finite
+ * (an infinity, then a NaN), and `AimiUamInference.doseFromRaw` gives 0. That needs an input near
+ * 1e38 and happens for 5 of the 18 inputs.
  *
  * An input that is infinite or not a number is replaced by 0 before the call. A row where every
  * input is replaced gives the answer of the all-zero row, about 1.24 U, not 0.
  *
- * TensorFlow Lite gave the same large answers for large finite inputs. It differed only at the
+ * TensorFlow Lite gave the same large raw answers for large finite inputs. It differed only at the
  * overflow, where it cut the sum to the largest float32.
  *
  * `UamDoseStepsVectorsTest` holds all of this, with the file `src/tfliteParity/uam_dose_steps.txt`
@@ -64,8 +67,8 @@ internal object UamPureModel {
     /**
      * The raw model output for [features] (18 finite values, in the order of the engine). The result
      * is not finite when a sum of the model goes past the largest float32. Any other large input
-     * gives a very large result: there is no upper limit here, see "Inputs far from real life" in
-     * the text of this object.
+     * gives a very large result: there is no upper limit here. The bound on the dose is in
+     * `AimiUamInference.doseFromRaw`, see "Inputs far from real life" in the text of this object.
      */
     fun predict(features: FloatArray): Float {
         require(features.size == INPUTS) { "UAM input is $INPUTS floats, got ${features.size}" }
