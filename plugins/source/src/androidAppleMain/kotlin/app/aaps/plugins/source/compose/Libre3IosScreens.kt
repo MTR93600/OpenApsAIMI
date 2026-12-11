@@ -1,0 +1,199 @@
+package app.aaps.plugins.source.compose
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import app.aaps.core.ui.compose.AapsCard
+import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.compose.stringResource
+import app.aaps.plugins.libre3.Libre3WarmupState
+import app.aaps.plugins.source.SourceStrings
+
+/**
+ * The Libre 3 status screen on iPhone: slot cards, the NFC scan, and a way into the driver log.
+ *
+ * [ui] is already masked. This function only draws it.
+ */
+@Composable
+internal fun Libre3IosStatusScreen(
+    ui: Libre3IosStatusUi,
+    scanNotice: Libre3ScanNotice?,
+    onScan: () -> Unit,
+    onOpenLog: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(AapsSpacing.extraLarge),
+        verticalArrangement = Arrangement.spacedBy(AapsSpacing.large),
+    ) {
+        if (!ui.pluginStarted) {
+            Text(
+                text = stringResource(SourceStrings.libre3_plugin_stopped),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        ui.tablesBanner?.let { banner ->
+            Text(
+                text = stringResource(banner),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        ui.nfc.reason?.let { reason ->
+            Text(
+                text = stringResource(reason),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        Libre3IosSlotCard(ui.production)
+        ui.staging?.let { Libre3IosSlotCard(it) }
+        Button(
+            onClick = onScan,
+            enabled = ui.nfc.available,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(SourceStrings.libre3_status_open_start))
+        }
+        when (val notice = scanNotice) {
+            null -> Unit
+            is Libre3ScanNotice.Failed -> Text(
+                text = stringResource(notice.text),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            is Libre3ScanNotice.Stored -> Text(
+                text = stringResource(
+                    SourceStrings.libre3_start_scanned,
+                    notice.maskedSerial,
+                    stringResource(notice.family),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        OutlinedButton(
+            onClick = onOpenLog,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(SourceStrings.cgm_driver_log_open))
+        }
+    }
+}
+
+@Composable
+private fun Libre3IosSlotCard(card: Libre3SlotCard) {
+    AapsCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(AapsSpacing.extraLarge),
+            verticalArrangement = Arrangement.spacedBy(AapsSpacing.small),
+        ) {
+            Text(text = stringResource(card.title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = stringResource(SourceStrings.libre3_status_phase, stringResource(card.phaseLabel)),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                text = stringResource(
+                    SourceStrings.libre3_status_session,
+                    stringResource(
+                        if (card.sessionUp) SourceStrings.libre3_status_session_up
+                        else SourceStrings.libre3_status_session_down,
+                    ),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (card.hasSensor) {
+                Text(
+                    text = stringResource(SourceStrings.libre3_status_serial, card.maskedSerial),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = stringResource(SourceStrings.libre3_status_address, card.maskedMac),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            } else {
+                Text(
+                    text = stringResource(SourceStrings.libre3_status_no_sensor),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            card.countdown?.let { countdown ->
+                Text(
+                    text = stringResource(SourceStrings.libre3_warmup_countdown, countdown),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            card.message?.let { message ->
+                Text(
+                    text = message,
+                    color = if (card.phase == Libre3WarmupState.Phase.FAILED) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The in-memory Libre 3 driver log. [lines] are already scrubbed and already limited to 24 hours
+ * by `Libre3CommLog`.
+ */
+@Composable
+internal fun Libre3IosLogScreen(
+    lines: List<String>,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = AapsSpacing.medium),
+        verticalArrangement = Arrangement.spacedBy(AapsSpacing.small),
+    ) {
+        Text(
+            text = stringResource(SourceStrings.libre3_ios_log_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (lines.isEmpty()) {
+            Text(stringResource(SourceStrings.cgm_driver_log_empty))
+        } else {
+            Text(
+                text = stringResource(SourceStrings.cgm_driver_log_count, lines.size),
+                style = MaterialTheme.typography.labelMedium,
+            )
+            SelectionContainer {
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    items(lines) { line ->
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
