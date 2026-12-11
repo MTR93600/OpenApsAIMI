@@ -119,7 +119,10 @@ import kotlinx.coroutines.CoroutineScope
  * driver (`IosMedtrumPlugin`) and the Omnipod Dash driver (`IosOmnipodDashPlugin`, from
  * `:pump:omnipod:dashctl`) are in the `@PumpDriver` bucket below, and the Dexcom ONE+ / G7 driver
  * (`DexcomOnePlusPlugin`) is in the plain plugin map beside `VirtualPumpPlugin` and
- * `NSClientSourcePlugin`. The follower app (AAPSClient) uses the same graph; `IosAppStartup` leaves the
+ * `NSClientSourcePlugin`. The native Dexcom G6 driver (`DexcomG6Plugin`) is in that same plain
+ * map. It is not a default BG source. `G6IosPlatform` is built when that plugin starts, not while
+ * this graph is created, so launch does not open a `CBCentralManager`.
+ * The follower app (AAPSClient) uses the same graph; `IosAppStartup` leaves the
  * `@APS`, `@PumpDriver` and `@NotNSClient` buckets out of its plugin list.
  */
 @DependencyGraph(AppScope::class, bindingContainers = [CoreObjectsGraph::class, ClientGraphBindings::class])
