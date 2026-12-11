@@ -30,6 +30,7 @@ class BleRestoreTest {
         assertEquals("app.aaps.ble.cgm.dexcom.oneplus", BleRestoreIdentifier.DEXCOM_ONE_PLUS)
         assertEquals("app.aaps.ble.pump.omnipod.dash", BleRestoreIdentifier.OMNIPOD_DASH)
         assertEquals("app.aaps.ble.pump.omnipod.o5", BleRestoreIdentifier.OMNIPOD_5)
+        assertEquals("app.aaps.ble.cgm.libre3", BleRestoreIdentifier.LIBRE_3)
     }
 
     /** Two centrals on one identifier would be offered the same kept state. */
@@ -40,7 +41,8 @@ class BleRestoreTest {
             BleRestoreIdentifier.MEDTRUM,
             BleRestoreIdentifier.DEXCOM_ONE_PLUS,
             BleRestoreIdentifier.OMNIPOD_DASH,
-            BleRestoreIdentifier.OMNIPOD_5
+            BleRestoreIdentifier.OMNIPOD_5,
+            BleRestoreIdentifier.LIBRE_3
         )
         assertEquals(all.size, all.toSet().size)
     }
