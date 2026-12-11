@@ -90,10 +90,8 @@ object G6SensorLife {
     const val STOCK_DAYS: Int = 10
     const val ANUBIS_MIN_DAYS: Int = 10
     const val ANUBIS_MAX_DAYS: Int = 60
-    const val STOCK_EXPIRY_DAYS: Int = 90
-    const val ANUBIS_EXPIRY_DAYS: Int = 180
 
-    fun isAnubis(expiryDays: Int?): Boolean = expiryDays == ANUBIS_EXPIRY_DAYS
+    fun isAnubis(expiryDays: Int?): Boolean = expiryDays == 180
 
     fun clamp(days: Int): Int = days.coerceIn(ANUBIS_MIN_DAYS, ANUBIS_MAX_DAYS)
 

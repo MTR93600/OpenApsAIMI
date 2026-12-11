@@ -222,7 +222,7 @@ class G6SessionMachine(
 
     private fun afterTime(): G6Turn {
         val dequeued = queue.dequeue(nowMs())
-        val dropped = dequeued.second.map { dropped ->
+        val dropped = dequeued.second.map { _ ->
             note(G6LogMarkers.ERROR, G6DialogueOutcome.FAIL, "calibration expired", continued = true)
         }
         val command = dequeued.first

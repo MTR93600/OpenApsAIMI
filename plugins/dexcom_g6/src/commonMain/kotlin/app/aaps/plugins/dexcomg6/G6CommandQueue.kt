@@ -24,8 +24,8 @@ sealed class G6Command {
     fun sameKind(other: G6Command): Boolean = this::class == other::class
 }
 
-/** A calibration or a send that never reached the transmitter. */
-class G6Dropped(val command: G6Command, val expired: Boolean)
+/** A calibration that was too old to send. */
+class G6Dropped(val command: G6Command)
 
 /**
  * Commands waiting for the next connection.
@@ -58,17 +58,13 @@ class G6CommandQueue {
         .filter { it.notifyIfUndelivered && waited(it.queuedAtMs, DELAYED_MS, nowMs) }
         .map { it.command }
 
-    fun removeAll() {
-        entries.clear()
-    }
-
     private fun removeStale(nowMs: Long): List<G6Dropped> {
         val dropped = ArrayList<G6Dropped>()
         entries.removeAll { entry ->
             val calibrate = entry.command
             val stale = calibrate is G6Command.Calibrate &&
                 waited(calibrate.measuredAtMs, STALE_CALIBRATION_MS, nowMs)
-            if (stale) dropped.add(G6Dropped(entry.command, expired = true))
+            if (stale) dropped.add(G6Dropped(entry.command))
             stale
         }
         return dropped

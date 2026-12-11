@@ -14,8 +14,6 @@ object G6LogMarkers {
     const val WARMUP: String = "DEXCOM_G6_WARMUP"
     const val BG: String = "DEXCOM_G6_BG"
     const val ERROR: String = "DEXCOM_G6_ERROR"
-    const val SCAN: String = "DEXCOM_G6_SCAN"
-    const val RECONNECT: String = "DEXCOM_G6_RECONNECT"
 }
 
 /** What a protocol step did. The log line says this, so a log screen can see a failure. */
