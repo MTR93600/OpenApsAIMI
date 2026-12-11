@@ -16,6 +16,7 @@ const MED_CIPHER: i64 = 1_344_751_489;
 ///
 /// Kotlin: `Crypt.keyGen(input: Long): Long`. The result is always in `0..=u32::MAX`, because
 /// the last step builds it from 4 bytes without a sign.
+#[must_use]
 pub fn key_gen(serial: i64) -> i64 {
     let key = random_gen(random_gen(MED_CIPHER ^ serial));
     simple_crypt(key)
@@ -25,6 +26,7 @@ pub fn key_gen(serial: i64) -> i64 {
 ///
 /// Kotlin: `Crypt.simpleDecrypt(inputData: Long): Long`. Only the low 32 bits of the input are
 /// used. The result CAN BE NEGATIVE: see the comment in the loop.
+#[must_use]
 pub fn simple_decrypt(input: i64) -> i64 {
     let mut temp = input;
     for _ in 0..32 {

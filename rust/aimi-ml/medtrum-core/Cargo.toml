@@ -1,7 +1,7 @@
 # Medtrum driver core - MTRDIAB
 [package]
 name = "medtrum-core"
-description = "The lowest layer of the Medtrum pump protocol (CRC8, key from the serial number, packet cutting and joining) with the bytes of the Kotlin driver. no_std, no alloc, no dependency."
+description = "The Medtrum pump protocol without a session (checksum, key, packets, commands, answers, status, records) with the bytes of the Kotlin driver. no_std, no alloc, no dependency."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

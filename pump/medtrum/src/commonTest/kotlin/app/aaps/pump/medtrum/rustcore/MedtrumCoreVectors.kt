@@ -29,17 +29,13 @@ internal object MedtrumCoreVectors {
         return header(cases) + cases
     }
 
-    /** How many case lines of each kind there are. A `read` line counts under `read <kind>`. */
-    fun countByKind(lines: List<String>): Map<String, Int> =
-        lines.filter { it.isNotBlank() && !it.startsWith("#") }
-            .groupingBy { line ->
-                val words = line.split(' ')
-                if (words[0] == "read") "read ${words[1]}" else words[0]
-            }
-            .eachCount()
+    /** The kind of one case line. A `read` line counts under `read <kind>`. */
+    fun kindOf(line: String): String {
+        val words = line.split(' ')
+        return if (words[0] == "read") "read ${words[1]}" else words[0]
+    }
 
     private fun header(cases: List<String>): List<String> {
-        val counts = countByKind(cases).entries.joinToString(", ") { "${it.key} ${it.value}" }
         return listOf(
             "# Medtrum driver core, slice P1: vectors shared by Kotlin and Rust.",
             "#",
@@ -71,9 +67,12 @@ internal object MedtrumCoreVectors {
             "#     message is as before and the case goes on. A T of the first packet ends the case.",
             "#     <data> is getData() at the end.",
             "#     <kind> only tells what the case is for: good, signed_size (size byte 0x80 or more),",
-            "#     bad_crc, wrong_order, truncated, extra, index_wrap.",
+            "#     bad_crc, wrong_order, truncated, extra, index_wrap, header_differs (a next packet with",
+            "#     another size byte, op code or sequence number, which the Kotlin code does not look",
+            "#     at), short_then_right (a packet that is too short, then the right one), long_packet",
+            "#     (packets of more than 20 bytes).",
             "#",
-            "# Case lines: ${cases.size} ($counts)",
+            countLine(cases, ::kindOf),
         )
     }
 
@@ -308,32 +307,41 @@ internal object MedtrumCoreVectors {
                 ),
             )
         }
-        return cases
-    }
 
-    // ---- helpers ----
-
-    private fun hex(bytes: ByteArray): String =
-        if (bytes.isEmpty()) "-" else bytes.joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
-
-    private fun hexList(list: List<ByteArray>): String = list.joinToString(",") { hex(it) }
-
-    /**
-     * SplitMix64, written out here so that the inputs never depend on a library or on a default
-     * seed. The Rust side does not need it: it reads the inputs from the file.
-     */
-    private class SplitMix64(seed: Long) {
-
-        private var state = seed
-
-        fun next(): Long {
-            state += 0x9E3779B97F4A7C15uL.toLong()
-            var z = state
-            z = (z xor (z ushr 30)) * 0xBF58476D1CE4E5B9uL.toLong()
-            z = (z xor (z ushr 27)) * 0x94D049BB133111EBuL.toLong()
-            return z xor (z ushr 31)
+        // A next packet whose size byte, op code or sequence number is not the one of the first
+        // packet, with a good checksum and the right index. The Kotlin code does not look at
+        // these three bytes, so nothing fails.
+        for (length in listOf(31, 46)) {
+            val good = stream(length)
+            for (number in 1 until good.size) {
+                for (position in 0..2) {
+                    val target = good[number]
+                    val body = target.copyOf(target.size - 1)
+                    body[position] = (body[position].toInt() xor (1 + (random.next() and 0x7F).toInt())).toByte()
+                    cases += readCase("header_differs", good.toMutableList().also { it[number] = body + CrcUtils.calcCrc8(body, body.size) })
+                }
+            }
         }
 
-        fun bytes(length: Int): ByteArray = ByteArray(length) { next().toByte() }
+        // A good first packet, a packet that is too short (the Kotlin code throws), then the right
+        // next packets. The flags show that the short packet changed nothing: the index of the
+        // next packet is still the right one.
+        for (length in listOf(16, 31, 46)) {
+            val good = stream(length)
+            for (cut in listOf(0, 1, 4)) {
+                cases += readCase("short_then_right", good.toMutableList().also { it.add(1, good[1].copyOf(cut)) })
+            }
+            // The same before the last packet.
+            cases += readCase("short_then_right", good.toMutableList().also { it.add(good.size - 1, good.last().copyOf(3)) })
+        }
+
+        // Packets of more than 20 bytes. The Kotlin code has no limit of 20: it takes what comes.
+        // The whole message stays under 255 bytes, the limit of the Rust port.
+        for (sizes in listOf(listOf(30), listOf(100), listOf(249), listOf(21, 21), listOf(40, 60), listOf(16, 100, 16), listOf(80, 80, 79))) {
+            val total = sizes.sum() + 4
+            val sequence = (random.next() and 0xFF).toInt()
+            cases += readCase("long_packet", sizes.mapIndexed { index, size -> packet(total, 99, sequence, index, random.bytes(size)) })
+        }
+        return cases
     }
 }

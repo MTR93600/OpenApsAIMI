@@ -10,9 +10,10 @@
 # aimi-uam is the shipped UAM model of the dose path as a pure function. It has no dependency, and
 # no crate depends on it yet: it is not a part of the kernel library that gradle builds.
 #
-# medtrum-core is not AIMI ML code. It is the lowest layer of the Medtrum pump protocol for the
-# watch (plan-coeur-rust-et-montre.md, M4). It lives here to share the lock file, the CI job and
-# the bare-metal build targets. It has no dependency, and no crate depends on it yet.
+# medtrum-core is not AIMI ML code. It is the Medtrum pump protocol without a session (packets,
+# commands, answers, status, records) for the watch (plan-coeur-rust-et-montre.md, M4). It lives
+# here to share the lock file, the CI job and the bare-metal build targets. It has no dependency,
+# and no crate depends on it yet.
 
 [workspace]
 resolver = "2"

@@ -1,7 +1,11 @@
 // Medtrum driver core - MTRDIAB
 //! Every line of the vector file that the Kotlin code wrote must be what this crate gives.
+//!
+//! The `write` lines cut any bytes into packets. A test outside the crate cannot make a command
+//! from any bytes, so these lines are checked by the unit test of `src/write.rs`. Here they are
+//! only counted.
 
-use medtrum_core::{crc8, key_gen, simple_decrypt, CommandPackets, ReadData, ReadError};
+use medtrum_core::{crc8, key_gen, simple_decrypt, NotReady, ReadData, ReadError};
 use std::collections::BTreeMap;
 
 /// One copy in git, in the Kotlin module. The Kotlin test `MedtrumCoreVectorsTest` builds the
@@ -9,14 +13,17 @@ use std::collections::BTreeMap;
 const VECTORS: &str = include_str!("../../../../pump/medtrum/src/commonTest/vectors/medtrum_core_p1.txt");
 
 /// The number of case lines of each kind. The same numbers are in `MedtrumCoreVectorsTest`.
-const EXPECTED_COUNTS: [(&str, usize); 11] = [
+const EXPECTED_COUNTS: [(&str, usize); 14] = [
     ("crc8", 515),
     ("decrypt", 433),
     ("keygen", 433),
     ("read bad_crc", 36),
     ("read extra", 9),
     ("read good", 56),
+    ("read header_differs", 15),
     ("read index_wrap", 4),
+    ("read long_packet", 7),
+    ("read short_then_right", 12),
     ("read signed_size", 5),
     ("read truncated", 26),
     ("read wrong_order", 17),
@@ -57,30 +64,6 @@ fn check_long(fields: &[&str], function: fn(i64) -> i64) -> Result<(), String> {
     }
 }
 
-fn check_write(fields: &[&str]) -> Result<(), String> {
-    let [sequence, command, packets] = fields else { return Err("write needs 3 fields".into()) };
-    // The Kotlin `Int`. Kotlin `toByte()` keeps the low 8 bits; `as u8` does the same.
-    let sequence = sequence.parse::<i32>().unwrap() as u8;
-    let want = byte_lists(packets);
-    let mut writer = CommandPackets::new(&bytes(command), sequence).map_err(|e| format!("{e:?}"))?;
-    if writer.packet_count() != want.len() {
-        return Err(format!("packet_count is {}", writer.packet_count()));
-    }
-    for (number, want_packet) in want.iter().enumerate() {
-        if writer.all_packets_consumed() {
-            return Err(format!("all_packets_consumed is true before packet {number}"));
-        }
-        let got = writer.next_packet().ok_or(format!("no packet {number}"))?;
-        if got.as_bytes() != want_packet {
-            return Err(format!("packet {number} is {:02x?}", got.as_bytes()));
-        }
-    }
-    if !writer.all_packets_consumed() || writer.next_packet().is_some() {
-        return Err("more packets than Kotlin".into());
-    }
-    Ok(())
-}
-
 fn flags(message: &ReadData) -> String {
     format!("{}{}", u8::from(message.all_data_received()), u8::from(message.failed()))
 }
@@ -116,9 +99,22 @@ fn check_read(fields: &[&str]) -> Result<(), String> {
     if got_steps != want_steps {
         return Err(format!("steps are {}", got_steps.join(",")));
     }
-    let got_data = message.as_ref().map(|m| m.data().to_vec()).unwrap_or_default();
+    let got_data = message.as_ref().map(|m| m.unchecked_data().to_vec()).unwrap_or_default();
     if got_data != bytes(data) {
         return Err(format!("data is {got_data:02x?}"));
+    }
+    // The checked door gives the message when the two Kotlin flags say "all received" and "not
+    // failed", and only then. A failure is told before a missing part.
+    if let Some(message) = &message {
+        let want = match (message.all_data_received(), message.failed()) {
+            (_, true) => Err(NotReady::Failed),
+            (false, false) => Err(NotReady::Incomplete),
+            (true, false) => Ok(got_data.as_slice()),
+        };
+        let got = message.message();
+        if got.as_ref().map(|m| m.as_bytes()).map_err(|e| *e) != want {
+            return Err(format!("message() gives {got:?}"));
+        }
     }
     Ok(())
 }
@@ -136,7 +132,8 @@ fn every_line_of_the_kotlin_vector_file_matches() {
             "crc8" => ("crc8".to_string(), check_crc8(&fields[1..])),
             "keygen" => ("keygen".to_string(), check_long(&fields[1..], key_gen)),
             "decrypt" => ("decrypt".to_string(), check_long(&fields[1..], simple_decrypt)),
-            "write" => ("write".to_string(), check_write(&fields[1..])),
+            // Checked in `src/write.rs`, see the top of this file.
+            "write" => ("write".to_string(), Ok(())),
             "read" => (format!("read {}", fields[1]), check_read(&fields[1..])),
             other => (other.to_string(), Err("unknown kind of line".to_string())),
         };

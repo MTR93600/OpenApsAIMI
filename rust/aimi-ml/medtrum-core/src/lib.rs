@@ -1,18 +1,31 @@
 // Medtrum driver core - MTRDIAB
-//! The lowest layer of the Medtrum pump protocol, with the same bytes as the Kotlin driver.
+//! The Medtrum pump protocol without a session, with the same bytes as the Kotlin driver.
 //!
-//! Four parts, each a port of one Kotlin file of `pump/medtrum` (commonMain):
+//! Each part is a port of Kotlin code of `pump/medtrum` (commonMain):
 //! - [`crc8`]: the checksum of every packet (`util/CrcUtil.kt`);
 //! - [`key_gen`] and [`simple_decrypt`]: the key made from the pump serial number, and the
 //!   decoding of a serial number (`encryption/Crypt.kt`);
 //! - [`CommandPackets`]: one command cut into Bluetooth write packets
 //!   (`comm/WriteCommandPackets.kt`);
-//! - [`ReadData`]: the packets of one answer joined and checked (`comm/ReadDataPacket.kt`).
+//! - [`ReadData`]: the packets of one answer joined and checked (`comm/ReadDataPacket.kt`). Its
+//!   [`ReadData::message`] is the only way to a [`Message`], which is what a reader of an answer
+//!   takes;
+//! - the commands and their answers (`comm/packets/*.kt`): one function that builds each
+//!   command as a [`Request`], which holds the [`Command`] and the [`Expected`] value that reads
+//!   its answer;
+//! - [`Units`], [`Steps`] and the other dose types: a dose command takes pump steps, and the way
+//!   from units to steps is a call of its own;
+//! - [`parse_notification`], [`parse_status`] and the answer of [`synchronize`]: the pump
+//!   status (`NotificationPacket`, `SynchronizePacket`);
+//! - the answer of [`get_record`]: the history records (`GetRecordPacket`).
 //!
-//! Not here: the commands themselves, the pump state, the records, the session, Bluetooth.
+//! Not here: the session, the pump state object, the retry rules, Bluetooth, the clock. This
+//! crate decides nothing: it never chooses whether a command is sent, and it has no dose
+//! ceiling. It refuses only what the bytes cannot say and what has no sense (a bolus of 0 steps,
+//! a temporary basal of 0 minutes, a pump limit of 0 steps, a basal profile with a hole).
 //!
-//! The proof is a vector file that the Kotlin code writes and that both sides read:
-//! `pump/medtrum/src/commonTest/vectors/medtrum_core_p1.txt` (see `README.md`).
+//! The proof is a set of vector files that the Kotlin code writes and that both sides read:
+//! `pump/medtrum/src/commonTest/vectors/medtrum_core_p1.txt` to `_p4.txt` (see `README.md`).
 //!
 //! No heap, no I/O, no clock. Every buffer has a fixed size. No function panics, whatever the
 //! input is: every index is checked, and the arithmetic that could overflow is written with
@@ -25,16 +38,57 @@
     deny(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::todo, clippy::unimplemented)
 )]
 
+// The unit tests read the vector file and use `Vec` and `String`. The built crate does not.
+#[cfg(test)]
+extern crate std;
+
+// `bytes` and `num` hold the number rules of the Kotlin code. They are public only so that the
+// vector tests in `tests/` can compare them with the Kotlin code line by line. They are not a
+// part of the API for a caller: a dose goes through `Units`, `Steps` and the other dose types.
+#[doc(hidden)]
+pub mod bytes;
+mod cmd_basal;
+mod cmd_bolus;
+mod cmd_link;
+mod cmd_patch;
+mod command;
 mod crc;
 mod crypt;
+mod dose;
+mod enums;
+#[doc(hidden)]
+pub mod num;
 mod read;
+mod record;
+mod status;
 mod tables;
+mod time;
 mod write;
 
+pub use cmd_basal::{
+    cancel_temp_basal, set_basal_profile, set_temp_basal, BasalAnswer, BasalEntry, BasalProfile, ProfileError, MAX_BASAL_ENTRIES,
+    MAX_PROFILE_RATE_STEPS, MINUTES_PER_DAY,
+};
+pub use cmd_bolus::{cancel_bolus, set_bolus};
+pub use cmd_link::{
+    authorize, get_device_type, get_time, set_time, set_time_zone, subscribe, synchronize, AuthorizeAnswer, DeviceTypeAnswer, TimeAnswer,
+};
+pub use cmd_patch::{
+    activate, clear_alarm, prime, resume_pump, set_patch, stop_patch, ActivateAnswer, PatchIdError, PatchSettings, StopPatchAnswer,
+};
+pub use command::{Ack, AnswerError, Command, EncodeError, Expected, KotlinOutcome, Request, MIN_ANSWER_LEN, RESPONSE_WAITING};
 pub use crc::{crc8, crc8_update};
 pub use crypt::{key_gen, simple_decrypt};
-pub use read::{ReadData, ReadError, MAX_MESSAGE_LEN};
-pub use write::{CommandPackets, Packet, WriteError, CHUNK_LEN, HEADER_LEN, MAX_COMMAND_LEN, MAX_PACKET_LEN};
+pub use dose::{Minutes, Steps, StepsError, StepsPerHour, Units, UnitsPerHour};
+pub use enums::{AlarmSetting, BasalEndReason, BasalType, BolusType, OpCode, PumpState};
+pub use read::{Message, NotReady, ReadData, ReadError, MAX_MESSAGE_LEN};
+pub use record::{get_record, BasalRecord, BolusRecord, Record, RecordAnswer, RecordIndex, TddRecord, RECORD_VALID_HEADER};
+pub use status::{
+    parse_notification, parse_status, AlarmStatus, BasalStatus, BatteryStatus, BolusStatus, Notification, NotificationError, StatusError,
+    StatusFields, StorageStatus, SynchronizeAnswer,
+};
+pub use time::{pump_seconds_from_unix_millis, pump_seconds_to_unix_millis, TimeError, PUMP_EPOCH_MILLIS};
+pub use write::{CommandPackets, Packet, CHUNK_LEN, HEADER_LEN, MAX_COMMAND_LEN, MAX_PACKET_LEN};
 
 #[cfg(test)]
 mod tests {

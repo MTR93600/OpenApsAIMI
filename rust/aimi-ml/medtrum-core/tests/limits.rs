@@ -1,10 +1,12 @@
 // Medtrum driver core - MTRDIAB
 //! The limits of this crate, and the errors. The Kotlin code has no fixed buffers, so these
 //! cases are not in the shared vector file (the "too short" ones are, as `T`).
+//!
+//! The limits of the packet cutter with any bytes as a command are in the unit tests of
+//! `src/write.rs`: only inside the crate can a command be made from raw bytes.
 
 use medtrum_core::{
-    crc8, crc8_update, key_gen, simple_decrypt, CommandPackets, ReadData, ReadError, WriteError, CHUNK_LEN, HEADER_LEN, MAX_COMMAND_LEN,
-    MAX_MESSAGE_LEN, MAX_PACKET_LEN,
+    crc8, crc8_update, key_gen, simple_decrypt, ReadData, ReadError, CHUNK_LEN, HEADER_LEN, MAX_COMMAND_LEN, MAX_MESSAGE_LEN, MAX_PACKET_LEN,
 };
 
 #[test]
@@ -26,52 +28,6 @@ fn crc8_in_two_steps_is_crc8_in_one_step() {
 }
 
 #[test]
-fn an_empty_command_is_refused() {
-    assert_eq!(CommandPackets::new(&[], 0).unwrap_err(), WriteError::Empty);
-}
-
-#[test]
-fn a_command_longer_than_251_bytes_is_refused() {
-    assert_eq!(CommandPackets::new(&[0u8; MAX_COMMAND_LEN + 1], 0).unwrap_err(), WriteError::TooLong);
-    assert_eq!(CommandPackets::new(&[0u8; 4096], 0).unwrap_err(), WriteError::TooLong);
-}
-
-#[test]
-fn the_longest_command_gives_17_packets_and_the_size_byte_255() {
-    let command = [0x5au8; MAX_COMMAND_LEN];
-    let mut packets = CommandPackets::new(&command, 7).unwrap();
-    assert_eq!(packets.packet_count(), 17);
-    let mut given = 0;
-    let mut bytes_after_headers = 0;
-    while let Some(packet) = packets.next_packet() {
-        given += 1;
-        let bytes = packet.as_bytes();
-        assert_eq!(&bytes[..4], &[255, 0x5a, 7, given as u8]);
-        assert_eq!(crc8(&bytes[..bytes.len() - 1]), bytes[bytes.len() - 1]);
-        bytes_after_headers += bytes.len() - 5;
-    }
-    assert_eq!(given, 17);
-    // The parameters (250 bytes) and the command checksum.
-    assert_eq!(bytes_after_headers, MAX_COMMAND_LEN);
-    assert!(packets.all_packets_consumed());
-    assert!(packets.next_packet().is_none());
-}
-
-#[test]
-fn packet_count_at_each_limit() {
-    for (len, count) in [(1, 1), (15, 1), (16, 2), (30, 2), (31, 3), (45, 3), (46, 4), (251, 17)] {
-        let command = vec![1u8; len];
-        let mut packets = CommandPackets::new(&command, 0).unwrap();
-        assert_eq!(packets.packet_count(), count, "length {len}");
-        let mut given = 0;
-        while packets.next_packet().is_some() {
-            given += 1;
-        }
-        assert_eq!(given, count, "length {len}");
-    }
-}
-
-#[test]
 fn a_first_packet_under_4_bytes_is_refused() {
     for len in 0..4 {
         assert_eq!(ReadData::new(&[9u8; 4][..len]).unwrap_err(), ReadError::FirstPacketTooShort, "length {len}");
@@ -79,34 +35,71 @@ fn a_first_packet_under_4_bytes_is_refused() {
     assert!(ReadData::new(&[9u8; 4]).is_ok());
 }
 
+/// A packet as the pump sends it: 4 header bytes, data, then the CRC8 of all of them.
+fn good_packet(size: u8, index: u8, data: &[u8]) -> Vec<u8> {
+    let mut packet = vec![size, 1, 2, index];
+    packet.extend_from_slice(data);
+    packet.push(crc8(&packet));
+    packet
+}
+
 #[test]
 fn a_next_packet_under_5_bytes_is_refused_and_changes_nothing() {
-    // Size byte 100: not complete after the first packet.
-    let mut message = ReadData::new(&[100, 1, 2, 3, 4, 5]).unwrap();
-    let before = (message.data().to_vec(), message.failed(), message.all_data_received());
+    // A first packet with a good checksum, and a size byte of 100: not failed, not complete.
+    let mut message = ReadData::new(&good_packet(100, 3, &[4, 5])).unwrap();
+    assert!(!message.failed());
+    assert!(!message.all_data_received());
+    let before = message.unchecked_data().to_vec();
     for len in 0..5 {
         assert_eq!(message.add_data(&[7u8; 5][..len]).unwrap_err(), ReadError::PacketTooShort, "length {len}");
-        assert_eq!((message.data().to_vec(), message.failed(), message.all_data_received()), before);
+        assert_eq!(message.unchecked_data(), before, "length {len}");
+        assert!(!message.failed(), "a refused packet must not mark the message as failed (length {len})");
+        assert!(!message.all_data_received(), "length {len}");
     }
-    // The packet index was not counted up by the refused packets: index 4 is still the next one.
-    let failed_before = message.failed();
-    let next = [100, 1, 2, 4];
-    let mut packet = next.to_vec();
-    packet.push(crc8(&next));
-    message.add_data(&packet).unwrap();
-    assert_eq!(message.failed(), failed_before);
+    // The packet index was not counted up by the refused packets: index 4 is still the next
+    // one, so the right next packet leaves the message good.
+    message.add_data(&good_packet(100, 4, &[6])).unwrap();
+    assert!(!message.failed());
+    assert_eq!(message.unchecked_data().len(), before.len() + 1);
+    // And the one after that must be index 5: index 6 fails.
+    message.add_data(&good_packet(100, 6, &[7])).unwrap();
+    assert!(message.failed());
 }
 
 #[test]
 fn a_message_over_255_bytes_is_refused_and_changes_nothing() {
     assert_eq!(ReadData::new(&[1u8; MAX_MESSAGE_LEN + 2]).unwrap_err(), ReadError::TooLong);
-    // 255 bytes after the checksum is taken away: the most that fits.
-    let mut message = ReadData::new(&[1u8; MAX_MESSAGE_LEN + 1]).unwrap();
-    assert_eq!(message.data().len(), MAX_MESSAGE_LEN);
-    assert_eq!(message.add_data(&[1, 1, 1, 1, 0, 0]).unwrap_err(), ReadError::TooLong);
-    assert_eq!(message.data().len(), MAX_MESSAGE_LEN);
-    // A packet with no data still fits.
-    assert!(message.add_data(&[1, 1, 1, 1, 0]).is_ok());
+    // 255 bytes after the checksum is taken away: the most that fits. Good checksum, and a size
+    // byte of 127, so the message is complete and not failed.
+    let first = good_packet(127, 0, &[9u8; MAX_MESSAGE_LEN - 4]);
+    assert_eq!(first.len(), MAX_MESSAGE_LEN + 1);
+    let mut message = ReadData::new(&first).unwrap();
+    assert_eq!(message.unchecked_data().len(), MAX_MESSAGE_LEN);
+    assert!(!message.failed());
+    assert!(message.all_data_received());
+    let before = message.unchecked_data().to_vec();
+    // One data byte more does not fit. The packet is good in itself (checksum and index).
+    assert_eq!(message.add_data(&good_packet(127, 1, &[0])).unwrap_err(), ReadError::TooLong);
+    assert_eq!(message.unchecked_data(), before);
+    assert!(!message.failed(), "a refused packet must not mark the message as failed");
+    assert!(message.all_data_received());
+    // The refused packet did not count the index up: a packet with no data and index 1 still
+    // fits and leaves the message good.
+    assert!(message.add_data(&good_packet(127, 1, &[])).is_ok());
+    assert!(!message.failed());
+    assert_eq!(message.unchecked_data(), before);
+
+    // The same for a message that grew packet by packet until the next packet does not fit.
+    let mut waiting = ReadData::new(&good_packet(100, 0, &[9u8; 16])).unwrap();
+    for index in 1..=u8::MAX {
+        if waiting.add_data(&good_packet(100, index, &[9u8; 15])).is_err() {
+            break;
+        }
+    }
+    let (data, failed, complete) = (waiting.unchecked_data().to_vec(), waiting.failed(), waiting.all_data_received());
+    assert!(!failed);
+    assert_eq!(waiting.add_data(&good_packet(100, 0, &[9u8; 15])).unwrap_err(), ReadError::TooLong);
+    assert_eq!((waiting.unchecked_data().to_vec(), waiting.failed(), waiting.all_data_received()), (data, failed, complete));
 }
 
 #[test]
@@ -132,8 +125,9 @@ fn any_packet_stream_is_taken_without_panic() {
             }
             let len = (next() % 40) as usize;
             let _ = message.add_data(&buffer[..len]);
-            assert!(message.data().len() <= MAX_MESSAGE_LEN);
-            let _ = (message.all_data_received(), message.failed());
+            assert!(message.unchecked_data().len() <= MAX_MESSAGE_LEN);
+            // The checked door gives a message only for "all received and not failed".
+            assert_eq!(message.message().is_ok(), message.all_data_received() && !message.failed());
         }
     }
 }

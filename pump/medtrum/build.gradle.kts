@@ -134,14 +134,24 @@ kotlin {
     }
 }
 
-// MedtrumCoreVectorsTest reads this file by its path when it runs (JVM, Android host and iOS
-// simulator). Gradle must know it as an input of every test task. Without this, a test run after a
-// change of the file only is reported as up to date, or taken from the build cache, and is green
+// MedtrumCoreVectorsTest reads these files by their path when it runs (JVM, Android host and iOS
+// simulator). Gradle must know them as inputs of every test task. Without this, a test run after a
+// change of a file only is reported as up to date, or taken from the build cache, and is green
 // without having read the new file.
+//
+// The environment variable that makes the test write the files again is an input too. Without
+// this, a write run right after a normal run is reported as up to date and writes nothing.
+val medtrumVectorsWrite = providers.environmentVariable("MEDTRUM_VECTORS_WRITE").orElse("not set")
 tasks.withType<AbstractTestTask>().configureEach {
-    inputs.file(layout.projectDirectory.file("src/commonTest/vectors/medtrum_core_p1.txt"))
+    inputs.files(
+        layout.projectDirectory.file("src/commonTest/vectors/medtrum_core_p1.txt"),
+        layout.projectDirectory.file("src/commonTest/vectors/medtrum_core_p2.txt"),
+        layout.projectDirectory.file("src/commonTest/vectors/medtrum_core_p3.txt"),
+        layout.projectDirectory.file("src/commonTest/vectors/medtrum_core_p4.txt"),
+    )
         .withPropertyName("medtrumCoreVectors")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property("medtrumVectorsWrite", medtrumVectorsWrite)
 }
 
 tasks.withType<Test> {

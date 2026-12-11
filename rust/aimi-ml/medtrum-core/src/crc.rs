@@ -7,6 +7,7 @@ use crate::tables::CRC8_TABLE;
 ///
 /// Kotlin: `calcCrc8(value, size)`. Every Kotlin caller gives the full array, so this function
 /// takes the slice only.
+#[must_use]
 pub fn crc8(data: &[u8]) -> u8 {
     crc8_update(0, data)
 }
@@ -15,6 +16,7 @@ pub fn crc8(data: &[u8]) -> u8 {
 ///
 /// `crc8_update(crc8(a), b)` is the CRC8 of `a` followed by `b`. With this, a caller can check
 /// bytes that are not in one slice, without a copy.
+#[must_use]
 pub fn crc8_update(crc: u8, data: &[u8]) -> u8 {
     let mut crc = crc;
     for &byte in data {

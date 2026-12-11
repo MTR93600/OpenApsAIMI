@@ -13,18 +13,18 @@ import platform.Foundation.stringWithContentsOfFile
  * program (`build/bin/...` in the module): the first folder above it that holds the file.
  */
 @OptIn(ExperimentalForeignApi::class)
-internal actual fun readMedtrumCoreVectorFile(): String {
+internal actual fun readMedtrumCoreVectorFile(path: String): String {
     val start = NSBundle.mainBundle.bundlePath
     var folder = start
     while (folder.length > 1) {
-        val path = "$folder/${MedtrumCoreVectors.FILE_PATH}"
-        if (NSFileManager.defaultManager.fileExistsAtPath(path)) {
-            return checkNotNull(NSString.stringWithContentsOfFile(path, NSUTF8StringEncoding, null)) { "Cannot read $path" }
+        val file = "$folder/$path"
+        if (NSFileManager.defaultManager.fileExistsAtPath(file)) {
+            return checkNotNull(NSString.stringWithContentsOfFile(file, NSUTF8StringEncoding, null)) { "Cannot read $file" }
         }
         folder = folder.substringBeforeLast('/', "")
     }
-    error("No ${MedtrumCoreVectors.FILE_PATH} above $start")
+    error("No $path above $start")
 }
 
 /** The file is written by a JVM run only. */
-internal actual fun writeMedtrumCoreVectorFileIfAsked(text: String): Boolean = false
+internal actual fun writeMedtrumCoreVectorFileIfAsked(path: String, text: String): Boolean = false

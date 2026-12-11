@@ -7,8 +7,12 @@
 //! last byte, then the data of each next packet (without header and without last byte).
 //!
 //! As in Kotlin, a wrong checksum or a wrong packet index does not stop the joining: the message
-//! is marked as failed and the next packets are still added. The caller looks at
-//! [`ReadData::all_data_received`] first and then at [`ReadData::failed`].
+//! is marked as failed and the next packets are still added.
+//!
+//! The only way from the joined bytes to a reader of an answer is [`ReadData::message`]. It gives
+//! a [`Message`] only when the message is complete and no check failed. The `decode` functions
+//! take a [`Message`] and nothing else, so an answer with a wrong checksum, or one that is not
+//! all there yet, cannot be read by mistake.
 
 use crate::crc::crc8;
 use crate::write::HEADER_LEN;
@@ -35,7 +39,46 @@ pub enum ReadError {
     TooLong,
 }
 
+/// Why [`ReadData::message`] gives no message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotReady {
+    /// A checksum or a packet index was wrong in a packet so far: [`ReadData::failed`] is true.
+    /// These bytes must not be read as an answer. More packets do not make them good again.
+    ///
+    /// This comes first: a message that has failed and is not complete is told as failed,
+    /// because its size byte may be one of the wrong bytes.
+    Failed,
+    /// No check failed so far, and the size byte tells that more bytes will come:
+    /// [`ReadData::all_data_received`] is false.
+    Incomplete,
+}
+
+/// The bytes of one answer that is complete and passed every check of [`ReadData`].
+///
+/// Only [`ReadData::message`] makes this value. It is what the `decode` function of an
+/// [`crate::Expected`] value takes. There is no way to make one from any bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Message<'a> {
+    bytes: &'a [u8],
+}
+
+impl<'a> Message<'a> {
+    /// The bytes of the message: the 4 header bytes, then the answer.
+    #[must_use]
+    pub fn as_bytes(&self) -> &'a [u8] {
+        self.bytes
+    }
+
+    /// Any bytes as a message, for the unit tests of the readers only. This does not exist in
+    /// the built crate: a message for a reader comes from [`ReadData::message`].
+    #[cfg(test)]
+    pub(crate) fn raw_for_tests(bytes: &'a [u8]) -> Self {
+        Self { bytes }
+    }
+}
+
 /// One answer of the pump while its packets come in.
+#[must_use]
 #[derive(Debug, Clone)]
 pub struct ReadData {
     total: [u8; MAX_MESSAGE_LEN],
@@ -88,17 +131,44 @@ impl ReadData {
     /// Kotlin sign: `dataSize` is a signed `Byte`, and the comparison with an `Int` keeps its
     /// sign. A size byte of 0x80..=0xFF counts as -128..=-1, so this is true from the first
     /// packet on. The same is done here.
+    #[must_use]
     pub fn all_data_received(&self) -> bool {
         // `len` is at most 255, so it fits in `i32`.
         self.len as i32 >= i32::from(self.data_size as i8)
     }
 
-    /// The bytes joined so far. Kotlin: `getData()`.
-    pub fn data(&self) -> &[u8] {
+    /// The message, when it is complete and no check failed. This is the only way to a
+    /// [`Message`], which is what the readers of an answer take.
+    ///
+    /// Kotlin has no such function: its transports call `allDataReceived()`, then `failed()`,
+    /// then hand `getData()` on. Here the three are one call, so that none can be left out.
+    ///
+    /// [`NotReady::Failed`] is told before [`NotReady::Incomplete`]. A caller that wants the
+    /// Kotlin order (wait until all data is received, then look at the failure) can ask
+    /// [`ReadData::all_data_received`] first.
+    pub fn message(&self) -> Result<Message<'_>, NotReady> {
+        if self.failed {
+            return Err(NotReady::Failed);
+        }
+        if !self.all_data_received() {
+            return Err(NotReady::Incomplete);
+        }
+        Ok(Message { bytes: self.unchecked_data() })
+    }
+
+    /// The bytes joined so far, WITHOUT any check. Kotlin: `getData()`.
+    ///
+    /// These bytes may be a part of a message only, and they may hold a wrong byte. They are
+    /// for logs and for the tests that compare the joining with the Kotlin code. To read an
+    /// answer, use [`ReadData::message`]. Never give these bytes to [`crate::parse_status`] or
+    /// [`crate::parse_notification`]: those are for notifications, which have no frame.
+    #[must_use]
+    pub fn unchecked_data(&self) -> &[u8] {
         self.total.get(..self.len).unwrap_or(&[])
     }
 
     /// True when a checksum or a packet index was wrong in any packet so far. Kotlin: `failed()`.
+    #[must_use]
     pub fn failed(&self) -> bool {
         self.failed
     }
