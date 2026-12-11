@@ -193,10 +193,82 @@ class Libre3NfcIosBridgeTest {
     }
 
     @Test
+    fun anActivateAnswerKeepsTheLengthAndHeaderAndHidesThePin() {
+        // Same answer as Libre3NfcCommandsTest: address 58f9b8df22cc, PIN 3225ec72.
+        val raw = bytes("00a50058f9b8df22cc3225ec7200000000ad06")
+        val line = libre3NfcResponseLogSummary(Libre3NfcUids.CMD_ACTIVATE, raw)
+
+        assertEquals(19, raw.size)
+        assertTrue(line.contains("bytes=19"), line)
+        assertTrue(line.contains("header=00a500"), line)
+        assertTrue(line.contains("(payload redacted)"), line)
+        assertTrue(!line.contains("58f9b8df22cc"), line)
+        assertTrue(!line.contains("3225ec72"), line)
+        assertTrue(!line.contains(raw.libre3HexLower()), line)
+    }
+
+    @Test
+    fun aSwitchReceiverAnswerKeepsTheLengthAndHeaderAndHidesThePin() {
+        // Address 58f9b8df22cc, PIN 02bafbbb, activation time fc2bee69.
+        val raw = bytes("00a50058f9b8df22cc02bafbbbfc2bee698e6e")
+        val line = libre3NfcResponseLogSummary(Libre3NfcUids.CMD_SWITCH_RECEIVER, raw)
+
+        assertTrue(line.contains("bytes=19"), line)
+        assertTrue(line.contains("header=00a500"), line)
+        assertTrue(line.contains("(payload redacted)"), line)
+        assertTrue(!line.contains("58f9b8df22cc"), line)
+        assertTrue(!line.contains("02bafbbb"), line)
+        assertTrue(!line.contains("fc2bee69"), line)
+    }
+
+    @Test
+    fun anUnknownCommandIsRedactedTheSameWay() {
+        val raw = byteArrayOf(0x00, 0x11, 0x22, 0x33, 0x44)
+        val line = libre3NfcResponseLogSummary(0xB0.toByte(), raw)
+
+        assertTrue(line.contains("bytes=5"), line)
+        assertTrue(line.contains("header=001122"), line)
+        assertTrue(line.contains("(payload redacted)"), line)
+        assertTrue(!line.contains("3344"), line)
+    }
+
+    @Test
+    fun aShortActivateAnswerUsesOnlyTheBytesItHas() {
+        val raw = byteArrayOf(0x00, 0xA5.toByte())
+        val line = libre3NfcResponseLogSummary(Libre3NfcUids.CMD_ACTIVATE, raw)
+
+        assertTrue(line.contains("bytes=2"), line)
+        assertTrue(line.contains("header=00a5"), line)
+        assertTrue(line.contains("(payload redacted)"), line)
+    }
+
+    @Test
+    fun aMissingActivateAnswerIsEmptyAndRedacted() {
+        val line = libre3NfcResponseLogSummary(Libre3NfcUids.CMD_ACTIVATE, null)
+
+        assertTrue(line.contains("bytes=0"), line)
+        assertTrue(line.contains("header="), line)
+        assertTrue(line.contains("(payload redacted)"), line)
+    }
+
+    @Test
+    fun aPatchInfoAnswerKeepsTheFullHex() {
+        val raw = bytes("00a50001000200010060541e020401040c0130525243393839415151ff17")
+        val line = libre3NfcResponseLogSummary(Libre3NfcUids.CMD_PATCH_INFO, raw)
+
+        assertTrue(line.contains("bytes=${raw.size}"), line)
+        assertTrue(line.contains(raw.libre3HexLower()), line)
+        assertTrue(!line.contains("payload redacted"), line)
+    }
+
+    @Test
     fun aForeignDomainIsALostLink() {
         val mapped = mapLibre3NfcCoreError("NSCocoaErrorDomain", 200)
         val failed = assertIs<Libre3NfcCoreError.Failed>(mapped)
         assertSame(Libre3NfcFailure.LINK_LOST, failed.failure)
         assertTrue(failed.message.contains("NSCocoaErrorDomain"), failed.message)
     }
+
+    private fun bytes(hex: String): ByteArray =
+        hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 }

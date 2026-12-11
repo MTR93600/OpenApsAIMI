@@ -2,7 +2,6 @@ package app.aaps.plugins.libre3.nfc
 
 import app.aaps.plugins.libre3.Libre3Log
 import app.aaps.plugins.libre3.Libre3LogMarkers
-import app.aaps.plugins.libre3.libre3HexLower
 import app.aaps.plugins.libre3.libre3HexUpper
 import kotlin.concurrent.AtomicInt
 import kotlin.concurrent.AtomicReference
@@ -61,7 +60,6 @@ class Libre3NfcReaderIos(private val session: Libre3NfcSession) {
     /** Where [Libre3NfcSession.scan] runs, and where the semaphore wait happens. */
     private val workerQueue = dispatch_queue_create("app.aaps.libre3.nfc.worker", null)
 
-    private val delegateKey = StableQueueKey()
     private val delegate = TagDelegate()
 
     @Volatile
@@ -90,7 +88,7 @@ class Libre3NfcReaderIos(private val session: Libre3NfcSession) {
     private var onUnavailable: () -> Unit = {}
 
     init {
-        dispatch_queue_set_specific(delegateQueue, delegateKey.pointer, delegateKey.pointer, null)
+        dispatch_queue_set_specific(delegateQueue, StableQueueKey.pointer, StableQueueKey.pointer, null)
     }
 
     /**
@@ -215,11 +213,12 @@ class Libre3NfcReaderIos(private val session: Libre3NfcSession) {
             )
         }
         val raw = answer.bytes
-        // The activation answer contains the PIN. The line is the raw bytes, so the first
-        // hardware check can compare them with a capture. Logged even when the command failed.
+        // A0 and A8 answers carry the Bluetooth address and the PIN. The summary keeps the
+        // length and the first three bytes, and leaves the rest out. Logged even when the
+        // command failed.
         Libre3Log.i(
-            "${Libre3LogMarkers.NFC}: raw response command=0x${parts.code.libre3HexUpper()} " +
-                "bytes=${raw?.size ?: 0} hex=${raw?.libre3HexLower() ?: ""}",
+            "${Libre3LogMarkers.NFC}: response command=0x${parts.code.libre3HexUpper()} " +
+                libre3NfcResponseLogSummary(parts.code, raw),
         )
         val error = answer.error
         if (error != null) throw exceptionFor(error)
@@ -255,7 +254,7 @@ class Libre3NfcReaderIos(private val session: Libre3NfcSession) {
      * Must not be called on [delegateQueue]. The completion that signals runs there.
      */
     private fun awaitSignal(start: (done: (NSError?) -> Unit) -> Unit) {
-        check(dispatch_get_specific(delegateKey.pointer) == null) {
+        check(dispatch_get_specific(StableQueueKey.pointer) == null) {
             "NFC command waited on the delegate queue"
         }
         val failure = AtomicReference<NSError?>(null)
@@ -435,8 +434,12 @@ private class ScanClosed : Exception("the NFC sheet was closed")
 /** The build cannot use NFC. The screen is told through [Libre3NfcReaderIos.start]'s unavailable callback. */
 private class NfcUnavailable(message: String) : Exception(message)
 
+/**
+ * One queue key for every reader. Each reader still has its own delegate queue. The key only
+ * answers "is this thread that queue?", so one [StableRef] is enough for the life of the process.
+ */
 @OptIn(ExperimentalForeignApi::class)
-private class StableQueueKey {
+private object StableQueueKey {
     private val ref = StableRef.create(this)
     val pointer = ref.asCPointer()
 }

@@ -1,5 +1,7 @@
 package app.aaps.plugins.libre3.nfc
 
+import app.aaps.plugins.libre3.libre3HexLower
+
 /**
  * The part of the iOS NFC reader that has no Apple types in it, so the JVM can test it.
  *
@@ -66,6 +68,23 @@ fun splitLibre3NfcCustomCommand(frame: ByteArray): Libre3NfcCustomCommand {
 fun normalizeLibre3NfcIosAnswer(raw: ByteArray): ByteArray {
     if (raw.isEmpty() || raw[0] != PATCH_INFO_MARK) return raw
     return byteArrayOf(0x00) + raw
+}
+
+/**
+ * Text for one NFC answer in the log.
+ *
+ * Patch info (`A1`) has no PIN and no Bluetooth address, so the whole answer stays.
+ * Activate (`A0`), take over (`A8`), and any other command can carry those secrets.
+ * Those lines keep the length and at most the first three bytes. The rest is left out,
+ * so a log that someone exports cannot contain the PIN or the address.
+ */
+internal fun libre3NfcResponseLogSummary(command: Byte, raw: ByteArray?): String {
+    val size = raw?.size ?: 0
+    if (command == Libre3NfcUids.CMD_PATCH_INFO) {
+        return "bytes=$size hex=${raw?.libre3HexLower() ?: ""}"
+    }
+    val header = if (raw == null || raw.isEmpty()) "" else raw.copyOfRange(0, minOf(RESPONSE_LOG_HEADER, raw.size)).libre3HexLower()
+    return "bytes=$size header=$header (payload redacted)"
 }
 
 /**
@@ -161,6 +180,9 @@ private fun linkLostMessage(code: Long): String = when (code) {
 
 private const val COMMAND_HEADER_LENGTH = 3
 private const val MANUFACTURER_INDEX = 2
+
+/** Status bytes kept when the rest of an answer must stay out of the log. */
+private const val RESPONSE_LOG_HEADER = 3
 
 /** Second byte of a patch info or activation answer. Also the first byte when the flag was stripped. */
 private const val PATCH_INFO_MARK = 0xA5.toByte()
