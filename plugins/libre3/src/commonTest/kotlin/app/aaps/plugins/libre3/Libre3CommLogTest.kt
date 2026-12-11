@@ -1,5 +1,6 @@
 package app.aaps.plugins.libre3
 
+import app.aaps.plugins.libre3.gatt.Libre3BluetoothUuids
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -82,5 +83,37 @@ class Libre3CommLogTest {
         log.add(1L, "INFO", "pairing key 16 bytes, not shown")
 
         assertEquals("pairing key 16 bytes, not shown", log.lines(2L).single().text)
+    }
+
+    @Test
+    fun aLibre3ChannelUuidStaysAndAPeripheralIdDoesNot() {
+        val log = Libre3CommLog()
+        val service = Libre3BluetoothUuids.SERVICE.lowercase()
+        val channel = Libre3BluetoothUuids.GLUCOSE_DATA
+        log.add(
+            1L,
+            "INFO",
+            "service $service channel $channel id 12345678-1234-1234-1234-123456789ABC",
+        )
+
+        val text = log.lines(2L).single().text
+        assertTrue(text.contains(service))
+        assertTrue(text.contains(channel))
+        assertTrue(text.contains("***89ABC"))
+        assertFalse(text.contains("12345678"))
+    }
+
+    @Test
+    fun aHexDumpFollowedByACauseIsNotKept() {
+        val log = Libre3CommLog()
+        log.add(
+            1L,
+            "ERROR",
+            "pairing key 16 bytes 00112233445566778899aabbccddeeff cause=timeout",
+        )
+
+        val text = log.lines(2L).single().text
+        assertEquals("pairing key 16 bytes not shown cause=timeout", text)
+        assertFalse(text.contains("001122"))
     }
 }

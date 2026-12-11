@@ -167,13 +167,16 @@ class Libre3GattClientIos internal constructor(
         }
         if (cancelled) return
         val found = scanForPeripheral(mac) ?: return
+        if (cancelled) return
+        // Store the id only after the link is up. A scan can see a neighbour that advertises the
+        // same service. Saving that id before the connect finishes would keep the wrong peripheral
+        // for every later attempt.
+        if (connectPeripheral(found, pending = false) != ConnectEnd.READY) return
         val written = peripheralIds.saveAndWait(mac, found)
         Libre3Log.i(
             "${Libre3LogMarkers.SESSION}: stored peripheral id ${Libre3LogMask.mac(found)} " +
                 "for ${Libre3LogMask.mac(mac)} written=$written",
         )
-        if (cancelled) return
-        connectPeripheral(found, pending = false)
     }
 
     override fun disconnect() {

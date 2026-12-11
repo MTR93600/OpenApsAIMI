@@ -21,7 +21,10 @@ import app.aaps.core.interfaces.concurrent.withLock
  * This buffer does not format a PIN, a phase 5 key, `k_enc` or `iv_enc`. Callers already hide a
  * Bluetooth address or a serial with [Libre3LogMask] before they log. [add] still scrubs what it
  * stores, so a line that slipped through does not keep a full address, a full peripheral id, or a
- * hex dump of radio bytes. The print to Xcode is a separate path and is not scrubbed here.
+ * hex dump of radio bytes. A Libre 3 service or channel id is kept: every one of them ends in
+ * `-EF89-11E9-81B4-2A2AE2DBCCE4`, and cutting that down would hide which channel failed. A
+ * ` cause=` suffix does not hide a hex dump that sits in front of it. The print to Xcode is a
+ * separate path and is not scrubbed here.
  */
 class Libre3CommLog(
     private val maxLines: Int = MAX_LINES,
@@ -71,18 +74,32 @@ class Libre3CommLog(
         val shared: Libre3CommLog = Libre3CommLog()
 
         private val MAC = Regex("(?i)[0-9a-f]{2}(?::[0-9a-f]{2}){5}")
+
+        /**
+         * A peripheral id, but not a Libre 3 service or channel.
+         *
+         * Those ids all end in `-EF89-11E9-81B4-2A2AE2DBCCE4`. The lookahead leaves them whole so a
+         * log line can still name the channel. `(?i)` applies to the lookahead as well.
+         */
         private val PERIPHERAL_ID = Regex(
-            "(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+            "(?i)[0-9a-f]{8}-(?!ef89-11e9-81b4-2a2ae2dbcce4)[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
         )
+
+        /** The tail the iOS log sink appends after the message. */
+        private const val CAUSE_MARK = " cause="
 
         /**
          * Hides addresses, peripheral ids and hex dumps before a line is kept.
          *
          * A hex dump is the shape [app.aaps.plugins.libre3.session.Libre3PairingTrace] uses when
          * raw bytes are turned on: a length, the word "bytes", then hex. Only the length stays.
+         * A [CAUSE_MARK] tail is set aside first, so it does not stop that hex from being seen.
          */
         fun scrub(text: String): String {
-            val withoutHex = redactHexDump(text)
+            val causeAt = text.lastIndexOf(CAUSE_MARK)
+            val body = if (causeAt >= 0) text.substring(0, causeAt) else text
+            val cause = if (causeAt >= 0) text.substring(causeAt) else ""
+            val withoutHex = redactHexDump(body) + redactHexDump(cause)
             val withoutId = PERIPHERAL_ID.replace(withoutHex) { match -> Libre3LogMask.mac(match.value) }
             return MAC.replace(withoutId) { match -> Libre3LogMask.mac(match.value) }
         }

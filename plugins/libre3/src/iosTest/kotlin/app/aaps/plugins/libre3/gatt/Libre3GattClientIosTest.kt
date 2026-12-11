@@ -161,6 +161,29 @@ class Libre3GattClientIosTest {
     }
 
     @Test
+    fun aFirstConnectThatDoesNotBecomeReadyDoesNotStoreThePeripheral() {
+        val store = MemoryPeripheralIdStore()
+        val central = FakeLibre3Central()
+        val gatt = client(central, store)
+        central.onStartScan = {
+            gatt.onEvent(
+                BleCentralEvent.ScanResult(
+                    name = null,
+                    id = peripheralId,
+                    advertisementBytes = null,
+                    serviceUuids = listOf(Libre3BluetoothUuids.SERVICE),
+                ),
+            )
+        }
+
+        gatt.connect(mac)
+
+        assertEquals(listOf(peripheralId), central.connects)
+        assertNull(store.load(mac))
+        assertFalse(gatt.isConnected())
+    }
+
+    @Test
     fun anAdvertiserWithoutTheGlucoseServiceIsIgnored() {
         val store = MemoryPeripheralIdStore()
         val central = FakeLibre3Central()
