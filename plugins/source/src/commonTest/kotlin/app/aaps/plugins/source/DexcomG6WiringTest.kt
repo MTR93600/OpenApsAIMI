@@ -14,9 +14,6 @@ class DexcomG6WiringTest {
     fun thePluginIsNotTheDefaultSourceAndKeepsItsOwnOrderKey() {
         assertFalse(dexcomG6Description().defaultPlugin)
         assertEquals(445, DEXCOM_G6_PLUGIN_ORDER)
-        assertTrue(DEXCOM_G6_PLUGIN_ORDER != 440)
-        assertTrue(DEXCOM_G6_PLUGIN_ORDER != 446)
-        assertTrue(DEXCOM_G6_PLUGIN_ORDER != 447)
     }
 
     @Test

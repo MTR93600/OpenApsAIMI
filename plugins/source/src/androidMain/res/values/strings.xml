@@ -74,8 +74,8 @@
 
     <!-- Native Dexcom G6 / ONE transmitter. Off until the user turns it on. -->
     <string name="dexcom_g6_native">Dexcom G6</string>
-    <string name="description_source_dexcom_g6_native">Direct Bluetooth connection to a Dexcom G6 or Dexcom ONE transmitter. It stays off until you turn it on. It has not been checked with a real transmitter yet. A transmitter talks to one app at a time, so stop the Dexcom app before you use this.</string>
-    <string name="dexcom_g6_plugin_summary">Transmitter ID</string>
+    <string name="description_source_dexcom_g6_native">Direct Bluetooth connection to a Dexcom G6 or Dexcom ONE transmitter. It stays off until you turn it on. A transmitter talks to one app at a time, so stop the Dexcom app before you use this.</string>
+    <string name="dexcom_g6_plugin_summary">Bluetooth to a G6 or ONE transmitter</string>
     <string name="dexcom_g6_transmitter_id">Transmitter ID</string>
     <string name="dexcom_g6_transmitter_id_summary">The 6 characters printed on the transmitter, for example 8ABCDE. The phone does not look for a transmitter until this is saved and this source is on.</string>
     <string name="dexcom_g6_tab_status">Status</string>
