@@ -146,6 +146,32 @@ class AimiUamModelCallTest {
     }
 
     /**
+     * A capture of a phone that had no UAM model file, written before the calls were recorded: it
+     * holds no calls, and its arguments say `uamModelPresent` false. The tick of that phone got 0
+     * for every call. The replay answers 0 too and is exact, with a note. The same captures without
+     * that mark (true, or no value) replay with the shipped model as before, and are then not exact
+     * for this session, because the shipped model asks for insulin in it.
+     */
+    @Test
+    fun `a capture that says the phone had no model replays with the answer 0`() {
+        val session = AimiReplayRig.record(scenario, uamStandIn = NoUamModelPredictor)
+        assertNotEquals("the shipped model changes no result of this scenario", AimiReplayRig.record(scenario).results, session.results)
+        fun oldCaptures(modelPresent: Boolean?): List<AimiReplayCapture> = session.captures.map { capture ->
+            capture.copy(uamCalls = null, fullArguments = checkNotNull(capture.fullArguments).copy(uamModelPresent = modelPresent))
+        }
+
+        val found = diffs(session, replay(oldCaptures(modelPresent = false), session))
+
+        assertEquals(emptyList<String>(), inexactTicks(found))
+        assertTrue(found.all { diff -> diff.notes.any { it.startsWith("uamCalls:") && it.contains("no UAM model") } })
+        for (modelPresent in listOf(true, null)) {
+            val withShippedModel = diffs(session, replay(oldCaptures(modelPresent), session))
+            assertTrue("uamModelPresent=$modelPresent: the replay did not run the shipped model", inexactTicks(withShippedModel).isNotEmpty())
+            assertTrue(withShippedModel.all { diff -> diff.notes.any { it.startsWith("uamCalls:") && it.contains("shipped UAM model") } })
+        }
+    }
+
+    /**
      * Test stand-in for the UAM model, not a trained model: 0.1 U for each mg/dL of rise over 5 minutes
      * (feature [DELTA_FEATURE]), from 0 up to 1 U. It adds one line to the text of the tick.
      */

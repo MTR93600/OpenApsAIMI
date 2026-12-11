@@ -26,3 +26,6 @@ internal fun readTfliteParityFile(name: String): String {
     }
     error("No src/tfliteParity/$name above $start")
 }
+
+/** A file of `src/tfliteParity` is written by a JVM run only. The JVM tests have their own function with this name. */
+internal fun writeTfliteParityFileIfAsked(name: String, text: String): Boolean = false

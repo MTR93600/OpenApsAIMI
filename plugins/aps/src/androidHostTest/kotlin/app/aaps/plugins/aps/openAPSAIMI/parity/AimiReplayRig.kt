@@ -342,7 +342,8 @@ private class RigDrainedWrites(
  * @property tickEffects the effects the replayed tick gave back, in order, as the tick gave them.
  * @property uamCallDifferences what differs between the calls the recorded tick made to the UAM model
  * (`AimiReplayCapture.uamCalls`) and the calls of the replayed tick, see [ReplayUamPredictor]. Empty
- * for a capture that holds no calls: the replay then runs the shipped model (`UamPurePredictor`).
+ * for a capture that holds no calls: the replay then runs the shipped model (`UamPurePredictor`), or
+ * answers 0 when the capture says the phone had no UAM model ([NoUamModelPredictor]).
  */
 internal class AimiReplayedTick(
     val result: JsonElement,
@@ -395,6 +396,17 @@ internal class ReplayUamPredictor(private val recorded: List<AimiRecordedUamCall
     /** What differs from the record, after the tick: the calls noted above, and a record the tick did not use up. */
     fun differences(): List<String> =
         if (position < recorded.size) found + "calls: ${recorded.size} recorded | $position replayed" else found.toList()
+}
+
+/**
+ * The UAM model of a replayed tick whose capture says that the phone had no UAM model
+ * (`AimiReplayArguments.uamModelPresent` is false) and holds no record of the calls. The tick of
+ * such a phone got 0 for every call, so the replay answers 0. It writes no line: the capture does
+ * not hold what the phone wrote then.
+ */
+internal object NoUamModelPredictor : AimiUamHandler.AimiUamPredictor {
+
+    override fun predict(features: FloatArray, reason: StringBuilder?, rh: TextResolver): Float = 0f
 }
 
 /**
@@ -1457,9 +1469,21 @@ internal object AimiReplayRig {
                 val arguments = captureArguments(capture, argumentNotes)
                 // The model of the replay is the record of the calls. A capture with no such record (written
                 // before the calls were recorded) replays with the shipped model as a pure function, with a note.
+                // A capture with no such record that says the phone had no model file (`uamModelPresent`
+                // false) replays with no model: the answer of the tick was 0 then, and the shipped model
+                // would give another one.
                 val recordedUamCalls = capture.uamCalls?.let { ReplayUamPredictor(it) }
-                if (recordedUamCalls == null) argumentNotes += "uamCalls: not in the capture, the replay runs the shipped UAM model"
-                val uamPredictor: AimiUamHandler.AimiUamPredictor = recordedUamCalls ?: UamPurePredictor
+                val uamPredictor: AimiUamHandler.AimiUamPredictor = when {
+                    recordedUamCalls != null                              -> recordedUamCalls
+                    fullArguments(capture).uamModelPresent == false       -> {
+                        argumentNotes += "uamCalls: not in the capture, and the capture says the phone had no UAM model: the replay answers 0 and writes no line"
+                        NoUamModelPredictor
+                    }
+                    else                                                  -> {
+                        argumentNotes += "uamCalls: not in the capture, the replay runs the shipped UAM model"
+                        UamPurePredictor
+                    }
+                }
                 restoreTpoState(capture, storage, rig.tpo.orchestrator)
                 // The shell of the replay notes the ISF of the profile before the tick, as the shell of the
                 // recording did, from the capture. The tick reads it from `IsfSourceTelemetry`. A capture

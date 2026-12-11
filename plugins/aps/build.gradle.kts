@@ -167,3 +167,24 @@ kotlin {
         }
     }
 }
+
+// The tests of src/tfliteParity read these files by their path when they run (JVM, Android host
+// and iOS simulator). Gradle must know them as inputs of every test task. Without this, a test run
+// after a change of a file only is reported as up to date, or taken from the build cache, and is
+// green without having read the new file.
+//
+// The environment variable that makes UamDoseStepsVectorsTest write its file again is an input
+// too. Without this, a write run right after a normal run is reported as up to date and writes
+// nothing.
+val aimiUamVectorsWrite = providers.environmentVariable("AIMI_UAM_VECTORS_WRITE").orElse("not set")
+tasks.withType<AbstractTestTask>().configureEach {
+    inputs.files(
+        layout.projectDirectory.file("src/tfliteParity/modelUAM.tflite"),
+        layout.projectDirectory.file("src/tfliteParity/vectors.txt"),
+        layout.projectDirectory.file("src/tfliteParity/uam_truth_vectors.txt"),
+        layout.projectDirectory.file("src/tfliteParity/uam_dose_steps.txt"),
+    )
+        .withPropertyName("uamParityFiles")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property("aimiUamVectorsWrite", aimiUamVectorsWrite)
+}

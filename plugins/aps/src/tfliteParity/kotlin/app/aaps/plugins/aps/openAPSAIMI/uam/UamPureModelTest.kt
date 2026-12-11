@@ -52,22 +52,20 @@ class UamPureModelTest {
     @Test
     fun everyWeightTableIsInTheModelFile() {
         val model = UamTfliteCorpus.modelBytes
-        val tables = mapOf(
-            "NORM_SUB" to UamPureModel.NORM_SUB,
-            "NORM_MUL" to UamPureModel.NORM_MUL,
-            "W1" to UamPureModel.W1,
-            "B1" to UamPureModel.B1,
-            "W2" to UamPureModel.W2,
-            "B2" to UamPureModel.B2,
-            "W3" to UamPureModel.W3,
-            "B3" to UamPureModel.B3,
-            "W4" to UamPureModel.W4,
-            "B4" to UamPureModel.B4,
-            "PRELU_ALPHA" to floatArrayOf(UamPureModel.PRELU_ALPHA),
-        )
-        assertEquals(18 + 18 + 162 + 9 + 45 + 5 + 10 + 2 + 2 + 1 + 1, tables.values.sumOf { it.size })
+        val tables = UamPureModel.tableCopies()
+        assertEquals(listOf("NORM_SUB", "NORM_MUL", "W1", "B1", "W2", "B2", "W3", "B3", "W4", "B4", "PRELU_ALPHA"), tables.keys.toList())
+        assertEquals(listOf(18, 18, 162, 9, 45, 5, 10, 2, 2, 1, 1), tables.values.map { it.size })
         val missing = tables.filterValues { table -> !holds(model, littleEndianBytes(table)) }.keys
         assertEquals(emptySet(), missing)
+    }
+
+    /** The tables cannot be changed from outside: a change of a copy does not reach the model. */
+    @Test
+    fun aChangedCopyOfATableDoesNotChangeTheModel() {
+        UamPureModel.tableCopies().values.forEach { table -> table.fill(1f) }
+
+        assertEquals("3f9eea89", floatBitsHex(UamPureModel.predict(FloatArray(UamPureModel.INPUTS)).toRawBits()))
+        assertEquals(emptySet(), UamPureModel.tableCopies().filterValues { table -> !holds(UamTfliteCorpus.modelBytes, littleEndianBytes(table)) }.keys)
     }
 
     /**

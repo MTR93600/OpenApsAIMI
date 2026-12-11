@@ -50,9 +50,6 @@ object AimiUamHandler {
         return (fromSupplier ?: 0.0).coerceIn(0.0, 1.0)
     }
 
-    // Kept for callers written against the old Android singleton.
-    fun getInstance(): AimiUamHandler = this
-
     /**
      * Runs the UAM model of [predictor] on [features].
      *

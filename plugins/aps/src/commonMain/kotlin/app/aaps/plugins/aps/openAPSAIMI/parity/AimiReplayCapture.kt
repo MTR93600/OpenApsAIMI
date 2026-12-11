@@ -69,7 +69,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * @property uamCalls the calls the tick made to the UAM model, in order: what it asked with and what
  * it got, see [AimiRecordedUamCall]. An empty list says the tick made no call. Null in a file written
  * before this field was added, and for a tick whose caller did not let the recorder see the model:
- * such a capture cannot give the answers of the model back, and a replay runs the shipped model.
+ * such a capture cannot give the answers of the model back, and a replay runs the shipped model. One
+ * case is known all the same: when [AimiReplayArguments.uamModelPresent] is false, the phone had no
+ * model, every answer was 0, and a replay answers 0.
  */
 @Serializable
 data class AimiReplayCapture(
@@ -156,9 +158,10 @@ const val AIMI_REPLAY_SCHEMA_VERSION: Int = 2
  * replay makes the input from [AimiReplayCapture.preferencesBefore], see [mealAdvisorOf].
  * @property uamModelPresent no longer an argument of the tick: since 2026-12-09 the UAM model is a
  * pure function inside the app and is always there. Kept so older captures still read; written as
- * null, and a replay does not use it. In an older capture it is true when a UAM model could run on
- * the phone, and false when the model file was missing (the tick then counted itself as "model
- * missing" in the report journal).
+ * null. In an older capture it is true when a UAM model could run on the phone, and false when the
+ * model file was missing (the tick then counted itself as "model missing" in the report journal,
+ * and every call to the model gave 0). A replay uses it only for a capture that holds no
+ * [AimiReplayCapture.uamCalls]: when it is false there, the replay answers 0 for the model.
  * @property uamConfidence the UAM confidence, from 0 to 1, that the shell read before the tick
  * (`AimiUamHandler.confidenceOrZero`) and passed to it. Null in a file written before this field was
  * added: the tick then asked the handler itself at each use, and such a capture cannot give the

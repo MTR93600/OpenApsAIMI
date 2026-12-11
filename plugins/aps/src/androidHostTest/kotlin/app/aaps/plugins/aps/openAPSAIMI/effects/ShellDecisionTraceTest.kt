@@ -187,6 +187,7 @@ import app.aaps.plugins.aps.openAPSAIMI.ml.SmbTrainingRowBuffer
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -2495,6 +2496,125 @@ class ShellDecisionTraceTest {
         assertEquals(5, rT.duration)
         assertEquals(0.0f, getField(tick, "predictedSMB"))
         assertEquals(UAM_POST_HYPO_REBOUND_TRACE, trace)
+    }
+
+    /**
+     * Runs the UAM stage (model call, hypo guard, post-hypo guard) with a model that asks for
+     * [FixedDoseUamModel.DOSE] on every call. Returns the model SMB the stage gives back.
+     *
+     * The tests below check the model SMB that this ONE stage leaves in `predictedSMB`. That is not
+     * the dose of the tick: the steps after this stage can still change it.
+     */
+    private fun runUamStageWithAModelThatAsksForInsulin(
+        model: FixedDoseUamModel,
+        rT: RT,
+        bg: Double,
+        delta: Float,
+        predictedBg: Float,
+        eventualBg: Double,
+        postHypoState: PostHypoState,
+    ): Float {
+        (getField(tick, "work") as AimiTickWorkingState).uamPredictor = model
+        setField(tick, "bg", bg)
+        setField(tick, "delta", delta)
+        setField(tick, "targetBg", 100.0f)
+        setField(tick, "predictedBg", predictedBg)
+        setField(tick, "eventualBG", eventualBg)
+        setField(tick, "iob", 1.0f)
+        return invokeNamed(
+            "runUamModelCalHypoGuardPostHypoAndSetPredictedSmb",
+            listOf(rT, bg, delta, 1.0f, predictedBg, eventualBg, 70.0, minOf(bg, predictedBg.toDouble(), eventualBg), 100.0, profileStub(), postHypoState, 0.0f),
+        ) as Float
+    }
+
+    /** The control case: with no guard, the stage keeps the model SMB as it is. */
+    @Test
+    fun theStageKeepsTheModelSmbWhenNoGuardHolds() {
+        val model = FixedDoseUamModel()
+        val rT = RT(runningDynamicIsf = false)
+
+        val modelSmb = runUamStageWithAModelThatAsksForInsulin(model, rT, bg = 180.0, delta = 0.0f, predictedBg = 180.0f, eventualBg = 180.0, postHypoState = PostHypoState.None)
+
+        assertEquals(1, model.calls)
+        assertEquals(FixedDoseUamModel.DOSE, modelSmb, 0f)
+        assertEquals(FixedDoseUamModel.DOSE, getField(tick, "predictedSMB"))
+    }
+
+    /** Low and falling glucose: the hypo guard sets the model SMB of the stage to 0, also when the model asks for insulin. */
+    @Test
+    fun theHypoGuardSetsTheModelSmbOfTheStageToZero() {
+        val model = FixedDoseUamModel()
+        val rT = RT(runningDynamicIsf = false)
+        // Not 0 before the stage, so the assertion below sees the write of the guard.
+        setField(tick, "predictedSMB", 9.0f)
+        // The guard writes its glucose values into the reason line.
+        val profileUtil = getField(tick, "profileUtil") as ProfileUtil
+        whenever(profileUtil.fromMgdlToStringInUnits(anyOrNull(), anyOrNull())).thenReturn("65")
+
+        val modelSmb = runUamStageWithAModelThatAsksForInsulin(model, rT, bg = 65.0, delta = -2.0f, predictedBg = 60.0f, eventualBg = 60.0, postHypoState = PostHypoState.None)
+
+        assertEquals(1, model.calls)
+        assertEquals("the stage gives the model SMB back for the logs", FixedDoseUamModel.DOSE, modelSmb, 0f)
+        assertEquals(0.0f, getField(tick, "predictedSMB"))
+        assertFalse("the SMB line of the model is in the reason of a blocked tick", rT.reason.contains("SMB (UAM)"))
+    }
+
+    /**
+     * A suspected rebound after a low: the guard sets the model SMB of the stage to 0 and asks for a
+     * short temp basal, also when the model asks for insulin.
+     */
+    @Test
+    fun thePostHypoReboundGuardSetsTheModelSmbOfTheStageToZero() {
+        val model = FixedDoseUamModel()
+        val rT = RT(runningDynamicIsf = false)
+        setField(tick, "predictedSMB", 9.0f)
+
+        val modelSmb = runUamStageWithAModelThatAsksForInsulin(
+            model, rT, bg = 180.0, delta = 0.0f, predictedBg = 180.0f, eventualBg = 180.0, postHypoState = PostHypoState.ReboundSuspected(sinceMs = 0L),
+        )
+
+        assertEquals(1, model.calls)
+        assertEquals(FixedDoseUamModel.DOSE, modelSmb, 0f)
+        assertEquals(0.0f, getField(tick, "predictedSMB"))
+        assertEquals(1.05, rT.rate as Double, 1e-9)
+        assertEquals(5, rT.duration)
+    }
+
+    /**
+     * A meal after a low: the guard sets the model SMB of the stage to half the value the model
+     * asked for, and to at most half the max SMB setting.
+     */
+    @Test
+    fun thePostHypoMealGuardHalvesAndCapsTheModelSmbOfTheStage() {
+        // Max SMB 2.0 U: half the value of the model (0.8 U -> 0.4 U) is below half the setting.
+        setField(tick, "preferences", recordingPreferences(mapOf(DoubleKey.OApsAIMIMaxSMB to 2.0)))
+        runUamStageWithAModelThatAsksForInsulin(
+            FixedDoseUamModel(), RT(runningDynamicIsf = false), bg = 180.0, delta = 0.0f, predictedBg = 180.0f, eventualBg = 180.0,
+            postHypoState = PostHypoState.MealConfirmed(sinceMs = 0L),
+        )
+        assertEquals(FixedDoseUamModel.DOSE * 0.5f, getField(tick, "predictedSMB") as Float, 0f)
+
+        // Max SMB 0.5 U: half the setting (0.25 U) is the limit.
+        setField(tick, "preferences", recordingPreferences(mapOf(DoubleKey.OApsAIMIMaxSMB to 0.5)))
+        runUamStageWithAModelThatAsksForInsulin(
+            FixedDoseUamModel(), RT(runningDynamicIsf = false), bg = 180.0, delta = 0.0f, predictedBg = 180.0f, eventualBg = 180.0,
+            postHypoState = PostHypoState.MealConfirmed(sinceMs = 0L),
+        )
+        assertEquals(0.25f, getField(tick, "predictedSMB") as Float, 0f)
+    }
+
+    /**
+     * A stage that runs with no UAM model given fails with an error. It does not go on with a model
+     * nobody chose, and the error is not turned into a silent dose of 0.
+     */
+    @Test
+    fun aStageWithNoUamModelGivenFailsWithAnError() {
+        setField(tick, "work", AimiTickWorkingState())
+
+        assertThrows(UninitializedPropertyAccessException::class.java) { invokeNamed("calculateSMBFromUamModel", listOf(null)) }
+        assertThrows(UninitializedPropertyAccessException::class.java) {
+            invokeNamed("calculateSMBFromModel", listOf(null, RT(runningDynamicIsf = false)))
+        }
     }
 
     @Test
@@ -4920,6 +5040,28 @@ class ShellDecisionTraceTest {
     private object SilentUamModel : AimiUamHandler.AimiUamPredictor {
 
         override fun predict(features: FloatArray, reason: StringBuilder?, rh: TextResolver): Float = 0f
+    }
+
+    /**
+     * Test stand-in for the UAM model, not a trained model: it asks for [DOSE] on every call and
+     * counts its calls. For the guard slices: they must still cut the model SMB of their stage when
+     * the model asks for insulin.
+     */
+    private class FixedDoseUamModel : AimiUamHandler.AimiUamPredictor {
+
+        var calls = 0
+            private set
+
+        override fun predict(features: FloatArray, reason: StringBuilder?, rh: TextResolver): Float {
+            calls += 1
+            return DOSE
+        }
+
+        companion object {
+
+            /** A plausible SMB of a rise, in units. */
+            const val DOSE = 0.8f
+        }
     }
 
     private fun recordingPreferences(

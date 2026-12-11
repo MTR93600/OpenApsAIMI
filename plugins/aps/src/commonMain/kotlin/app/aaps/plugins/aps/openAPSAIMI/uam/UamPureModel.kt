@@ -34,13 +34,39 @@ package app.aaps.plugins.aps.openAPSAIMI.uam
  * [predict] returns the raw output. The steps around the model (`AimiUamInference`: a non-finite
  * input becomes 0, the output is cut to 4 decimals and is never negative) are in [UamPurePredictor].
  *
+ * Inputs far from real life. The model has no upper limit: its answer grows with the size of an
+ * input. A finite input far outside real life gives a very large answer, up to 214748.36 U (the
+ * largest value `AimiUamInference.round4` can give). This function is NOT a safety limit. The limits
+ * are in the tick: the max SMB and max IOB caps applied after the model.
+ *
+ * Only when a sum inside the model goes past the largest float32 is the answer of [predict] not
+ * finite (an infinity, then a NaN), and `AimiUamInference.doseFromRaw` then gives 0. That needs an
+ * input near 1e38 and happens for 5 of the 18 inputs.
+ *
+ * An input that is infinite or not a number is replaced by 0 before the call. A row where every
+ * input is replaced gives the answer of the all-zero row, about 1.24 U, not 0.
+ *
+ * TensorFlow Lite gave the same large answers for large finite inputs. It differed only at the
+ * overflow, where it cut the sum to the largest float32.
+ *
+ * `UamDoseStepsVectorsTest` holds all of this, with the file `src/tfliteParity/uam_dose_steps.txt`
+ * that the Rust crate reads too.
+ *
+ * The tables are private, so no other code can change a weight. [tableCopies] gives copies to the
+ * test that finds them in the model file.
+ *
  * The Rust crate `rust/aimi-ml/aimi-uam` is the same function with the same tables.
  */
 internal object UamPureModel {
 
     const val INPUTS = 18
 
-    /** The raw model output for [features] (18 finite values, in the order of the engine). */
+    /**
+     * The raw model output for [features] (18 finite values, in the order of the engine). The result
+     * is not finite when a sum of the model goes past the largest float32. Any other large input
+     * gives a very large result: there is no upper limit here, see "Inputs far from real life" in
+     * the text of this object.
+     */
     fun predict(features: FloatArray): Float {
         require(features.size == INPUTS) { "UAM input is $INPUTS floats, got ${features.size}" }
         val z = FloatArray(INPUTS)
@@ -137,8 +163,26 @@ internal object UamPureModel {
         return out
     }
 
+    /**
+     * A copy of every table, by its name, in the order of the model file. A change of a copy does
+     * not reach the model. For the test that finds the tables in the bytes of `modelUAM.tflite`.
+     */
+    fun tableCopies(): Map<String, FloatArray> = linkedMapOf(
+        "NORM_SUB" to NORM_SUB.copyOf(),
+        "NORM_MUL" to NORM_MUL.copyOf(),
+        "W1" to W1.copyOf(),
+        "B1" to B1.copyOf(),
+        "W2" to W2.copyOf(),
+        "B2" to B2.copyOf(),
+        "W3" to W3.copyOf(),
+        "B3" to B3.copyOf(),
+        "W4" to W4.copyOf(),
+        "B4" to B4.copyOf(),
+        "PRELU_ALPHA" to floatArrayOf(PRELU_ALPHA),
+    )
+
     /** Tensor 3 `Const_1`: the value subtracted from each input (the mean). */
-    val NORM_SUB: FloatArray = floatArrayOf(
+    private val NORM_SUB: FloatArray = floatArrayOf(
         Float.fromBits(0x41348e4c), Float.fromBits(0x3e9062e5), Float.fromBits(0x43043035),
         Float.fromBits(0x42b95c17), Float.fromBits(0x402a3094), Float.fromBits(0x3fa9495b),
         Float.fromBits(0x3fa2ee02), Float.fromBits(0x3f8533b0), Float.fromBits(0x3f9c2001),
@@ -148,7 +192,7 @@ internal object UamPureModel {
     )
 
     /** Tensor 2: the factor applied after the subtraction (1 / std). */
-    val NORM_MUL: FloatArray = floatArrayOf(
+    private val NORM_MUL: FloatArray = floatArrayOf(
         Float.fromBits(0x3e19301f), Float.fromBits(0x400e3add), Float.fromBits(0x3cbeef29),
         Float.fromBits(0x3d8e3bc6), Float.fromBits(0x3ef9a4df), Float.fromBits(0x3e1f55ac),
         Float.fromBits(0x3e2bd34e), Float.fromBits(0x3e592c7b), Float.fromBits(0x4125eb67),
@@ -158,7 +202,7 @@ internal object UamPureModel {
     )
 
     /** Layer 1 weights, 9 rows of 18 (row = output). */
-    val W1: FloatArray = floatArrayOf(
+    private val W1: FloatArray = floatArrayOf(
         Float.fromBits(0xbdec8b2d.toInt()), Float.fromBits(0x3e854118), Float.fromBits(0x3ed94a24),
         Float.fromBits(0xbd93bb4d.toInt()), Float.fromBits(0xbf296bc7.toInt()), Float.fromBits(0x3f113687),
         Float.fromBits(0xbe10eefd.toInt()), Float.fromBits(0x3ec9b37b), Float.fromBits(0x3cb8e0d8),
@@ -216,14 +260,14 @@ internal object UamPureModel {
     )
 
     /** Layer 1 bias, 9 values. */
-    val B1: FloatArray = floatArrayOf(
+    private val B1: FloatArray = floatArrayOf(
         Float.fromBits(0x3db6558a), Float.fromBits(0xbe5469e8.toInt()), Float.fromBits(0x3ed6db41),
         Float.fromBits(0xbd4822e6.toInt()), Float.fromBits(0x3e69de37), Float.fromBits(0x3edd1f9c),
         Float.fromBits(0x3e736958), Float.fromBits(0xbe21a514.toInt()), Float.fromBits(0x3df93342),
     )
 
     /** Layer 2 weights, 5 rows of 9. */
-    val W2: FloatArray = floatArrayOf(
+    private val W2: FloatArray = floatArrayOf(
         Float.fromBits(0x3e2ca5ac), Float.fromBits(0x3f155217), Float.fromBits(0xbd7598c6.toInt()),
         Float.fromBits(0x3ef91db5), Float.fromBits(0x3f0fab0e), Float.fromBits(0xbf43bf21.toInt()),
         Float.fromBits(0xbeec1915.toInt()), Float.fromBits(0x3db5e80e), Float.fromBits(0x3dc4e8d8),
@@ -242,13 +286,13 @@ internal object UamPureModel {
     )
 
     /** Layer 2 bias, 5 values. */
-    val B2: FloatArray = floatArrayOf(
+    private val B2: FloatArray = floatArrayOf(
         Float.fromBits(0xbd5c4dac.toInt()), Float.fromBits(0xbb5bf3e9.toInt()), Float.fromBits(0x3e5d5ed2),
         Float.fromBits(0x3e1fd94e), Float.fromBits(0x3b126d51),
     )
 
     /** Layer 3 weights, 2 rows of 5. */
-    val W3: FloatArray = floatArrayOf(
+    private val W3: FloatArray = floatArrayOf(
         Float.fromBits(0x3f5f54f8), Float.fromBits(0x3f10d56e), Float.fromBits(0xbfa8d587.toInt()),
         Float.fromBits(0xbdc47e8f.toInt()), Float.fromBits(0x3f2099bd), Float.fromBits(0x3f452c40),
         Float.fromBits(0xbe884838.toInt()), Float.fromBits(0x3b9cc5c9), Float.fromBits(0xbf3d7ce8.toInt()),
@@ -256,20 +300,20 @@ internal object UamPureModel {
     )
 
     /** Layer 3 bias, 2 values. */
-    val B3: FloatArray = floatArrayOf(
+    private val B3: FloatArray = floatArrayOf(
         Float.fromBits(0xbd8fbf82.toInt()), Float.fromBits(0xbe56974e.toInt()),
     )
 
     /** Layer 4 weights, 1 row of 2. */
-    val W4: FloatArray = floatArrayOf(
+    private val W4: FloatArray = floatArrayOf(
         Float.fromBits(0xbf48e17b.toInt()), Float.fromBits(0x3f47b14d),
     )
 
     /** Layer 4 bias, 1 value. */
-    val B4: FloatArray = floatArrayOf(
+    private val B4: FloatArray = floatArrayOf(
         Float.fromBits(0xb819970a.toInt()),
     )
 
     /** The PRELU slope for a negative value (one shared value). */
-    val PRELU_ALPHA: Float = Float.fromBits(0xbe80197a.toInt())
+    private val PRELU_ALPHA: Float = Float.fromBits(0xbe80197a.toInt())
 }

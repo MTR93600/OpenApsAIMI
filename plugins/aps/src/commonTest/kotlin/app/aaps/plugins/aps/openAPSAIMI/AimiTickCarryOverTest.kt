@@ -10,6 +10,7 @@ import app.aaps.plugins.aps.openAPSAIMI.physio.UamHypothesisState
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleBelief
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -43,6 +44,26 @@ class AimiTickCarryOverTest {
 
         assertEquals(5, next.pkpdThrottleIntervalAdd)
         assertEquals(1.15, next.pkpdPreferTbrBoost)
+    }
+
+    @Test
+    fun `the UAM model has no default and a read before it is set throws`() {
+        // The error of a read of an unset `lateinit` value is `UninitializedPropertyAccessException`. The JVM
+        // compiler takes that name here, the Kotlin/Native compiler does not (tried on 2026-12-11,
+        // `compileTestKotlinIosSimulatorArm64`): "Cannot access 'class UninitializedPropertyAccessException :
+        // RuntimeException': it is internal in file." So the test names its parent, which every target takes.
+        val error = assertFailsWith<RuntimeException> { AimiTickWorkingState().uamPredictor }
+
+        assertTrue("uamPredictor" in error.message.orEmpty(), "the error does not name the value: ${error.message}")
+    }
+
+    @Test
+    fun `the UAM model of the last tick is not kept so each tick must set its own`() {
+        val previous = previousTick().apply { uamPredictor = AimiUamHandler.AimiUamPredictor { _, _, _ -> 0.3f } }
+        val next = AimiTickWorkingState()
+        next.takeCarryOverFrom(previous, hourNow = 14)
+
+        assertFailsWith<RuntimeException> { next.uamPredictor }
     }
 
     @Test

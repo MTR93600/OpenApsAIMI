@@ -42,7 +42,6 @@ import app.aaps.plugins.aps.openAPSAIMI.safety.CorrectionAggressionGate
 import app.aaps.plugins.aps.openAPSAIMI.safety.HyperClampTubeBound
 import app.aaps.plugins.aps.openAPSAIMI.safety.InsulinStackingStance
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoDeliveryAuthority
-import app.aaps.plugins.aps.openAPSAIMI.uam.UamPurePredictor
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleInfo
 import kotlinx.serialization.json.JsonObject
 
@@ -75,9 +74,17 @@ internal class AimiTickWorkingState {
     /**
      * The `uamPredictor` argument of this tick: the UAM model the tick calls. Read by
      * `calculateSMBFromUamModel` only. Set at the start of every tick, never carried to the next
-     * tick. Until a tick sets it, it is the shipped model, the one the app passes.
+     * tick.
+     *
+     * It has no default on purpose: a default would hide a caller that forgot to give the model.
+     * A read before a tick has set it throws. Inside a tick that is a tick error, and the tick then
+     * ends in the safe hold, like every other tick error: no SMB, and the temp basal goes to the
+     * profile basal, or to zero when glucose is at the hypo threshold or falling to it. The temp
+     * basal is left as it is when the pump already does that, when glucose is too old (a temp above
+     * the profile basal is then still brought down to it), or when an input cannot be used. See
+     * `AimiSafeHoldBasal.decide`.
      */
-    var uamPredictor: AimiUamHandler.AimiUamPredictor = UamPurePredictor
+    lateinit var uamPredictor: AimiUamHandler.AimiUamPredictor
 
     /**
      * The AIMI ML plugin tick of this run, or null (simulations, replays, tests). Set by
