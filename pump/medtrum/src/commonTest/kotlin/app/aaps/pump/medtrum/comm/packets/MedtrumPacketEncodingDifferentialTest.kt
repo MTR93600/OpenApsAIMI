@@ -56,14 +56,14 @@ class MedtrumPacketEncodingDifferentialTest {
     }
 
     // AuthorizePacketTest.getRequestGivenPacketAndSNWhenCalledThenReturnAuthorizePacket
-    // pumpSN=2859923929, patchSessionToken=667, key=3364239851 (from CryptTest vector)
+    // pumpSN=3776946696, patchSessionToken=667, key=3685974198 (from CryptTest vector)
     @Test fun authorizePacketEncoding() {
         val state = FakeMedtrumProtocolState().apply {
-            pumpSN = 2859923929
+            pumpSN = 3776946696
             patchSessionToken = 667
         }
         val packet = AuthorizePacket(state)
-        val key = 3364239851L
+        val key = 3685974198L
         val expected = byteArrayOf(5) + 2.toByte() + 667L.toByteArray(4) + key.toByteArray(4)
         assertContentEquals(expected, packet.getRequest())
     }

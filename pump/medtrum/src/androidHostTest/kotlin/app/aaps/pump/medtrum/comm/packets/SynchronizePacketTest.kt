@@ -87,18 +87,18 @@ class SynchronizePacketTest : MedtrumTestBase() {
                 0,
                 14,
                 0,
-                84,
-                -93,
-                -83,
+                -64,
+                45,
+                -75,
                 17,
                 17,
                 64,
                 0,
                 -104,
                 14,
-                -8,
-                -119,
-                -83,
+                -96,
+                17,
+                -75,
                 17,
                 -16,
                 11,
@@ -128,10 +128,10 @@ class SynchronizePacketTest : MedtrumTestBase() {
         assertThat(medtrumPump.lastBasalRate).isWithin(0.01).of(0.85)
         assertThat(medtrumPump.lastBasalSequence).isEqualTo(25)
         assertThat(medtrumPump.lastBasalPatchId).isEqualTo(14)
-        assertThat(medtrumPump.lastBasalStartTime).isEqualTo(1685126612000)
+        assertThat(medtrumPump.lastBasalStartTime).isEqualTo(1685620800000)
         assertThat(medtrumPump.patchAge).isEqualTo(8123)
         assertThat(medtrumPump.reservoir).isWithin(0.01).of(186.80)
-        assertThat(medtrumPump.patchStartTime).isEqualTo(1685120120000)
+        assertThat(medtrumPump.patchStartTime).isEqualTo(1685613600000)
         assertThat(medtrumPump.batteryVoltage_A).isWithin(0.01).of(5.96875)
         assertThat(medtrumPump.batteryVoltage_B).isWithin(0.01).of(2.8125)
     }

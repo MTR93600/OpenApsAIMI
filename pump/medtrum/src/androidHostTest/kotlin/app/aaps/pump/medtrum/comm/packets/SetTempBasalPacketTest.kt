@@ -32,7 +32,7 @@ class SetTempBasalPacketTest : MedtrumTestBase() {
         val absoluteRate = 1.25
         val duration = 60
 
-        val response = byteArrayOf(18, 24, 12, 0, 0, 0, 6, 25, 0, 2, 0, -110, 0, -56, -19, 88, 17, -89, 0)
+        val response = byteArrayOf(18, 24, 12, 0, 0, 0, 6, 25, 0, 2, 0, -110, 0, -64, -28, 88, 17, -89, 0)
 
         // Call
         val packet = SetTempBasalPacket(medtrumPump, absoluteRate = absoluteRate, durationInMinutes = duration)
@@ -42,7 +42,7 @@ class SetTempBasalPacketTest : MedtrumTestBase() {
         val expectedBasalType = BasalType.ABSOLUTE_TEMP
         val expectedBasalRate = 1.25
         val expectedBasalSequence = 2
-        val expectedStartTime = 1679575112000L
+        val expectedStartTime = 1679572800000L
         val expectedPatchId = 146L
 
         assertThat(result).isTrue()
@@ -58,7 +58,7 @@ class SetTempBasalPacketTest : MedtrumTestBase() {
         val absoluteRate = 1.25
         val duration = 60
 
-        val response = byteArrayOf(18, 24, 12, 0, 0, 0, 6, 25, 0, 2, 0, -110, 0, -56, -19, 88)
+        val response = byteArrayOf(18, 24, 12, 0, 0, 0, 6, 25, 0, 2, 0, -110, 0, -64, -28, 88)
 
         // Call
         val packet = SetTempBasalPacket(medtrumPump, absoluteRate = absoluteRate, durationInMinutes = duration)

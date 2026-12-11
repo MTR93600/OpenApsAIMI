@@ -40,7 +40,7 @@ class ActivatePacketTest : MedtrumTestBase() {
         medtrumPump.desiredDailyMaxInsulin = 180
 
         val basalProfile = byteArrayOf(3, 16, 14, 0, 0, 1, 2, 12, 12, 12)
-        val response = byteArrayOf(26, 18, 19, 1, 0, 0, 41, 0, 0, 0, -104, 91, 28, 17, 1, 30, 0, 1, 0, 41, 0, -104, 91, 28, 17)
+        val response = byteArrayOf(26, 18, 19, 1, 0, 0, 41, 0, 0, 0, -64, 63, 28, 17, 1, 30, 0, 1, 0, 41, 0, -64, 63, 28, 17)
 
         // Call
         val packet = ActivatePacket(medtrumPump, nowMs = dateUtil::now, basalProfile = basalProfile)
@@ -48,12 +48,12 @@ class ActivatePacketTest : MedtrumTestBase() {
 
         // Expected values
         val expectedPatchId = 41L
-        val expectedTime = 1675605528000L
+        val expectedTime = 1675598400000L
         val expectedBasalType = BasalType.STANDARD
         val expectedBasalRate = 1.5
         val expectedBasalSequence = 1
         val expectedBasalPatchId = 41L
-        val expectedBasalStart = 1675605528000L
+        val expectedBasalStart = 1675598400000L
 
         assertThat(result).isTrue()
         assertThat(medtrumPump.patchId).isEqualTo(expectedPatchId)
@@ -68,7 +68,7 @@ class ActivatePacketTest : MedtrumTestBase() {
 
     @Test fun handleResponseGivenResponseWhenMessageTooShortThenResultFalse() {
         // Inputs
-        val response = byteArrayOf(26, 18, 19, 1, 0, 0, 41, 0, 0, 0, -104, 91, 28, 17, 1, 30, 0, 1, 0, 41, 0, -104, 91, 28)
+        val response = byteArrayOf(26, 18, 19, 1, 0, 0, 41, 0, 0, 0, -64, 63, 28, 17, 1, 30, 0, 1, 0, 41, 0, -64, 63, 28)
 
         // Call
         val packet = ActivatePacket(medtrumPump, nowMs = dateUtil::now, basalProfile = byteArrayOf())

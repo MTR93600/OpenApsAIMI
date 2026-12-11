@@ -29,7 +29,7 @@ class SetBasalProfilePacketTest : MedtrumTestBase() {
 
     @Test fun handleResponseGivenPacketWhenValuesSetThenReturnCorrectValues() {
         // Inputs
-        val response = byteArrayOf(18, 21, 16, 0, 0, 0, 1, 22, 0, 3, 0, -110, 0, -32, -18, 88, 17)
+        val response = byteArrayOf(18, 21, 16, 0, 0, 0, 1, 22, 0, 3, 0, -110, 0, -56, -21, 88, 17)
         val basalProfile = byteArrayOf(8, 2, 3, 4, -1, 0, 0, 0, 0)
 
         // Call
@@ -40,7 +40,7 @@ class SetBasalProfilePacketTest : MedtrumTestBase() {
         val expectedBasalType = BasalType.STANDARD
         val expectedBasalRate = 1.1
         val expectedBasalSequence = 3
-        val expectedStartTime = 1679575392000L
+        val expectedStartTime = 1679574600000L
         val expectedPatchId = 146L
 
         assertThat(result).isTrue()
@@ -54,7 +54,7 @@ class SetBasalProfilePacketTest : MedtrumTestBase() {
 
     @Test fun handleResponseGivenResponseWhenMessageTooShortThenResultFalse() {
         // Inputs
-        val response = byteArrayOf(18, 21, 16, 0, 0, 0, 1, 22, 0, 3, 0, -110, 0, -32, -18, 88)
+        val response = byteArrayOf(18, 21, 16, 0, 0, 0, 1, 22, 0, 3, 0, -110, 0, -56, -21, 88)
         val basalProfile = byteArrayOf(8, 2, 3, 4, -1, 0, 0, 0, 0)
 
         // Call

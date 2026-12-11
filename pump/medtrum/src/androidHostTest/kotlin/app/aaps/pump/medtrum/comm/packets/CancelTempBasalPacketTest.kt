@@ -27,7 +27,7 @@ class CancelTempBasalPacketTest : MedtrumTestBase() {
 
     @Test fun handleResponseGivenPacketWhenValuesSetThenReturnCorrectValues() {
         // Inputs
-        val response = byteArrayOf(18, 25, 16, 0, 0, 0, 1, 22, 0, 3, 0, -110, 0, -32, -18, 88, 17)
+        val response = byteArrayOf(18, 25, 16, 0, 0, 0, 1, 22, 0, 3, 0, -110, 0, -56, -21, 88, 17)
 
         // Call
         val packet = CancelTempBasalPacket(medtrumPump)
@@ -37,7 +37,7 @@ class CancelTempBasalPacketTest : MedtrumTestBase() {
         val expectedBasalType = BasalType.STANDARD
         val expectedBasalRate = 1.1
         val expectedBasalSequence = 3
-        val expectedStartTime = 1679575392000L
+        val expectedStartTime = 1679574600000L
         val expectedPatchId = 146L
 
         assertThat(result).isTrue()
@@ -50,7 +50,7 @@ class CancelTempBasalPacketTest : MedtrumTestBase() {
 
     @Test fun handleResponseGivenResponseWhenMessageTooShortThenResultFalse() {
         // Inputs
-        val response = byteArrayOf(18, 25, 16, 0, 0, 0, 1, 22, 0, 3, 0, -110, 0, -32, -18, 88)
+        val response = byteArrayOf(18, 25, 16, 0, 0, 0, 1, 22, 0, 3, 0, -110, 0, -56, -21, 88)
 
         // Call
         val packet = CancelTempBasalPacket(medtrumPump)

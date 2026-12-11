@@ -7,8 +7,8 @@ class WriteCommandPacketsTest {
 
     @Test
     fun given14LongCommandExpectOnePacket() {
-        val input = byteArrayOf(5, 2, 0, 0, 0, 0, -21, 57, -122, -56)
-        val expected = byteArrayOf(14, 5, 0, 0, 2, 0, 0, 0, 0, -21, 57, -122, -56, -93, 0)
+        val input = byteArrayOf(5, 2, 0, 0, 0, 0, -74, -128, -77, -37)
+        val expected = byteArrayOf(14, 5, 0, 0, 2, 0, 0, 0, 0, -74, -128, -77, -37, 127, 0)
         val sequence = 0
         val cmdPackets = WriteCommandPackets(input, sequence)
         val output = cmdPackets.getNextPacket()

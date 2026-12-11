@@ -42,7 +42,7 @@ class GetRecordPacketTest : MedtrumTestBase() {
 
     @Test fun handleResponseGivenPacketWhenValuesSetThenReturnCorrectValues() {
         // Inputs
-        val data = byteArrayOf(35, 99, 9, 1, 0, 0, -86, 28, 2, -1, -5, -40, -27, -18, 14, 0, -64, 1, -91, -20, -82, 17, -91, -20, -82, 17, 1, 0, 26, 0, 0, 0, -102, 0, -48)
+        val data = byteArrayOf(35, 99, 9, 1, 0, 0, -86, 28, 2, -1, 13, 12, 11, 10, 14, 0, -64, 1, -96, 17, -75, 17, -96, 17, -75, 17, 1, 0, 26, 0, 0, 0, -102, 0, -48)
 
         // Call
         val packet = GetRecordPacket(medtrumPump, recordSync = recordSync, recordIndex = 0)
@@ -55,7 +55,7 @@ class GetRecordPacketTest : MedtrumTestBase() {
 
     @Test fun handleResponseGivenResponseWhenMessageTooShortThenResultFalse() {
         // Inputs
-        val data = byteArrayOf(35, 99, 9, 1, 0, 0, -86, 28, 2, -1, -5, -40, -27, -18, 14, 0, -64)
+        val data = byteArrayOf(35, 99, 9, 1, 0, 0, -86, 28, 2, -1, 13, 12, 11, 10, 14, 0, -64)
 
         // Call
         val packet = GetRecordPacket(medtrumPump, recordSync = recordSync, recordIndex = 0)
@@ -67,9 +67,9 @@ class GetRecordPacketTest : MedtrumTestBase() {
     }
 
     @Test fun handleResponseGivenBolusRecordWhenAndDetailedBolusInfoPresentThenExpectPumpSyncWithTempId() {
-        val data = byteArrayOf(47, 99, 10, 1, 0, 0, -86, 40, 1, -1, 38, 105, -77, 57, 56, 0, 29, 0, 1, 0, 0, 0, -82, -85, 62, 18, 22, 0, 22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 76)
+        val data = byteArrayOf(47, 99, 10, 1, 0, 0, -86, 40, 1, -1, 13, 12, 11, 10, 56, 0, 29, 0, 1, 0, 0, 0, -64, 119, 46, 18, 22, 0, 22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 76)
 
-        val timestamp = 1694631470000L
+        val timestamp = 1693569600000L
         val bolusType = BS.Type.SMB
         val amount = 1.1
 
@@ -108,9 +108,9 @@ class GetRecordPacketTest : MedtrumTestBase() {
     }
 
     @Test fun handleResponseGivenBolusRecordWhenAndNoDetailedBolusInfoPresentThenExpectPumpSyncWithPumpId() {
-        val data = byteArrayOf(47, 99, 10, 1, 0, 0, -86, 40, 1, -1, 38, 105, -77, 57, 56, 0, 29, 0, 1, 0, 0, 0, -82, -85, 62, 18, 22, 0, 22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 76)
+        val data = byteArrayOf(47, 99, 10, 1, 0, 0, -86, 40, 1, -1, 13, 12, 11, 10, 56, 0, 29, 0, 1, 0, 0, 0, -64, 119, 46, 18, 22, 0, 22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 76)
 
-        val timestamp = 1694631470000L
+        val timestamp = 1693569600000L
         val amount = 1.1
 
         // Mocks
@@ -139,9 +139,9 @@ class GetRecordPacketTest : MedtrumTestBase() {
     }
 
     @Test fun handleResponseGivenExtendedBolusRecordThenExpectPumpSyncWithPumpId() {
-        val data = byteArrayOf(47, 99, 5, 1, 0, 0, -86, 40, 1, -1, 38, 105, -77, 57, 63, 0, 6, 0, 2, 0, 0, 0, -22, -123, 67, 18, 0, 0, 0, 0, 25, 0, 30, 0, 25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -124)
+        val data = byteArrayOf(47, 99, 5, 1, 0, 0, -86, 40, 1, -1, 13, 12, 11, 10, 63, 0, 6, 0, 2, 0, 0, 0, 64, -55, 47, 18, 0, 0, 0, 0, 25, 0, 30, 0, 25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -124)
 
-        val timestamp = 1694949482000
+        val timestamp = 1693656000000
         val amount = 1.25
         val duration = T.mins(30).msecs()
 
@@ -167,9 +167,9 @@ class GetRecordPacketTest : MedtrumTestBase() {
     }
 
     @Test fun handleResponseGivenComboBolusRecordWhenAndNoDetailedBolusInfoPresentThenExpectPumpSyncWithPumpId() {
-        val data = byteArrayOf(47, 99, 5, 1, 0, 0, -86, 40, 1, -1, 38, 105, -77, 57, 63, 0, 8, 0, 3, 0, 0, 0, 111, -110, 67, 18, 40, 0, 40, 0, 20, 0, 30, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -122)
+        val data = byteArrayOf(47, 99, 5, 1, 0, 0, -86, 40, 1, -1, 13, 12, 11, 10, 63, 0, 8, 0, 3, 0, 0, 0, -64, 26, 49, 18, 40, 0, 40, 0, 20, 0, 30, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -122)
 
-        val timestamp = 1694952687000L
+        val timestamp = 1693742400000L
         val amountDirect = 2.0
         val amountExtended = 1.0
         val duration = T.mins(30).msecs()
@@ -207,10 +207,10 @@ class GetRecordPacketTest : MedtrumTestBase() {
     }
 
     @Test fun handleResponseGivenBasalRecordWhenAbsoluteTempThenExpectPumpSync() {
-        val data = byteArrayOf(35, 99, 7, 1, 0, 0, -86, 28, 2, -1, 38, 105, -77, 57, 56, 0, 30, 0, -85, -85, 62, 18, -34, -84, 62, 18, 6, 0, 69, 0, 6, 0, 69, 0, -125)
+        val data = byteArrayOf(35, 99, 7, 1, 0, 0, -86, 28, 2, -1, 13, 12, 11, 10, 56, 0, 30, 0, -64, 119, 46, 18, -20, 120, 46, 18, 6, 0, 69, 0, 6, 0, 69, 0, -125)
 
-        val startTime = 1694631467000
-        val endTime = 1694631774000
+        val startTime = 1693569600000
+        val endTime = 1693569900000
         val rate = 3.45
         val duration = endTime - startTime
 
@@ -237,10 +237,10 @@ class GetRecordPacketTest : MedtrumTestBase() {
     }
 
     @Test fun handleResponseGivenBasalRecordWhenRelativeTempThenExpectPumpSync() {
-        val data = byteArrayOf(35, 99, 7, 1, 0, 0, -86, 28, 2, -1, 38, 105, -77, 57, 63, 0, 4, 0, -116, -123, 67, 18, 81, -119, 67, 18, 7, 0, 4, 0, 1, 0, -56, 0, 1)
+        val data = byteArrayOf(35, 99, 7, 1, 0, 0, -86, 28, 2, -1, 13, 12, 11, 10, 63, 0, 4, 0, 64, -55, 47, 18, -60, -52, 47, 18, 7, 0, 4, 0, 1, 0, -56, 0, 1)
 
-        val startTime = 1694949388000
-        val endTime = 1694950353000
+        val startTime = 1693656000000
+        val endTime = 1693656900000
         val rate = 200.0
         val duration = endTime - startTime
 
@@ -268,9 +268,9 @@ class GetRecordPacketTest : MedtrumTestBase() {
 
     @Test fun handleResponseGivenBasalRecordWhenSuspendThenExpectPumpSync() {
         // Note: This is not a real response as I was unable to get this response from any of my pump bases, but it can theoretically happen
-        val data = byteArrayOf(35, 99, 7, 1, 0, 0, -86, 28, 2, -1, -39, -7, 118, -86, -85, 1, 8, 0, -4, 116, -16, 17, 21, 125, -16, 17, 18, 0, 0, 0, 0, 0, 0, 0, 125)
-        val startTime = 1689505660000
-        val endTime = 1689507733000
+        val data = byteArrayOf(35, 99, 7, 1, 0, 0, -86, 28, 2, -1, 13, 12, 11, 10, 20, 0, 8, 0, -64, -70, -36, 17, -56, -63, -36, 17, 18, 0, 0, 0, 0, 0, 0, 0, 125)
+        val startTime = 1688212800000
+        val endTime = 1688214600000
         val rate = 0.0
         val duration = endTime - startTime
 
@@ -297,8 +297,8 @@ class GetRecordPacketTest : MedtrumTestBase() {
     }
 
     @Test fun handleResponseGivenBasalRecordWhenStandardAndSuspendEndReasonThenExpectPumpSync() {
-        val data = byteArrayOf(35, 99, 8, 1, 0, 0, -86, 28, 2, -1, -39, -7, 118, -86, -85, 1, 4, 0, -117, 113, -16, 17, 9, 116, -16, 17, 1, 4, 10, 0, 2, 0, 0, 0, 57)
-        val endTime = 1689505417000
+        val data = byteArrayOf(35, 99, 8, 1, 0, 0, -86, 28, 2, -1, 13, 12, 11, 10, 20, 0, 4, 0, -96, -98, -36, 17, -8, -96, -36, 17, 1, 4, 10, 0, 2, 0, 0, 0, 57)
+        val endTime = 1688206200000
 
         // Mocks
         runBlocking {
@@ -337,8 +337,8 @@ class GetRecordPacketTest : MedtrumTestBase() {
     }
 
     @Test fun handleResponseGivenBasalRecordWhenTempAndSuspendEndReasonThenExpectPumpSync() {
-        val data = byteArrayOf(35, 99, 8, 1, 0, 0, -86, 28, 2, -1, -39, -7, 118, -86, -82, 1, 5, 0, 75, 24, -14, 17, 44, 27, -14, 17, 6, 4, 16, 0, 3, 0, 16, 0, -73)
-        val endTime = 1689613740000
+        val data = byteArrayOf(35, 99, 8, 1, 0, 0, -86, 28, 2, -1, 13, 12, 11, 10, 21, 0, 5, 0, 64, 12, -34, 17, -104, 14, -34, 17, 6, 4, 16, 0, 3, 0, 16, 0, -73)
+        val endTime = 1688299800000
 
         // Mocks
         runBlocking {
@@ -377,8 +377,8 @@ class GetRecordPacketTest : MedtrumTestBase() {
     }
 
     @Test fun handleResponseGivenBasalRecordWhenStandardAndSuspendEndReasonAndNewerExistingTBRThenExpectNoPumpSync() {
-        val data = byteArrayOf(35, 99, 8, 1, 0, 0, -86, 28, 2, -1, -39, -7, 118, -86, -85, 1, 4, 0, -117, 113, -16, 17, 9, 116, -16, 17, 1, 4, 10, 0, 2, 0, 0, 0, 57)
-        val endTime = 1689505417000
+        val data = byteArrayOf(35, 99, 8, 1, 0, 0, -86, 28, 2, -1, 13, 12, 11, 10, 20, 0, 4, 0, -96, -98, -36, 17, -8, -96, -36, 17, 1, 4, 10, 0, 2, 0, 0, 0, 57)
+        val endTime = 1688206200000
 
         // Mocks
         val expectedTemporaryBasal: PumpSync.PumpState.TemporaryBasal = mock()
@@ -422,11 +422,11 @@ class GetRecordPacketTest : MedtrumTestBase() {
 
     @Test fun handleResponseGivenTDDRecordThenExpectPumpSync() {
         val data = byteArrayOf(
-            87, 99, 8, 1, 0, 0, -86, 80, 9, -1, 38, 105, -77, 57, 56, 0, 82, 0, -32, -124, 61, 18, 120, 0, -120, 5, 0, 0, 0, 0, -102, -103, 84, 66, 0, 0,
+            87, 99, 8, 1, 0, 0, -86, 80, 9, -1, 13, 12, 11, 10, 56, 0, 82, 0, 0, -49, 45, 18, 120, 0, -120, 5, 0, 0, 0, 0, -102, -103, 84, 66, 0, 0,
             -120, 65, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 102, -26, -128, 66, 58, -52, -75, 63, 0, 0, -16, 66, -49, -9, -13, 63, -103, -103, 121, 66, 55,
             -75, -84, 63, 0, 0, -16, 66, -49, -9, -13, 63, 0, 0, 0, 0, -128
         )
-        val timestamp = 1694556000000L
+        val timestamp = 1693526400000L
         val tdd = 53.150001525878906
         val basalTdd = 17.0
         val bolusTdd = tdd - basalTdd

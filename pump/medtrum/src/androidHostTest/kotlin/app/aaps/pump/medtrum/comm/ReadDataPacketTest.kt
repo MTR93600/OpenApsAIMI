@@ -8,8 +8,8 @@ class ReadDataPacketTest {
     @Test
     fun givenCorrectBytesExpectPacketNotFailed() {
         // arrange
-        val chunk1 = byteArrayOf(51, 99, 10, 1, 0, 0, -86, 44, 1, -1, -85, 21, -108, -62, 1, 0, 22, 0, 1, 75)
-        val chunk2 = byteArrayOf(51, 99, 10, 2, 0, 0, 0, -80, -116, 84, 18, 10, 0, 10, 0, 0, 0, 0, 0, -10)
+        val chunk1 = byteArrayOf(51, 99, 10, 1, 0, 0, -86, 44, 1, -1, 13, 12, 11, 10, 1, 0, 22, 0, 1, -18)
+        val chunk2 = byteArrayOf(51, 99, 10, 2, 0, 0, 0, 64, 108, 50, 18, 10, 0, 10, 0, 0, 0, 0, 0, -48)
         val chunk3 = byteArrayOf(51, 99, 10, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -61, -59, -120, 5)
         val chunk4 = byteArrayOf(51, 99, 10, 4, 19, -82, -80)
 
@@ -23,8 +23,8 @@ class ReadDataPacketTest {
         assertThat(packet.allDataReceived()).isTrue()
         assertThat(packet.getData()).isEqualTo(
             byteArrayOf(
-                51, 99, 10, 1, 0, 0, -86, 44, 1, -1, -85, 21, -108, -62, 1, 0, 22, 0, 1, 0, 0, 0, -80,
-                -116, 84, 18, 10, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -61, -59, -120, 19, -82
+                51, 99, 10, 1, 0, 0, -86, 44, 1, -1, 13, 12, 11, 10, 1, 0, 22, 0, 1, 0, 0, 0, 64,
+                108, 50, 18, 10, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -61, -59, -120, 19, -82
             )
         )
         assertThat(packet.failed()).isFalse()
@@ -33,8 +33,8 @@ class ReadDataPacketTest {
     @Test
     fun givenIncorrectCRCInFirstChunkExpectPacketFailed() {
         // arrange
-        val chunk1 = byteArrayOf(51, 99, 10, 1, 0, 0, -86, 44, 1, -1, -85, 21, -1, -62, -1, -1, 22, 0, 1, 75)
-        val chunk2 = byteArrayOf(51, 99, 10, 2, 0, 0, 0, -80, -116, 84, 18, 10, 0, 10, 0, 0, 0, 0, 0, -10)
+        val chunk1 = byteArrayOf(51, 99, 10, 1, 0, 0, -86, 44, 1, -1, 13, 12, -1, 10, -1, -1, 22, 0, 1, -18)
+        val chunk2 = byteArrayOf(51, 99, 10, 2, 0, 0, 0, 64, 108, 50, 18, 10, 0, 10, 0, 0, 0, 0, 0, -48)
         val chunk3 = byteArrayOf(51, 99, 10, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -61, -59, -120, 5)
         val chunk4 = byteArrayOf(51, 99, 10, 4, 19, -82, -80)
 
@@ -52,8 +52,8 @@ class ReadDataPacketTest {
     @Test
     fun givenIncorrectCRCInSecondChunkExpectPacketFailed() {
         // arrange
-        val chunk1 = byteArrayOf(51, 99, 10, 1, 0, 0, -86, 44, 1, -1, -85, 21, -108, -62, 1, 0, 22, 0, 1, 75)
-        val chunk2 = byteArrayOf(51, 99, 10, 2, 0, 0, 0, -80, -1, 84, 18, 10, 0, 10, -1, -1, 0, 0, 0, -10)
+        val chunk1 = byteArrayOf(51, 99, 10, 1, 0, 0, -86, 44, 1, -1, 13, 12, 11, 10, 1, 0, 22, 0, 1, -18)
+        val chunk2 = byteArrayOf(51, 99, 10, 2, 0, 0, 0, 64, -1, 50, 18, 10, 0, 10, -1, -1, 0, 0, 0, -48)
         val chunk3 = byteArrayOf(51, 99, 10, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -61, -59, -120, 5)
         val chunk4 = byteArrayOf(51, 99, 10, 4, 19, -82, -80)
 
@@ -71,8 +71,8 @@ class ReadDataPacketTest {
     @Test
     fun givenIncorrectCRCInThirdChunkExpectPacketFailed() {
         // arrange
-        val chunk1 = byteArrayOf(51, 99, 10, 1, 0, 0, -86, 44, 1, -1, -85, 21, -108, -62, 1, 0, 22, 0, 1, 75)
-        val chunk2 = byteArrayOf(51, 99, 10, 2, 0, 0, 0, -80, -116, 84, 18, 10, 0, 10, 0, 0, 0, 0, 0, -10)
+        val chunk1 = byteArrayOf(51, 99, 10, 1, 0, 0, -86, 44, 1, -1, 13, 12, 11, 10, 1, 0, 22, 0, 1, -18)
+        val chunk2 = byteArrayOf(51, 99, 10, 2, 0, 0, 0, 64, 108, 50, 18, 10, 0, 10, 0, 0, 0, 0, 0, -48)
         val chunk3 = byteArrayOf(51, 99, 10, 3, 0, 0, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, -61, -59, -120, 5)
         val chunk4 = byteArrayOf(51, 99, 10, 4, 19, -82, -80)
 
@@ -90,8 +90,8 @@ class ReadDataPacketTest {
     @Test
     fun givenIncorrectCRCInLastChunkExpectPacketFailed() {
         // arrange
-        val chunk1 = byteArrayOf(51, 99, 10, 1, 0, 0, -86, 44, 1, -1, -85, 21, -108, -62, 1, 0, 22, 0, 1, 75)
-        val chunk2 = byteArrayOf(51, 99, 10, 2, 0, 0, 0, -80, -116, 84, 18, 10, 0, 10, 0, 0, 0, 0, 0, -10)
+        val chunk1 = byteArrayOf(51, 99, 10, 1, 0, 0, -86, 44, 1, -1, 13, 12, 11, 10, 1, 0, 22, 0, 1, -18)
+        val chunk2 = byteArrayOf(51, 99, 10, 2, 0, 0, 0, 64, 108, 50, 18, 10, 0, 10, 0, 0, 0, 0, 0, -48)
         val chunk3 = byteArrayOf(51, 99, 10, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -61, -59, -120, 5)
         val chunk4 = byteArrayOf(51, 99, 10, -1, -1, -82, -80)
 
@@ -109,9 +109,9 @@ class ReadDataPacketTest {
     @Test
     fun givenIncorrectSequenceExpectPacketFailed() {
         // arrange
-        val chunk1 = byteArrayOf(51, 99, 10, 1, 0, 0, -86, 44, 1, -1, -85, 21, -108, -62, 1, 0, 22, 0, 1, 75)
+        val chunk1 = byteArrayOf(51, 99, 10, 1, 0, 0, -86, 44, 1, -1, 13, 12, 11, 10, 1, 0, 22, 0, 1, -18)
         val chunk2 = byteArrayOf(51, 99, 10, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -61, -59, -120, 5)
-        val chunk3 = byteArrayOf(51, 99, 10, 2, 0, 0, 0, -80, -116, 84, 18, 10, 0, 10, 0, 0, 0, 0, 0, -10)
+        val chunk3 = byteArrayOf(51, 99, 10, 2, 0, 0, 0, 64, 108, 50, 18, 10, 0, 10, 0, 0, 0, 0, 0, -48)
         val chunk4 = byteArrayOf(51, 99, 10, 4, 19, -82, -80)
 
         // act

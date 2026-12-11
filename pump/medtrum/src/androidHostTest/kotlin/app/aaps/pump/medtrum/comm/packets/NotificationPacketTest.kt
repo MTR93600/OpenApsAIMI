@@ -27,7 +27,7 @@ class NotificationPacketTest : MedtrumTestBase() {
 
     @Test fun handleNotificationGivenBasalDataThenDataSaved() {
         // Inputs
-        val data = byteArrayOf(32, 40, 64, 6, 25, 0, 14, 0, 84, -93, -83, 17, 17, 64, 0, -104, 14, 0, 16)
+        val data = byteArrayOf(32, 40, 64, 6, 25, 0, 14, 0, -64, 45, -75, 17, 17, 64, 0, -104, 14, 0, 16)
 
         // Call
         NotificationPacket(medtrumPump).handleNotification(data)
@@ -37,7 +37,7 @@ class NotificationPacketTest : MedtrumTestBase() {
         assertThat(medtrumPump.lastBasalRate).isWithin(0.01).of(0.85)
         assertThat(medtrumPump.lastBasalSequence).isEqualTo(25)
         assertThat(medtrumPump.lastBasalPatchId).isEqualTo(14)
-        assertThat(medtrumPump.lastBasalStartTime).isEqualTo(1685126612000)
+        assertThat(medtrumPump.lastBasalStartTime).isEqualTo(1685620800000)
         assertThat(medtrumPump.reservoir).isWithin(0.01).of(186.80)
     }
 
@@ -84,7 +84,7 @@ class NotificationPacketTest : MedtrumTestBase() {
 
     @Test fun handleNotificationGivenFieldMaskButMessageTooShortThenNothingSaved() {
         // Inputs
-        val data = byteArrayOf(67, 41, 67, -1, 122, 95, 18, 0, 73, 1, 19, 0, 1, 0, 20, 0, 0, 0, 0, 16)
+        val data = byteArrayOf(67, 41, 67, -64, 4, 86, 18, 0, 73, 1, 19, 0, 1, 0, 20, 0, 0, 0, 0, 16)
 
         // Call
         NotificationPacket(medtrumPump).handleNotification(data)
@@ -127,7 +127,7 @@ class NotificationPacketTest : MedtrumTestBase() {
 
     @Test fun handleNotificationGiveWrongPatchIDInBasalDataThenNothingSaved() {
         // Inputs
-        val data = byteArrayOf(32, 40, 64, 6, 25, 0, 14, 0, 84, -93, -83, 17, 17, 64, 0, -104, 15, 0, 16)
+        val data = byteArrayOf(32, 40, 64, 6, 25, 0, 14, 0, -64, 45, -75, 17, 17, 64, 0, -104, 15, 0, 16)
         // Set a valid patchID (as in a started pump session)
         medtrumPump.patchId = 15
 
@@ -145,7 +145,7 @@ class NotificationPacketTest : MedtrumTestBase() {
 
     @Test fun handleNotificationGiveBasalOutOfRangeInBasalDataThenNothingSaved() {
         // Inputs
-        val data = byteArrayOf(32, 40, 64, 6, 25, 0, 14, 0, 84, -93, -83, 17, 127, 127, -128, -104, 14, 0, 16)
+        val data = byteArrayOf(32, 40, 64, 6, 25, 0, 14, 0, -64, 45, -75, 17, 127, 127, -128, -104, 14, 0, 16)
         // Set a valid patchID (as in a started pump session)
         medtrumPump.patchId = 14
 

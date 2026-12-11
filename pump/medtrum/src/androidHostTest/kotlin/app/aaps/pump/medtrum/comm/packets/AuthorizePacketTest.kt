@@ -16,7 +16,7 @@ class AuthorizePacketTest : MedtrumTestBase() {
         val opCode = 5
         val _pumpSN = MedtrumPump::class.java.getDeclaredField("_pumpSN")
         _pumpSN.isAccessible = true
-        _pumpSN.setLong(medtrumPump, 2859923929)
+        _pumpSN.setLong(medtrumPump, 3776946696)
         medtrumPump.patchSessionToken = 667
 
         // Call
@@ -24,7 +24,7 @@ class AuthorizePacketTest : MedtrumTestBase() {
         val result = packet.getRequest()
 
         // Expected values
-        val key = 3364239851
+        val key = 3685974198
         val type = 2
         val expectedByteArray = byteArrayOf(opCode.toByte()) + type.toByte() + medtrumPump.patchSessionToken.toByteArray(4) + key.toByteArray(4)
         assertThat(result).asList().containsExactlyElementsIn(expectedByteArray.toList()).inOrder()
