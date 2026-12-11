@@ -1,0 +1,110 @@
+package app.aaps.plugins.source
+
+import app.aaps.plugins.dexcomg6.G6SessionPhase
+import app.aaps.plugins.dexcomg6.G6StatusSnapshot
+import app.aaps.plugins.dexcomg6.G6TransmitterModel
+import app.aaps.plugins.source.compose.CgmWarmupPhase
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class DexcomG6ScreenTest {
+
+    @Test
+    fun phasesFollowTheSharedWarmupWords() {
+        assertEquals(CgmWarmupPhase.IDLE, dexcomG6Phase(null, running = false))
+        assertEquals(CgmWarmupPhase.CONNECTING, dexcomG6Phase(null, running = true))
+        assertEquals(CgmWarmupPhase.WARMING, dexcomG6Phase(snap(phase = G6SessionPhase.READING, inWarmup = true), true))
+        assertEquals(CgmWarmupPhase.FAILED, dexcomG6Phase(snap(sensorFailed = true), true))
+        assertEquals(CgmWarmupPhase.FAILED, dexcomG6Phase(snap(stopped = true), true))
+        assertEquals(CgmWarmupPhase.PAIRING, dexcomG6Phase(snap(phase = G6SessionPhase.WAITING_FOR_BOND), true))
+        assertEquals(CgmWarmupPhase.READY, dexcomG6Phase(snap(glucose = 120, hasSession = true), false))
+        assertEquals(
+            CgmWarmupPhase.RECONNECTING,
+            dexcomG6Phase(snap(phase = G6SessionPhase.CLOSED, failure = "scan timed out"), true),
+        )
+    }
+
+    @Test
+    fun warmupRemainingUsesTwoHoursOnTheTransmitterClock() {
+        val snap = snap(
+            inWarmup = true,
+            sessionStart = 1_000L,
+            transmitter = 4_600L,
+        )
+        assertEquals(3_600_000L, dexcomG6RemainingMs(snap))
+        assertNull(dexcomG6RemainingMs(snap.copy(inWarmup = false)))
+    }
+
+    @Test
+    fun calibrationBatteryAndModelAreMappedForTheScreen() {
+        assertEquals(DexcomG6CalibrationUi.WARMUP, dexcomG6Calibration(snap(inWarmup = true)))
+        assertEquals(DexcomG6CalibrationUi.NEEDED, dexcomG6Calibration(snap(needsCalibration = true, hasSession = true)))
+        assertEquals(DexcomG6CalibrationUi.STOPPED, dexcomG6Calibration(snap(stopped = true, sensorFailed = true)))
+        assertEquals("3.12 V", dexcomG6BatteryText(312))
+        assertEquals("0.05 V", dexcomG6BatteryText(5))
+        assertNull(dexcomG6BatteryText(0))
+        assertEquals("Anubis", dexcomG6ModelLabel(snap(anubis = true)))
+        assertEquals("ONE", dexcomG6ModelLabel(snap(model = G6TransmitterModel.ONE)))
+        assertEquals("1:05:09", dexcomG6DurationText(3_909_000L))
+        assertEquals("04:02", dexcomG6DurationText(242_000L))
+    }
+
+    @Test
+    fun aMissingIdIsVisibleAndAReadySnapshotKeepsTheGlucose() {
+        val ready = dexcomG6Screen(
+            snapshot = snap(glucose = 204, hasSession = true, firmware = "1.6.5.27", battery = 300, days = 12),
+            transmitterId = "8ABCDE",
+            running = true,
+            nowMs = 50L,
+        )
+        assertEquals(CgmWarmupPhase.READY, ready.warmup.phase)
+        assertEquals(204, ready.glucoseMgDl)
+        assertEquals("3.00 V", ready.battery)
+        assertEquals("1.6.5.27", ready.firmware)
+        assertEquals(12, ready.runtimeDays)
+        assertTrue(ready.sessionUp)
+        assertEquals(false, ready.idMissing)
+
+        val missing = dexcomG6Screen(null, "abc", running = false, nowMs = 0L)
+        assertTrue(missing.idMissing)
+        assertEquals(CgmWarmupPhase.IDLE, missing.warmup.phase)
+    }
+
+    private fun snap(
+        phase: G6SessionPhase = G6SessionPhase.CLOSED,
+        inWarmup: Boolean = false,
+        sensorFailed: Boolean = false,
+        stopped: Boolean = false,
+        needsCalibration: Boolean = false,
+        hasSession: Boolean = false,
+        glucose: Int? = null,
+        failure: String? = null,
+        sessionStart: Long? = null,
+        transmitter: Long? = null,
+        anubis: Boolean = false,
+        model: G6TransmitterModel = G6TransmitterModel.G6,
+        firmware: String? = null,
+        battery: Int? = null,
+        days: Int? = null,
+    ) = G6StatusSnapshot(
+        phase = phase,
+        model = model,
+        transmitterId = "8ABCDE",
+        slot = 2,
+        inWarmup = inWarmup,
+        sensorFailed = sensorFailed,
+        needsCalibration = needsCalibration,
+        stopped = stopped,
+        glucoseMgDl = glucose,
+        hasSensorSession = hasSession,
+        lastFailure = failure,
+        sessionStartDexSeconds = sessionStart,
+        transmitterTimeDexSeconds = transmitter,
+        anubis = anubis,
+        firmware = firmware,
+        batteryVoltageAHundredths = battery,
+        runtimeDays = days,
+    )
+}
