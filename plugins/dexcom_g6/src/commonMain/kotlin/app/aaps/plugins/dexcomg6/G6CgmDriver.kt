@@ -35,10 +35,9 @@ sealed class G6CycleResult {
 /**
  * Live glucose, backfill points, and the status snapshot.
  *
- * Backfill points come from the frames on the backfill characteristic. The session machine
- * checks the CRC. This driver reads the same frames with [G6BackfillAssembler] and emits them
- * when that check passes. The live point is parsed from the glucose response, which is where
- * [G6GlucosePoint.timestampDexSeconds] lives.
+ * Backfill points are [G6Turn.backfillGlucose], which the session machine fills only after
+ * the frame CRC matches. The live point is parsed from the glucose response. Its transmitter
+ * time is also [G6StatusSnapshot.timestampDexSeconds].
  */
 interface G6ReadingListener {
     fun onStatus(snapshot: G6StatusSnapshot) {}
@@ -78,7 +77,6 @@ class G6CgmDriver(
     @Volatile
     private var stopRequested = false
 
-    private var backfillAssembler: G6BackfillAssembler? = null
     private var livePoint: G6GlucosePoint? = null
     private var backfillPoints: List<G6GlucosePoint> = emptyList()
 
@@ -172,7 +170,6 @@ class G6CgmDriver(
     ): G6CycleResult {
         livePoint = null
         backfillPoints = emptyList()
-        backfillAssembler = null
         val machine = G6SessionMachine(
             transmitterId = identity.id,
             token = store.token(),
@@ -225,7 +222,6 @@ class G6CgmDriver(
                             remember(machine.snapshot)
                             return G6CycleResult.Failed(why, retrySoon = true, snapshot = machine.snapshot)
                         }
-                        ingest(packet)
                         turn = machine.accept(packet.characteristic, packet.bytes)
                         publish(turn, listener)
                         deliver(packet, turn, listener)
@@ -264,35 +260,18 @@ class G6CgmDriver(
         }
     }
 
-    private fun ingest(packet: G6Packet) {
-        when (packet.characteristic) {
-            G6Characteristic.CONTROL -> {
-                val ack = G6Messages.parseBackfillRx(packet.bytes)
-                if (ack != null) backfillAssembler = G6BackfillAssembler(ack.identifier)
-            }
-            G6Characteristic.BACKFILL -> backfillAssembler?.append(packet.bytes)
-            G6Characteristic.AUTHENTICATION,
-            G6Characteristic.COMMUNICATION,
-            -> Unit
-        }
-    }
-
     private fun deliver(packet: G6Packet, turn: G6Turn, listener: G6ReadingListener) {
         if (packet.characteristic == G6Characteristic.CONTROL) {
             val glucose = G6Messages.parseGlucoseRx(packet.bytes)
             if (glucose != null) {
                 livePoint = glucose.point
-                if (glucose.point.mgDl != null) store.lastDexSeconds = glucose.point.timestampDexSeconds
+                if (glucose.point.mgDl != null) {
+                    store.lastDexSeconds = turn.snapshot.timestampDexSeconds ?: glucose.point.timestampDexSeconds
+                }
                 listener.onLive(glucose.point, turn.snapshot)
             }
         }
-        val backfillOk = turn.events.any { event ->
-            event.marker == G6LogMarkers.BG &&
-                event.outcome == G6DialogueOutcome.OK &&
-                "backfill glucose" in event.text
-        }
-        if (!backfillOk) return
-        val points = backfillAssembler?.glucose().orEmpty()
+        val points = turn.backfillGlucose
         if (points.isEmpty()) return
         backfillPoints = points
         val newest = points.filter { it.mgDl != null }.maxByOrNull { it.timestampDexSeconds }

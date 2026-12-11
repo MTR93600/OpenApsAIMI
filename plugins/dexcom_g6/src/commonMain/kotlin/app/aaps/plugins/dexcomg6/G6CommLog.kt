@@ -14,6 +14,12 @@ object G6LogMarkers {
     const val WARMUP: String = "DEXCOM_G6_WARMUP"
     const val BG: String = "DEXCOM_G6_BG"
     const val ERROR: String = "DEXCOM_G6_ERROR"
+
+    /** Scan lines. The session machine does not write these. The driver does. */
+    const val SCAN: String = "DEXCOM_G6_SCAN"
+
+    /** Reconnect lines. The session machine does not write these. The driver does. */
+    const val RECONNECT: String = "DEXCOM_G6_RECONNECT"
 }
 
 /** What a protocol step did. The log line says this, so a log screen can see a failure. */
