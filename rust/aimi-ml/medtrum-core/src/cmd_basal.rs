@@ -14,6 +14,7 @@ use crate::enums::{BasalType, OpCode};
 use crate::num::steps_to_units;
 use crate::read::Message;
 use crate::time::pump_seconds_to_unix_millis;
+use core::ops::Deref;
 
 /// The most entries of one [`BasalProfile`]: what fits in a set basal profile command
 /// (2 + 1 + 3 * 82 = 249 bytes of at most 251). Kotlin has no such limit; its count byte would
@@ -134,7 +135,7 @@ impl BasalProfile {
 ///
 /// Every [`BasalProfile`] fits in this command, so [`EncodeError::TooLong`] is not expected
 /// here; it is kept so that a wrong size can never panic.
-pub fn set_basal_profile(profile: &BasalProfile) -> Result<Request<BasalAnswer>, EncodeError> {
+pub fn set_basal_profile(profile: &BasalProfile) -> Result<Request<ProfileAnswer>, EncodeError> {
     Request::joined(OpCode::SetBasalProfile, &[1], profile.as_bytes()).ok_or(EncodeError::TooLong)
 }
 
@@ -147,7 +148,7 @@ pub fn set_basal_profile(profile: &BasalProfile) -> Result<Request<BasalAnswer>,
 /// action. A duration of 0 minutes is refused: [`EncodeError::ZeroDuration`]. There is no upper
 /// limit here but the 2 bytes of each field: a duration of 1 to 65535 minutes is built. That
 /// range is the size of the field, NOT a range that the pump was shown to take.
-pub fn set_temp_basal(rate: StepsPerHour, duration: Minutes) -> Result<Request<BasalAnswer>, EncodeError> {
+pub fn set_temp_basal(rate: StepsPerHour, duration: Minutes) -> Result<Request<TempBasalAnswer>, EncodeError> {
     if duration.get() == 0 {
         return Err(EncodeError::ZeroDuration);
     }
@@ -157,11 +158,12 @@ pub fn set_temp_basal(rate: StepsPerHour, duration: Minutes) -> Result<Request<B
 }
 
 /// Kotlin: `CancelTempBasalPacket.getRequest()`: `[25]`.
-pub fn cancel_temp_basal() -> Request<BasalAnswer> {
+pub fn cancel_temp_basal() -> Request<TempBasalAnswer> {
     Request::fixed(OpCode::CancelTempBasal, [])
 }
 
-/// The basal that runs, as the pump tells it in the answer of a basal command.
+/// The basal that runs, as the pump tells it in the answer of a basal command. It is a part of
+/// [`ProfileAnswer`], [`TempBasalAnswer`] and [`crate::ActivateAnswer`].
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BasalAnswer {
@@ -204,13 +206,53 @@ pub(crate) fn basal_block(message: &[u8], at: usize) -> Result<BasalAnswer, Answ
     })
 }
 
-impl Expected<BasalAnswer> {
-    /// Reads the answer of set basal profile, set temp basal or cancel temp basal: the basal
-    /// that runs now. Kotlin: `handleResponse` of `SetBasalProfilePacket`, `SetTempBasalPacket`
-    /// and `CancelTempBasalPacket`.
-    pub fn decode(&self, message: Message<'_>) -> Result<BasalAnswer, AnswerError> {
+/// The answer of set basal profile: the basal that runs now.
+///
+/// A type of its own, so that the answer of a temporary basal command cannot be given where
+/// the answer of set basal profile is wanted. Only `decode` makes it. Its values are read as
+/// the ones of a [`BasalAnswer`].
+#[must_use]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProfileAnswer(BasalAnswer);
+
+impl Deref for ProfileAnswer {
+    type Target = BasalAnswer;
+
+    fn deref(&self) -> &BasalAnswer {
+        &self.0
+    }
+}
+
+/// The answer of set temp basal and of cancel temp basal: the basal that runs now.
+///
+/// A type of its own, see [`ProfileAnswer`]. Only `decode` makes it.
+#[must_use]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TempBasalAnswer(BasalAnswer);
+
+impl Deref for TempBasalAnswer {
+    type Target = BasalAnswer;
+
+    fn deref(&self) -> &BasalAnswer {
+        &self.0
+    }
+}
+
+impl Expected<ProfileAnswer> {
+    /// Reads the answer of set basal profile. Kotlin: `SetBasalProfilePacket.handleResponse`.
+    pub fn decode(&self, message: Message<'_>) -> Result<ProfileAnswer, AnswerError> {
         let message = message.as_bytes();
         check_answer(self.op_code(), 17, message)?;
-        basal_block(message, 6)
+        basal_block(message, 6).map(ProfileAnswer)
+    }
+}
+
+impl Expected<TempBasalAnswer> {
+    /// Reads the answer of set temp basal or of cancel temp basal.
+    /// Kotlin: `SetTempBasalPacket.handleResponse` and `CancelTempBasalPacket.handleResponse`.
+    pub fn decode(&self, message: Message<'_>) -> Result<TempBasalAnswer, AnswerError> {
+        let message = message.as_bytes();
+        check_answer(self.op_code(), 17, message)?;
+        basal_block(message, 6).map(TempBasalAnswer)
     }
 }

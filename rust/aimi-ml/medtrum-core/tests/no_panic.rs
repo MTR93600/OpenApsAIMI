@@ -7,6 +7,9 @@
 //! every command that is built goes through the packet cutter. The results are not compared
 //! with anything here (the vector files do that); the test is that each call comes back.
 //!
+//! The pump state gets any bytes through every reader and every update, with any time, any
+//! minute of the day and any handover, and the rate reader of a profile gets any bytes.
+//!
 //! A reader of an answer takes a `Message`, which only `ReadData::message` makes. So the bytes
 //! of an answer go through `ReadData` here too, as packets with good checksums
 //! (`common::through_read_data`). Bytes that no packets can carry (fewer than 3, more than 255)
@@ -19,11 +22,12 @@ use common::through_read_data;
 use medtrum_core::bytes::le_uint;
 use medtrum_core::num::{kotlin_round_to_int, kotlin_to_int, steps_to_units};
 use medtrum_core::{
-    activate, authorize, cancel_bolus, cancel_temp_basal, clear_alarm, get_device_type, get_record, get_time, parse_notification,
-    parse_status, prime, pump_seconds_from_unix_millis, pump_seconds_to_unix_millis, resume_pump, set_basal_profile, set_bolus, set_patch,
-    set_temp_basal, set_time, set_time_zone, stop_patch, subscribe, synchronize, AlarmSetting, BasalEntry, BasalProfile, CommandPackets,
-    Message, Minutes, OpCode, PatchSettings, ReadData, RecordIndex, Request, Steps, StepsPerHour, Units, UnitsPerHour, MAX_BASAL_ENTRIES,
-    MAX_COMMAND_LEN,
+    activate, authorize, basal_rate_at, cancel_bolus, cancel_temp_basal, clear_alarm, get_device_type, get_record, get_time,
+    parse_notification, parse_status, prime, pump_seconds_from_unix_millis, pump_seconds_to_unix_millis, resume_pump, set_basal_profile,
+    set_bolus, set_patch, set_temp_basal, set_time, set_time_zone, stop_patch, subscribe, synchronize, AlarmSetting, AlarmState,
+    BasalContext, BasalEntry, BasalProfile, CommandPackets, Handover, Link, Message, Minutes, OpCode, PatchId, PatchSettings, PumpState,
+    ReadData, RecordIndex, Request, SessionToken, State, Steps, StepsPerHour, StoredProfile, Units, UnitsPerHour, UnixMillis,
+    MAX_BASAL_ENTRIES, MAX_COMMAND_LEN, MAX_EFFECTS, MAX_PROFILE_BYTES,
 };
 use std::num::NonZeroU16;
 
@@ -398,4 +402,221 @@ fn the_longest_commands_fit_the_packet_cutter() {
     assert_eq!(send(request), 17);
     assert!(activate(&any_settings(), Steps::new(0), &BasalProfile::from_entries(&entries[..79]).unwrap()).is_err());
     assert!(BasalProfile::from_entries(&entries).is_err());
+}
+
+/// Reads every value of the state. Returns a number so that the calls are not dropped.
+fn look_at(state: &State) -> usize {
+    let basal = state.last_basal();
+    let bolus = state.last_bolus();
+    let progress = state.bolus_progress();
+    let floats = [state.battery_voltage_a(), state.battery_voltage_b(), state.reservoir().units().get(), bolus.units.unwrap_or(0.0)];
+    let numbers = [
+        state.serial(),
+        state.patch_start_time().get(),
+        state.suspend_time().get(),
+        state.last_time_from_pump().get(),
+        basal.start_time.get(),
+        progress.last_time.get(),
+        bolus.time.map_or(0, UnixMillis::get),
+        i64::from(state.device_type()),
+        i64::from(state.patch_id().get()),
+        i64::from(state.session_token().get()),
+        i64::from(state.current_sequence().get()),
+        i64::from(state.synced_sequence().get()),
+        i64::from(state.time_zone_offset_minutes()),
+        i64::from(state.pump_state().byte()),
+        i64::from(state.active_alarms().bits()),
+        i64::from(state.pump_warning().index()),
+        i64::from(state.prime_progress()),
+        i64::from(state.battery_a_raw()) + i64::from(state.battery_b_raw()),
+        i64::from(basal.rate.get()) + i64::from(basal.sequence.get()) + i64::from(basal.patch_id) + i64::from(basal.duration_minutes),
+        i64::from(basal.basal_type.index()),
+        i64::from(state.temp_basal_rate().get()),
+        i64::from(state.last_stop_sequence().get()) + i64::from(state.last_stop_patch_id()),
+        i64::from(state.patch_age()),
+        i64::from(progress.delivered.get()),
+    ];
+    let flags = [state.patch_primed(), state.temp_basal_in_progress(), progress.done, state.sw_version().is_some(), state.patch_id().is_none()];
+    floats.len() + numbers.len() + flags.len() + state.basal_profile().as_bytes().len()
+}
+
+/// Gives one answer to the reader of each command that changes the state, and the result to
+/// the state. Returns how many updates the state took.
+fn update_with_everything(state: &mut State, bytes: &[u8], now: UnixMillis, context: BasalContext, profile: &BasalProfile) -> usize {
+    // The answer of synchronize is read and stored in one call.
+    let (_, sync) = synchronize().into_parts();
+    let mut taken = match through_read_data(bytes, |message| state.apply_synchronize(&sync, message, now, context)) {
+        Some(result) => usize::from(result.is_ok_and(|effects| effects.len() <= MAX_EFFECTS)),
+        None => return 0,
+    };
+    let state_only = &*state;
+    let Some(read) = through_read_data(bytes, |message| {
+        (
+            state_only.authorize().into_parts().1.decode(message).ok(),
+            get_time().into_parts().1.decode(message).ok(),
+            set_time_zone(context.duration_minutes, 0).ok().and_then(|request| request.into_parts().1.decode(message).ok()),
+            activate(&any_settings(), Steps::new(0), profile).ok().and_then(|request| request.into_parts().1.decode(message).ok()),
+            set_basal_profile(profile).ok().and_then(|request| request.into_parts().1.decode(message).ok()),
+            set_temp_basal(StepsPerHour::new(0), Minutes::new(30)).ok().and_then(|request| request.into_parts().1.decode(message).ok()),
+            cancel_temp_basal().into_parts().1.decode(message).ok(),
+            stop_patch().into_parts().1.decode(message).ok(),
+            state_only.get_record(RecordIndex::new(0)).into_parts().1.decode(message).ok(),
+        )
+    }) else {
+        return 0;
+    };
+    let (authorized, time, time_zone, activated, profile_set, temp_basal, cancelled, stopped, record) = read;
+    if let Some(answer) = authorized {
+        state.apply_authorize(&answer);
+        taken += 1;
+    }
+    if let Some(answer) = time {
+        state.apply_time(&answer);
+        taken += 1;
+    }
+    if let Some(ack) = time_zone {
+        state.apply_time_zone(ack);
+        taken += 1;
+    }
+    if let Some(answer) = activated {
+        let effects = state.apply_activate(&answer, profile, now, context);
+        taken += usize::from(effects.is_ok_and(|effects| effects.len() <= MAX_EFFECTS));
+    }
+    if let Some(answer) = profile_set {
+        taken += usize::from(state.apply_basal_profile(&answer, profile, context).is_ok());
+    }
+    for answer in [temp_basal, cancelled].into_iter().flatten() {
+        taken += usize::from(state.apply_temp_basal(&answer, context).is_ok());
+    }
+    if let Some(answer) = stopped {
+        taken += state.apply_stop_patch(&answer).len() + 1;
+    }
+    if let Some(answer) = record {
+        taken += usize::from(state.apply_record(&answer, context.duration_minutes % 2 == 0, context).is_ok());
+    }
+    taken
+}
+
+/// A handover with any values, also ones that no pump and no phone would give.
+fn any_handover(random: &mut Random) -> Handover {
+    let mut profile = [0u8; MAX_PROFILE_BYTES];
+    random.fill(&mut profile);
+    // Often a small count byte, so that the rate reader walks the entries.
+    if random.next() % 2 == 0 {
+        profile[0] = (random.next() % 30) as u8;
+    }
+    let len = match random.next() % 4 {
+        0 => (random.next() % (MAX_PROFILE_BYTES as u64 + 1)) as usize,
+        _ => 1 + 3 * (random.next() % 30) as usize,
+    };
+    Handover {
+        serial: random.next() as i64 >> (random.next() % 64),
+        device_type: random.next() as u8,
+        sw_version: (random.next() % 2 == 0).then_some([random.next() as u8, 1, 2]),
+        patch_id: PatchId::new(random.next() as u32 >> (random.next() % 32)),
+        session_token: SessionToken::new(random.next() as u32),
+        patch_start_time: UnixMillis::new(random.next() as i64),
+        current_sequence: RecordIndex::new(random.next() as u16),
+        synced_sequence: RecordIndex::new(random.next() as u16),
+        basal_profile: StoredProfile::from_bytes(&profile[..len]).unwrap(),
+        time_zone_offset_minutes: random.next() as i32,
+        pump_state_byte: if random.next() % 4 == 0 { random.next() as u8 } else { 32 },
+        last_bolus_time: (random.next() % 2 == 0).then_some(UnixMillis::new(random.next() as i64)),
+        last_bolus_units: (random.next() % 2 == 0).then_some(f64::from_bits(random.next())),
+    }
+}
+
+#[test]
+fn the_state_takes_any_bytes_and_any_values_without_panic() {
+    let mut random = Random(0x2468_ace0_1357_9bdf);
+    let mut state = State::new();
+    let mut link = Link::new();
+    let longest: Vec<BasalEntry> =
+        (0..MAX_BASAL_ENTRIES as u16).map(|index| BasalEntry { rate: StepsPerHour::new(index), start: Minutes::new(index * 10) }).collect();
+    let profiles = [any_profile(), BasalProfile::from_entries(&longest).unwrap()];
+    let (mut taken, mut imported, mut seen) = (0usize, 0usize, 0usize);
+    for round in 0..30_000usize {
+        let mut buffer = [0u8; 120];
+        random.fill(&mut buffer);
+        let len = (random.next() % 121) as usize;
+        let now = UnixMillis::new(random.next() as i64);
+        let minute_of_day = Minutes::new(random.next() as u16 >> (random.next() % 16));
+        let context = BasalContext { minute_of_day, duration_minutes: random.next() as i32 };
+
+        // What a caller writes, in any order.
+        match random.next() % 24 {
+            0 => state = State::new(),
+            1 | 2 => imported += usize::from(state.import_handover(&any_handover(&mut random)).is_ok()),
+            3 => state.reset_patch_parameters(),
+            4 => state.set_pump_state(PumpState::ALL[(random.next() % 25) as usize]),
+            5 => state.add_alarm(AlarmState::ALL[(random.next() % 19) as usize]),
+            6 => state.remove_alarm(AlarmState::ALL[(random.next() % 19) as usize]),
+            7 => state.clear_alarms(),
+            8 => state.set_serial(random.next() as i64),
+            9 => state.set_session_token(SessionToken::new(random.next() as u32)),
+            10 => state.set_last_basal_duration(random.next() as i32),
+            _ => {}
+        }
+
+        // A notification: any bytes, and bytes with a state byte of the list, a small field
+        // mask and the patch id of the state where a field holds one.
+        if round % 2 == 0 {
+            buffer[0] = PumpState::ALL[(random.next() % 25) as usize].byte();
+            let mask = (random.next() & random.next() & random.next()) as u16;
+            buffer[1] = mask as u8;
+            buffer[2] = (mask >> 8) as u8;
+            let [low, high, ..] = state.patch_id().get().to_le_bytes();
+            for at in (3..buffer.len() - 1).step_by(2) {
+                if random.next() % 3 == 0 {
+                    (buffer[at], buffer[at + 1]) = (low, high);
+                }
+            }
+        }
+        let result = state.apply_notification(&buffer[..len], now, context);
+        taken += usize::from(result.is_ok_and(|effects| effects.len() <= MAX_EFFECTS && effects.iter().count() == effects.len()));
+
+        // An answer that says "good" for one of the commands, with any fields.
+        let op_code = OP_CODES[round % OP_CODES.len()];
+        let message_len = 3 + (random.next() % 100) as usize;
+        let mut message = shaped(&mut random, op_code, message_len);
+        if op_code == OpCode::GetRecord && message.len() > 8 && random.next() % 4 != 0 {
+            message[6] = 170;
+            message[8] = [1, 2, 9, 65, 66][(random.next() % 5) as usize];
+        }
+        taken += update_with_everything(&mut state, &message, now, context, &profiles[round % 2]);
+
+        // What a caller reads and builds from the state.
+        seen += look_at(&state);
+        seen += usize::from(state.export_handover().is_some_and(|handover| handover.serial == state.serial()));
+        let _ = state.basal_profile().rate_at(context.minute_of_day);
+        let _ = basal_rate_at(&buffer[..len], context.minute_of_day);
+        let sequence = link.next_sequence();
+        let sent = link.send(state.authorize());
+        assert_eq!(sent.sequence, sequence);
+        assert_eq!(link.send(state.get_record(RecordIndex::new(round as u16))).sequence, sequence.wrapping_add(1));
+    }
+    // Some of these calls must have gone all the way through.
+    assert!(taken > 1000 && imported > 100 && seen > 0, "taken {taken}, imported {imported}");
+}
+
+#[test]
+fn the_rate_reader_takes_every_count_byte_at_every_length_without_panic() {
+    let mut random = Random(0x0bad_cafe_f00d_1234);
+    let (mut rates, mut cut) = (0usize, 0usize);
+    for count in 0..=u8::MAX {
+        for len in 0..=40usize {
+            let mut profile = [0u8; 40];
+            random.fill(&mut profile);
+            profile[0] = count;
+            for minute in [0u16, 1, 599, 1439, 1440, 4095, 4096, u16::MAX, random.next() as u16 % 1440] {
+                match basal_rate_at(&profile[..len], Minutes::new(minute)) {
+                    // A rate of a profile has 12 bits.
+                    Ok(rate) => rates += usize::from(rate.get() <= 0xfff),
+                    Err(_) => cut += 1,
+                }
+            }
+        }
+    }
+    assert_eq!(rates + cut, 256 * 41 * 9);
+    assert!(cut > 0);
 }

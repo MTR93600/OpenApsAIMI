@@ -10,11 +10,12 @@ mod common;
 
 use common::through_read_data;
 use medtrum_core::{
-    activate, crc8, get_record, get_time, parse_notification, parse_status, pump_seconds_from_unix_millis, set_basal_profile, set_bolus,
-    set_patch, set_temp_basal, set_time_zone, synchronize, Ack, AlarmSetting, AnswerError, BasalEntry, BasalProfile, Command,
-    CommandPackets, EncodeError, KotlinOutcome, Message, Minutes, NotReady, NotificationError, Packet, PatchIdError, PatchSettings,
-    ProfileError, ReadData, ReadError, RecordIndex, Request, StatusError, Steps, StepsError, StepsPerHour, TimeError, Units,
-    UnitsPerHour, MAX_MESSAGE_LEN,
+    activate, cancel_temp_basal, crc8, get_record, get_time, parse_notification, parse_status, pump_seconds_from_unix_millis,
+    set_basal_profile, set_bolus, set_patch, set_temp_basal, set_time_zone, synchronize, Ack, AlarmSetting, AnswerError, ApplyError,
+    BasalContext, BasalEntry, BasalProfile, Command, CommandPackets, EncodeError, Handover, HandoverError, KotlinOutcome, Link, Message,
+    Minutes, NotReady, NotificationError, Packet, PatchId, PatchIdError, PatchSettings, ProfileError, ReadData, ReadError, RecordIndex,
+    Request, Sent, SessionToken, State, StatusError, Steps, StepsError, StepsPerHour, StoredProfile, TimeError, Units, UnitsPerHour,
+    UnixMillis, MAX_MESSAGE_LEN,
 };
 use std::num::NonZeroU16;
 
@@ -330,10 +331,10 @@ fn an_answer_to_another_command_is_refused_by_the_request() {
     let cancel_bolus_answer = [6, 20, 1, 0, 0, 0];
     let (_, expected): (Command, _) = set_bolus(Steps::new(20)).unwrap().into_parts();
     assert_eq!(answer(&cancel_bolus_answer, |m| expected.decode(m)), Err(AnswerError::WrongOpCode { got: 20 }));
-    assert_eq!(answer(&[6, 19, 1, 0, 0, 0], |m| expected.decode(m)), Ok(Ack));
+    assert!(answer(&[6, 19, 1, 0, 0, 0], |m| expected.decode(m)).is_ok());
     // An answer can come twice ("wait", then "good"): the same value reads both.
     assert_eq!(answer(&[6, 19, 1, 0, 0x00, 0x40], |m| expected.decode(m)), Err(AnswerError::Waiting));
-    assert_eq!(answer(&[6, 19, 1, 0, 0, 0], |m| expected.decode(m)), Ok(Ack));
+    assert!(answer(&[6, 19, 1, 0, 0, 0], |m| expected.decode(m)).is_ok());
 }
 
 // ---- NotReady: the checked way out of ReadData ----
@@ -428,7 +429,7 @@ fn an_answer_that_is_not_all_there_is_not_read() {
     let mut long = ReadData::new(&packets[0]).unwrap();
     assert_eq!(long.message(), Err(NotReady::Incomplete));
     long.add_data(&packets[1]).unwrap();
-    assert_eq!(expected.decode(long.message().unwrap()), Ok(Ack));
+    assert!(expected.decode(long.message().unwrap()).is_ok());
     assert_eq!(long.message().unwrap().as_bytes(), message);
     // A failure is told before a missing part: the size byte may be one of the wrong bytes.
     let mut first = packets[0].clone();
@@ -663,6 +664,129 @@ fn every_read_error_has_a_case() {
     assert_eq!(every_variant(read_after, read_provoke), 3);
 }
 
+// ---- ApplyError and HandoverError ----
+
+/// A handover with made-up values: a paired pump, a patch, and `profile` as the basal profile.
+fn handover(profile: &[u8]) -> Handover {
+    Handover {
+        serial: 0x0a0b_0c0d,
+        device_type: 80,
+        sw_version: Some([1, 2, 3]),
+        patch_id: PatchId::new(0x1234),
+        session_token: SessionToken::new(0x1122_3344),
+        patch_start_time: UnixMillis::new(1_767_139_200_000),
+        current_sequence: RecordIndex::new(100),
+        synced_sequence: RecordIndex::new(90),
+        basal_profile: StoredProfile::from_bytes(profile).unwrap(),
+        time_zone_offset_minutes: 60,
+        pump_state_byte: 32,
+        last_bolus_time: None,
+        last_bolus_units: None,
+    }
+}
+
+/// One entry of 1.0 U/h from 00:00.
+const ONE_ENTRY: [u8; 4] = [1, 0x00, 0x40, 0x01];
+
+fn context(minute: u16) -> BasalContext {
+    BasalContext { minute_of_day: Minutes::new(minute), duration_minutes: 0 }
+}
+
+fn apply_after(error: Option<ApplyError>) -> Option<ApplyError> {
+    match error {
+        None => Some(ApplyError::Notification(NotificationError::UnknownPumpState(7))),
+        Some(ApplyError::Notification(_)) => Some(ApplyError::Answer(AnswerError::PumpError { code: 5 })),
+        Some(ApplyError::Answer(_)) => Some(ApplyError::Status(StatusError::ReservoirOutOfRange)),
+        Some(ApplyError::Status(_)) => Some(ApplyError::ProfileCut),
+        Some(ApplyError::ProfileCut) => None,
+    }
+}
+
+fn apply_provoke(error: ApplyError) -> Option<ApplyError> {
+    let mut state = State::new();
+    match error {
+        ApplyError::Notification(_) => {
+            state.import_handover(&handover(&ONE_ENTRY)).ok()?;
+            let before = state.clone();
+            // A state byte that is not in the list, then a good reservoir field.
+            let result = state.apply_notification(&[7, 0x20, 0x00, 100, 0], UnixMillis::new(0), context(0));
+            assert_eq!(state, before, "a notification that cannot be read must change nothing");
+            result.err()
+        }
+        ApplyError::Answer(_) => {
+            state.import_handover(&handover(&ONE_ENTRY)).ok()?;
+            let before = state.clone();
+            // The pump answers synchronize with the error code 5.
+            let message = [13u8, 3, 0, 0, 5, 0, 33, 0x20, 0x00, 100, 0, 0, 0];
+            let (_, expected) = synchronize().into_parts();
+            let result = answer(&message, |message| state.apply_synchronize(&expected, message, UnixMillis::new(0), context(0)));
+            assert_eq!(state, before, "a refused answer must change nothing");
+            result.err()
+        }
+        ApplyError::Status(_) => {
+            state.import_handover(&handover(&ONE_ENTRY)).ok()?;
+            // A reservoir of 8001 steps: more than 400 U.
+            let result = state.apply_notification(&[33, 0x20, 0x00, 0x41, 0x1f], UnixMillis::new(0), context(0));
+            // The pump state byte is stored all the same, and nothing else is.
+            assert_eq!(state.pump_state().byte(), 33);
+            assert_eq!(state.reservoir().get(), 0);
+            result.err()
+        }
+        ApplyError::ProfileCut => {
+            // The count byte tells 5 entries and one is there, from 10:00 on.
+            state.import_handover(&handover(&[5, 0x58, 0x42, 0x01])).ok()?;
+            let before = state.clone();
+            let message = [17u8, 25, 0, 0, 0, 0, 1, 20, 0, 101, 0, 0x34, 0x12, 1, 2, 3, 4];
+            let basal = answer(&message, |message| cancel_temp_basal().into_parts().1.decode(message)).ok()?;
+            // At 10:00 the first entry gives the rate and the answer is taken.
+            assert!(state.clone().apply_temp_basal(&basal, context(600)).is_ok());
+            let result = state.apply_temp_basal(&basal, context(599));
+            assert_eq!(state, before, "a refused answer must change nothing");
+            result.err()
+        }
+    }
+}
+
+#[test]
+fn every_apply_error_has_a_case() {
+    assert_eq!(every_variant(apply_after, apply_provoke), 4);
+    assert!(ApplyError::Notification(NotificationError::Empty).kotlin_throws());
+    assert!(!ApplyError::Answer(AnswerError::Waiting).kotlin_throws());
+    assert!(ApplyError::Answer(AnswerError::UnknownPumpState(7)).kotlin_throws());
+    assert!(!ApplyError::Status(StatusError::ReservoirOutOfRange).kotlin_throws());
+    assert!(ApplyError::Status(StatusError::UnknownBasalType(42)).kotlin_throws());
+    assert!(ApplyError::ProfileCut.kotlin_throws());
+}
+
+fn handover_after(error: Option<HandoverError>) -> Option<HandoverError> {
+    match error {
+        None => Some(HandoverError::NoSerial),
+        Some(HandoverError::NoSerial) => Some(HandoverError::UnknownPumpState(7)),
+        Some(HandoverError::UnknownPumpState(_)) => Some(HandoverError::BadLastBolus),
+        Some(HandoverError::BadLastBolus) => None,
+    }
+}
+
+fn handover_provoke(error: HandoverError) -> Option<HandoverError> {
+    let mut state = State::new();
+    state.set_serial(77);
+    let before = state.clone();
+    let mut bad = handover(&ONE_ENTRY);
+    match error {
+        HandoverError::NoSerial => bad.serial = 0,
+        HandoverError::UnknownPumpState(byte) => bad.pump_state_byte = byte,
+        HandoverError::BadLastBolus => bad.last_bolus_units = Some(f64::NAN),
+    }
+    let result = state.import_handover(&bad);
+    assert_eq!(state, before, "a refused handover must change nothing");
+    result.err()
+}
+
+#[test]
+fn every_handover_error_has_a_case() {
+    assert_eq!(every_variant(handover_after, handover_provoke), 3);
+}
+
 // ---- one command is sent once ----
 
 /// Does not build when `T` can be cloned: the two blanket rules below would both fit.
@@ -678,6 +802,9 @@ fn a_command_and_its_packets_cannot_be_copied() {
     <Request<Ack> as NotClone<_>>::checked();
     <CommandPackets as NotClone<_>>::checked();
     <Packet as NotClone<_>>::checked();
+    // One link has one counter, and a command that got its number is given out once.
+    <Link as NotClone<_>>::checked();
+    <Sent<Ack> as NotClone<_>>::checked();
 }
 
 #[test]

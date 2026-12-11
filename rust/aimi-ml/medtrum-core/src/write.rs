@@ -101,6 +101,11 @@ impl CommandPackets {
     ///
     /// This cannot fail: a [`Command`] has 1 to [`MAX_COMMAND_LEN`] bytes. There is no way to
     /// give other bytes here.
+    ///
+    /// A caller uses [`crate::Link::send`], which counts the sequence number and calls this.
+    /// This function is the way around the link: it is kept for the tests, and it is hidden in
+    /// the documentation.
+    #[doc(hidden)]
     pub fn new(command: Command, sequence: u8) -> Self {
         let bytes = command.as_bytes();
         let parameters = bytes.get(1..).unwrap_or(&[]);

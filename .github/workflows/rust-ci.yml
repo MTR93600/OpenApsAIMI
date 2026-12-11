@@ -1,7 +1,7 @@
 name: Rust (AIMI kernel and dose core)
 
 # The Rust workspace rust/aimi-ml holds the AIMI ML kernel, the number rules of the AIMI dose
-# core and the lowest layer of the Medtrum pump protocol (medtrum-core). The gradle builds only
+# core and the Medtrum pump protocol without a session (medtrum-core). The gradle builds only
 # compile it; no other workflow runs its tests. This one does, and it
 # also builds the no_std crates for the watch microcontroller, so that code which only works with
 # an operating system is found here and not on the watch.

@@ -421,7 +421,6 @@ fn any_profile() -> BasalProfile {
 /// `Expected` value that came with the request.
 fn decode(name: &str, message: Message<'_>) -> Result<Result<String, AnswerError>, String> {
     let ack = |request: Request<medtrum_core::Ack>| request.into_parts().1.decode(message).map(|_| "ok".to_string());
-    let basal = |request: Request<BasalAnswer>| request.into_parts().1.decode(message).map(|a| format!("ok {}", basal_text(&a)));
     Ok(match name {
         "authorize" => authorize(0, 0)
             .into_parts()
@@ -430,9 +429,14 @@ fn decode(name: &str, message: Message<'_>) -> Result<Result<String, AnswerError
             .map(|a| format!("ok {} {}.{}.{}", a.device_type, a.version[0], a.version[1], a.version[2])),
         "get_device_type" => get_device_type().into_parts().1.decode(message).map(|a| format!("ok {} {}", a.device_type, a.serial)),
         "get_time" => get_time().into_parts().1.decode(message).map(|a| format!("ok {}", a.unix_millis())),
-        "set_basal_profile" => basal(set_basal_profile(&any_profile()).unwrap()),
-        "set_temp_basal" => basal(set_temp_basal(StepsPerHour::new(0), Minutes::new(30)).unwrap()),
-        "cancel_temp_basal" => basal(cancel_temp_basal()),
+        // The answers of the profile command and of the two temporary basal commands have two
+        // types; both are read as the values of a `BasalAnswer`.
+        "set_basal_profile" => set_basal_profile(&any_profile()).unwrap().into_parts().1.decode(message).map(|a| format!("ok {}", basal_text(&a))),
+        "set_temp_basal" => {
+            let (_, expected) = set_temp_basal(StepsPerHour::new(0), Minutes::new(30)).unwrap().into_parts();
+            expected.decode(message).map(|a| format!("ok {}", basal_text(&a)))
+        }
+        "cancel_temp_basal" => cancel_temp_basal().into_parts().1.decode(message).map(|a| format!("ok {}", basal_text(&a))),
         "activate" => activate(&any_settings(), Steps::new(0), &any_profile())
             .unwrap()
             .into_parts()
@@ -442,7 +446,7 @@ fn decode(name: &str, message: Message<'_>) -> Result<Result<String, AnswerError
         "stop_patch" => stop_patch().into_parts().1.decode(message).map(|a| format!("ok {} {}", a.sequence, a.patch_id)),
         "subscribe" => ack(subscribe()),
         "set_time" => ack(set_time(0)),
-        "set_time_zone" => ack(set_time_zone(60, 0).unwrap()),
+        "set_time_zone" => set_time_zone(60, 0).unwrap().into_parts().1.decode(message).map(|_| "ok".to_string()),
         "prime" => ack(prime()),
         "set_bolus" => ack(set_bolus(Steps::new(20)).unwrap()),
         "cancel_bolus" => ack(cancel_bolus()),

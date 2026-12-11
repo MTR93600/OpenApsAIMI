@@ -280,6 +280,49 @@ vérifier d'abord sur l'émulateur : Kotlin ne le regarde pas), typer les valeur
 vérifier sur l'émulateur le nombre d'entrées d'un profil et les durées d'un basal temporaire.
 Le crate n'a jamais parlé à une pompe ni à un émulateur.
 
+**M4, tranche P5, faite le 11/12/2026.** Même crate : l'état de la pompe (`State`), le passage
+de relais (`Handover`) et le compteur de commandes d'un lien (`Link`). Tout est pur : pas
+d'entrée-sortie, pas d'horloge lue, pas de rappel. L'heure entre en argument. Ce que Kotlin fait
+par un rappel ou écrit dans son journal d'erreurs sort comme une liste d'effets (bolus mis à
+jour, basal pour l'historique, nouveau patch, identifiant de patch qui ne correspond pas). Ce
+que Kotlin reçoit d'un rappel entre en argument (durée du basal temporaire, « faut-il
+synchroniser la suspension »). Une notification et la réponse de synchronisation sont lues et
+rangées en un seul appel sur l'état, avec son propre identifiant de patch, sur 4 octets comme
+Kotlin le garde après l'activation : un état lu ailleurs ne peut pas être rangé.
+
+Preuve : un cinquième fichier de vecteurs, `medtrum_core_p5.txt`, 7 682 lignes de cas, soit
+25 983 avec les quatre premiers. 5 119 lignes sont des pas de scénarios : les vraies classes
+Kotlin jouées l'une après l'autre sur un vrai `MedtrumSessionState`, avec une horloge fixée, un
+faux historique et un faux journal ; chaque ligne donne le résultat du pas, ce que Kotlin a dit
+à l'application et chaque valeur de l'état qui a changé. 1 636 lignes donnent le débit d'un
+profil à une minute du jour (tableaux mal formés compris), 906 le compteur du lien avec ses
+paquets, 21 des valeurs de passage de relais que Kotlin accepte et que le crate ne prend pas.
+Le fichier est comparé en Rust et en Kotlin sur la JVM, le test hôte Android et le simulateur
+iOS ; toutes les données sont synthétiques. Côté Rust le crate a 86 tests. Vingt règles du code
+Rust ont été cassées à la main, une par une : dix-neuf font échouer le test des vecteurs P5, la
+vingtième ne change aucun résultat (l'octet de compte d'un profil lu sans signe).
+
+Une seule règle n'est pas jouée depuis le code Kotlin mais recopiée dans le générateur : le
+compteur `(n + 1) % 256`, qui vit dans les transports Android et iOS, hors de portée d'un test
+partagé. Le comportement Kotlin est copié tel quel. Là où Kotlin lève une exception, Rust rend
+une erreur ; pour une notification ou une synchronisation il ne garde alors que l'octet d'état
+de la pompe (11 lignes du fichier). Le crate est plus strict que Kotlin sur un point du passage
+de relais : un dernier bolus qui n'est pas un nombre, négatif ou infini est refusé.
+
+L'API ferme plusieurs mauvais usages : un accusé de réception, la réponse d'un profil basal et
+celle d'un basal temporaire ne se fabriquent pas à la main et ont chacun leur type ; la réponse
+du fuseau horaire porte le décalage envoyé. Restent ouverts pour la tranche session : une même
+réponse peut être lue et rangée deux fois (la réponse « attendre » oblige à relire avec la même
+valeur), le profil donné avec la réponse d'activation n'est pas lié à la commande envoyée, la
+durée du basal temporaire peut rester à 0 si l'appelant oublie le second appel, `done` du bolus
+n'a pas d'écrivain au départ d'un bolus et ne doit servir de garde à rien, et le compteur du
+lien est une aide, pas un verrou (deux liens pour une connexion restent possibles).
+
+Reste hors du crate : la session (quelle commande, quand), les reprises, les délais, la
+vérification de l'octet de séquence d'une réponse (à voir d'abord sur l'émulateur), l'horloge,
+et le format dans lequel le passage de relais voyage du téléphone à la montre. Le crate n'a
+toujours jamais parlé à une pompe ni à un émulateur, et rien ne l'utilise.
+
 **Essai du 11/12/2026 : le modèle UAM tourne sur un Cortex-M33 émulé.** Le QEMU du
 SDK PebbleOS a une machine `pebble-emery` (obelix). Un harnais nu `no_std`, hors dépôt, y a
 passé les 67 + 8327 vecteurs de vérité : mêmes bits que sur le Mac, en flottants logiciels, avec

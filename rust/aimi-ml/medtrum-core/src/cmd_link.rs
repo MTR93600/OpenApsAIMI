@@ -6,7 +6,7 @@
 //! The answer of synchronize carries the pump status: it is read in `status.rs`.
 
 use crate::bytes::{u32_at, u8_at};
-use crate::command::{check_answer, Ack, AnswerError, EncodeError, Expected, Request};
+use crate::command::{check_answer, Ack, AnswerError, EncodeError, Expected, Request, TimeZoneAck};
 use crate::crypt::key_gen;
 use crate::enums::OpCode;
 use crate::read::Message;
@@ -123,14 +123,14 @@ pub fn set_time(pump_seconds: u32) -> Request<Ack> {
 /// Kotlin writes the low 16 bits of whatever comes out. This function refuses an offset whose
 /// result does not fit in 16 bits with a sign: [`EncodeError::UtcOffsetTooLow`] or
 /// [`EncodeError::UtcOffsetTooHigh`]. Real offsets are -720 to 840 minutes.
-pub fn set_time_zone(utc_offset_minutes: i32, pump_seconds: u32) -> Result<Request<Ack>, EncodeError> {
+pub fn set_time_zone(utc_offset_minutes: i32, pump_seconds: u32) -> Result<Request<TimeZoneAck>, EncodeError> {
     let sent = if utc_offset_minutes > 720 { utc_offset_minutes - 1440 } else { utc_offset_minutes };
     let sent = i16::try_from(sent).map_err(|_| if sent < 0 { EncodeError::UtcOffsetTooLow } else { EncodeError::UtcOffsetTooHigh })?;
     // Kotlin: `if (calcOffset < 0) calcOffset += 65536`, then the low 2 bytes. These are the
     // 2 bytes of the 16-bit number with a sign.
     let [o0, o1] = sent.to_le_bytes();
     let [t0, t1, t2, t3] = pump_seconds.to_le_bytes();
-    Ok(Request::fixed(OpCode::SetTimeZone, [o0, o1, t0, t1, t2, t3]))
+    Ok(Request::fixed(OpCode::SetTimeZone, [o0, o1, t0, t1, t2, t3]).with_note(utc_offset_minutes))
 }
 
 /// Kotlin: `SynchronizePacket.getRequest()`: `[3]`.

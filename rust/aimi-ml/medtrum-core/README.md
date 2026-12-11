@@ -2,13 +2,14 @@
 # medtrum-core
 
 The Medtrum pump protocol in Rust, without a session, for the watch
-(`docs/aimi-ml-plugin/plan-coeur-rust-et-montre.md`, step M4). These are slices P1 to P4 of the
+(`docs/aimi-ml-plugin/plan-coeur-rust-et-montre.md`, step M4). These are slices P1 to P5 of the
 port of the Kotlin driver in `pump/medtrum`.
 
 `no_std`, no `alloc`, no dependency, no `unsafe`. Fixed buffers only.
 
-**Status: a port that gives the same bytes as the Kotlin code on files of test vectors. It has
-never talked to a pump or to a pump emulator. Nothing uses this crate yet.**
+**Status: a port that gives the same bytes and the same pump state as the Kotlin code on files
+of test vectors. It has never talked to a pump or to a pump emulator. Nothing uses this crate
+yet.**
 
 ## What is in
 
@@ -27,6 +28,11 @@ never talked to a pump or to a pump emulator. Nothing uses this crate yet.**
 | P2 | `OpCode`, `PumpState`, `BasalType`, ... | `comm/enums` | The lists of the protocol. |
 | P3 | `parse_notification`, `parse_status`, the answer of `synchronize` | `NotificationPacket`, `SynchronizePacket` | The pump status as a plain value. |
 | P4 | the answer of `get_record` | `GetRecordPacket` | The history records (bolus, basal, daily total) as plain values. |
+| P5 | `State` and its `apply_...` functions, `Effects` | `MedtrumSessionState`, and the lines of the packet classes that write into it | The pump state, and what each answer and each notification changes in it. |
+| P5 | `StoredProfile`, `basal_rate_at` | `actualBasalProfile`, `getHourlyBasalFromMedtrumProfileArray` | The basal profile that the state holds, and its rate at a minute of the day. |
+| P5 | `Handover`, `State::export_handover`, `State::import_handover` | `MedtrumHandover` | The pairing that one device hands to the next, as a value in memory. |
+| P5 | `Link`, `Sent` | `writeSequenceNumber` of the two transports | The counter that gives each command of a Bluetooth link its sequence number. |
+| P5 | `AlarmState`, `AlarmSet`, `PatchId`, `SessionToken`, `UnixMillis` | `AlarmState`, and plain `Long` values | Small types for the values of the state. |
 
 A notification goes to `parse_notification` as it came: raw bytes. It has no checksum and no
 packet frame, so there is nothing that `ReadData` could check, and the checks of its fields are
@@ -41,10 +47,11 @@ documentation (`#[doc(hidden)]`). They are not for a caller: a dose goes through
 // 1. Units become pump steps in a call of its own. It can fail, and its result can be looked at.
 let steps = Units::new(0.075).to_steps()?;      // 1 step: the pump will give 0.05 U, not 0.075 U
 // 2. A command is built from steps. It comes with the answer that it expects.
-let (command, expected) = set_bolus(steps)?.into_parts();
-// 3. The packet cutter takes the command for good. The command cannot be copied or sent again.
-let mut packets = CommandPackets::new(command, sequence);
-while let Some(packet) = packets.next_packet() { /* write packet.as_bytes() */ }
+let request = set_bolus(steps)?;
+// 3. The link of the connection takes the request for good and gives it the next sequence
+//    number. The command cannot be copied or sent again.
+let mut sent = link.send(request);
+while let Some(packet) = sent.packets.next_packet() { /* write packet.as_bytes() */ }
 // 4. The packets of the answer are joined. `message()` gives the message only when it is
 //    complete and every checksum and packet index was right.
 let mut read_data = ReadData::new(first_packet)?;
@@ -55,7 +62,7 @@ let message = match read_data.message() {
     Err(NotReady::Failed) => { /* these bytes are wrong: do not read them, do not act on them */ }
 };
 // 5. The answer is read with the value that came with the command.
-let answer = expected.decode(message)?;         // refuses the answer of another command
+let answer = sent.expected.decode(message)?;    // refuses the answer of another command
 ```
 
 - **An answer is read only after its checks.** `decode` takes a `Message`, and only
@@ -77,7 +84,15 @@ let answer = expected.decode(message)?;         // refuses the answer of another
 - **An answer belongs to its request.** Each command function gives the `Expected` value of
   its answer. Its `decode` checks the op code of the command first
   (`AnswerError::WrongOpCode`). The sequence number of an answer is not checked, as in Kotlin:
-  that needs the link object, which is not in this crate yet.
+  `Link` gives each command its number, and whether the pump sends that number back is not
+  known yet. `decode` takes `&self`, because after the answer "wait" the real answer comes and
+  is read with the same value; so nothing here stops a caller from reading and storing one
+  good answer twice. That is open for the session slice.
+- **Some answers can only come from `decode`.** `Ack`, `TimeZoneAck`, `ProfileAnswer`,
+  `TempBasalAnswer` and `ActivateAnswer` cannot be written by hand outside the crate. The
+  answer of set basal profile and the answer of a temporary basal command are two types, and
+  the answer of set time zone holds the offset that was sent. `StopPatchAnswer`, `TimeAnswer`,
+  `AuthorizeAnswer` and `RecordAnswer` still have public fields and can be written by hand.
 - **A known patch id is `Option<NonZeroU16>`.** "No patch id" is `None`. Kotlin uses a `Long`
   where 0 means none. `parse_status`, `parse_notification`, the answer of `synchronize` and
   `get_record` all take this type; for `get_record`, `None` writes 0, which is what Kotlin
@@ -91,6 +106,66 @@ let answer = expected.decode(message)?;         // refuses the answer of another
   of the answer of `synchronize` is private. `Notification::status()` and
   `SynchronizeAnswer::status()` give it as a `Result`, and both are `#[must_use]`. The pump
   state byte is public in both, because Kotlin keeps it also when the status is refused.
+
+## How the pump state is used
+
+```rust
+let mut state = State::new();                   // or: state.import_handover(&handover)?
+let mut link = Link::new();                     // one per Bluetooth link; the first number is 0
+
+// A command gets its sequence number from the link, once.
+let mut sent = link.send(state.authorize());
+while let Some(packet) = sent.packets.next_packet() { /* write packet.as_bytes() */ }
+let answer = sent.expected.decode(message)?;
+state.apply_authorize(&answer);
+
+// A notification is read with the patch id of the state and stored, in one call.
+let basal = BasalContext { minute_of_day, duration_minutes: 0 };
+match state.apply_notification(bytes, now, basal) {
+    Ok(effects) => for effect in effects.iter() { /* hand on: bolus update, basal status, ... */ }
+    Err(ApplyError::Notification(_)) => { /* not a notification: nothing was stored */ }
+    Err(error) => { /* only the pump state byte was stored */ }
+}
+```
+
+- **The state has no clock and no callback.** The time is an argument (`UnixMillis`, and the
+  minute of the day in `BasalContext`). What Kotlin does through a callback or writes into its
+  error log comes back as `Effects`: a bolus update, a basal status for the history, a new
+  patch, and the three cases of a patch id that does not match. What Kotlin gets back from a
+  callback is an argument: the length of a temporary basal (`BasalContext::duration_minutes`)
+  and `should_sync_pump_suspend` of `apply_record`.
+- **A status is read and stored in one call.** `State::apply_notification` takes the bytes of
+  a notification, and `State::apply_synchronize` takes the message of the answer. Each reads
+  the status with the patch id that the state holds (in its 4 bytes) and stores it, as the
+  Kotlin packet class does. There is no public way to store a status that was read elsewhere,
+  or read against another patch id. With an id over 65535 (which the answer of activate can
+  give) every basal field and every storage field is refused, as in Kotlin.
+- **An update is whole or it is refused.** On an error, an `apply_...` function has stored
+  nothing, with one exception that is the Kotlin behaviour: a notification and the answer of
+  synchronize always store the pump state byte.
+- **A handover is taken whole or not at all.** `State::import_handover` checks three things
+  before it stores anything: the serial number is above 0, the pump state byte is in the list,
+  and the last bolus amount (when there is one) is a number, not under zero and not infinite.
+  Nothing else is checked: profile bytes of any shape, a session token of 0 and a synced
+  sequence number above the current one are taken, as in Kotlin. The values that a handover
+  does not hold stay as they are, as in Kotlin: take a handover into a new state, or the
+  alarms, the reservoir and the last basal of the pump before stay in it. How a handover
+  travels between two devices (its bytes or its text) is not decided here.
+- **The bolus progress has no writer for the start of a bolus.** `BolusProgress::done` is true
+  in a new state and is written only by a bolus field of a status. In Kotlin the session also
+  writes it when it sends a bolus. Until the session slice adds that writer, nothing may use
+  `done` to decide whether a bolus runs.
+- **Open points for the session slice.** The `profile` argument of `apply_activate` and
+  `apply_basal_profile` is not tied to the command that was sent. A caller that gives
+  `BasalContext::duration_minutes` 0 must call `set_last_basal_duration` after it saw the basal
+  effect, and nothing forces that call.
+- **The link gives each command one number.** `Link::send` takes a `Request` for good and
+  gives the packets with the next number: 0, 1, ... 255, 0. The sequence byte of an answer is
+  not checked: Kotlin does not look at it, and what the pump sends there is not known yet.
+  The link is a help, not a guard: a caller can make two links for one connection, and
+  `Request::into_parts` and `CommandPackets::new` are still public (the tests of slices P1 to
+  P4 use them; they are hidden in the documentation). The session slice must own the one link
+  of a connection.
 
 ## No dose ceiling
 
@@ -117,8 +192,12 @@ the tables below.
 ## What is not in
 
 - The session: which command is sent when, the retry rules, the time limits.
-- The pump state object: what a status changes (the alarms that are active, the last basal, the
-  sequence numbers), and the history of the app.
+- The check of the sequence byte of an answer against the number of its command.
+- The format of a handover between two devices.
+- The values of the Kotlin state that the session or the user settings write: the link state,
+  the bolus that was asked (start time, amount, "stopped", error text), the settings of the
+  patch (they are `PatchSettings`, an argument of the commands).
+- The history of the app. The state gives `Effects`; what the app stores is its own work.
 - Any decision. This crate never chooses whether a command is sent, and it has no dose ceiling
   (see "No dose ceiling").
 - Three commands that the Kotlin driver has as classes and never sends: `SetBolusMotorPacket`,
@@ -166,6 +245,24 @@ The port copies the Kotlin behaviour bit for bit. Each place where the sign of a
   reservoir, patch id of the storage field), so the reason of a refusal is the Kotlin one.
 - An answer with the response code 16384 means "wait" and is not a failure
   (`AnswerError::Waiting`).
+- The pump state (slice P5) follows the Kotlin state value by value. Some of its rules:
+  - `BolusProgress::done` is true in a new state.
+  - A basal, a stop or a storage field of another patch than the stored one is told as an
+    effect, and the answer of a command is stored all the same.
+  - The answer of activate and a storage field with a patch start time (for a state that holds
+    no patch) make a new patch: the current sequence number becomes the one of the message, also
+    when it is lower, and the synced one becomes 1.
+  - A record sets the synced sequence number to its own number, also when that is lower.
+  - The basal of a notification is stored only when its rate or its start is new; the basal of
+    the answer of a command is always stored.
+  - The alarm field looks at bits 0 to 3, and bit `n` is the alarm at position `n` of the Kotlin
+    list.
+  - `patch_primed` is set by the pump state `Priming` and every later one before `Stopped`, and
+    cleared by `Stopped` only.
+  - The rate of a basal profile at a minute of the day is 0 for a profile of more than 24
+    entries.
+  - A handover is exported when the serial number is not 0, and it is taken only when the serial
+    number is above 0.
 
 ## Where this crate is stricter than Kotlin
 
@@ -216,15 +313,31 @@ Some inputs are narrower types here than in Kotlin (a duration, a start of a pro
 record index and a patch id of 2 bytes, a session token of 4 bytes), so a value that Kotlin
 would cut cannot be given at all.
 
+The pump state and the handover (slice P5):
+
+| Case | Kotlin | This crate |
+|---|---|---|
+| An unknown basal type in a status | throws | `ApplyError::Status`; only the pump state byte is stored |
+| A basal is told, and the stored profile tells more entries than it holds | throws | `ApplyError::ProfileCut`; nothing is stored (in a status: the pump state byte) |
+| A profile of more than 247 bytes in a handover | takes it | `ProfileTooLong` |
+| A last bolus amount in a handover that is not a number, is under zero or is infinite | takes it | `HandoverError::BadLastBolus` |
+| A handover with a sequence number outside 2 bytes, a patch id or a session token outside 4 bytes, a device type outside 1 byte, or a software version that is not three numbers of 1 byte | takes it | the types cannot hold it |
+
+The vector file of slice P5 has 11 lines for the first two cases, where this crate keeps only
+the pump state byte, and 21 `limit` lines for the last three. For the profile and the last
+bolus amount the Rust test gives the value to the crate, which must refuse it. For the other
+fields no crate code can run, and the test only checks that the text of the value does not
+parse as the type of the Rust field.
+
 ## How it is proven
 
-Four vector files, one copy each in git: `pump/medtrum/src/commonTest/vectors/medtrum_core_p1.txt`
-to `medtrum_core_p4.txt`.
+Five vector files, one copy each in git: `pump/medtrum/src/commonTest/vectors/medtrum_core_p1.txt`
+to `medtrum_core_p5.txt`.
 
 - The Kotlin test `MedtrumCoreVectorsTest` (`pump/medtrum`, commonTest) builds every line from
   the real Kotlin classes and compares it with the files. It runs on the JVM, in the Android
   host tests and on the iOS simulator.
-- The Rust tests `tests/vectors.rs` and `tests/vectors_p2.rs` to `_p4.rs` read the same files
+- The Rust tests `tests/vectors.rs` and `tests/vectors_p2.rs` to `_p5.rs` read the same files
   and must give the same result on every line. The `write` lines of P1 give any bytes to the
   packet cutter; they are checked by a unit test inside the crate (`src/write.rs`), because
   only there a command can be made from raw bytes.
@@ -246,8 +359,22 @@ to `medtrum_core_p4.txt`.
   that Kotlin marks each as failed, and do not run them. A unit test in `src/command.rs`
   gives the lengths 0 to 5 to the readers from inside the crate.
 
+- The file of P5 holds scenarios. The Kotlin generator runs the real packet classes, one step
+  after the other, over one real `MedtrumSessionState` with a clock that it sets, a history
+  sink that keeps what it is told and a logger that keeps the error lines. Each `step` line
+  holds the inputs of the step, its outcome, what the Kotlin code told the app, and every value
+  of the state that the step changed. The Rust test runs the same steps on one `State` and must
+  give the same line. The file also holds the rate of a profile at a minute of the day (`rate`
+  lines), the commands of a link with their numbers and packets (`link` lines), and the
+  handover values that Kotlin takes and this crate does not (`limit` lines).
+- One rule of P5 is not run from Kotlin code but copied into the generator: the command
+  counter of a link, `(n + 1) % 256`. It lives in the Android and the iOS transport, which
+  shared test code cannot reach. The packets of the `link` lines come from the real
+  `WriteCommandPackets`.
+
 Every input is synthetic: fixed edge values, values of a seeded generator, and, in the lines
-of kind `fixed` of P3 and P4, messages built from values chosen by hand (the time 2026-01-01
+of kind `fixed` of P3 and P4 and in the scenarios of P5 that are written by hand, messages
+built from values chosen by hand (the time 2026-01-01
 00:00 UTC, the patch id 0x1234, the serial number 0x0A0B0C0D). No line holds a message, a
 serial number, a time or a dose that was taken from a pump or from a person. The formats are
 in the headers of the files.
@@ -270,7 +397,7 @@ Other tests:
 
 - `tests/errors.rs`: one case for every variant of every public error list (`StepsError`,
   `EncodeError`, `ProfileError`, `AnswerError`, `StatusError`, `NotificationError`,
-  `TimeError`, `ReadError`, `NotReady`, `PatchIdError`). A new variant does not build until it
+  `TimeError`, `ReadError`, `NotReady`, `PatchIdError`, `ApplyError`, `HandoverError`). A new variant does not build until it
   has a case. Also here: the rules of the dose types (every value under zero is refused,
   negative zero is zero, 0.075 U is 1 step, a zero temporary basal is built), that a pump limit
   of 0 is refused and that its top has no bound, that an answer of another command is refused,
@@ -284,6 +411,11 @@ Other tests:
   bytes of the Kotlin test. The three-packet vector of `WriteCommandPacketsTest` is in the
   unit tests of `src/write.rs`. Its one-packet vector and the two tests of `CryptTest` are not
   copied; the shared vector file covers these paths with synthetic numbers.
+- `tests/state.rs`: the main rules of the pump state, the handover and the link in plain
+  words (a new state, the "primed" rule, a refused status, a patch id of 4 bytes, the most
+  effects of one status, a new patch, a handover that is taken whole or not at all, a last
+  bolus amount that is refused, the offset of the answer of set time zone, the limit of a
+  stored profile, the counter of a link).
 - `tests/limits.rs`: the limits and errors of the read side, and a run over random packets
   that must not panic.
 - `src/write.rs` (unit tests): the `write` lines of P1 and the limits of the packet cutter,
@@ -291,7 +423,9 @@ Other tests:
 - `tests/no_panic.rs`: every reader gets any bytes, messages cut at every length, every field
   mask and every record type; `ReadData::message` gets any packets; every conversion and every
   builder gets the edge values of its input types, and every command that is built goes
-  through the packet cutter. No call may panic.
+  through the packet cutter. The pump state gets any bytes through every reader and every
+  update, with any time, any minute of the day and any handover; the rate reader of a profile
+  gets every count byte at every length. No call may panic.
 - `src/command.rs` (unit test): a message of 0 to 5 bytes is too short for every kind of
   reader. A message can be made from raw bytes in test builds of the crate only.
 - `src/lib.rs`: the three tables checked in a second way (the CRC table from its polynomial,

@@ -104,11 +104,18 @@ pub(crate) enum RawCommandError {
 /// of the command that was built; an answer to another command gives
 /// [`AnswerError::WrongOpCode`].
 ///
-/// The sequence number of the answer (byte 2) is not checked, as in Kotlin: this crate has no
-/// link object yet that counts it.
+/// The sequence number of the answer (byte 2) is not checked, as in Kotlin. [`crate::Link`]
+/// gives each command its number; whether the pump sends that number back is not known yet.
+///
+/// `decode` takes `&self`, so one answer can be read more than once. That is needed for the
+/// answer "wait" ([`AnswerError::Waiting`]), after which the real answer comes. Nothing here
+/// stops a caller from reading, and then storing, one good answer twice.
 #[must_use = "the answer of a command must be read with this value"]
 pub struct Expected<A> {
     op_code: OpCode,
+    /// A number of the command that the answer type needs: the offset of set time zone. 0 for
+    /// every other command.
+    note: i32,
     answer: PhantomData<fn() -> A>,
 }
 
@@ -127,19 +134,48 @@ impl<A> fmt::Debug for Expected<A> {
 }
 
 /// A good answer that has no fields: the pump took the command.
+///
+/// Only `decode` makes this value: it cannot be written by hand outside this crate.
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Ack;
+pub struct Ack(pub(crate) ());
+
+/// The good answer of set time zone: the pump took the offset. It holds the offset that the
+/// command was built with, so the pump state can store it without asking the caller again.
+///
+/// Only the `decode` of a set time zone request makes this value.
+#[must_use]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimeZoneAck {
+    utc_offset_minutes: i32,
+}
+
+impl TimeZoneAck {
+    /// The offset from UTC that was given to [`crate::set_time_zone`], in minutes. Kotlin:
+    /// `offsetMinutes` of `SetTimeZonePacket`, the number before the "minus one day" change.
+    #[must_use]
+    pub const fn utc_offset_minutes(&self) -> i32 {
+        self.utc_offset_minutes
+    }
+}
+
+impl Expected<TimeZoneAck> {
+    /// Reads the answer of set time zone: "good", "wait" or an error.
+    /// Kotlin: `SetTimeZonePacket.handleResponse`.
+    pub fn decode(&self, message: Message<'_>) -> Result<TimeZoneAck, AnswerError> {
+        check_answer(self.op_code, MIN_ANSWER_LEN, message.as_bytes())?;
+        Ok(TimeZoneAck { utc_offset_minutes: self.note })
+    }
+}
 
 impl Expected<Ack> {
     /// Reads the answer of a command that has no fields: "good", "wait" or an error.
     ///
     /// Kotlin: the packet classes that do not override `handleResponse` (subscribe, set time,
-    /// prime, set bolus, cancel bolus, set patch, clear alarm, resume pump) and
-    /// `SetTimeZonePacket`, which only stores the offset it sent.
+    /// prime, set bolus, cancel bolus, set patch, clear alarm, resume pump).
     pub fn decode(&self, message: Message<'_>) -> Result<Ack, AnswerError> {
         check_answer(self.op_code, MIN_ANSWER_LEN, message.as_bytes())?;
-        Ok(Ack)
+        Ok(Ack(()))
     }
 }
 
@@ -162,13 +198,19 @@ impl<A> Request<A> {
         for (slot, byte) in bytes.iter_mut().zip(core::iter::once(op_code.code()).chain(parameters)) {
             *slot = byte;
         }
-        Self { command: Command { bytes, len: N + 1 }, expected: Expected { op_code, answer: PhantomData } }
+        Self { command: Command { bytes, len: N + 1 }, expected: Expected { op_code, note: 0, answer: PhantomData } }
+    }
+
+    /// The same request with a number for its answer type. See [`Expected`].
+    pub(crate) fn with_note(mut self, note: i32) -> Self {
+        self.expected.note = note;
+        self
     }
 
     /// `op_code`, then `parameters`, then `more`. `None` when all do not fit in one command.
     pub(crate) fn joined(op_code: OpCode, parameters: &[u8], more: &[u8]) -> Option<Self> {
         let command = Command::build(op_code, parameters, more)?;
-        Some(Self { command, expected: Expected { op_code, answer: PhantomData } })
+        Some(Self { command, expected: Expected { op_code, note: 0, answer: PhantomData } })
     }
 
     /// The command, to look at its bytes before it is sent.
@@ -184,6 +226,11 @@ impl<A> Request<A> {
     }
 
     /// The command for [`crate::CommandPackets::new`], and the value that reads its answer.
+    ///
+    /// A caller gives the request to [`crate::Link::send`], which counts the sequence number.
+    /// This function is the way around the link: it is kept for the tests, and it is hidden in
+    /// the documentation.
+    #[doc(hidden)]
     #[must_use = "the command must be sent and its answer must be read"]
     pub fn into_parts(self) -> (Command, Expected<A>) {
         (self.command, self.expected)

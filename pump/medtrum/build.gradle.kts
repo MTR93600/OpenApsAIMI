@@ -148,6 +148,7 @@ tasks.withType<AbstractTestTask>().configureEach {
         layout.projectDirectory.file("src/commonTest/vectors/medtrum_core_p2.txt"),
         layout.projectDirectory.file("src/commonTest/vectors/medtrum_core_p3.txt"),
         layout.projectDirectory.file("src/commonTest/vectors/medtrum_core_p4.txt"),
+        layout.projectDirectory.file("src/commonTest/vectors/medtrum_core_p5.txt"),
     )
         .withPropertyName("medtrumCoreVectors")
         .withPathSensitivity(PathSensitivity.RELATIVE)

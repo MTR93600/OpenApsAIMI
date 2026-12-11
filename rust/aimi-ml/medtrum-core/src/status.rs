@@ -247,15 +247,24 @@ impl StatusFields {
 /// The bytes of all fields together: 57. No status needs more.
 const ALL_FIELDS_LEN: usize = 57;
 
+/// The known patch id as the Kotlin state holds it: a number where 0 means "none".
+///
+/// The public readers take `Option<NonZeroU16>`. The pump state object ([`crate::State`]) can
+/// hold an id of 4 bytes, which the answer of activate gave; no status is of such a patch, and
+/// with this number the check refuses every one, as in Kotlin.
+pub(crate) fn known_number(known_patch_id: Option<NonZeroU16>) -> u32 {
+    known_patch_id.map_or(0, |known| u32::from(known.get()))
+}
+
 /// True when a basal field or a storage field is of another patch than the known one.
 /// Kotlin: `state.patchId != 0L && patchId != state.patchId`.
-fn other_patch(known_patch_id: Option<NonZeroU16>, patch_id: u16) -> bool {
-    known_patch_id.is_some_and(|known| known.get() != patch_id)
+fn other_patch(known_patch_id: u32, patch_id: u16) -> bool {
+    known_patch_id != 0 && known_patch_id != u32::from(patch_id)
 }
 
 /// Reads the fields that `mask` names from `data`.
 /// Kotlin: `handleMaskedMessage` after its first line.
-fn parse_fields(mask: u16, data: &[u8], known_patch_id: Option<NonZeroU16>) -> Result<StatusFields, StatusError> {
+fn parse_fields(mask: u16, data: &[u8], known_patch_id: u32) -> Result<StatusFields, StatusError> {
     // Where each field starts, in the order of the bits. Kotlin: `calculateOffset` and the
     // `offset` that each handler gives back.
     let mut starts: [Option<usize>; 16] = [None; 16];
@@ -402,6 +411,11 @@ fn parse_fields(mask: u16, data: &[u8], known_patch_id: Option<NonZeroU16>) -> R
 /// The checks, in the Kotlin order: the length, the bolus amount, the patch id and the rate of
 /// the basal field, the reservoir, the patch id of the storage field, then the basal type.
 pub fn parse_status(data: &[u8], known_patch_id: Option<NonZeroU16>) -> Result<StatusFields, StatusError> {
+    parse_status_for(data, known_number(known_patch_id))
+}
+
+/// [`parse_status`] with the known patch id as a number, where 0 means "none".
+pub(crate) fn parse_status_for(data: &[u8], known_patch_id: u32) -> Result<StatusFields, StatusError> {
     let mask = u16_at(data, 0).ok_or(StatusError::NoFieldMask)?;
     let fields = data.get(2..).ok_or(StatusError::NoFieldMask)?;
     parse_fields(mask, fields, known_patch_id)
@@ -449,11 +463,16 @@ pub enum NotificationError {
 ///
 /// `known_patch_id`: see [`parse_status`].
 pub fn parse_notification(data: &[u8], known_patch_id: Option<NonZeroU16>) -> Result<Notification, NotificationError> {
+    parse_notification_for(data, known_number(known_patch_id))
+}
+
+/// [`parse_notification`] with the known patch id as a number, where 0 means "none".
+pub(crate) fn parse_notification_for(data: &[u8], known_patch_id: u32) -> Result<Notification, NotificationError> {
     let (&state_byte, rest) = data.split_first().ok_or(NotificationError::Empty)?;
     let pump_state = PumpState::from_byte(state_byte).ok_or(NotificationError::UnknownPumpState(state_byte))?;
     // Kotlin: `notification.size > NOTIF_STATE_END + SIZE_FIELD_MASK`, which is more than 3
     // bytes: a field mask alone, with no field byte, is not read.
-    let status = if data.len() > 3 { parse_status(rest, known_patch_id).map(Some) } else { Ok(None) };
+    let status = if data.len() > 3 { parse_status_for(rest, known_patch_id).map(Some) } else { Ok(None) };
     Ok(Notification { pump_state, status })
 }
 
@@ -487,6 +506,11 @@ impl Expected<SynchronizeAnswer> {
     ///
     /// `known_patch_id`: see [`parse_status`].
     pub fn decode(&self, message: Message<'_>, known_patch_id: Option<NonZeroU16>) -> Result<SynchronizeAnswer, AnswerError> {
+        self.decode_for(message, known_number(known_patch_id))
+    }
+
+    /// [`Expected::decode`] with the known patch id as a number, where 0 means "none".
+    pub(crate) fn decode_for(&self, message: Message<'_>, known_patch_id: u32) -> Result<SynchronizeAnswer, AnswerError> {
         let message = message.as_bytes();
         check_answer(self.op_code(), 10, message)?;
         let state_byte = message.get(6).copied().ok_or(AnswerError::TooShort)?;

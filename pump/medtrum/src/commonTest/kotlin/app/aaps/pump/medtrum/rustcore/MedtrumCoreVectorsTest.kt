@@ -9,7 +9,8 @@ import kotlin.test.Test
  * - P1 ([MedtrumCoreVectors]): the checksum, the key, the cutting and joining of packets;
  * - P2 ([MedtrumCoreVectorsP2]): the commands and their answers;
  * - P3 ([MedtrumCoreVectorsP3]): the pump status;
- * - P4 ([MedtrumCoreVectorsP4]): the history records.
+ * - P4 ([MedtrumCoreVectorsP4]): the history records;
+ * - P5 ([MedtrumCoreVectorsP5]): the pump state, the handover and the command counter.
  *
  * Each test builds every line again from the real Kotlin code and compares it with the file. A
  * difference means that the Kotlin code changed its bytes: these bytes go to an insulin pump, so
@@ -40,6 +41,11 @@ class MedtrumCoreVectorsTest {
     @Test
     fun theRecordVectorFileIsWhatTheKotlinCodeGives() {
         compareWithVectorFile(MedtrumCoreVectorsP4.FILE_PATH, MedtrumCoreVectorsP4.fileLines(), P4_COUNTS, MedtrumCoreVectorsP4::kindOf)
+    }
+
+    @Test
+    fun theStateVectorFileIsWhatTheKotlinCodeGives() {
+        compareWithVectorFile(MedtrumCoreVectorsP5.FILE_PATH, MedtrumCoreVectorsP5.fileLines(), P5_COUNTS, MedtrumCoreVectorsP5::kindOf)
     }
 
     private companion object {
@@ -170,6 +176,41 @@ class MedtrumCoreVectorsTest {
             "record base" to 11,
             "record fixed" to 11,
             "record random" to 80,
+        )
+
+        /** The same numbers are in `rust/aimi-ml/medtrum-core/tests/vectors_p5.rs`. */
+        val P5_COUNTS = mapOf(
+            "step new" to 260,
+            "step export" to 213,
+            "step cmd_authorize" to 47,
+            "step cmd_get_record" to 41,
+            "step serial" to 92,
+            "step token" to 91,
+            "step dump" to 147,
+            "step pump_state" to 72,
+            "step notif" to 1562,
+            "step sync" to 370,
+            "step import" to 192,
+            "step authorize" to 130,
+            "step get_time" to 199,
+            "step set_time_zone" to 50,
+            "step activate" to 189,
+            "step stop_patch" to 84,
+            "step reset_patch" to 47,
+            "step set_temp_basal" to 301,
+            "step cancel_temp_basal" to 147,
+            "step set_basal_profile" to 142,
+            "step record" to 568,
+            "step basal_duration" to 41,
+            "step alarm_add" to 53,
+            "step alarm_remove" to 40,
+            "step alarm_clear" to 41,
+            "rate day" to 820,
+            "rate bad" to 416,
+            "rate random" to 400,
+            "link new" to 3,
+            "link send" to 903,
+            "limit handover" to 21,
         )
     }
 }

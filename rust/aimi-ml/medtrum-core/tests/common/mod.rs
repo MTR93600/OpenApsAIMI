@@ -1,5 +1,5 @@
 // Medtrum driver core - MTRDIAB
-//! What the vector tests of slices P2 to P4 share: the text forms of the vector files, and the
+//! What the vector tests of slices P2 to P5 share: the text forms of the vector files, and the
 //! loop that checks every line and the number of lines of each kind.
 
 // Each test file uses a part of this module.

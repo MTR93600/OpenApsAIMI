@@ -17,15 +17,20 @@
 //!   from units to steps is a call of its own;
 //! - [`parse_notification`], [`parse_status`] and the answer of [`synchronize`]: the pump
 //!   status (`NotificationPacket`, `SynchronizePacket`);
-//! - the answer of [`get_record`]: the history records (`GetRecordPacket`).
+//! - the answer of [`get_record`]: the history records (`GetRecordPacket`);
+//! - [`State`]: the pump state object, and what each answer and each notification changes in
+//!   it (`session/MedtrumSessionState.kt` and the lines of the packet classes that write into
+//!   it). What Kotlin does through a callback comes out as [`Effects`];
+//! - [`Handover`]: the pairing that one device hands to the next (`MedtrumHandover.kt`);
+//! - [`Link`]: the counter that gives each command of a Bluetooth link its sequence number.
 //!
-//! Not here: the session, the pump state object, the retry rules, Bluetooth, the clock. This
-//! crate decides nothing: it never chooses whether a command is sent, and it has no dose
-//! ceiling. It refuses only what the bytes cannot say and what has no sense (a bolus of 0 steps,
+//! Not here: the session (which command is sent when), the retry rules, the time limits, the
+//! check of the sequence byte of an answer, Bluetooth, the clock. This crate decides nothing:
+//! it never chooses whether a command is sent, and it has no dose ceiling. It refuses only what the bytes cannot say and what has no sense (a bolus of 0 steps,
 //! a temporary basal of 0 minutes, a pump limit of 0 steps, a basal profile with a hole).
 //!
 //! The proof is a set of vector files that the Kotlin code writes and that both sides read:
-//! `pump/medtrum/src/commonTest/vectors/medtrum_core_p1.txt` to `_p4.txt` (see `README.md`).
+//! `pump/medtrum/src/commonTest/vectors/medtrum_core_p1.txt` to `_p5.txt` (see `README.md`).
 //!
 //! No heap, no I/O, no clock. Every buffer has a fixed size. No function panics, whatever the
 //! input is: every index is checked, and the arithmetic that could overflow is written with
@@ -56,18 +61,21 @@ mod crc;
 mod crypt;
 mod dose;
 mod enums;
+mod link;
 #[doc(hidden)]
 pub mod num;
 mod read;
 mod record;
+mod state;
 mod status;
+mod stored_profile;
 mod tables;
 mod time;
 mod write;
 
 pub use cmd_basal::{
-    cancel_temp_basal, set_basal_profile, set_temp_basal, BasalAnswer, BasalEntry, BasalProfile, ProfileError, MAX_BASAL_ENTRIES,
-    MAX_PROFILE_RATE_STEPS, MINUTES_PER_DAY,
+    cancel_temp_basal, set_basal_profile, set_temp_basal, BasalAnswer, BasalEntry, BasalProfile, ProfileAnswer, ProfileError,
+    TempBasalAnswer, MAX_BASAL_ENTRIES, MAX_PROFILE_RATE_STEPS, MINUTES_PER_DAY,
 };
 pub use cmd_bolus::{cancel_bolus, set_bolus};
 pub use cmd_link::{
@@ -76,17 +84,23 @@ pub use cmd_link::{
 pub use cmd_patch::{
     activate, clear_alarm, prime, resume_pump, set_patch, stop_patch, ActivateAnswer, PatchIdError, PatchSettings, StopPatchAnswer,
 };
-pub use command::{Ack, AnswerError, Command, EncodeError, Expected, KotlinOutcome, Request, MIN_ANSWER_LEN, RESPONSE_WAITING};
+pub use command::{Ack, AnswerError, Command, EncodeError, Expected, KotlinOutcome, Request, TimeZoneAck, MIN_ANSWER_LEN, RESPONSE_WAITING};
 pub use crc::{crc8, crc8_update};
 pub use crypt::{key_gen, simple_decrypt};
 pub use dose::{Minutes, Steps, StepsError, StepsPerHour, Units, UnitsPerHour};
-pub use enums::{AlarmSetting, BasalEndReason, BasalType, BolusType, OpCode, PumpState};
+pub use enums::{AlarmSet, AlarmSetting, AlarmState, BasalEndReason, BasalType, BolusType, OpCode, PumpState};
+pub use link::{Link, Sent};
 pub use read::{Message, NotReady, ReadData, ReadError, MAX_MESSAGE_LEN};
 pub use record::{get_record, BasalRecord, BolusRecord, Record, RecordAnswer, RecordIndex, TddRecord, RECORD_VALID_HEADER};
+pub use state::{
+    ApplyError, BasalContext, BasalStatusSync, BolusProgress, Effect, Effects, Handover, HandoverError, LastBasal, LastBolus, PatchId,
+    SessionToken, State, UnixMillis, MAX_EFFECTS,
+};
 pub use status::{
     parse_notification, parse_status, AlarmStatus, BasalStatus, BatteryStatus, BolusStatus, Notification, NotificationError, StatusError,
     StatusFields, StorageStatus, SynchronizeAnswer,
 };
+pub use stored_profile::{basal_rate_at, ProfileCut, ProfileTooLong, StoredProfile, MAX_PROFILE_BYTES};
 pub use time::{pump_seconds_from_unix_millis, pump_seconds_to_unix_millis, TimeError, PUMP_EPOCH_MILLIS};
 pub use write::{CommandPackets, Packet, CHUNK_LEN, HEADER_LEN, MAX_COMMAND_LEN, MAX_PACKET_LEN};
 

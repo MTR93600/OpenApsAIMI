@@ -421,3 +421,108 @@ impl AlarmSetting {
         self as u8
     }
 }
+
+/// One alarm of the pump. Kotlin: `AlarmState`. The order is the Kotlin order.
+///
+/// The alarm field of a status sets and clears the first four entries, by position: bit 0 is
+/// [`AlarmState::None`], bit 1 is [`AlarmState::PumpLowBattery`], and so on. The other entries
+/// are for a caller that maps a pump state to an alarm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum AlarmState {
+    None = 0,
+    PumpLowBattery,
+    PumpLowReservoir,
+    PumpExpiresSoon,
+    LowBgSuspended,
+    LowBgSuspended2,
+    AutoSuspended,
+    HourlyMaxSuspended,
+    DailyMaxSuspended,
+    Suspended,
+    Paused,
+    Occlusion,
+    Expired,
+    ReservoirEmpty,
+    PatchFault,
+    PatchFault2,
+    BaseFault,
+    BatteryOut,
+    NoCalibration,
+}
+
+impl AlarmState {
+    /// Every alarm, in the Kotlin order.
+    pub const ALL: [AlarmState; 19] = [
+        AlarmState::None,
+        AlarmState::PumpLowBattery,
+        AlarmState::PumpLowReservoir,
+        AlarmState::PumpExpiresSoon,
+        AlarmState::LowBgSuspended,
+        AlarmState::LowBgSuspended2,
+        AlarmState::AutoSuspended,
+        AlarmState::HourlyMaxSuspended,
+        AlarmState::DailyMaxSuspended,
+        AlarmState::Suspended,
+        AlarmState::Paused,
+        AlarmState::Occlusion,
+        AlarmState::Expired,
+        AlarmState::ReservoirEmpty,
+        AlarmState::PatchFault,
+        AlarmState::PatchFault2,
+        AlarmState::BaseFault,
+        AlarmState::BatteryOut,
+        AlarmState::NoCalibration,
+    ];
+
+    /// The position in the Kotlin list.
+    #[must_use]
+    pub const fn index(self) -> u8 {
+        self as u8
+    }
+
+    /// Kotlin: `AlarmState.entries[index]`, which throws for 19 and more. Here `None`.
+    #[must_use]
+    pub fn from_index(index: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(index)).copied()
+    }
+}
+
+/// The alarms that are active: a set of [`AlarmState`], one bit per alarm.
+/// Kotlin: `activeAlarms`, a `MutableSet<AlarmState>`.
+#[must_use]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AlarmSet(u32);
+
+impl AlarmSet {
+    /// No alarm.
+    pub const fn empty() -> Self {
+        Self(0)
+    }
+
+    /// True when `alarm` is in the set.
+    #[must_use]
+    pub const fn contains(self, alarm: AlarmState) -> bool {
+        self.0 & (1u32 << alarm.index()) != 0
+    }
+
+    /// True when no alarm is in the set.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// One bit per alarm: bit `n` is the alarm at position `n` of [`AlarmState::ALL`].
+    #[must_use]
+    pub const fn bits(self) -> u32 {
+        self.0
+    }
+
+    pub(crate) fn insert(&mut self, alarm: AlarmState) {
+        self.0 |= 1u32 << alarm.index();
+    }
+
+    pub(crate) fn remove(&mut self, alarm: AlarmState) {
+        self.0 &= !(1u32 << alarm.index());
+    }
+}
