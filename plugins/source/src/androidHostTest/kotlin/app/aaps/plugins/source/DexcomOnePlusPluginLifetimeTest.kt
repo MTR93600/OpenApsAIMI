@@ -27,8 +27,10 @@ import app.aaps.plugins.dexcomoneplus.session.OnePlusBondRepairState
 import app.aaps.shared.tests.AAPSLoggerTest
 import app.aaps.shared.tests.TestBase
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -81,9 +83,9 @@ class DexcomOnePlusPluginLifetimeTest : TestBase() {
         plugin = pluginWith(host)
     }
 
-    private fun pluginWith(fakeHost: FakeHost) = DexcomOnePlusPlugin(
+    private fun pluginWith(fakeHost: FakeHost, radio: BleRadioPriority = bleRadioPriority) = DexcomOnePlusPlugin(
         rh, AAPSLoggerTest(), preferences, config, notificationManager, fakeHost, persistenceLayer,
-        warmupBasalGuard, bleRadioPriority, activePlugin, rxBus,
+        warmupBasalGuard, radio, activePlugin, rxBus,
     )
 
     @Test
@@ -315,6 +317,59 @@ class DexcomOnePlusPluginLifetimeTest : TestBase() {
 
         assertThat(staging.backOffCalls).containsExactly(false)
         leased.onStop()
+    }
+
+    @Test
+    fun `a lease the watcher never saw leaves no back off on a driver built in that time`() = runTest {
+        val owner = OwnerTheWatcherCanMiss()
+        val radio: BleRadioPriority = mock<BleRadioPriority>().also {
+            whenever(it.owner).thenReturn(owner)
+        }
+        val production = RecordingDriver()
+        val staging = RecordingDriver()
+        val leased = pluginWith(FakeHost(production, built = false, staging = staging), radio)
+        leased.onStart()
+        // The last answer of the watcher is "the radio is free".
+        awaitBackOff(production, false)
+
+        // A pump setup takes the radio, a pre-soak starts, and the radio is given back, all before
+        // the watcher runs again. The watcher collects none of it.
+        owner.now = "pump setup"
+        assertThat(leased.beginStaging("AA:BB:CC:DD:EE:FF")).isTrue()
+        owner.now = null
+
+        // The owner is the same as at the last answer of the watcher, so the watcher will say
+        // nothing more. A back off set from the owner itself would stay for ever.
+        assertThat(staging.backOffCalls).containsExactly(false)
+        assertThat(production.backOffCalls).doesNotContain(true)
+
+        // The watcher still works, and the pre-soak driver follows the next lease.
+        owner.now = "second pump setup"
+        owner.seen.value = "second pump setup"
+        awaitBackOff(staging, true)
+        owner.now = null
+        owner.seen.value = null
+        awaitBackOff(staging, false)
+        leased.onStop()
+    }
+
+    /**
+     * An owner of the radio where the test decides what the lease watcher sees.
+     *
+     * A direct read of [value] gives [now]. A collector gets only what the test puts into [seen].
+     * So a test can take the lease and give it back with [now] alone, and the watcher collects
+     * nothing, as when both changes come before the watcher runs.
+     */
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+    private class OwnerTheWatcherCanMiss(
+        val seen: MutableStateFlow<String?> = MutableStateFlow(null),
+    ) : StateFlow<String?> by seen {
+
+        @Volatile
+        var now: String? = null
+
+        override val value: String?
+            get() = now
     }
 
     /** Waits until the last thing [driver] was told about the radio is [backOff]. */

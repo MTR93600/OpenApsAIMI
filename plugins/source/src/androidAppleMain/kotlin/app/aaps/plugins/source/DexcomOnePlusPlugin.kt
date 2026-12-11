@@ -74,6 +74,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -215,6 +216,16 @@ class DexcomOnePlusPlugin @Inject constructor(
      * Without it a driver attached while the owner changes could keep the old answer.
      */
     private val radioLeaseLock = AapsLock()
+
+    /**
+     * The answer the running watcher gave last: true is "back off". Null while no watcher has given
+     * one. Read and written only under [radioLeaseLock].
+     *
+     * [tellRadioLease] repeats this answer and never reads the owner itself. So a driver never
+     * knows more than the watcher does, and the watcher is the one that takes a back off away
+     * again. See [tellRadioLease] for the case this is for.
+     */
+    private var radioBackOffApplied: Boolean? = null
 
     /** How long the reconnect watchdog waits between two questions. Only a test changes it. */
     internal var reconnectWatchdogMs = RECONNECT_WATCHDOG_MS
@@ -649,11 +660,19 @@ class DexcomOnePlusPlugin @Inject constructor(
      */
     private fun watchRadioLease() {
         radioLeaseWatcher?.cancel()
+        // A new watcher starts with no answer. Under the lock, so a block of the old watcher that
+        // is still running has either finished its answer before this line, or finds itself
+        // cancelled and gives none.
+        radioLeaseLock.withLock { radioBackOffApplied = null }
         radioLeaseWatcher = ioScope()?.launch {
             bleRadioPriority.owner.collect { owner ->
                 val lentOut = owner != null
                 aapsLogger.info(LTag.BGSOURCE, "DEXCOM_ONEPLUS_SESSION: radio lease owner=$owner, backing off=$lentOut")
                 radioLeaseLock.withLock {
+                    // A watcher that was cancelled while it waited for the lock must not give an
+                    // old answer to a driver of the next start.
+                    ensureActive()
+                    radioBackOffApplied = lentOut
                     runCatching { host.existingProductionDriver()?.setRadioBackOff(lentOut) }
                     runCatching { host.existingStagingDriver()?.setRadioBackOff(lentOut) }
                 }
@@ -662,19 +681,29 @@ class DexcomOnePlusPlugin @Inject constructor(
     }
 
     /**
-     * Tells [target], a pre-soak driver that was just attached, whether the radio is lent out now.
+     * Gives [target], a pre-soak driver that was just attached, the last answer of the watcher.
      *
      * [watchRadioLease] tells only the drivers that exist when the owner changes, so a driver built
      * after the change would not know about a lease that is still held.
      *
-     * Nothing is said while no watcher runs: without it nobody would take the back off away again.
-     * At plugin start the watcher starts after the drivers are attached, and its first answer
-     * reaches them.
+     * The answer is the one the watcher gave last ([radioBackOffApplied]), not the owner as it is
+     * right now. The watcher sees only the values it collects, and a lease that is taken and given
+     * back before the watcher runs is never collected. A back off set here from the owner itself
+     * could then stay for ever, because the driver has no expiry and the watcher would have nothing
+     * to take away. With the watcher's own answer, the driver is at most as late as the watcher is.
+     *
+     * Nothing is said while no watcher runs, or before the watcher has given its first answer.
+     * Nothing is lost by that: both callers, [beginStaging] and [resumeStagingSessionIfStored],
+     * build and attach the driver before they call this, and the watcher tells every driver that
+     * exists when it gives an answer, under the same lock. So the first answer reaches a driver
+     * that was built before it. At plugin start the watcher starts after the drivers are attached,
+     * and its first answer reaches them.
      */
     private fun tellRadioLease(target: OnePlusCgmDriver) {
         if (radioLeaseWatcher?.isActive != true) return
         radioLeaseLock.withLock {
-            runCatching { target.setRadioBackOff(bleRadioPriority.owner.value != null) }
+            val backOff = radioBackOffApplied ?: return
+            runCatching { target.setRadioBackOff(backOff) }
         }
     }
 
@@ -763,6 +792,9 @@ class DexcomOnePlusPlugin @Inject constructor(
         stopStep("ios pre-soak switch cancel") { iosPreSoakWatcher?.cancel(); iosPreSoakWatcher = null }
         stopStep("radio lease watcher cancel") { radioLeaseWatcher?.cancel() }
         radioLeaseWatcher = null
+        // After the cancel and under the lock: no block of the stopped watcher can give an answer
+        // after this line, see [watchRadioLease].
+        radioLeaseLock.withLock { radioBackOffApplied = null }
         stopStep("warm-up guard cancel") { warmupGuardJob?.cancel() }
         warmupGuardJob = null
         stopStep("feed check cancel") { feedJob?.cancel() }
