@@ -30,19 +30,20 @@ class DexcomG6Session(
     fun isRunning(): Boolean = runningFlag
 
     /**
-     * Starts the driver, or updates the transmitter id when it is already running.
-     * Returns true when this call started the worker.
+     * Starts the driver. Returns true when this call started the worker.
+     * A running worker is left alone: changing the transmitter id has to [stop] first,
+     * so the old cycle cannot write its clock back after the id has changed.
      */
     fun start(listener: G6ReadingListener, transmitterId: String): Boolean {
-        if (runningFlag) {
-            driver?.setTransmitterId(transmitterId)
-            return false
-        }
+        if (runningFlag) return false
         val next = driver ?: openDriver().also {
             driver = it
             opened = true
         }
         next.setTransmitterId(transmitterId)
+        // Before the worker exists. A stop() that lands after this and before run() stays set,
+        // because run() does not clear it.
+        next.rearm()
         runningFlag = true
         joinHandle = startWorker {
             try {
@@ -54,10 +55,6 @@ class DexcomG6Session(
             }
         }
         return true
-    }
-
-    fun applyTransmitterId(id: String) {
-        driver?.setTransmitterId(id)
     }
 
     /** Asks the driver to stop and waits up to [joinMs]. True when the worker has finished. */

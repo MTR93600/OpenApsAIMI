@@ -8,8 +8,10 @@ import app.aaps.plugins.dexcomg6.radio.G6ScanListener
 import app.aaps.plugins.dexcomg6.store.G6SessionStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.Volatile
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -37,6 +39,40 @@ class DexcomG6SessionJvmTest {
         assertFalse(session.start(object : G6ReadingListener {}, "8ABCDE"))
         assertEquals(1, opens)
         assertTrue(session.stop(2_000L))
+        assertFalse(session.isRunning())
+    }
+
+    @Test
+    fun stopBeforeTheWorkerEntersRunDoesNotLeaveTheLoopRunning() {
+        val release = CountDownLatch(1)
+        val scans = AtomicInteger(0)
+        var worker: Thread? = null
+        val scanner = object : G6BleScanner by BlockingScanner() {
+            override fun awaitMatch(timeoutMs: Long, accept: (G6ScanHit) -> Boolean): G6ScanHit? {
+                scans.incrementAndGet()
+                return null
+            }
+        }
+        val session = DexcomG6Session(
+            openDriver = { driver(scanner) },
+            startWorker = { block ->
+                val t = thread(start = true, isDaemon = true, name = "DexcomG6") {
+                    release.await()
+                    block()
+                }
+                worker = t
+                DexcomG6JoinHandle { timeoutMs ->
+                    t.join(timeoutMs)
+                    !t.isAlive
+                }
+            },
+        )
+        assertTrue(session.start(object : G6ReadingListener {}, "8abcde"))
+        assertFalse(session.stop(200L))
+        release.countDown()
+        worker!!.join(1_000)
+        assertFalse(worker!!.isAlive)
+        assertEquals(0, scans.get())
         assertFalse(session.isRunning())
     }
 

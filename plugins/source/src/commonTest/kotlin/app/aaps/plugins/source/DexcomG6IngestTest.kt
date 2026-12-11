@@ -11,6 +11,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class DexcomG6IngestTest {
 
@@ -74,6 +75,27 @@ class DexcomG6IngestTest {
         val wall = DexcomG6Ingest.wallClockMs(9_700L, 10_000L, now)!!
         DexcomG6Ingest.seed(listOf(wall))
         assertNull(DexcomG6Ingest.take(point(dex = 9_800L, mgdl = 110, trend = 0), snapshot(tx = 10_000L), now))
+    }
+
+    @Test
+    fun aReleasedReservationCanBeTakenAgain() {
+        val now = 1_700_000_000_000L
+        val snap = snapshot(tx = 10_000L)
+        val pending = DexcomG6Ingest.hold(point(dex = 9_700L, mgdl = 204, trend = 0), snap, now)
+        assertEquals(204.0, pending?.reading?.value)
+        assertNull(DexcomG6Ingest.take(point(dex = 9_700L, mgdl = 204, trend = 0), snap, now))
+        DexcomG6Ingest.release(pending!!)
+        assertEquals(204.0, DexcomG6Ingest.take(point(dex = 9_700L, mgdl = 204, trend = 0), snap, now)?.value)
+    }
+
+    @Test
+    fun aLowercaseTransmitterIdIsNormalizedAndTheSettingChecksSixCharacters() {
+        assertEquals("8ABCDE", normalizedG6TransmitterId(" 8abcde "))
+        val validator = app.aaps.plugins.source.keys.DexcomG6StringKey.TransmitterId.validator
+        assertTrue(validator.validate("8abcde").isValid)
+        assertTrue(validator.validate("").isValid)
+        assertTrue(!validator.validate("8ABCD").isValid)
+        assertTrue(!validator.validate("8ABCDE!").isValid)
     }
 
     @Test

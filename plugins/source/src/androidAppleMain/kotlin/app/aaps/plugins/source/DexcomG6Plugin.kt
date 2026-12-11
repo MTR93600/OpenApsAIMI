@@ -21,7 +21,6 @@ import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.plugins.dexcomg6.G6GlucosePoint
 import app.aaps.plugins.dexcomg6.G6ReadingListener
 import app.aaps.plugins.dexcomg6.G6StatusSnapshot
-import app.aaps.plugins.source.compose.CgmWarmupPhase
 import app.aaps.plugins.source.compose.DexcomG6ComposeContent
 import app.aaps.plugins.source.keys.DexcomG6StringKey
 import dev.zacsweers.metro.AppScope
@@ -36,7 +35,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -92,8 +90,7 @@ class DexcomG6Plugin(
     @Volatile
     private var transmitterId: String = ""
 
-    @Volatile
-    private var lastNotified: CgmWarmupPhase? = null
+    private val notices = DexcomG6NoticeGate()
 
     private var lastAppliedId: String? = null
     private var starting = false
@@ -102,7 +99,7 @@ class DexcomG6Plugin(
     private var idJob: Job? = null
 
     private val _screen = MutableStateFlow(
-        dexcomG6Screen(snapshot = null, transmitterId = "", running = false, nowMs = 0L),
+        dexcomG6Screen(snapshot = null, transmitterId = "", running = false),
     )
     val screen: StateFlow<DexcomG6ScreenState> = _screen.asStateFlow()
 
@@ -147,7 +144,6 @@ class DexcomG6Plugin(
         }
         life.withLock { stopped = false }
         seedIngest()
-        applyTransmitterId(preferences.get(DexcomG6StringKey.TransmitterId))
         watchId()
         aapsLogger.info(LTag.BGSOURCE, "DEXCOM_G6_SESSION: plugin start")
     }
@@ -162,7 +158,7 @@ class DexcomG6Plugin(
         cancelScope()
         notificationManager.dismiss(NotificationId.DEXCOM_G6_WARMUP)
         notificationManager.dismiss(NotificationId.DEXCOM_G6_ALERT)
-        lastNotified = null
+        notices.clear()
         publishScreen()
         aapsLogger.info(LTag.BGSOURCE, "DEXCOM_G6_SESSION: plugin stop")
         super.onStop()
@@ -188,18 +184,23 @@ class DexcomG6Plugin(
     private fun watchId() {
         idJob?.cancel()
         idJob = ioScope()?.launch {
-            while (!stopped) {
-                delay(ID_POLL_MS)
-                if (stopped) return@launch
-                applyTransmitterId(preferences.get(DexcomG6StringKey.TransmitterId))
+            preferences.observe(DexcomG6StringKey.TransmitterId).collect { raw ->
+                applyTransmitterId(raw)
             }
         }
     }
 
+    /**
+     * ⚠️ ASYNC IMPACT: a changed id stops the worker and starts it again. That is on purpose.
+     * Writing the new id into the store while a cycle is still committing the old Dex clock
+     * would store the old transmitter's time under the new id.
+     * After [DexcomG6Session.start], a stop that won the race is applied again.
+     */
     private fun applyTransmitterId(raw: String) {
-        val id = raw.trim()
+        val id = normalizedG6TransmitterId(raw)
         var stopRadio = false
         var startId: String? = null
+        var restartId: String? = null
         life.withLock {
             if (stopped) return
             transmitterId = id
@@ -208,7 +209,7 @@ class DexcomG6Plugin(
             lastAppliedId = id
             when {
                 id.length != 6 -> stopRadio = true
-                live -> session?.applyTransmitterId(id)
+                live -> restartId = id
                 else -> {
                     starting = true
                     startId = id
@@ -218,6 +219,19 @@ class DexcomG6Plugin(
         if (stopRadio) {
             aapsLogger.info(LTag.BGSOURCE, "DEXCOM_G6_SESSION: transmitter id is missing, radio stays off")
             session?.stop()
+            lastSnapshot = null
+        }
+        val replacing = restartId
+        if (replacing != null) {
+            val finished = session?.stop() ?: true
+            if (!finished) {
+                aapsLogger.error(LTag.BGSOURCE, "DEXCOM_G6_SESSION: driver thread did not stop for the new transmitter id")
+            } else if (!stopped) {
+                aapsLogger.info(LTag.BGSOURCE, "DEXCOM_G6_SESSION: transmitter id changed, radio starting")
+                lastSnapshot = null
+                session().start(listener, replacing)
+                if (stopped) session?.stop()
+            }
         }
         val toStart = startId
         if (toStart != null) {
@@ -227,6 +241,7 @@ class DexcomG6Plugin(
             } finally {
                 life.withLock { starting = false }
             }
+            if (stopped) session?.stop()
         }
         publishScreen()
     }
@@ -241,13 +256,17 @@ class DexcomG6Plugin(
     private fun offer(points: List<G6GlucosePoint>, snapshot: G6StatusSnapshot) {
         if (stopped) return
         val now = Clock.System.now().toEpochMilliseconds()
-        val values = points.mapNotNull { DexcomG6Ingest.take(it, snapshot, now) }
-        if (values.isEmpty()) return
+        val pending = points.mapNotNull { DexcomG6Ingest.hold(it, snapshot, now) }
+        if (pending.isEmpty()) return
         ioScope()?.launch {
-            if (stopped) return@launch
+            if (stopped) {
+                pending.forEach { DexcomG6Ingest.release(it) }
+                return@launch
+            }
             try {
-                persistenceLayer.insertCgmSourceData(Sources.Dexcom, values, emptyList(), null)
+                persistenceLayer.insertCgmSourceData(Sources.Dexcom, pending.map { it.reading }, emptyList(), null)
             } catch (t: Throwable) {
+                pending.forEach { DexcomG6Ingest.release(it) }
                 aapsLogger.error(LTag.BGSOURCE, "DEXCOM_G6_BG: insert failed: ${t.message}", t)
             }
         }
@@ -258,35 +277,34 @@ class DexcomG6Plugin(
             snapshot = lastSnapshot,
             transmitterId = transmitterId,
             running = session?.isRunning() == true,
-            nowMs = Clock.System.now().toEpochMilliseconds(),
+            previous = _screen.value,
+            pluginStopped = stopped,
         )
         _screen.value = state
         if (stopped) return
-        val phase = state.warmup.phase
-        if (phase == lastNotified) return
-        lastNotified = phase
-        ioScope()?.launch { announce(phase) }
+        val notice = notices.onReading(state.warmup.phase, lastSnapshot?.sensorFailed == true)
+        if (notice != null) ioScope()?.launch { announce(notice) }
     }
 
-    private fun announce(phase: CgmWarmupPhase) {
-        when (phase) {
-            CgmWarmupPhase.WARMING -> {
+    private fun announce(notice: DexcomG6Notice) {
+        when (notice) {
+            DexcomG6Notice.WARMUP -> {
                 notificationManager.dismiss(NotificationId.DEXCOM_G6_ALERT)
                 notificationManager.post(
                     NotificationId.DEXCOM_G6_WARMUP,
                     rh.gs(SourceStrings.dexcom_g6_warmup_notice),
                 )
             }
-            CgmWarmupPhase.FAILED -> {
+            DexcomG6Notice.READY -> {
+                notificationManager.dismiss(NotificationId.DEXCOM_G6_WARMUP)
+                notificationManager.dismiss(NotificationId.DEXCOM_G6_ALERT)
+            }
+            DexcomG6Notice.SENSOR_FAILED -> {
                 notificationManager.dismiss(NotificationId.DEXCOM_G6_WARMUP)
                 notificationManager.post(
                     NotificationId.DEXCOM_G6_ALERT,
                     rh.gs(SourceStrings.dexcom_g6_alert_failed),
                 )
-            }
-            else -> {
-                notificationManager.dismiss(NotificationId.DEXCOM_G6_WARMUP)
-                notificationManager.dismiss(NotificationId.DEXCOM_G6_ALERT)
             }
         }
     }
@@ -303,9 +321,5 @@ class DexcomG6Plugin(
             value
         }
         current?.cancel()
-    }
-
-    private companion object {
-        const val ID_POLL_MS: Long = 2_000L
     }
 }

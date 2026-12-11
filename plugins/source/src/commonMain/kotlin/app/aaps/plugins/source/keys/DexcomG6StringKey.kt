@@ -1,6 +1,7 @@
 package app.aaps.plugins.source.keys
 
 import app.aaps.core.keys.interfaces.StringPreferenceKey
+import app.aaps.core.keys.interfaces.StringValidator
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.plugins.source.SourceStrings
 
@@ -16,6 +17,7 @@ enum class DexcomG6StringKey(
     override val isPassword: Boolean = false,
     override val isPin: Boolean = false,
     override val exportable: Boolean = false,
+    override val validator: StringValidator = StringValidator.NONE,
 ) : StringPreferenceKey {
 
     TransmitterId(
@@ -23,5 +25,6 @@ enum class DexcomG6StringKey(
         defaultValue = "",
         title = SourceStrings.dexcom_g6_transmitter_id,
         summary = SourceStrings.dexcom_g6_transmitter_id_summary,
+        validator = StringValidator.regex("^[0-9A-Za-z]{6}$", "Enter 6 letters or digits"),
     ),
 }

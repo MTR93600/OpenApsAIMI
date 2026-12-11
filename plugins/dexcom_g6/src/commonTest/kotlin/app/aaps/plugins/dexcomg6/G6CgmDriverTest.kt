@@ -258,6 +258,24 @@ class G6CgmDriverTest {
     }
 
     @Test
+    fun stopBeforeRunDoesNotScan() {
+        var scans = 0
+        val scanner = object : G6BleScanner {
+            override fun startScan(listener: G6ScanListener) = Unit
+            override fun stopScan() = Unit
+            override fun isScanning(): Boolean = false
+            override fun awaitMatch(timeoutMs: Long, accept: (G6ScanHit) -> Boolean): G6ScanHit? {
+                scans += 1
+                return null
+            }
+        }
+        val reading = driver(scanner = scanner)
+        reading.stop()
+        reading.run()
+        assertEquals(0, scans)
+    }
+
+    @Test
     fun runRetriesAFailureThenStops() {
         var scans = 0
         val scanner = object : G6BleScanner {

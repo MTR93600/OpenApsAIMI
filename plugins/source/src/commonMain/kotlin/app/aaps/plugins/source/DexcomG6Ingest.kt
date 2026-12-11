@@ -52,20 +52,8 @@ object DexcomG6Ingest {
 
     internal fun clearForTests() = seed(emptyList())
 
-    /**
-     * The arrow stored with the reading. The steps match the ONE+ ingest, so a G6 and a G7 with
-     * the same rate get the same arrow.
-     */
-    fun trendArrow(rateMgDlPerMinute: Double?): TrendArrow = when {
-        rateMgDlPerMinute == null -> TrendArrow.NONE
-        rateMgDlPerMinute >= 3.0 -> TrendArrow.DOUBLE_UP
-        rateMgDlPerMinute >= 2.0 -> TrendArrow.SINGLE_UP
-        rateMgDlPerMinute >= 1.0 -> TrendArrow.FORTY_FIVE_UP
-        rateMgDlPerMinute > -1.0 -> TrendArrow.FLAT
-        rateMgDlPerMinute > -2.0 -> TrendArrow.FORTY_FIVE_DOWN
-        rateMgDlPerMinute > -3.0 -> TrendArrow.SINGLE_DOWN
-        else -> TrendArrow.DOUBLE_DOWN
-    }
+    /** The arrow stored with the reading. The same steps as ONE+ / G7. */
+    fun trendArrow(rateMgDlPerMinute: Double?): TrendArrow = dexcomTrendArrow(rateMgDlPerMinute)
 
     /**
      * Phone time of a transmitter timestamp, or null when the age is not usable.
@@ -81,8 +69,12 @@ object DexcomG6Ingest {
      * One reading for the database, or null when it must not be stored.
      * Warm-up and a value the parser already withheld (`mgDl == null`) are dropped.
      * A display-only flag with a real value is kept: that flag does not mean the number is false.
+     *
+     * The point is reserved here so a live reading and its backfill copy are not both inserted.
+     * Call [release] if the database insert does not happen. Otherwise a failed insert would
+     * hide the reading forever.
      */
-    fun take(point: G6GlucosePoint, snapshot: G6StatusSnapshot, nowMs: Long): GV? {
+    fun hold(point: G6GlucosePoint, snapshot: G6StatusSnapshot, nowMs: Long): DexcomG6Pending? {
         val mgdl = point.mgDl ?: return null
         if (snapshot.inWarmup) return null
         val wall = wallClockMs(point.timestampDexSeconds, snapshot.transmitterTimeDexSeconds, nowMs) ?: return null
@@ -98,14 +90,36 @@ object DexcomG6Ingest {
                 recentDex.remove(first)
             }
             while (recentWall.size > CAP) recentWall.removeFirst()
-            GV(
-                timestamp = wall,
-                value = mgdl.toDouble(),
-                raw = null,
-                noise = null,
-                trendArrow = trendArrow(point.rateMgDlPerMinute),
-                sourceSensor = SourceSensor.DEXCOM_G6_NATIVE,
+            DexcomG6Pending(
+                reading = GV(
+                    timestamp = wall,
+                    value = mgdl.toDouble(),
+                    raw = null,
+                    noise = null,
+                    trendArrow = trendArrow(point.rateMgDlPerMinute),
+                    sourceSensor = SourceSensor.DEXCOM_G6_NATIVE,
+                ),
+                dexSeconds = point.timestampDexSeconds,
+                wallMs = wall,
             )
         }
     }
+
+    fun take(point: G6GlucosePoint, snapshot: G6StatusSnapshot, nowMs: Long): GV? =
+        hold(point, snapshot, nowMs)?.reading
+
+    /** Drops a reservation. The next [hold] of the same point can succeed. */
+    fun release(pending: DexcomG6Pending) {
+        lock.withLock {
+            recentDex.remove(pending.dexSeconds)
+            recentWall.remove(pending.wallMs)
+        }
+    }
 }
+
+/** A reading reserved for insert, and the keys [DexcomG6Ingest.release] gives back. */
+data class DexcomG6Pending(
+    val reading: GV,
+    val dexSeconds: Long,
+    val wallMs: Long,
+)
