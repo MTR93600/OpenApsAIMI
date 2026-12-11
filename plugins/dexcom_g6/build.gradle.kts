@@ -4,7 +4,8 @@ plugins {
     // NOT com.android.library. AGP 9 refuses that plugin together with the multiplatform plugin.
     // Same reason as :plugins:dexcom_oneplus and :plugins:libre3.
     alias(libs.plugins.android.kmp.library)
-    // No KSP and no Metro. Lot 1 is the shared protocol. Lot 2 wires it from :plugins:source.
+    // No KSP and no Metro. Lot 1 is the shared protocol. Lot 2 adds the radio.
+    // Lot 3 is what registers the driver.
 }
 
 kotlin {
@@ -46,6 +47,14 @@ kotlin {
         getByName("commonTest") {
             dependencies {
                 implementation(kotlin("test"))
+            }
+        }
+
+        androidMain {
+            dependencies {
+                // AAPS copies slf4j into AndroidAPS.log. The logger name is DEXCOM_G6, which is
+                // what Lot 3's DriverLogFilter matches. slf4j is Android-only, so the sink is an actual.
+                implementation(libs.org.slf4j.api)
             }
         }
 
