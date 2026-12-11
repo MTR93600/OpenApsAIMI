@@ -1,5 +1,6 @@
 package app.aaps.ui.compose.dashboard.glass
 
+import androidx.lifecycle.viewModelScope
 import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.data.model.RM
 import app.aaps.core.interfaces.aps.APSResult
@@ -28,10 +29,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -106,9 +109,16 @@ internal class GlassHomeViewModelTest {
         whenever(rxBus.toFlow(EventNsClientStatusUpdated::class)).thenReturn(emptyFlow())
     }
 
+    /** The view models a test has shown: their refreshes run on the IO dispatcher, see tearDown. */
+    private val shown = mutableListOf<GlassHomeViewModel>()
+
     @AfterEach
     fun tearDown() {
         scope.cancel()
+        // Every refresh of a shown view model must be over before Main goes away. A refresh reads on the IO
+        // dispatcher and comes back to Main to end. After resetMain that crashes, and the next runTest in this
+        // JVM fails with UncaughtExceptionsBeforeTest, in an unrelated class.
+        runBlocking { withTimeout(5_000) { shown.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() } } }
         Dispatchers.resetMain()
     }
 
@@ -174,6 +184,7 @@ internal class GlassHomeViewModelTest {
             persistenceLayer, profileFunction, profileUtil, processedTbrEbData, loop, config,
             processedDeviceStatusData, rxBus, dateUtil, rh, decimalFormatter, aapsLogger, activePlugin, preferences,
         )
+        shown += vm
         scope.launch { vm.status.collect {} }
         return vm
     }

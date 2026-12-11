@@ -1,5 +1,6 @@
 package app.aaps.ui.compose.dashboard.aimi
 
+import androidx.lifecycle.viewModelScope
 import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.configuration.Config
 import app.aaps.core.interfaces.db.PersistenceLayer
@@ -26,12 +27,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -84,9 +89,16 @@ internal class AimiDashboardRefreshTest {
         whenever(activePlugin.activePump).thenReturn(pump)
     }
 
+    /** The view models a test has shown: their refreshes run on the IO dispatcher, see tearDown. */
+    private val shown = mutableListOf<AimiDashboardViewModel>()
+
     @AfterEach
     fun tearDown() {
         scope.cancel()
+        // Every refresh of a shown view model must be over before Main goes away. A refresh reads on the IO
+        // dispatcher and comes back to Main to end. After resetMain that crashes, and the next runTest in this
+        // JVM fails with UncaughtExceptionsBeforeTest, in an unrelated class.
+        runBlocking { withTimeout(5_000) { shown.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() } } }
         Dispatchers.resetMain()
     }
 
@@ -112,6 +124,7 @@ internal class AimiDashboardRefreshTest {
             glucoseStatusProvider, lastBgData, loop, processedDeviceStatusData, dateUtil, rh,
             decimalFormatter, aapsLogger, activePlugin, preferences, rxBus, config,
         )
+        shown += vm
         scope.launch { vm.status.collect {} }
     }
 }
