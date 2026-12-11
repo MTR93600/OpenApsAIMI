@@ -55,9 +55,8 @@ class DexcomG6ScreenTest {
     fun aMissingIdIsVisibleAndAReadySnapshotKeepsTheGlucose() {
         val ready = dexcomG6Screen(
             snapshot = snap(glucose = 204, hasSession = true, firmware = "1.6.5.27", battery = 300, days = 12),
-            transmitterId = "8ABCDE",
+            transmitterId = "8abcde",
             running = true,
-            nowMs = 50L,
         )
         assertEquals(CgmWarmupPhase.READY, ready.warmup.phase)
         assertEquals(204, ready.glucoseMgDl)
@@ -66,10 +65,64 @@ class DexcomG6ScreenTest {
         assertEquals(12, ready.runtimeDays)
         assertTrue(ready.sessionUp)
         assertEquals(false, ready.idMissing)
+        assertEquals("8ABCDE", ready.transmitterId)
 
-        val missing = dexcomG6Screen(null, "abc", running = false, nowMs = 0L)
+        val missing = dexcomG6Screen(null, "abc", running = false)
         assertTrue(missing.idMissing)
         assertEquals(CgmWarmupPhase.IDLE, missing.warmup.phase)
+    }
+
+    @Test
+    fun aReconnectKeepsTheLastGlucoseAndAStopIsNotReady() {
+        val ready = dexcomG6Screen(
+            snapshot = snap(glucose = 204, hasSession = true, firmware = "1.6.5.27", battery = 300),
+            transmitterId = "8ABCDE",
+            running = true,
+        )
+        val reconnect = dexcomG6Screen(
+            snapshot = snap(phase = G6SessionPhase.CLOSED, failure = "scan timed out"),
+            transmitterId = "8ABCDE",
+            running = true,
+            previous = ready,
+        )
+        assertEquals(CgmWarmupPhase.RECONNECTING, reconnect.warmup.phase)
+        assertEquals(204, reconnect.glucoseMgDl)
+        assertEquals("3.00 V", reconnect.battery)
+        assertEquals("1.6.5.27", reconnect.firmware)
+
+        val stopped = dexcomG6Screen(
+            snapshot = snap(glucose = 204, hasSession = true),
+            transmitterId = "8ABCDE",
+            running = false,
+            previous = ready,
+            pluginStopped = true,
+        )
+        assertEquals(CgmWarmupPhase.IDLE, stopped.warmup.phase)
+        assertEquals(204, stopped.glucoseMgDl)
+
+        val cleared = dexcomG6Screen(
+            snapshot = snap(glucose = 204, hasSession = true),
+            transmitterId = "",
+            running = false,
+            previous = ready,
+        )
+        assertEquals(CgmWarmupPhase.IDLE, cleared.warmup.phase)
+        assertNull(cleared.glucoseMgDl)
+        assertNull(cleared.battery)
+    }
+
+    @Test
+    fun noticesStayQuietAcrossReconnectAndATransientError() {
+        val gate = DexcomG6NoticeGate()
+        assertEquals(DexcomG6Notice.WARMUP, gate.onReading(CgmWarmupPhase.WARMING, sensorFailed = false))
+        assertNull(gate.onReading(CgmWarmupPhase.CONNECTING, sensorFailed = false))
+        assertNull(gate.onReading(CgmWarmupPhase.PAIRING, sensorFailed = false))
+        assertNull(gate.onReading(CgmWarmupPhase.WARMING, sensorFailed = false))
+        assertEquals(DexcomG6Notice.READY, gate.onReading(CgmWarmupPhase.READY, sensorFailed = false))
+        assertNull(gate.onReading(CgmWarmupPhase.RECONNECTING, sensorFailed = false))
+        assertNull(gate.onReading(CgmWarmupPhase.FAILED, sensorFailed = false))
+        assertEquals(DexcomG6Notice.SENSOR_FAILED, gate.onReading(CgmWarmupPhase.FAILED, sensorFailed = true))
+        assertNull(gate.onReading(CgmWarmupPhase.FAILED, sensorFailed = true))
     }
 
     private fun snap(

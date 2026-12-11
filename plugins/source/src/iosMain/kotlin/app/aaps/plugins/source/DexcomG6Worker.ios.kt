@@ -19,7 +19,10 @@ actual fun startDexcomG6Worker(block: () -> Unit): DexcomG6JoinHandle {
     return DexcomG6JoinHandle { timeoutMs ->
         val deadline = Clock.System.now().toEpochMilliseconds() + timeoutMs
         while (future.state == FutureState.SCHEDULED) {
-            if (Clock.System.now().toEpochMilliseconds() >= deadline) return@DexcomG6JoinHandle false
+            if (Clock.System.now().toEpochMilliseconds() >= deadline) {
+                worker.requestTermination(processScheduledJobs = false)
+                return@DexcomG6JoinHandle false
+            }
             usleep(20_000u)
         }
         runCatching { future.result }

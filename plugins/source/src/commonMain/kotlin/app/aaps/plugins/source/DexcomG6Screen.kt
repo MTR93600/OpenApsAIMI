@@ -38,9 +38,41 @@ data class DexcomG6ScreenState(
     val calibration: DexcomG6CalibrationUi,
     val sessionUp: Boolean,
     val lastFailure: String?,
-    val running: Boolean,
     val idMissing: Boolean,
 )
+
+/** The six-character id the radio and the AES key use. Lower case is the same transmitter. */
+fun normalizedG6TransmitterId(raw: String): String = raw.trim().uppercase()
+
+/** A notice worth posting. Pairing and reconnecting are not in this set, so they do not flap. */
+enum class DexcomG6Notice { WARMUP, READY, SENSOR_FAILED }
+
+/**
+ * Warm-up, ready, or a real sensor failure. Null for a phase that should not touch the notices,
+ * including a protocol error and a sensor that was stopped on purpose.
+ */
+fun dexcomG6Notice(phase: CgmWarmupPhase, sensorFailed: Boolean): DexcomG6Notice? = when {
+    phase == CgmWarmupPhase.WARMING -> DexcomG6Notice.WARMUP
+    phase == CgmWarmupPhase.READY -> DexcomG6Notice.READY
+    phase == CgmWarmupPhase.FAILED && sensorFailed -> DexcomG6Notice.SENSOR_FAILED
+    else -> null
+}
+
+/** Remembers the last stable notice so a reconnect does not post it again. */
+class DexcomG6NoticeGate {
+    private var last: DexcomG6Notice? = null
+
+    fun onReading(phase: CgmWarmupPhase, sensorFailed: Boolean): DexcomG6Notice? {
+        val next = dexcomG6Notice(phase, sensorFailed) ?: return null
+        if (next == last) return null
+        last = next
+        return next
+    }
+
+    fun clear() {
+        last = null
+    }
+}
 
 fun dexcomG6Phase(snapshot: G6StatusSnapshot?, running: Boolean): CgmWarmupPhase {
     if (snapshot == null) return if (running) CgmWarmupPhase.CONNECTING else CgmWarmupPhase.IDLE
@@ -118,33 +150,34 @@ fun dexcomG6Screen(
     snapshot: G6StatusSnapshot?,
     transmitterId: String,
     running: Boolean,
-    nowMs: Long,
+    previous: DexcomG6ScreenState? = null,
+    pluginStopped: Boolean = false,
 ): DexcomG6ScreenState {
-    val phase = dexcomG6Phase(snapshot, running)
-    val remaining = dexcomG6RemainingMs(snapshot)
-    val id = transmitterId.trim()
-    val glucose = snapshot?.glucoseMgDl
+    val id = normalizedG6TransmitterId(transmitterId)
+    val idle = pluginStopped || id.length != 6
+    val phase = if (idle) CgmWarmupPhase.IDLE else dexcomG6Phase(snapshot, running)
+    val remaining = if (phase == CgmWarmupPhase.WARMING) dexcomG6RemainingMs(snapshot) else null
+    val shown = if (id.length == 6) snapshot else null
+    val held = previous?.takeIf { id.length == 6 && it.transmitterId == id }
+    val freshGlucose = shown?.glucoseMgDl
+    val glucose = freshGlucose ?: held?.glucoseMgDl
+    val trend = when {
+        shown != null && freshGlucose != null -> DexcomG6Ingest.trendArrow(shown.trendRateMgDlPerMin)
+        glucose != null -> held?.trend ?: TrendArrow.NONE
+        else -> TrendArrow.NONE
+    }
     return DexcomG6ScreenState(
-        warmup = CgmWarmupInfo(
-            phase = phase,
-            remainingMs = remaining,
-            endsAtEpochMs = if (remaining != null) nowMs + remaining else null,
-        ),
+        warmup = CgmWarmupInfo(phase = phase, remainingMs = remaining),
         transmitterId = id,
         glucoseMgDl = glucose,
-        trend = if (snapshot == null || glucose == null) {
-            TrendArrow.NONE
-        } else {
-            DexcomG6Ingest.trendArrow(snapshot.trendRateMgDlPerMin)
-        },
-        battery = dexcomG6BatteryText(snapshot?.batteryVoltageAHundredths),
-        runtimeDays = snapshot?.runtimeDays,
-        firmware = snapshot?.firmware,
-        model = dexcomG6ModelLabel(snapshot),
-        calibration = dexcomG6Calibration(snapshot),
-        sessionUp = snapshot?.hasSensorSession == true,
-        lastFailure = snapshot?.lastFailure,
-        running = running,
+        trend = trend,
+        battery = dexcomG6BatteryText(shown?.batteryVoltageAHundredths) ?: held?.battery,
+        runtimeDays = shown?.runtimeDays ?: held?.runtimeDays,
+        firmware = shown?.firmware ?: held?.firmware,
+        model = dexcomG6ModelLabel(shown) ?: held?.model,
+        calibration = if (idle) DexcomG6CalibrationUi.NONE else dexcomG6Calibration(shown),
+        sessionUp = !idle && shown?.hasSensorSession == true,
+        lastFailure = if (idle) null else shown?.lastFailure,
         idMissing = id.length != 6,
     )
 }
