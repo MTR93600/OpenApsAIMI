@@ -19,6 +19,8 @@ data class G6StatusSnapshot(
     val needsCalibration: Boolean = false,
     val stopped: Boolean = false,
     val glucoseMgDl: Int? = null,
+    /** Transmitter time of the live glucose point, in Dex seconds. */
+    val timestampDexSeconds: Long? = null,
     val displayOnly: Boolean = false,
     val trendArrow: G6TrendArrow? = null,
     val trendRateMgDlPerMin: Double? = null,
@@ -64,6 +66,8 @@ data class G6Turn(
     val writes: List<G6Write>,
     val events: List<G6ProtocolEvent>,
     val snapshot: G6StatusSnapshot,
+    /** Glucose records from a backfill whose CRC matched. Empty on every other step. */
+    val backfillGlucose: List<G6GlucosePoint> = emptyList(),
 )
 
 /**

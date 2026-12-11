@@ -341,6 +341,7 @@ class G6SessionMachine(
             needsCalibration = point.state.needsCalibration,
             stopped = point.state.isStopped,
             glucoseMgDl = point.mgDl,
+            timestampDexSeconds = point.timestampDexSeconds,
             displayOnly = point.displayOnly,
             trendArrow = point.arrow,
             trendRateMgDlPerMin = point.rateMgDlPerMinute,
@@ -452,18 +453,20 @@ class G6SessionMachine(
         val ack = backfillAck
         val frames = assembler
         val events = ArrayList<G6ProtocolEvent>()
+        var points = emptyList<G6GlucosePoint>()
         if (ack != null && frames != null && ack.bufferLength > 0L) {
             val matched = frames.byteCount.toLong() == ack.bufferLength && frames.crc() == ack.bufferCrc
+            if (matched) points = frames.glucose()
             events.add(
                 if (matched) {
-                    note(G6LogMarkers.BG, G6DialogueOutcome.OK, "backfill glucose ${frames.glucose().size}")
+                    note(G6LogMarkers.BG, G6DialogueOutcome.OK, "backfill glucose ${points.size}")
                 } else {
                     note(G6LogMarkers.ERROR, G6DialogueOutcome.FAIL, "backfill crc does not match", continued = true)
                 },
             )
         }
         val disconnect = disconnect()
-        return turn(disconnect.writes, events + disconnect.events)
+        return turn(disconnect.writes, events + disconnect.events, points)
     }
 
     private fun skip(kind: Kind): G6Turn = when (kind) {
@@ -524,9 +527,13 @@ class G6SessionMachine(
         return G6ProtocolEvent(marker, level, outcome, text)
     }
 
-    private fun turn(writes: List<G6Write>, events: List<G6ProtocolEvent>): G6Turn {
+    private fun turn(
+        writes: List<G6Write>,
+        events: List<G6ProtocolEvent>,
+        backfillGlucose: List<G6GlucosePoint> = emptyList(),
+    ): G6Turn {
         snapshot = snapshot.copy(phase = phase)
-        return G6Turn(phase, writes, events, snapshot)
+        return G6Turn(phase, writes, events, snapshot, backfillGlucose)
     }
 
     private fun writeAuth(bytes: ByteArray): G6Write = G6Write(G6Characteristic.AUTHENTICATION, bytes.copyOf())
