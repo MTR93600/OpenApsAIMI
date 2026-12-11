@@ -17,24 +17,28 @@ on:
       - '.github/workflows/rust-ci.yml'
       # A Kotlin fixture that a Rust test builds and compares.
       - 'plugins/aps/src/commonTest/kotlin/app/aaps/plugins/aps/openAPSAIMI/math/RustMathReferenceFixture.kt'
-      # The shipped UAM model and its TensorFlow Lite vectors, which the tests of aimi-uam read.
-      - 'plugins/aps/src/tfliteParity/modelUAM.tflite'
-      - 'plugins/aps/src/tfliteParity/vectors.txt'
-      - 'plugins/aps/src/tfliteParity/uam_truth_vectors.txt'
-      # The Medtrum vector file, which the tests of medtrum-core read, and the Kotlin code that
-      # writes it.
-      - 'pump/medtrum/src/commonTest/vectors/medtrum_core_p1.txt'
+      # The shipped UAM model, its vector files, which the tests of aimi-uam read, and the Kotlin
+      # tests that write and check them.
+      - 'plugins/aps/src/tfliteParity/**'
+      # The Kotlin UAM code that the vector files are made from.
+      - 'plugins/aps/src/commonMain/kotlin/app/aaps/plugins/aps/openAPSAIMI/uam/**'
+      - 'plugins/aps/src/commonMain/kotlin/app/aaps/plugins/aps/openAPSAIMI/AimiUamInference.kt'
+      # The Medtrum vector files, which the tests of medtrum-core read, the Kotlin code that
+      # writes them, and the Kotlin driver they are made from.
+      - 'pump/medtrum/src/commonTest/vectors/**'
       - 'pump/medtrum/src/commonTest/kotlin/app/aaps/pump/medtrum/rustcore/**'
+      - 'pump/medtrum/src/commonMain/**'
   pull_request:
     paths:
       - 'rust/**'
       - '.github/workflows/rust-ci.yml'
       - 'plugins/aps/src/commonTest/kotlin/app/aaps/plugins/aps/openAPSAIMI/math/RustMathReferenceFixture.kt'
-      - 'plugins/aps/src/tfliteParity/modelUAM.tflite'
-      - 'plugins/aps/src/tfliteParity/vectors.txt'
-      - 'plugins/aps/src/tfliteParity/uam_truth_vectors.txt'
-      - 'pump/medtrum/src/commonTest/vectors/medtrum_core_p1.txt'
+      - 'plugins/aps/src/tfliteParity/**'
+      - 'plugins/aps/src/commonMain/kotlin/app/aaps/plugins/aps/openAPSAIMI/uam/**'
+      - 'plugins/aps/src/commonMain/kotlin/app/aaps/plugins/aps/openAPSAIMI/AimiUamInference.kt'
+      - 'pump/medtrum/src/commonTest/vectors/**'
       - 'pump/medtrum/src/commonTest/kotlin/app/aaps/pump/medtrum/rustcore/**'
+      - 'pump/medtrum/src/commonMain/**'
 
 # A newer push to the same branch makes an in-flight run pointless.
 concurrency:
@@ -75,3 +79,47 @@ jobs:
           --target thumbv8m.main-none-eabi
           --target thumbv8m.main-none-eabihf
           --target thumbv7em-none-eabi
+
+  # The Rust tests above show that the Rust code gives what the vector files say. This job shows
+  # the other half: the vector files say what the Kotlin code gives today. Without it a change of
+  # the Kotlin code would leave the files stale and the Rust tests green. The full unit suite does
+  # not run on every branch that this workflow runs on, so the few tests of the proof run here.
+  kotlin-vectors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Load jdk version
+        run: |
+          JAVA_VERSION=$(jq -r '.default' .github/jdk-map.json)
+          echo "JAVA_VERSION=$JAVA_VERSION" >> $GITHUB_ENV
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      # Same sizes as unit-tests.yml, for the same reason: the repo values are for a larger machine.
+      - name: Size the JVMs for a hosted runner
+        run: |
+          mkdir -p ~/.gradle
+          cat > ~/.gradle/gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx3g -XX:+UseParallelGC -Xss4m
+          org.gradle.workers.max=3
+          kotlin.daemon.jvm.options=-Xmx4g
+          EOF
+
+      # A filter that matches no test fails the build, so a renamed test is found here.
+      - name: Check the vector files against the Kotlin code
+        run: >
+          ./gradlew --console=plain --no-daemon --continue
+          :pump:medtrum:jvmTest --tests "*MedtrumCoreVectorsTest*"
+          :plugins:aps:jvmTest --tests "*UamDoseStepsVectorsTest*" --tests "*UamPureModelTest*"

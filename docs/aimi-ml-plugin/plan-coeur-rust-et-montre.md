@@ -253,6 +253,52 @@ dans `rust-ci.yml`. Jamais exécuté sur la montre, jamais contre une pompe ni u
 comportement Kotlin est copié tel quel, y compris l'octet de taille lu comme un nombre signé et
 les résultats négatifs de `simpleDecrypt`.
 
+**M4, tranches P2 à P4, faites le 11/12/2026.** Même crate : les 19 commandes que le pilote
+Kotlin envoie (encodeur de commande et décodeur de réponse), l'état de la pompe (notification et
+synchronisation) et les enregistrements (bolus, basal, total du jour). Trois commandes que le
+pilote n'envoie jamais ne sont pas portées. Preuve : quatre fichiers de vecteurs partagés,
+18 301 lignes de cas, comparés en Rust et en Kotlin sur la JVM, le test hôte Android et le
+simulateur iOS ; toutes les données de test sont synthétiques. Là où Kotlin lève une exception,
+Rust rend une erreur. `kotlin.math.round` arrondit le demi au pair : porté à la main, sans libm.
+Reste hors du crate : l'état, la session, l'horloge (tranche P5 et suivantes).
+
+L'API est faite pour être difficile à mal utiliser, après deux revues indépendantes :
+
+- les encodeurs de dose prennent des pas (0,05 U), et la conversion depuis les unités est un
+  appel séparé et visible, qui refuse « pas un nombre », tout négatif et trop grand ;
+- refusés aussi : un bolus de zéro pas, un basal temporaire de 0 minute, un profil basal mal
+  formé, un plafond horaire ou journalier de la pompe à 0 ; un débit temporaire de 0 U/h reste
+  permis, c'est un geste de sécurité ;
+- aucun plafond de dose dans ce crate : les plafonds sont le travail de la couche de sécurité de
+  la montre (P8), à faire relire par l'équipe soignante ;
+- une commande ne se copie pas ; une réponse ne se décode qu'avec la valeur rendue avec sa
+  commande (code d'opération vérifié), et seulement si elle est complète et que ses sommes de
+  contrôle sont bonnes.
+
+Reporté à la tranche session : lier une réponse à sa commande par le numéro de séquence (à
+vérifier d'abord sur l'émulateur : Kotlin ne le regarde pas), typer les valeurs décodées,
+vérifier sur l'émulateur le nombre d'entrées d'un profil et les durées d'un basal temporaire.
+Le crate n'a jamais parlé à une pompe ni à un émulateur.
+
+**Essai du 11/12/2026 : le modèle UAM tourne sur un Cortex-M33 émulé.** Le QEMU du
+SDK PebbleOS a une machine `pebble-emery` (obelix). Un harnais nu `no_std`, hors dépôt, y a
+passé les 67 + 8327 vecteurs de vérité : mêmes bits que sur le Mac, en flottants logiciels, avec
+le FPU en `softfp` et en `hf`. Le compilateur n'émet aucune opération fusionnée dans le modèle.
+Environ 1 à 1,8 Ko de code, 1,1 Ko de poids, 0,5 Ko de pile. Limites : émulation, pas la puce
+SiFli ; pas de PebbleOS autour ; routines 64 bits de Rust, pas celles de la libgcc.
+
+**M0, fait le 11/12/2026 : PebbleOS se construit sur le Mac.** `obelix@pvt`, étiquette
+`v4.48.2`, sources non modifiées, emplacements 0 et 1 et paquet fusionné, dans
+`/Users/mtr/pebbleos-build/out/` (hors dépôt). Jamais démarré, jamais flashé. Mesuré à l'édition
+de liens : 1,93 Mo de flash sur 3 Mio (1,16 Mio libre), environ 118 Ko de RAM noyau restante
+(calcul, pas mesure sur la montre). Options C : `star-mc1`, `softfp`, `fpv5-sp-d16`, `-Os` ;
+cible Rust `thumbv8m.main-none-eabi`. Lu dans les sources : une seule connexion BLE configurée
+(`CONFIG_NIMBLE_BLE_MAX_CONNECTIONS=1`), rôle central compilé mais jamais utilisé, politique de
+sécurité globale (connexions sécurisées seulement), limite du contrôleur SiFli inconnue ; Rust
+documenté comme application à la place de l'application par défaut, pas comme bibliothèque à
+côté du firmware. À vérifier avant tout sideload : la place des métadonnées de version dans
+l'image, et ce que fait l'application du téléphone devant une version égale.
+
 Invariants de sécurité de la montre (liste minimale, à compléter avec `BASE.md`) :
 1. Tout ordre expire seul sur la pompe.
 2. Tout doute → pas de nouvel ordre, basal de la pompe.
