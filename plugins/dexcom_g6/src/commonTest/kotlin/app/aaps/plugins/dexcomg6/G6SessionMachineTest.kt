@@ -162,6 +162,52 @@ class G6SessionMachineTest {
         assertEquals(G6SessionPhase.WAITING_FOR_BACKFILL, waiting.phase)
     }
 
+    @Test
+    fun aFinishedBackfillReturnsTheGlucosePointsAndDisconnects() {
+        val frame = backfillFrame()
+        val machine = reachBackfillWait(G6Crc16.value(frame))
+        val done = machine.accept(G6Characteristic.BACKFILL, frame)
+
+        assertEquals(G6SessionPhase.CLOSED, done.phase)
+        assertEquals(G6Opcode.DISCONNECT_TX, done.writes.single().bytes[0].toInt() and 0xff)
+        assertEquals(1, done.backfillGlucose.size)
+        assertEquals(204, done.backfillGlucose[0].rawMgDl)
+        assertEquals(5730698L, done.backfillGlucose[0].timestampDexSeconds)
+        assertEquals(G6DialogueOutcome.OK, done.events.first().outcome)
+    }
+
+    @Test
+    fun aBadBackfillCrcReturnsNoPointsAndStillDisconnects() {
+        val frame = backfillFrame()
+        val machine = reachBackfillWait(G6Crc16.value(frame) xor 0xffff)
+        val done = machine.accept(G6Characteristic.BACKFILL, frame)
+
+        assertEquals(G6SessionPhase.CLOSED, done.phase)
+        assertEquals(G6Opcode.DISCONNECT_TX, done.writes.single().bytes[0].toInt() and 0xff)
+        assertTrue(done.backfillGlucose.isEmpty())
+        assertEquals(G6DialogueOutcome.FAIL, done.events.first().outcome)
+    }
+
+    @Test
+    fun anubisUsesSlotThreeOnTheNextAuthAfterVersion() {
+        val machine = machine(slot = G6TransmitterSlot.ANUBIS_EXTRA, readBattery = false)
+        val first = machine.start()
+        assertEquals(G6TransmitterSlot.PHONE_APP.raw, first.writes.single().bytes[9].toInt() and 0xff)
+        machine.accept(G6Characteristic.AUTHENTICATION, authRx())
+        machine.accept(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01))
+        machine.accept(G6Characteristic.CONTROL, "2500470272007cff710001000000fa1d".g6Hex())
+        val reading = machine.accept(G6Characteristic.CONTROL, "3100680a00008a715700cc0006ffc42a".g6Hex())
+        assertEquals(5730698L, reading.snapshot.timestampDexSeconds)
+        machine.accept(G6Characteristic.CONTROL, broken())
+        val closed = machine.accept(G6Characteristic.CONTROL, version(180))
+
+        assertTrue(closed.snapshot.anubis)
+        assertEquals(G6SessionPhase.CLOSED, closed.phase)
+        val second = machine.start()
+        assertEquals(G6TransmitterSlot.ANUBIS_EXTRA.raw, second.writes.single().bytes[9].toInt() and 0xff)
+        assertEquals(0x03, machine.snapshot.slot)
+    }
+
     private fun machine(
         id: String = "123456",
         bondingAllowed: Boolean = true,
@@ -180,6 +226,47 @@ class G6SessionMachineTest {
         sensorLifeDays = 20,
         aes = aes,
     )
+
+    private fun reachBackfillWait(bufferCrc: Int): G6SessionMachine {
+        val frame = backfillFrame()
+        val machine = machine(readBattery = false, readVersion = false)
+        machine.armBackfill(1, 2)
+        machine.start()
+        machine.accept(G6Characteristic.AUTHENTICATION, authRx())
+        machine.accept(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01))
+        machine.accept(G6Characteristic.CONTROL, "2500470272007cff710001000000fa1d".g6Hex())
+        val reading = machine.accept(G6Characteristic.CONTROL, "3100680a00008a715700cc0006ffc42a".g6Hex())
+        assertEquals(5730698L, reading.snapshot.timestampDexSeconds)
+        machine.accept(G6Characteristic.CONTROL, backfillAck(frame.size, bufferCrc))
+        val waiting = machine.accept(G6Characteristic.CONTROL, broken())
+        assertEquals(G6SessionPhase.WAITING_FOR_BACKFILL, waiting.phase)
+        return machine
+    }
+
+    private fun backfillFrame(): ByteArray = byteArrayOf(1, 0, 0, 0, 0, 0) + "8a715700cc0006ff".g6Hex()
+
+    private fun backfillAck(length: Int, bufferCrc: Int): ByteArray {
+        val body = ArrayList<Byte>()
+        fun u8(value: Int) {
+            body.add((value and 0xff).toByte())
+        }
+        fun u32(value: Long) {
+            u8(value.toInt())
+            u8((value shr 8).toInt())
+            u8((value shr 16).toInt())
+            u8((value shr 24).toInt())
+        }
+        u8(0x51)
+        u8(0)
+        u8(0)
+        u8(0)
+        u32(1)
+        u32(2)
+        u32(length.toLong())
+        u8(bufferCrc)
+        u8(bufferCrc shr 8)
+        return G6Crc16.append(body.toByteArray())
+    }
 
     private fun authRx(): ByteArray {
         val hash = G6TransmitterId("123456").computeHash(token, aes)!!
