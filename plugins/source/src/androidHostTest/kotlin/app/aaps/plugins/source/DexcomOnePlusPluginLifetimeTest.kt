@@ -42,6 +42,8 @@ import org.mockito.kotlin.timeout
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verifyBlocking
 import org.mockito.kotlin.whenever
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -62,9 +64,10 @@ class DexcomOnePlusPluginLifetimeTest : TestBase() {
 
     private val warmupBasalGuard: DexcomOnePlusWarmupBasalGuard = mock()
 
-    /** The radio is free: no pump setup holds it. */
+    /** Who holds the radio. Null: the radio is free, no pump setup holds it. */
+    private val radioOwner = MutableStateFlow<String?>(null)
     private val bleRadioPriority: BleRadioPriority = mock<BleRadioPriority>().also {
-        whenever(it.owner).thenReturn(MutableStateFlow(null))
+        whenever(it.owner).thenReturn(radioOwner)
     }
     private lateinit var driver: OnePlusCgmDriverStub
     private lateinit var host: FakeHost
@@ -231,12 +234,94 @@ class DexcomOnePlusPluginLifetimeTest : TestBase() {
         val noDriverYet = FakeHost(driver, built = false)
         val stopping = pluginWith(noDriverYet)
         stopping.onStart()
-        val requestsBefore = noDriverYet.driverRequests
+        val requestsBefore = noDriverYet.driverRequests.get()
 
         stopping.onStop()
 
-        assertThat(noDriverYet.driverRequests).isEqualTo(requestsBefore)
+        assertThat(noDriverYet.driverRequests.get()).isEqualTo(requestsBefore)
         assertThat(noDriverYet.sessionServiceWanted).contains(false)
+    }
+
+    @Test
+    fun `a radio lease change builds no pre-soak driver when none exists`() = runTest {
+        val production = RecordingDriver()
+        val staging = RecordingDriver()
+        val noDriverYet = FakeHost(production, built = false, staging = staging)
+        val leased = pluginWith(noDriverYet)
+        leased.onStart()
+        awaitBackOff(production, false)
+
+        radioOwner.value = "pump setup"
+        awaitBackOff(production, true)
+        radioOwner.value = null
+        awaitBackOff(production, false)
+
+        // The production driver was built by onStart and follows the lease. No pre-soak sensor is
+        // stored, so nothing may build that driver, and nothing is said to it.
+        assertThat(noDriverYet.stagingBuilds.get()).isEqualTo(0)
+        assertThat(staging.backOffCalls).isEmpty()
+        leased.onStop()
+        assertThat(noDriverYet.stagingBuilds.get()).isEqualTo(0)
+    }
+
+    @Test
+    fun `a pre-soak driver that exists follows the radio lease`() = runTest {
+        val production = RecordingDriver()
+        val staging = RecordingDriver()
+        val leased = pluginWith(FakeHost(production, built = true, staging = staging))
+        leased.onStart()
+        awaitBackOff(staging, false)
+
+        radioOwner.value = "pump setup"
+        awaitBackOff(production, true)
+        awaitBackOff(staging, true)
+        radioOwner.value = null
+        awaitBackOff(production, false)
+        awaitBackOff(staging, false)
+
+        leased.onStop()
+    }
+
+    @Test
+    fun `a pre-soak driver started while the radio is lent out backs off at once`() = runTest {
+        val production = RecordingDriver()
+        val staging = RecordingDriver()
+        val noDriverYet = FakeHost(production, built = false, staging = staging)
+        val leased = pluginWith(noDriverYet)
+        leased.onStart()
+        radioOwner.value = "pump setup"
+        // The watcher has seen the lease, and had no pre-soak driver to tell.
+        awaitBackOff(production, true)
+        assertThat(staging.backOffCalls).isEmpty()
+
+        assertThat(leased.beginStaging("AA:BB:CC:DD:EE:FF")).isTrue()
+
+        // Told in beginStaging itself, not by a later lease change.
+        assertThat(staging.backOffCalls).containsExactly(true)
+        radioOwner.value = null
+        awaitBackOff(staging, false)
+        leased.onStop()
+    }
+
+    @Test
+    fun `a pre-soak driver started while the radio is free is told so`() = runTest {
+        val production = RecordingDriver()
+        val staging = RecordingDriver()
+        val leased = pluginWith(FakeHost(production, built = false, staging = staging))
+        leased.onStart()
+        awaitBackOff(production, false)
+
+        assertThat(leased.beginStaging("AA:BB:CC:DD:EE:FF")).isTrue()
+
+        assertThat(staging.backOffCalls).containsExactly(false)
+        leased.onStop()
+    }
+
+    /** Waits until the last thing [driver] was told about the radio is [backOff]. */
+    private fun awaitBackOff(driver: RecordingDriver, backOff: Boolean) {
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (driver.backOffCalls.lastOrNull() != backOff && System.currentTimeMillis() < deadline) Thread.sleep(5L)
+        assertThat(driver.backOffCalls.lastOrNull()).isEqualTo(backOff)
     }
 
     @Test
@@ -316,6 +401,16 @@ class DexcomOnePlusPluginLifetimeTest : TestBase() {
         }
     }
 
+    /** A driver that keeps what it was told about the radio lease, in order. */
+    private class RecordingDriver(inner: OnePlusCgmDriver = OnePlusCgmDriverStub()) : OnePlusCgmDriver by inner {
+
+        val backOffCalls = CopyOnWriteArrayList<Boolean>()
+
+        override fun setRadioBackOff(backOff: Boolean) {
+            backOffCalls += backOff
+        }
+    }
+
     /** A driver whose stop calls all throw, as a broken Bluetooth stack can. */
     private class ThrowingDriver(inner: OnePlusCgmDriver = OnePlusCgmDriverStub()) : OnePlusCgmDriver by inner {
 
@@ -332,14 +427,25 @@ class DexcomOnePlusPluginLifetimeTest : TestBase() {
     /**
      * Everything the plugin asks of the phone, answered without Bluetooth or a file.
      *
-     * @param built whether the registry already holds the driver instances.
+     * @param built whether the registry already holds the driver instances. As in the real
+     *   registry, an instance that was asked for exists from then on.
+     * @param staging the pre-soak driver. The same instance as [driver] unless a test tells them apart.
      */
-    private class FakeHost(private val driver: OnePlusCgmDriver, private val built: Boolean = true) : DexcomOnePlusHost {
+    private class FakeHost(
+        private val driver: OnePlusCgmDriver,
+        built: Boolean = true,
+        private val staging: OnePlusCgmDriver = driver,
+    ) : DexcomOnePlusHost {
 
         private val stores = mutableMapOf<String?, OnePlusSensorStore>()
 
-        /** Calls that would build a driver in the real registry. */
-        var driverRequests = 0
+        /** Calls that would build a driver in the real registry. Also counted from the IO thread. */
+        val driverRequests = AtomicInteger(0)
+
+        /** How often a pre-soak driver was built because none existed. */
+        val stagingBuilds = AtomicInteger(0)
+        private val productionBuilt = AtomicBoolean(built)
+        private val stagingBuilt = AtomicBoolean(built)
         var attachCount = 0
         val sessionServiceWanted = mutableListOf<Boolean>()
 
@@ -355,12 +461,23 @@ class DexcomOnePlusPluginLifetimeTest : TestBase() {
         override val platformNote: TextRef? = null
         override val supportsStaging: Boolean = true
         override val installedApps: OnePlusInstalledApps? = null
-        override fun productionDriver(): OnePlusCgmDriver = driver.also { driverRequests++ }
-        override fun stagingDriver(): OnePlusCgmDriver = driver.also { driverRequests++ }
-        override fun existingProductionDriver(): OnePlusCgmDriver? = driver.takeIf { built }
-        override fun existingStagingDriver(): OnePlusCgmDriver? = driver.takeIf { built }
+        override fun productionDriver(): OnePlusCgmDriver = driver.also {
+            driverRequests.incrementAndGet()
+            productionBuilt.set(true)
+        }
+
+        override fun stagingDriver(): OnePlusCgmDriver = staging.also {
+            driverRequests.incrementAndGet()
+            if (stagingBuilt.compareAndSet(false, true)) stagingBuilds.incrementAndGet()
+        }
+
+        override fun existingProductionDriver(): OnePlusCgmDriver? = driver.takeIf { productionBuilt.get() }
+        override fun existingStagingDriver(): OnePlusCgmDriver? = staging.takeIf { stagingBuilt.get() }
         override fun attachProductionDriver(watcher: OnePlusGlucoseWatcher): OnePlusCgmDriver =
-            driver.also { it.addWatcher(watcher) }
+            driver.also {
+                productionBuilt.set(true)
+                it.addWatcher(watcher)
+            }
 
         override fun promoteStagingInstance(): OnePlusCgmDriver? = null
         override fun setSessionServiceWanted(wanted: Boolean) {

@@ -207,7 +207,14 @@ class DexcomOnePlusPlugin @Inject constructor(
     internal fun isReconnectWatchdogArmed(): Boolean = reconnectWatchdog?.isActive == true
 
     /** Watches who owns the radio, so both slots back off while a pump setup runs. */
+    @Volatile
     private var radioLeaseWatcher: Job? = null
+
+    /**
+     * One answer about the radio lease at a time, see [watchRadioLease] and [tellRadioLease].
+     * Without it a driver attached while the owner changes could keep the old answer.
+     */
+    private val radioLeaseLock = AapsLock()
 
     /** How long the reconnect watchdog waits between two questions. Only a test changes it. */
     internal var reconnectWatchdogMs = RECONNECT_WATCHDOG_MS
@@ -633,6 +640,12 @@ class DexcomOnePlusPlugin @Inject constructor(
      * Both slots obey it: the staging slot is a second link on the same radio, so leaving it alone
      * would give away most of what the production slot just gave up. The links are kept and only
      * their share of the radio is made smaller, so a pump change costs no readings.
+     *
+     * Only the instances that exist are told, as in [onStop]. Asking the registry for "the driver"
+     * builds one, and this block runs on its own thread: it can still run after [onStop] has
+     * finished, and a driver built then is never shut down. It also built a pre-soak driver at
+     * every start, for users with no pre-soak sensor. A pre-soak driver attached later is told by
+     * [tellRadioLease].
      */
     private fun watchRadioLease() {
         radioLeaseWatcher?.cancel()
@@ -640,9 +653,28 @@ class DexcomOnePlusPlugin @Inject constructor(
             bleRadioPriority.owner.collect { owner ->
                 val lentOut = owner != null
                 aapsLogger.info(LTag.BGSOURCE, "DEXCOM_ONEPLUS_SESSION: radio lease owner=$owner, backing off=$lentOut")
-                runCatching { driver.setRadioBackOff(lentOut) }
-                runCatching { stagingDriver.setRadioBackOff(lentOut) }
+                radioLeaseLock.withLock {
+                    runCatching { host.existingProductionDriver()?.setRadioBackOff(lentOut) }
+                    runCatching { host.existingStagingDriver()?.setRadioBackOff(lentOut) }
+                }
             }
+        }
+    }
+
+    /**
+     * Tells [target], a pre-soak driver that was just attached, whether the radio is lent out now.
+     *
+     * [watchRadioLease] tells only the drivers that exist when the owner changes, so a driver built
+     * after the change would not know about a lease that is still held.
+     *
+     * Nothing is said while no watcher runs: without it nobody would take the back off away again.
+     * At plugin start the watcher starts after the drivers are attached, and its first answer
+     * reaches them.
+     */
+    private fun tellRadioLease(target: OnePlusCgmDriver) {
+        if (radioLeaseWatcher?.isActive != true) return
+        radioLeaseLock.withLock {
+            runCatching { target.setRadioBackOff(bleRadioPriority.owner.value != null) }
         }
     }
 
@@ -1423,6 +1455,7 @@ class DexcomOnePlusPlugin @Inject constructor(
             return false
         }
         host.attachPlatform(stagingDriver)
+        tellRadioLease(stagingDriver)
         stagingDriver.addWatcher(stagingWatcher)
         stagingPresent = true
         // The soak clock starts when the sensor is applied, not at its first reading (~30 min later).
@@ -1474,6 +1507,7 @@ class DexcomOnePlusPlugin @Inject constructor(
         if (!host.supportsStaging) return false
         if (!stagingStore.loadSlotPresent()) return false
         host.attachPlatform(stagingDriver)
+        tellRadioLease(stagingDriver)
         stagingDriver.addWatcher(stagingWatcher)
         // The driver itself vetoes an incomplete stored session (no MAC / PIN / KEKS key).
         // It also returns false when a session is ALREADY running (nothing to queue) — tearing the
