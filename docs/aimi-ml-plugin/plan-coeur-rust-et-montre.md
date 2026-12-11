@@ -328,6 +328,72 @@ vérification de l'octet de séquence d'une réponse (à voir d'abord sur l'ému
 et le format dans lequel le passage de relais voyage du téléphone à la montre. Le crate n'a
 toujours jamais parlé à une pompe ni à un émulateur, et rien ne l'utilise.
 
+**M4, tranche P6, faite le 11/12/2026.** Nouveau crate `rust/aimi-ml/medtrum-emu` : un
+émulateur de patch Medtrum, pour les tests seulement. C'est une machine à états pure : un test
+lui donne les paquets qu'un pilote écrit et fait avancer le temps, elle rend les paquets et les
+notifications qu'un patch enverrait, chacun avec son instant. Pas d'horloge, pas de fil, pas de
+hasard : les mêmes appels donnent les mêmes octets. Il utilise `std`, ne dépend que de
+`medtrum-core`, aucun crate ne dépend de lui, et la construction pour les cibles de la montre
+ne le nomme pas (il ne se compile d'ailleurs pas sans `std`).
+
+**Ce n'est pas un patch et il n'a jamais été comparé à un patch.** Chaque règle du code porte
+une marque : `SEEN` (un vecteur ou un test du pilote Kotlin montre un patch qui le fait, 18
+règles), `DRIVER` (le pilote Kotlin s'appuie dessus, 20 règles), `GUESS` (plausible, rien ne le
+montre, 38 règles, dont les codes d'erreur, les refus, et tout ce que le patch fait de lui-même
+dans le temps). Le README du crate les liste toutes, et un test vérifie que le code et le README
+disent la même chose. En particulier : **l'émulateur termine seul un basal temporaire (règle
+G06), mais c'est un modèle. Cela ne prouve rien sur un vrai patch : la vérification demandée par
+la ligne M4 reste à faire sur un vrai patch.**
+
+Le piège d'un codec partagé est évité par construction : `medtrum-core` ne sait que construire
+une commande et lire une réponse, l'émulateur lit donc les commandes et écrit les réponses, les
+statuts et les enregistrements avec son propre code, écrit une seconde fois à partir des classes
+Kotlin. Ne sont partagés que la somme de contrôle, la clé d'autorisation, les listes et
+l'origine de l'horloge, déjà prouvées par les fichiers P1 et P2.
+
+Preuve : un fichier de transcriptions, `pump/medtrum/src/commonTest/vectors/medtrum_emu_p6.txt`,
+1 069 lignes, 17 scénarios. Côté Rust, le cœur du pilote (`Link`, `State`, les commandes,
+`ReadData`) parle à l'émulateur et chaque paquet est noté. Côté Kotlin, le test
+`MedtrumEmuTranscriptTest` rejoue le fichier dans le vrai `MedtrumSession` : chaque paquet que
+la session écrit doit être la ligne suivante du fichier (206 paquets), elle reçoit les 244
+paquets de réponse par le vrai `ReadDataPacket` et les 230 notifications, chacun des 92 appels
+doit rendre le résultat noté, et à 44 points de contrôle l'état Kotlin doit contenir ce que le
+patch émulé contient (192 valeurs comparées). Vert sur la JVM, le test hôte Android et le
+simulateur iOS. Le fichier montre donc trois choses qui s'accordent : le cœur Rust, la session
+Kotlin et l'émulateur. Il ne montre rien sur un vrai patch. Scénarios : appairage, amorçage et
+activation ; réglage de l'heure ; bolus jusqu'au bout ; bolus arrêté ; basal temporaire qui
+finit seul, remplacé, annulé ; changement de profil ; suspension par le patch et reprise ;
+lecture des enregistrements après une coupure ; arrêt du patch ; réponse « attendre » ; accusé
+de bolus perdu (le patch donne tout, le pilote relit l'état et l'enregistrement après
+reconnexion) ; écriture perdue ; somme de contrôle fausse ; lien coupé au milieu d'une réponse ;
+notification répétée ; mauvais jeton.
+
+Côté Rust le crate a 35 tests : 23 tests de scénarios (les 17 scénarios du fichier, et 12
+tests réservés à Rust : réponse en retard, réponse perdue, patch hors de portée, refus, défaut
+pendant un bolus, réservoir vide, profil sur une journée, alarme, état « éjection », les deux
+formes de l'octet de séquence), 3 tests sans panique sur des paquets et des pas de temps au
+hasard, 2 sur le fichier, 1 sur les marques et 6 tests unitaires.
+Douze règles de l'émulateur ont été cassées à la main, une par une : onze font échouer les
+scénarios (l'état du pilote ne contient plus ce que le patch contient), la douzième (l'index du
+premier paquet d'une réponse longue, qu'aucun lecteur ne regarde) est prise par un test
+unitaire qui compare le découpage avec celui du cœur.
+
+L'octet de séquence d'une réponse : les vecteurs des tests Kotlin portent 0 pour une
+autorisation, 3 pour une synchronisation, 4 pour un fuseau horaire, et de 5 à 19 pour les
+commandes d'après la poignée de main. Cela colle avec un patch qui renvoie le numéro de la
+commande (première commande 0, synchronisation en quatrième, fuseau en cinquième, rien sous 5
+ensuite), mais ce n'est pas une preuve : aucun vecteur ne tient une commande avec sa réponse, et
+ces vecteurs ont été retouchés à la main. L'émulateur renvoie donc le numéro (règle G34), avec
+un réglage pour ne pas le faire, et la vérification de cet octet dans le pilote attend une
+capture sur un vrai patch.
+
+Reste ouvert : la session (tranche P7), qui reprendra l'émulateur et ses pannes pour « bolus
+incertain = compté » et « pas de renvoi de bolus avant relecture de l'état » ; la couche de
+sécurité des doses (P8) ; et, sur un vrai patch en lecture seule, chaque règle `GUESS`, d'abord
+la fin d'un basal temporaire, l'enregistrement d'un basal encore en cours (règle G02) et l'octet
+de séquence. L'émulateur ne compte pas l'insuline contre les plafonds horaire et journalier du
+patch : un test demande la suspension.
+
 **Essai du 11/12/2026 : le modèle UAM tourne sur un Cortex-M33 émulé.** Le QEMU du
 SDK PebbleOS a une machine `pebble-emery` (obelix). Un harnais nu `no_std`, hors dépôt, y a
 passé les 67 + 8327 vecteurs de vérité : mêmes bits que sur le Mac, en flottants logiciels, avec

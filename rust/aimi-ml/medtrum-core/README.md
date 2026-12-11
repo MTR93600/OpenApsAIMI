@@ -8,8 +8,10 @@ port of the Kotlin driver in `pump/medtrum`.
 `no_std`, no `alloc`, no dependency, no `unsafe`. Fixed buffers only.
 
 **Status: a port that gives the same bytes and the same pump state as the Kotlin code on files
-of test vectors. It has never talked to a pump or to a pump emulator. Nothing uses this crate
-yet.**
+of test vectors. It has never talked to a pump. Since slice P6 the tests of the emulator crate
+`medtrum-emu` run it through whole scenarios against an emulated patch; that emulator is a test
+tool with marked guesses, not a patch (see `../medtrum-emu/README.md`). Nothing else uses this
+crate yet.**
 
 ## What is in
 

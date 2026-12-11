@@ -1,0 +1,18 @@
+# Medtrum patch emulator for tests - MTRDIAB
+[package]
+name = "medtrum-emu"
+description = "A Medtrum patch emulator for tests: a pure state machine that takes the packets a driver writes and a time step, and gives the packets a patch would send. A test tool. It is not a patch, and it must never be linked into the watch firmware."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+name = "medtrum_emu"
+
+[dependencies]
+# The checksum, the key, the lists and the time rule come from the driver core. See README.md,
+# "What comes from medtrum-core, and what does not".
+medtrum-core = { path = "../medtrum-core" }

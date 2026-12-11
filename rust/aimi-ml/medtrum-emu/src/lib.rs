@@ -1,0 +1,348 @@
+// Medtrum patch emulator for tests - MTRDIAB
+//! A Medtrum patch emulator, for tests only.
+//!
+//! **This is not a patch.** It is a state machine that answers the packets of a driver the way
+//! the Kotlin driver of this repo expects a patch to answer. Where the repo holds no evidence,
+//! it guesses, and each guess is marked. A test that passes against this emulator shows that a
+//! driver and this emulator agree. It shows nothing about a real patch. Never dose from a result
+//! of this crate, and never link it into the watch firmware.
+//!
+//! It is pure and it has no clock: a test gives it the packets that a driver writes
+//! ([`Emulator::write`]) and lets the time go on ([`Emulator::advance`]), and it gives back the
+//! packets and notifications that a patch would send, each with the moment it was sent. The same
+//! calls always give the same bytes.
+//!
+//! Every rule in the code has a mark: `SEEN` (a byte vector or a test of the Kotlin driver shows
+//! a patch doing it), `DRIVER` (the Kotlin driver relies on it) or `GUESS` (nothing shows it).
+//! README.md lists them all.
+//!
+//! The checksum, the key of authorize, the lists of the protocol and the time rule come from
+//! `medtrum-core`. The frame and the field layouts are written here a second time, in the
+//! opposite direction: the core cuts a command and reads an answer, this crate joins a command
+//! and writes an answer. See README.md for what that proves and what it does not.
+
+#![forbid(unsafe_code)]
+
+mod faults;
+mod frame;
+mod patch;
+mod wire;
+
+pub use faults::{Faults, Fired};
+pub use frame::{cut_answer, BadPacket, CommandJoiner, JoinStep, Joined};
+pub use patch::{
+    Config, Patch, RunningBolus, Settings, EMU_ERROR_BAD_PARAMETER, EMU_ERROR_NOT_AUTHORIZED, EMU_ERROR_UNKNOWN_COMMAND, EMU_ERROR_WRONG_STATE,
+};
+pub use wire::{BasalNow, Profile, Record, StatusFields};
+
+use medtrum_core::{PumpState, RESPONSE_WAITING};
+use patch::{LinkState, Notes};
+
+/// One thing that the patch sends, or that happens to the link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Out {
+    /// One packet of an answer, on the characteristic that the driver writes to.
+    Indication(Vec<u8>),
+    /// One notification. It has no frame and no checksum.
+    Notification(Vec<u8>),
+    /// The link dropped. A driver must connect again.
+    LinkDown,
+}
+
+/// One [`Out`] with the moment it happened, in milliseconds since the emulator started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Event {
+    pub at_millis: u64,
+    pub out: Out,
+}
+
+#[derive(Debug)]
+struct Pending {
+    due_ms: u64,
+    out: Out,
+}
+
+/// The emulated patch with its radio link and its failure switches.
+#[derive(Debug)]
+pub struct Emulator {
+    patch: Patch,
+    link: Option<LinkState>,
+    joiner: CommandJoiner,
+    faults: Faults,
+    pending: Vec<Pending>,
+    out_of_range: bool,
+    bad_packets: u32,
+    notifications_lost: u32,
+}
+
+impl Emulator {
+    /// A patch as `config` tells, with no link.
+    pub fn new(config: Config) -> Self {
+        Self {
+            patch: Patch::new(config),
+            link: None,
+            joiner: CommandJoiner::new(),
+            faults: Faults::default(),
+            pending: Vec::new(),
+            out_of_range: false,
+            bad_packets: 0,
+            notifications_lost: 0,
+        }
+    }
+
+    /// What the patch holds: the truth that a test compares the state of a driver with.
+    pub fn patch(&self) -> &Patch {
+        &self.patch
+    }
+
+    /// The failure switches.
+    pub fn faults(&mut self) -> &mut Faults {
+        &mut self.faults
+    }
+
+    /// What the failure switches did so far.
+    pub fn faults_fired(&self) -> Fired {
+        self.faults.fired()
+    }
+
+    /// While true, [`Emulator::connect`] gives false.
+    pub fn set_out_of_range(&mut self, out_of_range: bool) {
+        self.out_of_range = out_of_range;
+        if out_of_range {
+            self.disconnect();
+        }
+    }
+
+    /// A driver connects. A new link is not authorized and has no subscription, and what was
+    /// joined or waiting on the old link is gone. False when the patch is out of range.
+    pub fn connect(&mut self) -> bool {
+        self.disconnect();
+        if self.out_of_range {
+            return false;
+        }
+        self.link = Some(LinkState::default());
+        true
+    }
+
+    /// The link ends. An answer that was not sent yet is lost.
+    pub fn disconnect(&mut self) {
+        self.link = None;
+        self.joiner.reset();
+        self.pending.clear();
+    }
+
+    /// True while a link is up.
+    pub fn link_up(&self) -> bool {
+        self.link.is_some()
+    }
+
+    /// Write packets that were not a good part of a command, counted.
+    pub fn bad_packets(&self) -> u32 {
+        self.bad_packets
+    }
+
+    /// Notifications that the patch made while no link could carry them, counted.
+    pub fn notifications_lost(&self) -> u32 {
+        self.notifications_lost
+    }
+
+    /// A driver writes one packet. The answer comes back at once, unless a failure switch holds
+    /// it; then it comes out of [`Emulator::advance`].
+    pub fn write(&mut self, packet: &[u8]) -> Vec<Event> {
+        let now = self.patch.now_millis();
+        let Some(mut link) = self.link else {
+            return Vec::new();
+        };
+        if self.faults.drop_writes > 0 {
+            self.faults.drop_writes -= 1;
+            self.faults.fired.writes_dropped += 1;
+            return Vec::new();
+        }
+        let joined = match self.joiner.push(packet) {
+            JoinStep::More => return Vec::new(),
+            JoinStep::Bad(_) => {
+                // GUESS G33: the patch drops a packet that is not a good part of a command (a
+                // wrong checksum, a wrong packet index) and answers nothing.
+                self.bad_packets += 1;
+                return Vec::new();
+            }
+            JoinStep::Done(joined) => joined,
+        };
+        let mut notes = Notes::new();
+        let reply = self.patch.handle(joined.op_code, &joined.parameters, &mut link, &mut notes);
+        self.link = Some(link);
+
+        // GUESS G34: an answer carries the sequence number of its command. The vectors of the
+        // Kotlin tests fit that and do not prove it: see README.md, "The sequence byte".
+        let sequence = if self.patch.config().echo_sequence { joined.sequence } else { 0 };
+        let mut payload = reply.code.to_le_bytes().to_vec();
+        payload.extend_from_slice(&reply.fields);
+        let mut packets = cut_answer(joined.op_code, sequence, &payload).unwrap_or_default();
+
+        let mut outs: Vec<(u64, Out)> = Vec::new();
+        let mut send_at = now;
+        let mut link_drops = false;
+
+        if let Some(position) = self.faults.drop_answer_of.iter().position(|&op_code| op_code == joined.op_code) {
+            self.faults.drop_answer_of.remove(position);
+            self.faults.fired.answers_dropped += 1;
+            packets.clear();
+        } else if self.faults.drop_answers > 0 {
+            self.faults.drop_answers -= 1;
+            self.faults.fired.answers_dropped += 1;
+            packets.clear();
+        }
+        if !packets.is_empty() {
+            if let Some(millis) = self.faults.wait_before_answer_millis.take() {
+                // DRIVER D20: the Kotlin driver keeps waiting after an answer with the response
+                // code 16384 and reads the next answer of the same command as the real one.
+                // GUESS G35: when a patch sends "wait". Here a test asks for it.
+                let wait = cut_answer(joined.op_code, sequence, &RESPONSE_WAITING.to_le_bytes()).unwrap_or_default();
+                outs.extend(wait.into_iter().map(|packet| (now, Out::Indication(packet))));
+                self.faults.fired.waits_sent += 1;
+                send_at = now.saturating_add(millis);
+            }
+            if let Some(millis) = self.faults.late_answer_millis.take() {
+                self.faults.fired.answers_late += 1;
+                send_at = send_at.saturating_add(millis);
+            }
+            if self.faults.corrupt_answers > 0 {
+                self.faults.corrupt_answers -= 1;
+                self.faults.fired.answers_corrupted += 1;
+                // The checksum is the last byte of a packet of a long answer, and the byte
+                // before the last one of an answer of one packet.
+                let single = packets.len() == 1;
+                if let Some(first) = packets.first_mut() {
+                    let at = if single { first.len().saturating_sub(2) } else { first.len().saturating_sub(1) };
+                    if let Some(byte) = first.get_mut(at) {
+                        *byte ^= 0x01;
+                    }
+                }
+            }
+            if let Some(after) = self.faults.drop_link_after_packets.filter(|&after| packets.len() > after) {
+                self.faults.drop_link_after_packets = None;
+                self.faults.fired.links_dropped += 1;
+                packets.truncate(after);
+                link_drops = true;
+            }
+        }
+        outs.extend(packets.into_iter().map(|packet| (send_at, Out::Indication(packet))));
+        if link_drops {
+            outs.push((send_at, Out::LinkDown));
+        } else {
+            // An answer goes out before anything the patch sends after it.
+            for note in notes {
+                self.push_notification(send_at, note, &mut outs);
+            }
+        }
+
+        let mut events = Vec::new();
+        for (at, out) in outs {
+            if at <= now {
+                events.push(Event { at_millis: now, out });
+            } else {
+                self.pending.push(Pending { due_ms: at, out });
+            }
+        }
+        if link_drops && send_at <= now {
+            self.disconnect();
+        }
+        events
+    }
+
+    /// The time goes on by `millis`. Gives what the patch sends in that time, in order.
+    pub fn advance(&mut self, millis: u64) -> Vec<Event> {
+        let target = self.patch.now_millis().saturating_add(millis);
+        let mut events = Vec::new();
+        loop {
+            let next_pending = self.pending.iter().map(|pending| pending.due_ms).min().filter(|&due| due <= target);
+            let stop = next_pending.unwrap_or(target);
+            let mut timed = Vec::new();
+            self.patch.advance_to(stop, &mut timed);
+            for (at, note) in timed {
+                let mut outs = Vec::new();
+                self.push_notification(at, note, &mut outs);
+                events.extend(outs.into_iter().map(|(at_millis, out)| Event { at_millis, out }));
+            }
+            if next_pending.is_none() {
+                break;
+            }
+            let mut link_drops = false;
+            let (due, later): (Vec<Pending>, Vec<Pending>) = std::mem::take(&mut self.pending).into_iter().partition(|pending| pending.due_ms <= stop);
+            self.pending = later;
+            for pending in due {
+                link_drops |= pending.out == Out::LinkDown;
+                events.push(Event { at_millis: pending.due_ms, out: pending.out });
+            }
+            if link_drops {
+                self.disconnect();
+            }
+        }
+        events
+    }
+
+    /// One notification goes out when a link that subscribed is up.
+    ///
+    /// GUESS G38: a notification that no link can carry is lost: the patch does not keep it for
+    /// the next link. A driver learns what it missed from the answer of synchronize and from
+    /// the records.
+    fn push_notification(&mut self, at: u64, note: Vec<u8>, outs: &mut Vec<(u64, Out)>) {
+        if !self.link.is_some_and(|link| link.subscribed) {
+            self.notifications_lost += 1;
+            return;
+        }
+        if self.faults.repeat_notifications > 0 {
+            self.faults.repeat_notifications -= 1;
+            self.faults.fired.notifications_repeated += 1;
+            outs.push((at, Out::Notification(note.clone())));
+        }
+        outs.push((at, Out::Notification(note)));
+    }
+
+    fn hook(&mut self, change: impl FnOnce(&mut Patch, &mut Notes) -> bool) -> Option<Vec<Event>> {
+        let now = self.patch.now_millis();
+        let mut notes = Notes::new();
+        if !change(&mut self.patch, &mut notes) {
+            return None;
+        }
+        let mut outs = Vec::new();
+        for note in notes {
+            self.push_notification(now, note, &mut outs);
+        }
+        Some(outs.into_iter().map(|(at_millis, out)| Event { at_millis, out }).collect())
+    }
+
+    /// The patch suspends by itself now: `HourlyMaxSuspended`, `DailyMaxSuspended` or
+    /// `Suspended`. `None`, and nothing changes, for another state or a patch that is not
+    /// active. The emulator does not count the insulin against the two limits; a test asks for
+    /// the suspend.
+    pub fn suspend_by_patch(&mut self, state: PumpState) -> Option<Vec<Event>> {
+        self.hook(|patch, notes| patch.suspend_by_patch(state, notes))
+    }
+
+    /// The patch stops with a fault now (`Occlusion` to `NoCalibration`). `None`, and nothing
+    /// changes, for another state or a patch that is not activated.
+    pub fn fault(&mut self, state: PumpState) -> Option<Vec<Event>> {
+        self.hook(|patch, notes| patch.fault(state, notes))
+    }
+
+    /// The patch tells these alarm flags from now on (bit 1 low battery, bit 2 low reservoir,
+    /// bit 3 expires soon, as the Kotlin driver reads them).
+    pub fn set_alarm_flags(&mut self, flags: u16) -> Vec<Event> {
+        self.hook(|patch, notes| {
+            patch.set_alarm_flags(flags, notes);
+            true
+        })
+        .unwrap_or_default()
+    }
+
+    /// Sets the two battery numbers of the status (12 bits each). Nothing is sent.
+    pub fn set_battery(&mut self, a_raw: u16, b_raw: u16) {
+        self.patch.set_battery(a_raw, b_raw);
+    }
+
+    /// The patch writes its daily total record now. `None` before the patch is activated.
+    pub fn close_day(&mut self) -> Option<Vec<Event>> {
+        self.hook(|patch, notes| patch.close_day(notes))
+    }
+}

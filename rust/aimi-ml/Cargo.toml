@@ -13,11 +13,14 @@
 # medtrum-core is not AIMI ML code. It is the Medtrum pump protocol without a session (packets,
 # commands, answers, status, records, pump state, handover) for the watch (plan-coeur-rust-et-montre.md, M4). It lives
 # here to share the lock file, the CI job and the bare-metal build targets. It has no dependency,
-# and no crate depends on it yet.
+# and only medtrum-emu depends on it.
+#
+# medtrum-emu is a Medtrum patch emulator for tests (M4, slice P6). It uses std, and it is a test
+# tool: no other crate may depend on it, and the build for the watch targets must not name it.
 
 [workspace]
 resolver = "2"
-members = ["aimi-ml-core", "aimi-ml-train", "aimi-ml-ffi", "aimi-num", "aimi-uam", "medtrum-core"]
+members = ["aimi-ml-core", "aimi-ml-train", "aimi-ml-ffi", "aimi-num", "aimi-uam", "medtrum-core", "medtrum-emu"]
 
 [workspace.package]
 version = "0.1.0"

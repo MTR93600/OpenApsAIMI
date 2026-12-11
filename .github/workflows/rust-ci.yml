@@ -71,7 +71,7 @@ jobs:
         run: cargo test --locked
 
       - name: Clippy on the dose core crates and the Medtrum core
-        run: cargo clippy --locked -p aimi-num -p aimi-uam -p medtrum-core --all-targets -- -D warnings
+        run: cargo clippy --locked -p aimi-num -p aimi-uam -p medtrum-core -p medtrum-emu --all-targets -- -D warnings
 
       - name: Build the no_std crates for the watch
         run: >
@@ -121,5 +121,5 @@ jobs:
       - name: Check the vector files against the Kotlin code
         run: >
           ./gradlew --console=plain --no-daemon --continue
-          :pump:medtrum:jvmTest --tests "*MedtrumCoreVectorsTest*"
+          :pump:medtrum:jvmTest --tests "*MedtrumCoreVectorsTest*" --tests "*MedtrumEmuTranscriptTest*"
           :plugins:aps:jvmTest --tests "*UamDoseStepsVectorsTest*" --tests "*UamPureModelTest*"

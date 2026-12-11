@@ -149,6 +149,8 @@ tasks.withType<AbstractTestTask>().configureEach {
         layout.projectDirectory.file("src/commonTest/vectors/medtrum_core_p3.txt"),
         layout.projectDirectory.file("src/commonTest/vectors/medtrum_core_p4.txt"),
         layout.projectDirectory.file("src/commonTest/vectors/medtrum_core_p5.txt"),
+        // Written by the Rust emulator tests, replayed by MedtrumEmuTranscriptTest.
+        layout.projectDirectory.file("src/commonTest/vectors/medtrum_emu_p6.txt"),
     )
         .withPropertyName("medtrumCoreVectors")
         .withPathSensitivity(PathSensitivity.RELATIVE)
