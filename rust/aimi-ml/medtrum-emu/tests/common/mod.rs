@@ -5,10 +5,17 @@
 //! It is test code and not the session of slice P7. It does what the Kotlin `MedtrumSession`
 //! does, command by command, so that the same scenario can be played by the real Kotlin session
 //! (see `tests/transcript.rs`): the handshake, the cancel before a temporary basal, the wait of
-//! a bolus, the record loop.
+//! a bolus, the record loop. The lengths of its waits (30, 60 and 120 seconds for an answer, 20
+//! seconds without bolus progress, the length of a bolus) are copied by hand from the Kotlin
+//! session. The Kotlin replay does not check these numbers.
 //!
 //! While it runs it writes down every packet and every time step. That text is the transcript
 //! file of slice P6.
+//!
+//! It also checks the meaning of what the emulator sends, each time, against what the emulated
+//! patch holds: every answer of synchronize and every record field by field, and every
+//! notification that is the last word of the patch at its moment. The bytes are read with the
+//! readers of the driver core, which the vector files of slices P1 to P5 prove.
 
 // Each test file uses a part of this module.
 #![allow(dead_code)]
@@ -16,13 +23,15 @@
 pub mod scenarios;
 
 use medtrum_core::{
-    activate, cancel_bolus, cancel_temp_basal, clear_alarm, get_device_type, get_time, prime, pump_seconds_from_unix_millis, resume_pump,
-    set_basal_profile, set_bolus, set_patch, set_temp_basal, set_time, set_time_zone, stop_patch, subscribe, synchronize, AlarmSetting,
-    AnswerError, ApplyError, BasalContext, BasalEntry, BasalProfile, Effect, Expected, Link, Message, Minutes, PatchSettings, ReadData, Record,
-    RecordAnswer, RecordIndex, Request, SessionToken, State, Steps, StepsPerHour, UnixMillis,
+    activate, cancel_bolus, cancel_temp_basal, clear_alarm, get_device_type, get_time, parse_notification, prime, pump_seconds_from_unix_millis,
+    pump_seconds_to_unix_millis, resume_pump, set_basal_profile, set_bolus, set_patch, set_temp_basal, set_time, set_time_zone, stop_patch,
+    subscribe, synchronize, AlarmSetting, AnswerError, ApplyError, BasalContext, BasalEntry, BasalProfile, BolusType, Effect, Expected, Link,
+    Message, Minutes, PatchSettings, PumpState, ReadData, Record, RecordAnswer, RecordIndex, Request, SessionToken, State, StatusFields, Steps,
+    StepsPerHour, UnixMillis,
 };
-use medtrum_emu::{Config, Emulator, Event, Out};
+use medtrum_emu::{cut_answer, Config, Emulator, Event, Out, Record as PatchRecord};
 use std::collections::VecDeque;
+use std::num::NonZeroU16;
 
 /// The session token of every scenario. A made-up number.
 pub const TOKEN: u32 = 0x0102_0304;
@@ -79,10 +88,12 @@ pub struct Driver {
     link: Link,
     /// True while the driver holds a link that passed the handshake. Kotlin: the phase `READY`.
     pub connected: bool,
-    /// Kotlin `bolusDone`, with the write of `MedtrumSession.setBolus` at the start of a bolus.
-    /// The pump state of the driver core has no writer for that start (an open point of slice
-    /// P5), so the test driver keeps the value.
+    /// Kotlin `bolusDone` and `bolusAmountDelivered`, with the writes of
+    /// `MedtrumSession.setBolus` at the start of a bolus. The pump state of the driver core has
+    /// no writer for that start (an open point of slice P5), so the test driver keeps the two
+    /// values.
     pub bolus_done: bool,
+    pub bolus_delivered: u16,
     bolus_stopped: bool,
     /// The offset from UTC of the phone, in minutes.
     pub tz: i32,
@@ -91,6 +102,13 @@ pub struct Driver {
     pub refused_notifications: usize,
     pub notifications: usize,
     pub records: Vec<RecordAnswer>,
+    /// The joined bytes of the last complete answer.
+    pub last_answer: Vec<u8>,
+    /// How many answers of synchronize, notifications and records were compared with the
+    /// emulated patch, field by field.
+    pub verified_syncs: usize,
+    pub verified_notifications: usize,
+    pub verified_records: usize,
     pub log: Vec<String>,
     logged_ms: Option<u64>,
 }
@@ -109,12 +127,17 @@ impl Driver {
             link: Link::new(),
             connected: false,
             bolus_done: true,
+            bolus_delivered: 0,
             bolus_stopped: false,
             tz,
             effects: Vec::new(),
             refused_notifications: 0,
             notifications: 0,
             records: Vec::new(),
+            last_answer: Vec::new(),
+            verified_syncs: 0,
+            verified_notifications: 0,
+            verified_records: 0,
             log,
             logged_ms: None,
         }
@@ -154,16 +177,168 @@ impl Driver {
         self.log[line] = format!("{} > {result}", self.log[line]);
     }
 
-    fn done(&mut self, text: &str, ok: bool) -> bool {
-        let line = self.call(text);
-        self.result(line, if ok { "true" } else { "false" });
-        ok
+    // ---- the meaning of what the patch sends ----
+
+    fn known_patch(&self) -> Option<NonZeroU16> {
+        self.emu.patch().patch_id().and_then(NonZeroU16::new)
+    }
+
+    /// Compares every field that a status holds with what the emulated patch holds now.
+    fn verify_fields(&self, fields: &StatusFields, what: &str) {
+        let patch = self.emu.patch();
+        if let Some(bolus) = fields.normal_bolus() {
+            let truth = patch.bolus().map_or(patch.last_bolus(), |running| (false, running.delivered_steps));
+            assert_eq!((bolus.completed(), bolus.delivered_steps()), truth, "{what}: the bolus field (done, steps given)");
+            assert_eq!(bolus.bolus_type(), 0, "{what}: the bolus type bits");
+        }
+        if let Some(basal) = fields.basal() {
+            let truth = patch.basal().unwrap_or_else(|| panic!("{what}: a basal field, and the patch runs no basal"));
+            assert_eq!(basal.basal_type().index(), truth.basal_type, "{what}: the basal type");
+            assert_eq!(basal.sequence(), truth.sequence, "{what}: the basal sequence number");
+            assert_eq!(basal.patch_id(), truth.patch_id, "{what}: the patch id of the basal");
+            assert_eq!(basal.start_seconds(), truth.start_seconds, "{what}: the basal start");
+            assert_eq!(basal.rate_steps(), truth.rate_steps, "{what}: the basal rate");
+            assert_eq!(basal.delivered_steps(), truth.delivered_steps, "{what}: the steps given by the basal");
+        }
+        if let Some(progress) = fields.prime_progress() {
+            assert_eq!(progress, patch.prime_progress(), "{what}: the prime progress");
+        }
+        if let Some(steps) = fields.reservoir_steps() {
+            assert_eq!(steps, patch.reservoir_steps(), "{what}: the reservoir");
+        }
+        if let Some(seconds) = fields.patch_start_seconds() {
+            assert_eq!(seconds, patch.patch_start_seconds(), "{what}: the patch start");
+        }
+        if let Some(battery) = fields.battery() {
+            assert_eq!((battery.voltage_a_raw(), battery.voltage_b_raw()), patch.battery_raw(), "{what}: the battery");
+        }
+        if let Some(storage) = fields.storage() {
+            assert_eq!(storage.sequence(), patch.sequence(), "{what}: the newest sequence number");
+            assert_eq!(Some(storage.patch_id()), patch.patch_id(), "{what}: the patch id of the storage field");
+        }
+        if let Some(alarm) = fields.alarm() {
+            assert_eq!(alarm.flags(), patch.alarm_flags(), "{what}: the alarm flags");
+        }
+        if let Some(age) = fields.patch_age() {
+            assert_eq!(age, patch.pump_seconds().saturating_sub(patch.patch_start_seconds()), "{what}: the patch age in seconds");
+        }
+        if let Some(seconds) = fields.suspend_seconds() {
+            assert_eq!(Some(seconds), patch.suspend_seconds(), "{what}: the suspend time");
+        }
+    }
+
+    /// One notification, when it is the last word of the patch at this moment.
+    fn verify_notification(&mut self, bytes: &[u8]) {
+        let notification = parse_notification(bytes, self.known_patch()).expect("a notification of the emulator has a state byte that is in the list");
+        assert_eq!(notification.pump_state(), self.emu.patch().pump_state(), "a notification: the state byte");
+        let fields = notification.status().expect("the status of a notification of the emulator is not refused").expect("a notification of the emulator has fields");
+        self.verify_fields(&fields, "a notification");
+        // A notification of a patch that suspended by itself tells when.
+        if fields.alarm().is_some() && fields.basal().is_some() {
+            assert_eq!(fields.suspend_seconds(), self.emu.patch().suspend_seconds(), "a notification of a stop: the suspend time");
+        }
+        self.verified_notifications += 1;
+    }
+
+    /// The answer of synchronize: every field that must be there, and its value.
+    fn verify_sync(&mut self, expected: &Expected<medtrum_core::SynchronizeAnswer>, message: Message<'_>) {
+        let Ok(answer) = expected.decode(message, self.known_patch()) else {
+            return;
+        };
+        let patch = self.emu.patch();
+        assert_eq!(answer.pump_state(), patch.pump_state(), "synchronize: the state byte");
+        let fields = answer.status().expect("the status of the answer of synchronize is not refused");
+        self.verify_fields(&fields, "synchronize");
+        assert!(fields.reservoir_steps().is_some() && fields.battery().is_some(), "synchronize: reservoir and battery are always there");
+        assert_eq!(fields.prime_progress().is_some(), patch.is_priming(), "synchronize: the prime progress is there while the patch primes");
+        assert_eq!(fields.suspend_seconds(), patch.suspend_seconds(), "synchronize: the suspend time is there while the patch is suspended");
+        if patch.patch_id().is_some() {
+            assert!(fields.normal_bolus().is_some(), "synchronize: the bolus field");
+            assert_eq!(fields.basal().is_some(), patch.basal().is_some(), "synchronize: the basal field");
+            assert!(fields.patch_start_seconds().is_some() && fields.storage().is_some() && fields.patch_age().is_some(), "synchronize: start, storage, age");
+            assert_eq!(fields.magneto_place(), Some(0), "synchronize: the magneto place field");
+            assert_eq!(fields.alarm().is_some(), patch.alarm_flags() != 0, "synchronize: the alarm field is there when a flag is set");
+            // The extended bolus field: the driver core takes it out, as Kotlin does, so its
+            // bytes are looked at here. It follows the suspend time and the bolus field.
+            let bytes = message.as_bytes();
+            let at = 9 + if fields.suspend_seconds().is_some() { 4 } else { 0 } + 3;
+            assert_eq!(bytes[7] & 0x04, 0x04, "synchronize: the extended bolus bit of the mask");
+            assert_eq!(&bytes[at..at + 3], [0x80, 0, 0], "synchronize: the extended bolus field tells done and nothing given");
+        } else {
+            assert!(fields.normal_bolus().is_none() && fields.basal().is_none() && fields.storage().is_none(), "synchronize: a patch that is not activated");
+        }
+        self.verified_syncs += 1;
+    }
+
+    /// One record that was read, against the record that the emulated patch holds.
+    pub fn verify_record(&mut self, answer: &RecordAnswer, raw: &[u8]) {
+        let patch = self.emu.patch();
+        let truth = patch.records()[usize::from(answer.sequence()) - 1];
+        assert_eq!(answer.header(), 170, "a record: the header byte");
+        assert_eq!(usize::from(raw[7]), raw.len() - 7, "a record: the length byte");
+        assert_eq!(raw[9], 0xff, "a record: byte 9");
+        assert_eq!(answer.serial(), patch.config().serial, "a record: the serial number");
+        assert_eq!(Some(answer.patch_id()), patch.patch_id(), "a record: the patch id");
+        match (answer.record(), truth) {
+            (Record::Bolus(read), PatchRecord::Bolus { start_seconds, amount_steps, delivered_steps }) => {
+                assert_eq!(answer.record_type(), 1);
+                assert_eq!(read.start_seconds(), start_seconds, "a bolus record: the start");
+                assert_eq!(read.normal_amount_steps(), amount_steps, "a bolus record: the steps asked");
+                assert_eq!(read.normal_delivered_steps(), delivered_steps, "a bolus record: the steps given");
+                assert_eq!(read.bolus_type(), BolusType::Normal, "a bolus record: the type");
+                assert!(!read.wizard());
+                assert_eq!((read.extended_amount_steps(), read.extended_duration_minutes(), read.extended_delivered_steps()), (0, 0, 0));
+            }
+            (Record::Basal(read), PatchRecord::Basal { basal_type, rate_steps, start_seconds, end_seconds, end_reason, delivered_steps }) => {
+                assert_eq!(answer.record_type(), 2);
+                assert_eq!(read.basal_type().index(), basal_type, "a basal record: the type");
+                assert_eq!(read.rate_steps(), rate_steps, "a basal record: the rate");
+                assert_eq!(read.start_seconds(), start_seconds, "a basal record: the start");
+                // A basal that still runs tells the moment of the read as its end.
+                assert_eq!(read.end_seconds(), end_seconds.unwrap_or(patch.pump_seconds()), "a basal record: the end");
+                assert_eq!(read.end_reason_raw(), end_reason, "a basal record: the end reason");
+                assert_eq!(read.delivered_steps(), delivered_steps, "a basal record: the steps given");
+                assert_eq!(read.percent(), if basal_type == 6 { rate_steps } else { 0 }, "a basal record: the percent field");
+                assert_eq!(read.sequence(), answer.sequence());
+            }
+            (Record::Tdd(read), PatchRecord::Tdd { seconds, total_units, basal_units }) => {
+                assert_eq!(answer.record_type(), 9);
+                assert_eq!(read.pump_seconds(), seconds, "a daily total: the time");
+                assert_eq!((read.tdd().to_bits(), read.basal_tdd().to_bits()), (total_units.to_bits(), basal_units.to_bits()), "a daily total: the two amounts");
+            }
+            (read, truth) => panic!("the record that was read is {read:?}, the patch holds {truth:?}"),
+        }
+        self.verified_records += 1;
+    }
+
+    /// The line of the transcript for one record, from what the emulated patch holds. The
+    /// Kotlin test compares it with the record that the Kotlin reader hands on.
+    fn record_line(&self, sequence: u16) -> String {
+        let patch = self.emu.patch();
+        let millis = pump_seconds_to_unix_millis;
+        match patch.records()[usize::from(sequence) - 1] {
+            PatchRecord::Bolus { start_seconds, amount_steps, delivered_steps } => {
+                format!("record bolus start={} asked={amount_steps} given={delivered_steps}", millis(start_seconds))
+            }
+            PatchRecord::Basal { basal_type, rate_steps, start_seconds, end_seconds, end_reason, delivered_steps } => format!(
+                "record basal seq={sequence} type={basal_type} rate={rate_steps} start={} end={} reason={end_reason} given={delivered_steps} percent={}",
+                millis(start_seconds),
+                millis(end_seconds.unwrap_or(patch.pump_seconds())),
+                if basal_type == 6 { rate_steps } else { 0 },
+            ),
+            PatchRecord::Tdd { seconds, total_units, basal_units } => {
+                format!("record tdd time={} total={:08x} basal={:08x}", millis(seconds), total_units.to_bits(), basal_units.to_bits())
+            }
+        }
     }
 
     // ---- what comes from the patch ----
 
-    fn take_notification(&mut self, bytes: &[u8], at_ms: u64) {
+    fn take_notification(&mut self, bytes: &[u8], at_ms: u64, last_word: bool) {
         self.notifications += 1;
+        if last_word && at_ms == self.now_ms() {
+            self.verify_notification(bytes);
+        }
         match self.state.apply_notification(bytes, self.unix_at(at_ms), self.context_at(at_ms)) {
             Ok(effects) => self.take_effects(effects.iter()),
             Err(_) => self.refused_notifications += 1,
@@ -174,19 +349,28 @@ impl Driver {
         for effect in effects {
             if effect == Effect::BolusUpdate {
                 self.bolus_done = self.state.bolus_progress().done;
+                self.bolus_delivered = self.state.bolus_progress().delivered.get();
             }
             self.effects.push(effect);
         }
     }
 
+    /// True when no other notification follows `event` at the same moment in `rest`: then it
+    /// tells what the patch holds after everything it did at that moment.
+    fn is_last_word(event: &Event, rest: &VecDeque<Event>) -> bool {
+        !rest.iter().any(|later| later.at_millis == event.at_millis && matches!(later.out, Out::Notification(_)))
+    }
+
     /// Handles what the emulator sent outside a command.
     fn take_events(&mut self, events: Vec<Event>) {
-        for event in events {
+        let mut queue: VecDeque<Event> = events.into();
+        while let Some(event) = queue.pop_front() {
             self.log_time(event.at_millis);
+            let last_word = Self::is_last_word(&event, &queue);
             match event.out {
                 Out::Notification(bytes) => {
                     self.log.push(format!("n {}", hex(&bytes)));
-                    self.take_notification(&bytes, event.at_millis);
+                    self.take_notification(&bytes, event.at_millis, last_word);
                 }
                 // An answer with no command waiting. The Kotlin session logs it and drops it.
                 Out::Indication(packet) => self.log.push(format!("i {}", hex(&packet))),
@@ -237,10 +421,11 @@ impl Driver {
         loop {
             while let Some(event) = queue.pop_front() {
                 self.log_time(event.at_millis);
+                let last_word = Self::is_last_word(&event, &queue);
                 match event.out {
                     Out::Notification(bytes) => {
                         self.log.push(format!("n {}", hex(&bytes)));
-                        self.take_notification(&bytes, event.at_millis);
+                        self.take_notification(&bytes, event.at_millis, last_word);
                     }
                     Out::LinkDown => {
                         self.log.push("x".into());
@@ -265,11 +450,14 @@ impl Driver {
                         };
                         match joined.message() {
                             Err(_) => result = Some(Got::BadAnswer),
-                            Ok(message) => match read(self, &sent.expected, message) {
-                                Ok(value) => result = Some(Got::Answer(value)),
-                                Err(AnswerError::Waiting) => {}
-                                Err(error) => result = Some(Got::Refused(error)),
-                            },
+                            Ok(message) => {
+                                self.last_answer = message.as_bytes().to_vec();
+                                match read(self, &sent.expected, message) {
+                                    Ok(value) => result = Some(Got::Answer(value)),
+                                    Err(AnswerError::Waiting) => {}
+                                    Err(error) => result = Some(Got::Refused(error)),
+                                }
+                            }
                         }
                         data = None;
                     }
@@ -292,6 +480,32 @@ impl Driver {
 
     fn ack<A>(&mut self, request: Request<A>, patience_ms: u64, read: impl Fn(&Expected<A>, Message<'_>) -> Result<(), AnswerError>) -> bool {
         self.exchange(request, patience_ms, |_, expected, message| read(expected, message)).is_answer()
+    }
+
+    /// Sends any bytes as one command, framed with good checksums, and gives the response code
+    /// of the answer. For commands that the driver core does not build. `None` when no whole
+    /// answer came at once. Not a part of the transcript scenarios.
+    pub fn raw_command(&mut self, op_code: u8, parameters: &[u8]) -> Option<u16> {
+        let packets = cut_answer(op_code, 0xee, parameters).expect("a short test command");
+        let mut data: Option<ReadData> = None;
+        let mut other = Vec::new();
+        for packet in packets {
+            for event in self.emu.write(&packet) {
+                match event.out {
+                    Out::Indication(answer) => match data.as_mut() {
+                        None => data = ReadData::new(&answer).ok(),
+                        Some(joined) => {
+                            let _ = joined.add_data(&answer);
+                        }
+                    },
+                    _ => other.push(event),
+                }
+            }
+        }
+        self.take_events(other);
+        let message = data.as_ref()?.message().ok()?;
+        self.last_answer = message.as_bytes().to_vec();
+        Some(u16::from_le_bytes([self.last_answer[4], self.last_answer[5]]))
     }
 
     // ---- the calls of the Kotlin session ----
@@ -326,7 +540,13 @@ impl Driver {
         if !self.exchange(authorize, patience, |driver, expected, message| expected.decode(message).map(|answer| driver.state.apply_authorize(&answer))).is_answer() {
             return false;
         }
-        if !self.exchange(get_device_type(), patience, |_, expected, message| expected.decode(message).map(|_| ())).is_answer() {
+        let device = self.exchange(get_device_type(), patience, |driver, expected, message| {
+            let answer = expected.decode(message)?;
+            let config = driver.emu.patch().config();
+            assert_eq!((answer.device_type(), answer.serial()), (config.device_type, config.serial), "get device type: the type and the serial number");
+            Ok(())
+        });
+        if !device.is_answer() {
             return false;
         }
         if !self.exchange(get_time(), patience, |driver, expected, message| expected.decode(message).map(|answer| driver.state.apply_time(&answer))).is_answer() {
@@ -345,7 +565,15 @@ impl Driver {
                 return false;
             }
         }
-        let synchronized = self.exchange(synchronize(), patience, |driver, expected, message| {
+        if !self.send_synchronize(patience) {
+            return false;
+        }
+        self.ack(subscribe(), patience, |expected, message| expected.decode(message).map(|_| ()))
+    }
+
+    fn send_synchronize(&mut self, patience: u64) -> bool {
+        self.exchange(synchronize(), patience, |driver, expected, message| {
+            driver.verify_sync(expected, message);
             let now = driver.now_ms();
             match driver.state.apply_synchronize(expected, message, driver.unix_at(now), driver.context_at(now)) {
                 Ok(effects) => {
@@ -357,11 +585,14 @@ impl Driver {
                 // session takes as "wait".
                 Err(_) => Err(AnswerError::Waiting),
             }
-        });
-        if !synchronized.is_answer() {
-            return false;
-        }
-        self.ack(subscribe(), patience, |expected, message| expected.decode(message).map(|_| ()))
+        })
+        .is_answer()
+    }
+
+    /// Reads the status once more, outside a handshake. The Kotlin session has no such call, so
+    /// this is not a part of the transcript scenarios.
+    pub fn read_status(&mut self) -> bool {
+        self.connected && self.send_synchronize(COMMAND_PATIENCE_MS)
     }
 
     /// Kotlin: `MedtrumSession.disconnect`.
@@ -459,6 +690,21 @@ impl Driver {
         ok
     }
 
+    /// Sends set basal profile with no cancel before it. The Kotlin session never does that, so
+    /// this is not a part of the transcript scenarios.
+    pub fn send_basal_profile(&mut self, basal: &BasalProfile) -> bool {
+        let request = set_basal_profile(basal).expect("a profile that fits");
+        self.connected
+            && self
+                .exchange(request, COMMAND_PATIENCE_MS, |driver, expected, message| {
+                    let answer = expected.decode(message)?;
+                    let effects = driver.state.apply_basal_profile(&answer, basal, driver.context_at(driver.now_ms())).expect("a whole profile");
+                    driver.take_effects(effects.iter());
+                    Ok(())
+                })
+                .is_answer()
+    }
+
     /// Kotlin: `MedtrumSession.updateBasalProfile`.
     pub fn basal_profile(&mut self, basal: &BasalProfile) -> bool {
         let line = self.call(&format!("profile {}", hex(basal.as_bytes())));
@@ -467,16 +713,7 @@ impl Driver {
             ok = self.send_cancel_temp_basal();
         }
         if ok {
-            let request = set_basal_profile(basal).expect("a profile that fits");
-            ok = self.connected
-                && self
-                    .exchange(request, COMMAND_PATIENCE_MS, |driver, expected, message| {
-                        let answer = expected.decode(message)?;
-                        let effects = driver.state.apply_basal_profile(&answer, basal, driver.context_at(driver.now_ms())).expect("a whole profile");
-                        driver.take_effects(effects.iter());
-                        Ok(())
-                    })
-                    .is_answer();
+            ok = self.send_basal_profile(basal);
         }
         self.result(line, if ok { "true" } else { "false" });
         ok
@@ -511,6 +748,9 @@ impl Driver {
                 let request = self.state.get_record(RecordIndex::new(sequence));
                 let got = self.exchange(request, RECORD_PATIENCE_MS, |driver, expected, message| {
                     let answer = expected.decode(message)?;
+                    driver.verify_record(&answer, message.as_bytes());
+                    let line = driver.record_line(answer.sequence());
+                    driver.log.push(line);
                     let effects = driver.state.apply_record(&answer, true, driver.context_at(driver.now_ms())).expect("a whole profile");
                     driver.take_effects(effects.iter());
                     driver.records.push(answer);
@@ -574,12 +814,22 @@ impl Driver {
     /// `stopBolus` from another coroutine).
     pub fn bolus(&mut self, steps: u16, stop_after_ms: Option<u64>) -> &'static str {
         let line = self.call(&format!("bolus {steps}"));
-        let result = self.run_bolus(steps, stop_after_ms);
+        let result = self.run_bolus(steps, stop_after_ms, None);
         self.result(line, result);
         result
     }
 
-    fn run_bolus(&mut self, steps: u16, stop_after_ms: Option<u64>) -> &'static str {
+    /// A bolus during which the link is lost `lose_link_after_ms` after the answer of the
+    /// command. The driver then follows the Kotlin rule: 20 seconds with no progress, and it
+    /// connects again. The Kotlin replay cannot play a connect inside a bolus call, so this is
+    /// not a part of the transcript scenarios.
+    pub fn bolus_with_link_loss(&mut self, steps: u16, lose_link_after_ms: u64) -> &'static str {
+        self.run_bolus(steps, None, Some(lose_link_after_ms))
+    }
+
+    fn run_bolus(&mut self, steps: u16, stop_after_ms: Option<u64>, lose_link_after_ms: Option<u64>) -> &'static str {
+        // Kotlin sets these two before its checks.
+        self.bolus_delivered = 0;
         self.bolus_stopped = false;
         if !self.connected {
             return "NOT_CONNECTED";
@@ -600,10 +850,15 @@ impl Driver {
         let mut check = progress_at;
         let mut retries = 0;
         let mut lost = false;
+        let mut link_was_lost = false;
         while !self.bolus_stopped && !self.bolus_done && !lost {
             self.wait(100);
             if stop_after_ms.is_some_and(|after| self.now_ms() >= answered + after) && !self.bolus_stopped {
                 self.stop_bolus();
+            }
+            if lose_link_after_ms.is_some_and(|after| self.now_ms() >= answered + after) && !link_was_lost {
+                link_was_lost = true;
+                self.drop_link();
             }
             progress_at = progress_at.max(self.state.bolus_progress().last_time.get());
             if progress_at > check {
@@ -658,9 +913,11 @@ impl Driver {
         let patch = self.emu.patch();
         let basal = patch.basal();
         let last_bolus_record = patch.records().iter().rev().find_map(|record| match record {
-            medtrum_emu::Record::Bolus { delivered_steps, .. } => Some(i64::from(*delivered_steps)),
+            PatchRecord::Bolus { delivered_steps, .. } => Some(i64::from(*delivered_steps)),
             _ => None,
         });
+        let version = |[a, b, c]: [u8; 3]| i64::from(a) << 16 | i64::from(b) << 8 | i64::from(c);
+        let stopped = patch.pump_state() == PumpState::Stopped;
         let mut parts = Vec::new();
         for &name in names {
             let (truth, held): (i64, i64) = match name {
@@ -672,26 +929,32 @@ impl Driver {
                 "basal_type" => (basal.map_or(0, |basal| basal.basal_type).into(), self.state.last_basal().basal_type.index().into()),
                 "basal_rate" => (basal.map_or(0, |basal| basal.rate_steps).into(), self.state.last_basal().rate.get().into()),
                 "basal_seq" => (basal.map_or(0, |basal| basal.sequence).into(), self.state.last_basal().sequence.get().into()),
-                "basal_start" => (
-                    basal.map_or(0, |basal| medtrum_core::pump_seconds_to_unix_millis(basal.start_seconds)),
-                    self.state.last_basal().start_time.get(),
-                ),
+                "basal_start" => (basal.map_or(0, |basal| pump_seconds_to_unix_millis(basal.start_seconds)), self.state.last_basal().start_time.get()),
                 "tbr" => (patch.temp_basal_runs().into(), self.state.temp_basal_in_progress().into()),
                 "bolus_done" => (patch.bolus().is_none().into(), self.bolus_done.into()),
-                "delivered" => (
-                    patch.bolus().map_or(patch.last_bolus().1, |bolus| bolus.delivered_steps).into(),
-                    self.state.bolus_progress().delivered.get().into(),
-                ),
-                "last_bolus" => (
-                    last_bolus_record.unwrap_or(-1),
-                    self.state.last_bolus().units.map_or(-1, |units| (units / 0.05).round() as i64),
-                ),
+                "delivered" => (patch.bolus().map_or(patch.last_bolus().1, |bolus| bolus.delivered_steps).into(), self.bolus_delivered.into()),
+                "last_bolus" => (last_bolus_record.unwrap_or(-1), self.state.last_bolus().units.map_or(-1, |units| (units / 0.05).round() as i64)),
                 "tz" => (patch.tz_offset_minutes().into(), self.state.time_zone_offset_minutes().into()),
+                "battery_a" => (patch.battery_raw().0.into(), self.state.battery_a_raw().into()),
                 "battery_b" => (patch.battery_raw().1.into(), self.state.battery_b_raw().into()),
-                "patch_start" => (
-                    medtrum_core::pump_seconds_to_unix_millis(patch.patch_start_seconds()),
-                    self.state.patch_start_time().get(),
+                "patch_start" => (pump_seconds_to_unix_millis(patch.patch_start_seconds()), self.state.patch_start_time().get()),
+                "age" => (patch.pump_seconds().saturating_sub(patch.patch_start_seconds()).into(), self.state.patch_age().into()),
+                "suspend" => (
+                    pump_seconds_to_unix_millis(patch.suspend_seconds().expect("'suspend' is compared while the patch is suspended")),
+                    self.state.suspend_time().get(),
                 ),
+                "prime" => (patch.prime_progress().into(), self.state.prime_progress().into()),
+                "alarms" => ((patch.alarm_flags() & 0x0f).into(), self.state.active_alarms().bits().into()),
+                "stop_seq" => {
+                    assert!(stopped, "'stop_seq' is compared after a stop");
+                    (patch.sequence().into(), self.state.last_stop_sequence().get().into())
+                }
+                "stop_patch" => {
+                    assert!(stopped, "'stop_patch' is compared after a stop");
+                    (patch.patch_id().unwrap_or(0).into(), self.state.last_stop_patch_id().into())
+                }
+                "device" => (patch.config().device_type.into(), self.state.device_type().into()),
+                "sw" => (version(patch.config().sw_version), self.state.sw_version().map_or(-1, version)),
                 other => panic!("no value named '{other}'"),
             };
             assert_eq!(held, truth, "'{name}': the state of the driver holds {held}, the emulated patch holds {truth}\n{}", self.log.join("\n"));

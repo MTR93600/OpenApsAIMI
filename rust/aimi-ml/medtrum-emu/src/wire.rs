@@ -168,6 +168,10 @@ impl StatusFields {
 }
 
 /// One record of the history of the patch.
+///
+/// GUESS G46: the history holds only these three kinds of record. The Kotlin reader also knows
+/// the types of an alarm record, a time record and four records of the automatic mode, and
+/// passes over them; the emulator never writes one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Record {
     /// A bolus that ended.
@@ -284,10 +288,12 @@ impl Profile {
         self.entries.iter().rev().find(|entry| entry.0 <= minute_of_day).map_or(0, |entry| entry.1)
     }
 
-    /// The minutes from `minute_of_day` to the next start of an entry (the first entry of the
-    /// next day counts). 1 to 1440.
-    pub fn minutes_to_next_entry(&self, minute_of_day: u16) -> u16 {
-        self.entries.iter().map(|entry| entry.0).find(|&start| start > minute_of_day).unwrap_or(1440) - minute_of_day
+    /// The minutes from `minute_of_day` to the next start of an entry whose rate is not
+    /// `running` (the entries of the next day count). `None` when no entry has another rate.
+    pub fn minutes_to_rate_change(&self, minute_of_day: u16, running: u16) -> Option<u32> {
+        let today = self.entries.iter().filter(|entry| entry.0 > minute_of_day).map(|entry| (u32::from(entry.0 - minute_of_day), entry.1));
+        let next_day = self.entries.iter().map(|entry| ((u32::from(entry.0) + 1440).saturating_sub(u32::from(minute_of_day)), entry.1));
+        today.chain(next_day).find(|&(_, rate)| rate != running).map(|(minutes, _)| minutes)
     }
 }
 
@@ -297,25 +303,76 @@ mod tests {
 
     #[test]
     fn a_status_has_its_mask_and_its_fields_in_the_order_of_the_bits() {
-        let status = StatusFields { bolus: Some((true, 33)), reservoir: Some(0x0ca7), storage: Some((176, 14)), cgm: true, ..Default::default() };
-        // The mask of the "bolus finished" notification of the Kotlin test: 0x1122.
-        assert_eq!(status.encode(), [0x22, 0x11, 0x80, 33, 0, 0xa7, 0x0c, 176, 0, 14, 0, 0, 0, 0, 0, 0]);
-        let basal = BasalNow { basal_type: 6, sequence: 25, patch_id: 14, start_seconds: 0x0102_0304, rate_steps: 17, delivered_steps: 4 };
-        let status = StatusFields { basal: Some(basal), reservoir: Some(1), auto_status: Some(0x1000), ..Default::default() };
-        assert_eq!(status.encode(), [0x28, 0x40, 6, 25, 0, 14, 0, 4, 3, 2, 1, 17, 0x40, 0, 1, 0, 0, 0x10]);
-        assert_eq!(basal.answer_block(), [6, 17, 0, 25, 0, 14, 0, 4, 3, 2, 1]);
+        // Every number here is made up for this test.
+        let status = StatusFields {
+            suspend_seconds: Some(0x0a0b_0c0d),
+            bolus: Some((true, 0x0102)),
+            extended_bolus: true,
+            reservoir: Some(0x0304),
+            battery: Some((0x0abc, 0x0def)),
+            storage: Some((0x0506, 0x0708)),
+            alarm: Some((0x0004, 0)),
+            patch_age: Some(0x1112_1314),
+            magneto_place: Some(0x1516),
+            cgm: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            status.encode(),
+            [
+                0xa7, 0x1f, // the mask: 0x0001, 2, 4, 0x20, 0x80, 0x100, 0x200, 0x400, 0x800, 0x1000
+                0x0d, 0x0c, 0x0b, 0x0a, // suspend time
+                0x80, 0x02, 0x01, // bolus: done, steps
+                0x80, 0x00, 0x00, // extended bolus: done, nothing
+                0x04, 0x03, // reservoir
+                0xbc, 0xfa, 0xde, // battery: 0xabc and 0xdef, 12 bits each
+                0x06, 0x05, 0x08, 0x07, // storage
+                0x04, 0x00, 0x00, 0x00, // alarm
+                0x14, 0x13, 0x12, 0x11, // patch age
+                0x16, 0x15, // magneto place
+                0, 0, 0, 0, 0, // CGM
+            ]
+        );
+        let basal = BasalNow { basal_type: 9, sequence: 0x2122, patch_id: 0x2324, start_seconds: 0x3132_3334, rate_steps: 0x0345, delivered_steps: 0x0067 };
+        let status = StatusFields {
+            bolus: Some((false, 3)),
+            basal: Some(basal),
+            prime_progress: Some(0x41),
+            patch_start_seconds: Some(0x5152_5354),
+            auto_status: Some(0x6162),
+            ..Default::default()
+        };
+        assert_eq!(
+            status.encode(),
+            [
+                0x5a, 0x40, // the mask: 2, 8, 0x10, 0x40, 0x4000
+                0x00, 0x03, 0x00, // bolus: not done, steps
+                9, 0x22, 0x21, 0x24, 0x23, 0x34, 0x33, 0x32, 0x31, // basal: type, sequence, patch id, start
+                0x45, 0x73, 0x06, // basal: rate 0x345 and given 0x067, 12 bits each
+                0x41, // prime progress
+                0x54, 0x53, 0x52, 0x51, // patch start
+                0x62, 0x61, // auto status
+            ]
+        );
+        assert_eq!(basal.answer_block(), [9, 0x45, 0x03, 0x22, 0x21, 0x24, 0x23, 0x34, 0x33, 0x32, 0x31]);
     }
 
     #[test]
     fn a_profile_gives_its_rate_and_its_next_change() {
-        // 00:00 20 steps, 06:00 16 steps.
-        let profile = Profile::parse(&[2, 0x00, 0x40, 0x01, 0x68, 0x01, 0x01]).unwrap();
-        assert_eq!(profile.entries, [(0, 20), (360, 16)]);
-        assert_eq!((profile.rate_at(0), profile.rate_at(359), profile.rate_at(360), profile.rate_at(1439)), (20, 20, 16, 16));
-        assert_eq!((profile.minutes_to_next_entry(0), profile.minutes_to_next_entry(359), profile.minutes_to_next_entry(360)), (360, 1, 1080));
+        // 00:00 13 steps, 07:30 9 steps: (13 << 12 | 0) and (9 << 12 | 450), lowest byte first.
+        let profile = Profile::parse(&[2, 0x00, 0xd0, 0x00, 0xc2, 0x91, 0x00]).unwrap();
+        assert_eq!(profile.entries, [(0, 13), (450, 9)]);
+        assert_eq!((profile.rate_at(0), profile.rate_at(449), profile.rate_at(450), profile.rate_at(1439)), (13, 13, 9, 9));
+        assert_eq!(profile.minutes_to_rate_change(0, 13), Some(450));
+        assert_eq!(profile.minutes_to_rate_change(449, 13), Some(1));
+        assert_eq!(profile.minutes_to_rate_change(450, 9), Some(990), "to midnight, where the rate is 13 again");
+        // A profile whose entries all have one rate never changes its rate.
+        let flat = Profile::parse(&[2, 0x00, 0x00, 0x00, 0xc2, 0x01, 0x00]).unwrap();
+        assert_eq!(flat.entries, [(0, 0), (450, 0)]);
+        assert_eq!(flat.minutes_to_rate_change(100, 0), None);
         assert!(Profile::parse(&[]).is_none());
         assert!(Profile::parse(&[0]).is_none());
-        assert!(Profile::parse(&[2, 0, 0x40, 0x01]).is_none(), "fewer bytes than the count tells");
-        assert!(Profile::parse(&[1, 1, 0x40, 0x01]).is_none(), "the first entry is not at midnight");
+        assert!(Profile::parse(&[2, 0, 0xd0, 0x00]).is_none(), "fewer bytes than the count tells");
+        assert!(Profile::parse(&[1, 1, 0xd0, 0x00]).is_none(), "the first entry is not at midnight");
     }
 }

@@ -70,7 +70,7 @@ jobs:
       - name: Test
         run: cargo test --locked
 
-      - name: Clippy on the dose core crates and the Medtrum core
+      - name: Clippy on the dose core crates, the Medtrum core and the Medtrum emulator
         run: cargo clippy --locked -p aimi-num -p aimi-uam -p medtrum-core -p medtrum-emu --all-targets -- -D warnings
 
       - name: Build the no_std crates for the watch

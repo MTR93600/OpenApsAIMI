@@ -33,7 +33,7 @@ const OP_GET_RECORD: u8 = OpCode::GetRecord as u8;
 const OP_CLEAR_ALARM: u8 = OpCode::ClearAlarm as u8;
 
 // GUESS G03: the numbers of the error codes. The Kotlin driver takes every response code that is
-// not 0 and not 16384 as an error and never looks at the number. No vector shows an error answer
+// not 0 and not 16384 as an error and does not use the number. No vector shows an error answer
 // of a patch. These four numbers are made up, so that a test can tell why the emulator refused.
 
 /// The link is not authorized, or the token or the key of authorize is wrong. An emulator
@@ -45,6 +45,48 @@ pub const EMU_ERROR_WRONG_STATE: u16 = 2;
 pub const EMU_ERROR_BAD_PARAMETER: u16 = 3;
 /// The op code is not one that the emulator knows. An emulator number.
 pub const EMU_ERROR_UNKNOWN_COMMAND: u16 = 4;
+/// The history of the emulator is full (65535 records). This is a limit of the emulator, not a
+/// rule of a patch: see [`Patch::history_full`]. An emulator number.
+pub const EMU_ERROR_HISTORY_FULL: u16 = 5;
+
+/// The most records of the history: the sequence number has 2 bytes.
+const MAX_RECORDS: usize = u16::MAX as usize;
+
+/// True for the states in which the patch suspended by itself: `LowBgSuspended` (64) to
+/// `Suspended` (69). Kotlin: `MedtrumPumpState.isSuspendedByPump`.
+///
+/// The driver core has the same rule (`PumpState::is_suspended_by_pump`). It is written here a
+/// second time, so that the two sides do not share a behaviour rule; a unit test compares them
+/// for every state.
+fn suspended_by_patch(state: PumpState) -> bool {
+    (64..=69).contains(&state.byte())
+}
+
+/// The state of a patch when the emulator starts. A patch that runs cannot be a start state: it
+/// would have no patch id, no session token and no basal profile. A test gets a running patch
+/// by activating one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartState {
+    /// The pump base alone, with no patch. Kotlin: `NONE`.
+    NoPatch,
+    /// Kotlin: `IDLE`.
+    Idle,
+    /// A patch that was filled. Kotlin: `FILLED`.
+    Filled,
+    /// A patch that was primed. Kotlin: `PRIMED`.
+    Primed,
+}
+
+impl StartState {
+    fn pump_state(self) -> PumpState {
+        match self {
+            StartState::NoPatch => PumpState::None,
+            StartState::Idle => PumpState::Idle,
+            StartState::Filled => PumpState::Filled,
+            StartState::Primed => PumpState::Primed,
+        }
+    }
+}
 
 /// The positions of the basal types that the emulator uses, in the Kotlin list `BasalType`.
 const BASAL_STANDARD: u8 = 1;
@@ -76,7 +118,7 @@ pub struct Config {
     /// when this is more than 10 seconds.
     pub pump_clock_error_seconds: i32,
     /// The state at the start. A new patch that was filled is `Filled`.
-    pub initial_state: PumpState,
+    pub initial_state: StartState,
     /// The insulin in the reservoir at the start, in steps of 0.05 U.
     pub reservoir_steps: u16,
     /// The two battery numbers (12 bits each).
@@ -100,12 +142,12 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             serial: 0x0a0b_0c0d,
-            device_type: 80,
+            device_type: 77,
             sw_version: [1, 2, 3],
             // 2026-01-01 00:00 UTC, the time of the hand-written vectors of the driver core.
             start_unix_millis: 1_767_225_600_000,
             pump_clock_error_seconds: 0,
-            initial_state: PumpState::Filled,
+            initial_state: StartState::Filled,
             reservoir_steps: 4000,
             battery_a_raw: 3000,
             battery_b_raw: 1450,
@@ -219,6 +261,7 @@ pub struct Patch {
     bolus_steps_today: u32,
     basal_steps_today: u32,
     commands: u32,
+    history_full: bool,
 }
 
 impl Patch {
@@ -230,7 +273,8 @@ impl Patch {
             accrued_ms: 0,
             clock_offset_ms,
             tz_offset_minutes: 0,
-            state: config.initial_state,
+            state: config.initial_state.pump_state(),
+            history_full: false,
             token: None,
             patch_id: None,
             patch_start_seconds: 0,
@@ -269,9 +313,14 @@ impl Patch {
         self.now_ms
     }
 
+    /// The time since the start as a number with a sign. It stops at the largest one.
+    fn now_signed(&self) -> i64 {
+        i64::try_from(self.now_ms).unwrap_or(i64::MAX)
+    }
+
     /// The time of the world: milliseconds since 1970.
     pub fn unix_millis(&self) -> i64 {
-        self.config.start_unix_millis.saturating_add(self.now_ms as i64)
+        self.config.start_unix_millis.saturating_add(self.now_signed())
     }
 
     /// The clock of the patch, in seconds since 2014.
@@ -280,7 +329,7 @@ impl Patch {
     }
 
     fn pump_millis(&self) -> i64 {
-        (self.now_ms as i64).saturating_add(self.clock_offset_ms)
+        self.now_signed().saturating_add(self.clock_offset_ms)
     }
 
     /// The offset from UTC that the last set time zone command gave, in minutes.
@@ -341,6 +390,24 @@ impl Patch {
         self.alarm_flags
     }
 
+    /// When the patch suspended by itself, in pump seconds. `None` when it is not suspended.
+    pub fn suspend_seconds(&self) -> Option<u32> {
+        self.suspend_seconds.filter(|_| suspended_by_patch(self.state))
+    }
+
+    /// True while the patch primes.
+    pub fn is_priming(&self) -> bool {
+        self.prime_start_ms.is_some()
+    }
+
+    /// True when the history holds 65535 records. The sequence number of a record has 2 bytes,
+    /// and nothing in the repo shows what a patch does after that. The emulator does not guess:
+    /// it gives no more insulin, does nothing more by itself, and answers every command with
+    /// [`EMU_ERROR_HISTORY_FULL`]. A test that gets here has left what the emulator models.
+    pub fn history_full(&self) -> bool {
+        self.history_full
+    }
+
     /// The newest sequence number of the history.
     pub fn sequence(&self) -> u16 {
         self.records.len() as u16
@@ -378,7 +445,8 @@ impl Patch {
         self.bolus
     }
 
-    /// The last bolus status: done, and the steps given. `(true, 0)` before the first bolus.
+    /// The last bolus that ended: "done", and the steps given. `(true, 0)` before the first
+    /// bolus ended. A bolus that runs now is in [`Patch::bolus`].
     pub fn last_bolus(&self) -> (bool, u16) {
         self.last_bolus
     }
@@ -405,11 +473,14 @@ impl Patch {
     // ---- time ----
 
     fn delivers(&self) -> bool {
-        matches!(self.state, PumpState::Active | PumpState::ActiveAlt)
+        !self.history_full && matches!(self.state, PumpState::Active | PumpState::ActiveAlt)
     }
 
     /// The moment of the next thing that the patch does by itself.
     fn next_due(&self) -> Option<u64> {
+        if self.history_full {
+            return None;
+        }
         let mut due: Option<u64> = None;
         let mut take = |at: Option<u64>| {
             if let Some(at) = at {
@@ -420,10 +491,17 @@ impl Patch {
         take(self.temp_end_ms);
         take(self.prime_start_ms.map(|_| self.prime_next_ms));
         take(self.eject_end_ms);
-        if self.delivers() && self.basal.is_some_and(|run| run.basal_type == BASAL_STANDARD) && !self.profile.entries.is_empty() {
-            let to_next = i64::from(self.profile.minutes_to_next_entry(self.minute_of_day()));
-            let boundary = (i64::from(self.minute_of_day()) + to_next) * 60_000;
-            take(Some(self.now_ms.saturating_add((boundary - self.local_ms_of_day()).max(1) as u64)));
+        if let Some(run) = self.basal.filter(|run| self.delivers() && run.basal_type == BASAL_STANDARD) {
+            let minute = self.minute_of_day();
+            if self.profile.rate_at(minute) != run.rate_steps {
+                // The clock was set, or the profile is new: the rate is put right at once.
+                take(Some(self.now_ms));
+            } else if let Some(minutes) = self.profile.minutes_to_rate_change(minute, run.rate_steps) {
+                // The next start of a profile entry with another rate. A profile whose rate
+                // never changes wakes the patch never.
+                let change = (i64::from(minute) + i64::from(minutes)) * 60_000;
+                take(Some(self.now_ms.saturating_add((change - self.local_ms_of_day()).max(1) as u64)));
+            }
         }
         due
     }
@@ -431,7 +509,19 @@ impl Patch {
     /// Lets the time go on to `target_ms` and does what the patch does by itself on the way.
     /// Each notification comes with the moment it was made.
     pub(crate) fn advance_to(&mut self, target_ms: u64, timed: &mut Vec<(u64, Vec<u8>)>) {
+        // One step may come due at a moment that is already here (a rate that is put right at
+        // once). A second one in a row means that the time cannot go on, which only happens at
+        // the largest number: the loop ends there.
+        let mut stood_still = false;
         while let Some(due) = self.next_due().filter(|&due| due <= target_ms) {
+            if due <= self.now_ms {
+                if stood_still {
+                    break;
+                }
+                stood_still = true;
+            } else {
+                stood_still = false;
+            }
             let due = due.max(self.now_ms);
             let mut notes = Notes::new();
             self.accrue(due, &mut notes);
@@ -487,8 +577,10 @@ impl Patch {
                 self.state = PumpState::Primed;
                 notes.push(self.note_plain());
             } else {
-                self.prime_progress = (PRIME_MAX_PROGRESS * elapsed / total) as u8;
-                self.prime_next_ms = now.saturating_add((total / 10).max(1));
+                // In 128 bits, so that no length of priming can overflow.
+                self.prime_progress = (u128::from(PRIME_MAX_PROGRESS) * u128::from(elapsed) / u128::from(total)) as u8;
+                // The next step of progress, and never later than the end of priming.
+                self.prime_next_ms = now.saturating_add((total / 10).max(1)).min(start.saturating_add(total));
                 notes.push(self.note_prime());
             }
         }
@@ -498,6 +590,9 @@ impl Patch {
             notes.push(self.note_activated());
         }
         if let Some(mut bolus) = self.bolus.filter(|bolus| bolus.next_step_ms <= now) {
+            // GUESS G43: what the patch runs goes on when the link is down: a bolus runs to
+            // its end, a basal goes on, a temporary basal ends at its time. Nothing here asks
+            // whether a link is up.
             bolus.delivered_steps += 1;
             bolus.next_step_ms = now.saturating_add(self.config.bolus_step_millis.max(1));
             self.reservoir = self.reservoir.saturating_sub(1);
@@ -545,12 +640,27 @@ impl Patch {
     /// one above the one of the running basal, and the Kotlin session waits for "the new
     /// sequence number" after a bolus.
     fn start_basal(&mut self, basal_type: u8, rate_steps: u16) {
-        if self.records.len() >= usize::from(u16::MAX) {
-            return;
-        }
         let start_seconds = self.pump_seconds();
-        self.records.push(Record::Basal { basal_type, rate_steps, start_seconds, end_seconds: None, end_reason: END_SUCCESS, delivered_steps: 0 });
-        self.basal = Some(RunningBasal { basal_type, rate_steps, sequence: self.sequence(), start_seconds, micro: 0 });
+        if self.push_record(Record::Basal { basal_type, rate_steps, start_seconds, end_seconds: None, end_reason: END_SUCCESS, delivered_steps: 0 }) {
+            self.basal = Some(RunningBasal { basal_type, rate_steps, sequence: self.sequence(), start_seconds, micro: 0 });
+        }
+    }
+
+    /// Adds a record to the history. False when the history is full; the emulator then stops
+    /// for good, see [`Patch::history_full`].
+    ///
+    /// GUESS G48: the sequence number of the history never wraps. No vector shows a patch near
+    /// 65535 records, so the emulator stops there, where a test can see it, and does not guess
+    /// what comes after.
+    fn push_record(&mut self, record: Record) -> bool {
+        if self.records.len() >= MAX_RECORDS {
+            self.history_full = true;
+            self.bolus = None;
+            self.temp_end_ms = None;
+            return false;
+        }
+        self.records.push(record);
+        true
     }
 
     fn end_basal(&mut self, reason: u8) {
@@ -570,12 +680,10 @@ impl Patch {
             return;
         };
         self.last_bolus = (true, bolus.delivered_steps);
-        if self.records.len() < usize::from(u16::MAX) {
-            // DRIVER D05: a bolus that ended has a record in the history, with the amount that
-            // was asked and the amount that was given. The Kotlin driver reads it after every
-            // bolus and takes the given amount from it.
-            self.records.push(Record::Bolus { start_seconds: bolus.start_seconds, amount_steps: bolus.amount_steps, delivered_steps: bolus.delivered_steps });
-        }
+        // DRIVER D05: a bolus that ended has a record in the history, with the amount that was
+        // asked and the amount that was given. The Kotlin driver reads it after every bolus and
+        // takes the given amount from it.
+        self.push_record(Record::Bolus { start_seconds: bolus.start_seconds, amount_steps: bolus.amount_steps, delivered_steps: bolus.delivered_steps });
         notes.push(self.note_bolus_done());
     }
 
@@ -616,8 +724,8 @@ impl Patch {
         // and `...WhenTempAndSuspendEndReason...`).
         // GUESS G09: after such a suspend a basal of the matching suspend type with the rate 0
         // runs, and a bolus that ran ends with what was given.
-        self.stop_delivery(state, basal_type, end_reason, notes);
         self.suspend_seconds = Some(self.pump_seconds());
+        self.stop_delivery(state, basal_type, end_reason, notes);
         notes.push(self.note_stopped_by_patch());
         true
     }
@@ -636,11 +744,12 @@ impl Patch {
             PumpState::NoCalibration => (28, 14),
             _ => return false,
         };
-        if self.patch_id.is_none() || self.state == PumpState::Stopped {
+        if self.patch_id.is_none() || self.state == PumpState::Stopped || self.history_full {
             return false;
         }
         // GUESS G10: what a patch does at a fault: the bolus and the basal end, a basal of the
         // matching stop type with the rate 0 starts, and one notification tells it.
+        self.eject_end_ms = None;
         self.stop_delivery(state, basal_type, end_reason, notes);
         notes.push(self.note_stopped_by_patch());
         true
@@ -662,14 +771,16 @@ impl Patch {
     /// Writes the daily total record of the insulin counted so far, and starts the count again.
     /// False before the patch is activated.
     pub(crate) fn close_day(&mut self, notes: &mut Notes) -> bool {
-        if self.patch_id.is_none() || self.records.len() >= usize::from(u16::MAX) {
+        if self.patch_id.is_none() || self.history_full {
             return false;
         }
         // GUESS G12: when a patch writes a daily total record. Here a test asks for it. The
         // layout of the record is SEEN, see `Record::answer_fields`.
         let basal_units = self.basal_steps_today as f32 * 0.05;
-        let total_units = (self.basal_steps_today + self.bolus_steps_today) as f32 * 0.05;
-        self.records.push(Record::Tdd { seconds: self.pump_seconds(), total_units, basal_units });
+        let total_units = self.basal_steps_today.saturating_add(self.bolus_steps_today) as f32 * 0.05;
+        if !self.push_record(Record::Tdd { seconds: self.pump_seconds(), total_units, basal_units }) {
+            return false;
+        }
         self.basal_steps_today = 0;
         self.bolus_steps_today = 0;
         notes.push(self.note_storage());
@@ -746,13 +857,17 @@ impl Patch {
         })
     }
 
-    /// SEEN S12: the field mask of a notification of a patch that suspended by itself: suspend
-    /// time, basal, reservoir, storage, alarm, auto status (`NotificationPacketTest`,
+    /// SEEN S12: the field mask of a notification with the state "more than the maximum per
+    /// hour" (67): suspend time, basal, reservoir, storage, alarm, auto status
+    /// (`NotificationPacketTest`,
     /// `handleNotificationGivenFieldMaskButMessageTooShortThenNothingSaved`; that vector is cut
     /// short, so only its state byte and its mask count).
+    ///
+    /// GUESS G40: the same fields, without the suspend time, tell a fault and an empty
+    /// reservoir, and the other two suspend states use the mask of state 67.
     fn note_stopped_by_patch(&self) -> Vec<u8> {
         self.note(StatusFields {
-            suspend_seconds: self.suspend_seconds.filter(|_| self.state.is_suspended_by_pump()),
+            suspend_seconds: self.suspend_seconds(),
             basal: self.basal(),
             reservoir: Some(self.reservoir),
             storage: self.storage(),
@@ -782,7 +897,7 @@ impl Patch {
         // fits that), and the suspend field and the alarm field are added when the patch is
         // suspended or holds an alarm.
         StatusFields {
-            suspend_seconds: self.suspend_seconds.filter(|_| self.state.is_suspended_by_pump()),
+            suspend_seconds: self.suspend_seconds(),
             bolus: Some(self.bolus.map_or(self.last_bolus, |bolus| (false, bolus.delivered_steps))),
             extended_bolus: true,
             basal: self.basal(),
@@ -802,6 +917,18 @@ impl Patch {
     /// Does one command and gives its answer. What the patch tells by itself because of the
     /// command goes to `notes`, to be sent after the answer.
     pub(crate) fn handle(&mut self, op_code: u8, parameters: &[u8], link: &mut LinkState, notes: &mut Notes) -> Reply {
+        let was_full = self.history_full;
+        let reply = self.handle_command(op_code, parameters, link, notes);
+        if self.history_full && !was_full {
+            // The command needed a record that did not fit. What it changed stays changed, and
+            // the answer tells that the emulator has stopped.
+            notes.clear();
+            return Reply::error(EMU_ERROR_HISTORY_FULL);
+        }
+        reply
+    }
+
+    fn handle_command(&mut self, op_code: u8, parameters: &[u8], link: &mut LinkState, notes: &mut Notes) -> Reply {
         self.commands = self.commands.saturating_add(1);
         if op_code == OP_AUTHORIZE {
             return self.authorize(parameters, link);
@@ -809,6 +936,9 @@ impl Patch {
         if !link.authorized {
             // GUESS G17: a command on a link that is not authorized gets an error answer.
             return Reply::error(EMU_ERROR_NOT_AUTHORIZED);
+        }
+        if self.history_full {
+            return Reply::error(EMU_ERROR_HISTORY_FULL);
         }
         let activated = self.patch_id.is_some() && self.state != PumpState::Stopped;
         match op_code {
@@ -849,8 +979,11 @@ impl Patch {
                 _ => Reply::error(EMU_ERROR_BAD_PARAMETER),
             },
             OP_PRIME => {
-                // DRIVER D10: prime is sent to a filled patch, and the patch then tells the
-                // state `Priming` (Kotlin `MedtrumPatchSession.prime`).
+                // DRIVER D10: prime is sent to a filled patch, and while the driver waits for
+                // the end of priming it takes the state `Priming` as "go on waiting" (Kotlin
+                // `MedtrumPatchSession.prime` and `awaitPrimingFinished`).
+                // GUESS G39: the patch tells the state `Priming` at once, in a notification
+                // after the answer of prime.
                 // GUESS G19: prime in any other state gets an error answer.
                 if self.state != PumpState::Filled {
                     return Reply::error(EMU_ERROR_WRONG_STATE);
@@ -864,7 +997,10 @@ impl Patch {
             }
             OP_ACTIVATE => self.activate(parameters, link, notes),
             OP_SET_PATCH => match parameters {
-                [alarm, h0, h1, d0, d1, expiration, ..] if parameters.len() == 11 && self.patch_id.is_some() => {
+                // GUESS G51: set patch is taken only by a patch that was activated and is not
+                // stopped; before that it gets an error answer.
+                [..] if parameters.len() == 11 && !activated => Reply::error(EMU_ERROR_WRONG_STATE),
+                [alarm, h0, h1, d0, d1, expiration, ..] if parameters.len() == 11 => {
                     self.settings = Some(Settings {
                         expiration: *expiration != 0,
                         alarm_setting: *alarm,
@@ -881,6 +1017,8 @@ impl Patch {
                 // `MedtrumSession.stopBolus`).
                 // GUESS G20: the bolus then ends with what was given: a record is written and a
                 // "bolus done" notification comes. A cancel with no bolus running is taken.
+                // GUESS G44: the cancel works at once and between two steps: the patch gives
+                // nothing more after it, and the answer comes before the notification.
                 if !activated {
                     return Reply::error(EMU_ERROR_WRONG_STATE);
                 }
@@ -925,12 +1063,11 @@ impl Patch {
                 // patch is active again after it (Kotlin `MedtrumSession.resumePump`).
                 // GUESS G23: resume in a state that is not a suspend gets an error answer, and
                 // after a resume the standard basal starts with a new sequence number.
-                if !self.state.is_suspended_by_pump() {
+                if !suspended_by_patch(self.state) {
                     return Reply::error(EMU_ERROR_WRONG_STATE);
                 }
                 self.end_basal(END_SUCCESS);
                 self.state = PumpState::Active;
-                self.suspend_seconds = None;
                 self.start_basal(BASAL_STANDARD, self.profile.rate_at(self.minute_of_day()));
                 notes.push(self.note_basal());
                 Reply::ack()
@@ -944,22 +1081,7 @@ impl Patch {
                 [_, _] => Reply::error(EMU_ERROR_WRONG_STATE),
                 _ => Reply::error(EMU_ERROR_BAD_PARAMETER),
             },
-            OP_STOP_PATCH => {
-                // DRIVER D14: stop patch does not work on a patch in a fault state or on one
-                // that is not running (Kotlin `MedtrumPatchSession.needsForcedEnd`).
-                if !(self.delivers() || self.state.is_suspended_by_pump() || self.state == PumpState::Paused) {
-                    return Reply::error(EMU_ERROR_WRONG_STATE);
-                }
-                // SEEN S15: the answer of stop patch is a sequence number and the patch id
-                // (`StopPatchPacketTest`).
-                // GUESS G25: the sequence number is the one of a new basal of the type "stop"
-                // with the rate 0, and the basal before it ends with the reason "discard".
-                self.stop_delivery(PumpState::Stopped, BASAL_STOP, END_STOP_DISCARD, notes);
-                // DRIVER D15: after the answer the patch tells the state `Stopped` (the Kotlin
-                // patch session waits 10 s for it).
-                notes.push(self.note_storage());
-                Reply::ok(Bytes::default().u16(self.sequence()).u16(self.patch_id.unwrap_or(0)).0)
-            }
+            OP_STOP_PATCH => self.stop_patch(notes),
             OP_GET_RECORD => match parameters {
                 [i0, i1, p0, p1] => {
                     let index = u16::from_le_bytes([*i0, *i1]);
@@ -1009,7 +1131,53 @@ impl Patch {
     }
 
     fn set_clock(&mut self, pump_seconds: u32) {
-        self.clock_offset_ms = i64::from(pump_seconds) * 1000 - self.now_ms as i64;
+        self.clock_offset_ms = (i64::from(pump_seconds) * 1000).saturating_sub(self.now_signed());
+    }
+
+    /// A notification with the state of the patch and a few values, for the failure switch that
+    /// puts a notification between two packets of an answer.
+    pub(crate) fn status_note(&self) -> Vec<u8> {
+        if self.patch_id.is_some() {
+            self.note_storage()
+        } else {
+            self.note_plain()
+        }
+    }
+
+    fn stop_patch(&mut self, notes: &mut Notes) -> Reply {
+        // DRIVER D14: the Kotlin patch session sends stop patch in every state from `Priming`
+        // on that is not a fault state, reads a sequence number and a patch id from the
+        // answer, and then waits for the state `Stopped`. It does not send stop patch to a
+        // patch in a fault state or in a state up to `Filled`
+        // (`MedtrumPatchSession.deactivate` and `needsForcedEnd`).
+        let activated = self.patch_id.is_some();
+        let runs = self.delivers() || suspended_by_patch(self.state) || matches!(self.state, PumpState::Paused | PumpState::Ejecting);
+        if activated && runs {
+            // SEEN S15: the answer of stop patch is a sequence number and the patch id
+            // (`StopPatchPacketTest`).
+            // GUESS G25: the sequence number is the one of a new basal of the type "stop" with
+            // the rate 0, and the basal before it ends with the reason "discard".
+            self.eject_end_ms = None;
+            self.stop_delivery(PumpState::Stopped, BASAL_STOP, END_STOP_DISCARD, notes);
+            // DRIVER D15: after the answer the patch tells the state `Stopped` (the Kotlin
+            // patch session waits 10 s for it).
+            notes.push(self.note_storage());
+            return Reply::ok(Bytes::default().u16(self.sequence()).u16(self.patch_id.unwrap_or(0)).0);
+        }
+        if !activated && matches!(self.state, PumpState::Priming | PumpState::Primed | PumpState::Ejecting | PumpState::Ejected) {
+            // GUESS G41: a patch that primes or is primed, and is not activated, takes stop
+            // patch, because the driver sends it there and waits for `Stopped`: priming ends,
+            // the patch is stopped for good, and the answer tells the sequence number 0 and
+            // the patch id 0, since the patch has neither.
+            self.prime_start_ms = None;
+            self.eject_end_ms = None;
+            self.state = PumpState::Stopped;
+            notes.push(self.note_plain());
+            return Reply::ok(Bytes::default().u16(0).u16(0).0);
+        }
+        // GUESS G42: stop patch gets an error answer in a fault state and in a state up to
+        // `Filled`, where the driver does not send it, and on a patch that is stopped already.
+        Reply::error(EMU_ERROR_WRONG_STATE)
     }
 
     fn activate(&mut self, parameters: &[u8], link: &LinkState, notes: &mut Notes) -> Reply {
@@ -1043,10 +1211,10 @@ impl Patch {
         // and a standard basal with the sequence number 1 (`ActivatePacketTest`).
         self.start_basal(BASAL_STANDARD, self.profile.rate_at(self.minute_of_day()));
         if self.config.eject_millis == 0 {
-            // DRIVER D18: both the Android wizard and the Kotlin patch session take the state
-            // `Ejecting` during an activation as an error, so a patch does not tell it on the
-            // way from `Primed` to `Active`. The emulator tells it only when a test sets
-            // `eject_millis`.
+            // DRIVER D18: after activate the Android wizard and the Kotlin patch session wait
+            // for `Active` and go on waiting in `Primed`; `Ejecting` is not one of the states
+            // they wait in. So the emulator goes from `Primed` to `Active` at once, and tells
+            // `Ejecting` only when a test sets `eject_millis`.
             self.state = PumpState::Active;
             notes.push(self.note_activated());
         } else {
@@ -1074,7 +1242,6 @@ impl Patch {
         // DRIVER D19: the answer of set bolus has no fields, and it comes when the bolus
         // starts, not when it ends: the Kotlin session waits for the progress notifications
         // after it.
-        self.last_bolus = (false, 0);
         self.bolus = Some(RunningBolus {
             amount_steps,
             delivered_steps: 0,
@@ -1109,7 +1276,27 @@ impl Patch {
     /// basal that runs now: type, rate, sequence number, patch id, start (`SetTempBasalPacketTest`,
     /// `CancelTempBasalPacketTest`, `SetBasalProfilePacketTest`). A new basal has a new sequence
     /// number.
+    ///
+    /// GUESS G47: the answer is all that a basal command makes the patch send: no notification
+    /// follows it.
     fn basal_reply(&self) -> Reply {
         Reply::ok(self.basal().map(|basal| basal.answer_block()).unwrap_or_default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::suspended_by_patch;
+    use medtrum_core::PumpState;
+
+    /// The rule is written twice, here and in the driver core. They must agree for every state.
+    #[test]
+    fn the_suspend_rule_is_the_one_of_the_driver_core() {
+        let mut suspended = 0;
+        for state in PumpState::ALL {
+            assert_eq!(suspended_by_patch(state), state.is_suspended_by_pump(), "{state:?}");
+            suspended += usize::from(suspended_by_patch(state));
+        }
+        assert_eq!(suspended, 6);
     }
 }

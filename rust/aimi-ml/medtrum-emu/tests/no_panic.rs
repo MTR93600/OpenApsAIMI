@@ -1,14 +1,15 @@
 // Medtrum patch emulator for tests - MTRDIAB
 //! The emulator must not panic, whatever a driver writes and whenever. These runs give it random
-//! packets, packets of real commands with one byte changed, and random time steps, in every
-//! state of the patch.
+//! packets, framed commands of every op code with random parameters, random time steps, hooks
+//! and failure switches. They start from each of the four start states and from an activated
+//! patch; the random commands and hooks then take the patch through the other states.
 
 mod common;
 
 use common::scenarios::activated;
 use common::Driver;
 use medtrum_core::{crc8, PumpState};
-use medtrum_emu::{Config, Emulator, Out};
+use medtrum_emu::{Config, Emulator, Out, StartState};
 
 /// SplitMix64, written out so that the inputs never depend on a library.
 struct Random(u64);
@@ -67,13 +68,15 @@ fn storm(emulator: &mut Emulator, random: &mut Random, rounds: usize) -> usize {
                 2 => emulator.close_day().unwrap_or_default(),
                 3 => emulator.set_alarm_flags(random.next() as u16),
                 _ => {
-                    match random.below(7) {
+                    match random.below(9) {
                         0 => emulator.faults().drop_next_writes(random.below(3) as u32),
                         1 => emulator.faults().drop_next_answer(),
                         2 => emulator.faults().drop_link_in_answer_after(random.below(3) as usize),
                         3 => emulator.faults().late_next_answer(random.below(5_000)),
                         4 => emulator.faults().repeat_next_notification(),
                         5 => emulator.faults().corrupt_next_answer(),
+                        6 => emulator.faults().notification_in_next_answer(),
+                        7 => emulator.faults().fail_next_connects(random.below(3) as u32),
                         _ => emulator.faults().wait_before_next_answer(random.below(2_000)),
                     }
                     Vec::new()
@@ -102,7 +105,7 @@ fn storm(emulator: &mut Emulator, random: &mut Random, rounds: usize) -> usize {
 fn random_packets_and_time_steps_never_panic() {
     let mut random = Random(0x6d65_6474_7275_6d36);
     let mut seen = 0;
-    for start in [PumpState::None, PumpState::Filled, PumpState::Primed, PumpState::Active, PumpState::Stopped, PumpState::Occlusion] {
+    for start in [StartState::NoPatch, StartState::Idle, StartState::Filled, StartState::Primed] {
         for reservoir in [0u16, 3, 4000, u16::MAX] {
             let config = Config { initial_state: start, reservoir_steps: reservoir, prime_millis: random.below(3) * 500, bolus_step_millis: random.below(3), ..Config::default() };
             let mut emulator = Emulator::new(config);
@@ -121,6 +124,55 @@ fn random_packets_into_an_activated_patch_never_panic() {
         seen += storm(&mut emu, &mut random, 6_000);
     }
     assert!(seen > 5_000, "the storm made the emulator send {seen} things");
+}
+
+/// The largest time steps and the largest lengths: no sum and no product may overflow, and a
+/// step of any length must end.
+#[test]
+fn the_largest_time_steps_and_lengths_never_panic() {
+    // A clock that is set after a step near the largest number, and then the largest step.
+    for step in [1u64 << 62, 1 << 63, u64::MAX] {
+        let mut driver = activated("huge_step");
+        driver.emu.advance(step);
+        assert_eq!(driver.emu.patch().pump_state(), PumpState::ReservoirEmpty, "the basal ran until the reservoir was empty");
+        // Set time (type 2, a time) and set time zone (an offset, a time), then a read of both.
+        driver.raw_command(10, &[2, 0xff, 0xff, 0xff, 0xff]);
+        driver.raw_command(12, &[0xff, 0x7f, 1, 0, 0, 0]);
+        driver.raw_command(11, &[]);
+        driver.raw_command(3, &[]);
+        driver.emu.advance(u64::MAX);
+        let _ = (driver.emu.patch().pump_seconds(), driver.emu.patch().unix_millis(), driver.emu.patch().minute_of_day());
+    }
+
+    // The longest priming, bolus step and "ejecting", each with a long step of time.
+    let config = Config { prime_millis: u64::MAX / 2, bolus_step_millis: u64::MAX, eject_millis: u64::MAX, ..Config::default() };
+    let mut driver = Driver::new("huge_lengths", config, 0);
+    assert!(driver.connect());
+    assert!(driver.prime());
+    driver.emu.advance(u64::MAX / 4);
+    // Half of the time: the fifth of ten steps, a little under half of 150.
+    assert_eq!((driver.emu.patch().pump_state(), driver.emu.patch().prime_progress()), (PumpState::Priming, 74));
+    driver.emu.advance(u64::MAX / 4 + 2);
+    assert_eq!(driver.emu.patch().pump_state(), PumpState::Primed);
+    assert!(driver.activate(&common::scenarios::day_profile()));
+    driver.emu.advance(u64::MAX);
+    assert_eq!(driver.emu.patch().now_millis(), u64::MAX, "the time stands at the largest number");
+    assert_eq!(driver.emu.patch().pump_state(), PumpState::Active);
+    assert_eq!(driver.emu.advance(u64::MAX), [], "and a further step does nothing and ends");
+
+    // A profile of 48 entries that all have the rate 0, and the longest temporary basal with
+    // the rate 0: the patch has nothing to do, and a step of any length ends at once.
+    let flat: Vec<(u16, u16)> = (0..48).map(|entry| (entry * 30, 0)).collect();
+    let mut driver = Driver::new("flat_profile", Config::default(), 0);
+    assert!(driver.connect());
+    assert!(driver.prime());
+    driver.wait(11_000);
+    assert!(driver.activate(&common::profile(&flat)));
+    assert_eq!(driver.emu.advance(1 << 40), []);
+    assert!(driver.temp_basal(0, u16::MAX));
+    assert_eq!(driver.emu.advance(1 << 62).len(), 1, "only the end of the temporary basal");
+    assert_eq!(driver.emu.patch().sequence(), 3);
+    assert_eq!(driver.emu.patch().reservoir_steps(), 4000);
 }
 
 #[test]

@@ -20,7 +20,11 @@ use std::path::PathBuf;
 const WRITE_VARIABLE: &str = "MEDTRUM_EMU_WRITE";
 
 /// The number of lines of each kind. The same numbers are in `MedtrumEmuTranscriptTest.kt`.
-const EXPECTED_COUNTS: &[(&str, usize)] = &[("call", 92), ("i", 244), ("n", 230), ("scenario", 17), ("state", 44), ("t", 235), ("w", 206), ("x", 1)];
+const EXPECTED_COUNTS: &[(&str, usize)] =
+    &[("call", 114), ("i", 300), ("n", 315), ("record", 16), ("scenario", 21), ("state", 57), ("t", 321), ("w", 253), ("x", 1)];
+
+/// The number of `name=value` pairs in the `state` lines. The same number is in `MedtrumEmuTranscriptTest.kt`.
+const EXPECTED_STATE_VALUES: usize = 250;
 
 fn file_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../pump/medtrum/src/commonTest/vectors/medtrum_emu_p6.txt")
@@ -49,9 +53,11 @@ fn header(cases: &[String]) -> Vec<String> {
 #
 # The patch side of this file is an EMULATOR. No line was taken from a pump or from a person:
 # the serial number 0x0A0B0C0D, the session token, the patch id 0x1234, the time 2026-01-01
-# 00:00 UTC and every dose are made up. What the file proves: the Kotlin session and the Rust
-# driver core write the same packets in these scenarios, both read what the emulator answers,
-# and both end in the state that the emulator holds. It proves nothing about a real patch.
+# 00:00 UTC and every dose are made up. What the file proves: in these scenarios the Kotlin
+# session and the Rust driver core write the same packets, each call gives the same result,
+# both read the same history records, and at each state line the named values of both states
+# are the values of the emulated patch. Values that are not named in a state line are not
+# compared. It proves nothing about a real patch.
 #
 # One line per event, in order. Bytes are hex.
 #
@@ -61,15 +67,15 @@ fn header(cases: &[String]) -> Vec<String> {
 # t <millis>
 #     The clock is now <start> + <millis>. The lines after it happen at that moment.
 # call <operation> > <result>
-#     The test calls the session. The w, i, n and x lines after it, up to the next call or
-#     state line of the same level, happen inside the call. The operations:
-#       connect, disconnect, prime, activate <profile bytes>, user_settings,
+#     The test calls the session. The w, i, n, x and record lines after it, up to the next call
+#     or state line of the same level, happen inside the call. The operations:
+#       connect, prime, activate <profile bytes>, user_settings,
 #       temp_basal <rate steps> <minutes>, cancel_temp_basal, profile <profile bytes>,
 #       clear_alarm <type>, resume, sync_records, deactivate   result true or false
-#                                                    (disconnect and token have no result)
 #       bolus <steps>           result the name of the Kotlin BolusResult
 #       stop_bolus              called by the test while a bolus call waits; result true or false
-#       token <n>               the driver state gets another session token
+#       disconnect              no result
+#       token <n>               the driver state gets another session token; no result
 # w <packet>
 #     The driver writes this packet. The Kotlin session must write these very bytes.
 # i <packet>
@@ -78,13 +84,23 @@ fn header(cases: &[String]) -> Vec<String> {
 #     The patch sends this notification.
 # x
 #     The link drops.
+# record bolus start=<millis> asked=<steps> given=<steps>
+# record basal seq=<n> type=<position> rate=<steps> start=<millis> end=<millis> reason=<position> given=<steps> percent=<n>
+# record tdd time=<millis> total=<bits of a Float> basal=<bits of a Float>
+#     One history record as the emulated patch holds it, written after the answer that carries
+#     it. The record that the driver read must be this one. The end of a basal that still runs
+#     is the moment of the read.
 # state <name>=<value>,...
-#     What the emulated patch holds now; the state of the driver must hold the same. The names:
+#     What the emulated patch holds now; the state of the driver must hold the same. Only the
+#     named values are compared. The names:
 #       pump (state byte), patch (id), seq (newest sequence number), synced (the synced
 #       sequence number must be the newest one), reservoir (steps), basal_type (position),
 #       basal_rate (steps), basal_seq, basal_start (millis), tbr (0 or 1), bolus_done (0 or 1),
 #       delivered (bolus steps), last_bolus (steps of the last bolus record, -1 for none),
-#       tz (minutes), battery_b (the second battery number), patch_start (millis)
+#       tz (minutes), battery_a and battery_b (the two battery numbers), patch_start (millis),
+#       age (seconds since the patch start), suspend (millis), prime (prime progress),
+#       alarms (the low 4 alarm flags), stop_seq and stop_patch (the answer of stop patch),
+#       device (device type), sw (the three version numbers as one number)
 #";
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     lines.push(format!("# Lines: {} ({})", cases.len(), count_text.join(", ")));
@@ -112,6 +128,9 @@ fn the_transcript_file_is_what_the_emulator_gives() {
     println!("Medtrum emulator transcript: {} lines compared, {found:?}", found.values().sum::<usize>());
     let expected: BTreeMap<String, usize> = EXPECTED_COUNTS.iter().map(|&(kind, count)| (kind.to_string(), count)).collect();
     assert_eq!(found, expected, "the number of lines of each kind in the transcript file");
+    let values: usize = locked.iter().filter_map(|line| line.strip_prefix("state ")).map(|line| line.split(',').count()).sum();
+    println!("Medtrum emulator transcript: {values} state values");
+    assert_eq!(values, EXPECTED_STATE_VALUES, "the number of state values in the transcript file");
     for (number, (file, now)) in locked.iter().zip(now.iter()).enumerate() {
         assert_eq!(file, now, "line {} of the transcript file is not what the emulator gives now", number + 1);
     }

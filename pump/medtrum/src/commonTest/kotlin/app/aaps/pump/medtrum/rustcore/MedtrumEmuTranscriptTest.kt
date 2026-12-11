@@ -1,6 +1,10 @@
 package app.aaps.pump.medtrum.rustcore
 
+import app.aaps.pump.medtrum.comm.MedtrumBasalRecord
+import app.aaps.pump.medtrum.comm.MedtrumBolusRecord
 import app.aaps.pump.medtrum.comm.MedtrumLogger
+import app.aaps.pump.medtrum.comm.MedtrumRecordSync
+import app.aaps.pump.medtrum.comm.MedtrumTddRecord
 import app.aaps.pump.medtrum.comm.ReadDataPacket
 import app.aaps.pump.medtrum.comm.WriteCommandPackets
 import app.aaps.pump.medtrum.session.MedtrumBleCallback
@@ -15,6 +19,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 
@@ -24,16 +31,41 @@ import kotlinx.coroutines.withContext
  *
  * The file is written by the Rust test `tests/transcript.rs`: the Rust driver core talks to the
  * Rust emulator, scenario by scenario, and every packet is written down. This test does each
- * scenario again with the Kotlin session over a transport that reads the file:
+ * scenario again with the Kotlin session over a transport that reads the file.
+ *
+ * What is compared:
  * - each packet that the session writes (cut by the real [WriteCommandPackets]) must be the next
  *   `w` line of the file;
- * - the `i` lines go through the real [ReadDataPacket] and reach the session as answers, the
- *   `n` lines reach it as notifications, an `x` line drops the link;
  * - each call must give the result of its `call` line;
- * - at each `state` line the state of the session must hold what the emulated patch holds.
+ * - each history record that the real `GetRecordPacket` hands on must be the next `record` line,
+ *   which the Rust side wrote from what the emulated patch holds;
+ * - at each `state` line the named values of the session state must be the values that the
+ *   emulated patch holds. Only the named values are compared, at these lines and nowhere else.
  *
- * So one file shows three things that agree: the Rust driver core, the Kotlin session and the
- * emulator. It shows nothing about a real patch: the patch side of the file is an emulator.
+ * What the session gets: the `i` lines through the real [ReadDataPacket] as answers, the `n`
+ * lines as notifications, an `x` line as a link that dropped.
+ *
+ * What is not compared: values that the session state does not hold (what a basal gave so far,
+ * the settings of the patch, the answer of get device type), the alarm parameter, the time that
+ * the patch told in get time, and the state between two `state` lines.
+ *
+ * So one file shows three things that agree at these points: the Rust driver core, the Kotlin
+ * session and the emulator. It shows nothing about a real patch: the patch side of the file is an
+ * emulator.
+ *
+ * ## The order of things, and the waits
+ *
+ * The session waits for an answer with a time limit (30, 60 or 120 seconds). This test runs in
+ * virtual time. While a call of the session waits, the lines that the file holds for that time are
+ * handed over at their moment, in the order of the file, before the time limit of the session can
+ * run out. So a notification that came during the wait for an answer that never came reaches the
+ * session during that wait, as on the Rust side. The handshake (`connect`) is the one exception:
+ * it runs on the scope of the session in real time, and the file holds no wait inside a handshake.
+ *
+ * The lengths of the waits are not checked here. The Rust test driver copies them by hand from the
+ * session (the three time limits, the 20 seconds without bolus progress, the length of a bolus),
+ * and a different number in the session would not fail this test as long as each call still gives
+ * the result of the file.
  *
  * Two rules of the transports are copied here, because shared test code cannot reach them: the
  * command counter `(n + 1) % 256`, and the joining of answer packets of
@@ -51,15 +83,24 @@ class MedtrumEmuTranscriptTest {
 
         val starts = cases.indices.filter { cases[it].startsWith("scenario ") }
         assertEquals(0, starts.firstOrNull(), "the file starts with a scenario")
-        var checks = 0
+        var values = 0
+        var records = 0
+        var inWaits = 0
         for ((number, start) in starts.withIndex()) {
             val end = starts.getOrElse(number + 1) { cases.size }
             val replay = Replay(cases.subList(start, end))
             replay.run()
-            checks += replay.checkedValues
+            values += replay.comparedValues
+            records += replay.comparedRecords
+            inWaits += replay.handedOverInWaits
         }
-        println("Medtrum emulator transcript: ${starts.size} scenarios played, $checks state values compared")
-        assertTrue(checks > 0)
+        println(
+            "Medtrum emulator transcript: ${starts.size} scenarios played, $values state values and $records records compared, " +
+                "$inWaits lines handed over while a call waited"
+        )
+        assertEquals(EXPECTED_STATE_VALUES, values, "the number of state values that were compared")
+        assertEquals(counts["record"], records, "every record line was compared")
+        assertTrue(inWaits > 0, "no line was handed over while a call waited")
     }
 
     /** A clock that the replay sets. The minute of the day is the one of the Rust test driver. */
@@ -70,6 +111,26 @@ class MedtrumEmuTranscriptTest {
         override fun utcOffsetMinutes(millis: Long): Int = offsetMinutes
     }
 
+    /** Keeps the records that the real `GetRecordPacket` hands on, in the text of the file. */
+    private class RecordedRecords : MedtrumRecordSync {
+
+        val lines = ArrayDeque<String>()
+
+        override fun syncBolusRecord(record: MedtrumBolusRecord, pumpSerialHex: String) {
+            lines += "record bolus start=${record.timestamp} asked=${steps(record.normalAmount)} given=${steps(record.normalDelivered)}"
+        }
+
+        override fun syncBasalRecord(record: MedtrumBasalRecord, pumpSerialHex: String) {
+            lines += "record basal seq=${record.basalSequence} type=${record.basalType.ordinal} rate=${steps(record.basalRate)} " +
+                "start=${record.basalStartTime} end=${record.basalEndTime} reason=${record.basalEndReason?.ordinal ?: -1} " +
+                "given=${steps(record.basalDelivered)} percent=${record.basalPercent}"
+        }
+
+        override fun syncTddRecord(record: MedtrumTddRecord, pumpSerialHex: String) {
+            lines += "record tdd time=${record.timestamp} total=${bits(record.tdd.toFloat())} basal=${bits(record.basalTdd.toFloat())}"
+        }
+    }
+
     /** One scenario: the lines of the file, and the session that must follow them. */
     private class Replay(private val lines: List<String>) : MedtrumBleTransport {
 
@@ -78,6 +139,7 @@ class MedtrumEmuTranscriptTest {
         private val values = header.drop(2).associate { it.substringBefore('=') to it.substringAfter('=').toLong() }
         private val start = values.getValue("start")
         private val clock = ReplayClock(start, values.getValue("tz").toInt())
+        private val records = RecordedRecords()
         private val state = MedtrumSessionState(MedtrumLogger.NO_OP, clock).apply {
             pumpSN = values.getValue("serial")
             patchSessionToken = values.getValue("token")
@@ -85,6 +147,7 @@ class MedtrumEmuTranscriptTest {
         private val session = MedtrumSession(
             transport = this,
             state = state,
+            recordSync = records,
             clock = clock,
             timeUtil = MedtrumTimeUtil(clock::nowMillis),
             timeZoneOffsetMinutes = { values.getValue("tz").toInt() },
@@ -94,10 +157,15 @@ class MedtrumEmuTranscriptTest {
         /** The next line of the file. */
         private var at = 1
         private var callback: MedtrumBleCallback? = null
-        private var linkUp = false
         private var writeSequenceNumber = 0
         private var readPacket: ReadDataPacket? = null
-        var checkedValues = 0
+        var comparedValues = 0
+            private set
+        var comparedRecords = 0
+            private set
+
+        /** Lines that reached the session while one of its calls waited for an answer. */
+        var handedOverInWaits = 0
             private set
 
         private fun where(): String = "scenario $name, line ${at + 1} of the scenario"
@@ -110,7 +178,6 @@ class MedtrumEmuTranscriptTest {
 
         override fun connect(from: String, deviceSN: Long): Boolean {
             // As the two transports at the start of a connection.
-            linkUp = true
             writeSequenceNumber = 0
             readPacket = null
             callback?.onConnected()
@@ -118,12 +185,12 @@ class MedtrumEmuTranscriptTest {
         }
 
         override fun disconnect(from: String) {
-            linkUp = false
             readPacket = null
             callback?.onDisconnected()
         }
 
         override fun sendMessage(message: ByteArray) {
+            takeRecordLines()
             val packets = WriteCommandPackets(message, writeSequenceNumber)
             writeSequenceNumber = (writeSequenceNumber + 1) % 256
             while (true) {
@@ -152,7 +219,6 @@ class MedtrumEmuTranscriptTest {
 
                 line == "x"           -> {
                     at++
-                    linkUp = false
                     readPacket = null
                     callback?.onDisconnected()
                 }
@@ -172,14 +238,24 @@ class MedtrumEmuTranscriptTest {
             }
         }
 
+        /** Compares the records that the session handed on with the `record` lines that come now. */
+        private fun takeRecordLines() {
+            while (lines.getOrNull(at)?.startsWith("record ") == true) {
+                val got = records.lines.removeFirstOrNull() ?: fail("${where()}: the file holds a record that the session did not hand on")
+                assertEquals(lines[at], got, "${where()}: the record that the session read")
+                at++
+                comparedRecords++
+            }
+        }
+
         // ---- the time ----
 
         private fun timeOf(line: String): Long = start + line.substring(2).toLong()
 
         /**
-         * The wait of the session. The clock goes on by [millis], and what the file holds for
-         * that time is handed on at its moment. A stop that the test pressed while a bolus runs
-         * is a `call stop_bolus` line inside the wait.
+         * The wait of the session in a bolus. The clock goes on by [millis], and what the file
+         * holds for that time is handed on at its moment. A stop that the test pressed while a
+         * bolus runs is a `call stop_bolus` line inside the wait.
          */
         private suspend fun sleep(millis: Long) {
             val target = clock.now + millis
@@ -199,32 +275,66 @@ class MedtrumEmuTranscriptTest {
             if (target > clock.now) clock.now = target
         }
 
+        /**
+         * Runs [block], a call of the session. While the call waits for an answer, the lines of
+         * the file are handed over at their moment: a `t` line is a wait in the virtual time of
+         * the test, so it comes before a time limit of the session that ends later, and after
+         * one that ends sooner.
+         */
+        private suspend fun <T> whileThePatchGoesOn(block: suspend () -> T): T = coroutineScope {
+            val patch = launch {
+                while (true) {
+                    val index = at
+                    val line = lines.getOrNull(index) ?: break
+                    if (line.startsWith("t ")) {
+                        // A time before the clock of the replay is no wait at all.
+                        delay((timeOf(line) - clock.now).coerceAtLeast(0))
+                        if (at != index) break
+                        at++
+                        if (timeOf(line) > clock.now) clock.now = timeOf(line)
+                    } else if (deliverNext()) {
+                        handedOverInWaits++
+                    } else {
+                        break
+                    }
+                }
+            }
+            try {
+                block()
+            } finally {
+                patch.cancel()
+            }
+        }
+
         // ---- the scenario ----
 
         suspend fun run() {
             while (at < lines.size) {
                 val line = lines[at]
                 when {
-                    line.startsWith("t ")     -> {
+                    line.startsWith("t ")      -> {
                         at++
                         if (timeOf(line) > clock.now) clock.now = timeOf(line)
                     }
 
-                    line.startsWith("call ")  -> {
+                    line.startsWith("call ")   -> {
                         at++
                         call(line)
                     }
 
-                    line.startsWith("state ") -> {
+                    line.startsWith("state ")  -> {
                         at++
                         checkState(line)
                     }
 
+                    line.startsWith("record ") -> takeRecordLines()
+
                     // Something that the patch sent between two calls.
-                    deliverNext()             -> Unit
-                    else                      -> fail("${where()}: a line that the test cannot play: $line")
+                    deliverNext()              -> Unit
+                    else                       -> fail("${where()}: a line that the test cannot play: $line")
                 }
             }
+            assertTrue(records.lines.isEmpty(), "scenario $name: the session handed on records that the file does not hold: ${records.lines}")
             session.close()
         }
 
@@ -247,18 +357,18 @@ class MedtrumEmuTranscriptTest {
                     null
                 }
 
-                "prime"             -> session.prime().toString()
-                "activate"          -> session.activate(unhex(words[1])).toString()
-                "user_settings"     -> session.setUserSettings().toString()
-                "temp_basal"        -> session.setTempBasal(words[1].toInt() * STEP, words[2].toInt()).toString()
-                "cancel_temp_basal" -> session.cancelTempBasal().toString()
-                "profile"           -> session.updateBasalProfile(profilePairs(unhex(words[1]))).toString()
-                "clear_alarm"       -> session.clearAlarm(words[1].toInt()).toString()
-                "resume"            -> session.resumePump().toString()
-                "sync_records"      -> session.syncRecords().toString()
-                "deactivate"        -> session.deactivatePatch().toString()
-                "bolus"             -> session.setBolus(words[1].toInt() * STEP).name
-                "stop_bolus"        -> session.stopBolus().toString()
+                "prime"             -> whileThePatchGoesOn { session.prime() }.toString()
+                "activate"          -> whileThePatchGoesOn { session.activate(unhex(words[1])) }.toString()
+                "user_settings"     -> whileThePatchGoesOn { session.setUserSettings() }.toString()
+                "temp_basal"        -> whileThePatchGoesOn { session.setTempBasal(words[1].toInt() * STEP, words[2].toInt()) }.toString()
+                "cancel_temp_basal" -> whileThePatchGoesOn { session.cancelTempBasal() }.toString()
+                "profile"           -> whileThePatchGoesOn { session.updateBasalProfile(profilePairs(unhex(words[1]))) }.toString()
+                "clear_alarm"       -> whileThePatchGoesOn { session.clearAlarm(words[1].toInt()) }.toString()
+                "resume"            -> whileThePatchGoesOn { session.resumePump() }.toString()
+                "sync_records"      -> whileThePatchGoesOn { session.syncRecords() }.toString()
+                "deactivate"        -> whileThePatchGoesOn { session.deactivatePatch() }.toString()
+                "bolus"             -> whileThePatchGoesOn { session.setBolus(words[1].toInt() * STEP) }.name
+                "stop_bolus"        -> whileThePatchGoesOn { session.stopBolus() }.toString()
                 else                -> fail("scenario $name: no call named ${words[0]}")
             }
             assertEquals(expected, result, "scenario $name: the result of the call '$text'")
@@ -272,7 +382,11 @@ class MedtrumEmuTranscriptTest {
                 (value shr 12) * STEP to (value and 0xFFF) * 60
             }
 
-        private fun steps(units: Double): Long = round(units / STEP).toLong()
+        /** The three numbers of the software version as one number, -1 for no version. */
+        private fun version(text: String): Long {
+            val parts = text.split('.').mapNotNull { it.toLongOrNull() }
+            return if (parts.size == 3) (parts[0] shl 16) or (parts[1] shl 8) or parts[2] else -1L
+        }
 
         private fun checkState(line: String) {
             for (part in line.removePrefix("state ").split(',')) {
@@ -293,12 +407,21 @@ class MedtrumEmuTranscriptTest {
                     "delivered"   -> steps(state.bolusAmountDelivered)
                     "last_bolus"  -> state.lastBolusAmount?.let { steps(it) } ?: -1L
                     "tz"          -> state.pumpTimeZoneOffset.toLong()
+                    "battery_a"   -> round(state.batteryVoltage_A * 512).toLong()
                     "battery_b"   -> round(state.batteryVoltage_B * 512).toLong()
                     "patch_start" -> state.patchStartTime
+                    "age"         -> state.patchAge
+                    "suspend"     -> state.suspendTime
+                    "prime"       -> state.primeProgress.toLong()
+                    "alarms"      -> state.activeAlarms.sumOf { 1L shl it.ordinal }
+                    "stop_seq"    -> state.lastStopSequence.toLong()
+                    "stop_patch"  -> state.lastStopPatchId
+                    "device"      -> state.deviceType.toLong()
+                    "sw"          -> version(state.swVersion)
                     else          -> fail("scenario $name: no state value named $key")
                 }
                 assertEquals(truth, held, "${where()}: '$key' of the session state against the emulated patch")
-                checkedValues++
+                comparedValues++
             }
         }
     }
@@ -312,16 +435,22 @@ class MedtrumEmuTranscriptTest {
 
         /** The same numbers are in `rust/aimi-ml/medtrum-emu/tests/transcript.rs`. */
         val EXPECTED_COUNTS = mapOf(
-            "scenario" to 17,
-            "t" to 235,
-            "call" to 92,
-            "w" to 206,
-            "i" to 244,
-            "n" to 230,
-            "state" to 44,
+            "scenario" to 21,
+            "t" to 321,
+            "call" to 114,
+            "w" to 253,
+            "i" to 300,
+            "n" to 315,
+            "record" to 16,
+            "state" to 57,
             "x" to 1,
         )
 
+        /** The number of `name=value` pairs in the `state` lines of the file. */
+        const val EXPECTED_STATE_VALUES = 250
+
         fun unhex(text: String): ByteArray = ByteArray(text.length / 2) { text.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
+
+        fun steps(units: Double): Long = round(units / STEP).toLong()
     }
 }

@@ -16,10 +16,12 @@
 //! a patch doing it), `DRIVER` (the Kotlin driver relies on it) or `GUESS` (nothing shows it).
 //! README.md lists them all.
 //!
-//! The checksum, the key of authorize, the lists of the protocol and the time rule come from
-//! `medtrum-core`. The frame and the field layouts are written here a second time, in the
-//! opposite direction: the core cuts a command and reads an answer, this crate joins a command
-//! and writes an answer. See README.md for what that proves and what it does not.
+//! From `medtrum-core` come the checksum (`crc8`, `crc8_update`), the key of authorize
+//! (`key_gen`), the lists `OpCode` and `PumpState`, the response code "wait" and the start of the
+//! pump clock. The frame and the field layouts are written here a second time, in the opposite
+//! direction: the core cuts a command and reads an answer, this crate joins a command and writes
+//! an answer. See README.md, "The trap of a shared codec", for what that proves and what it does
+//! not.
 
 #![forbid(unsafe_code)]
 
@@ -31,11 +33,12 @@ mod wire;
 pub use faults::{Faults, Fired};
 pub use frame::{cut_answer, BadPacket, CommandJoiner, JoinStep, Joined};
 pub use patch::{
-    Config, Patch, RunningBolus, Settings, EMU_ERROR_BAD_PARAMETER, EMU_ERROR_NOT_AUTHORIZED, EMU_ERROR_UNKNOWN_COMMAND, EMU_ERROR_WRONG_STATE,
+    Config, Patch, RunningBolus, Settings, StartState, EMU_ERROR_BAD_PARAMETER, EMU_ERROR_HISTORY_FULL, EMU_ERROR_NOT_AUTHORIZED,
+    EMU_ERROR_UNKNOWN_COMMAND, EMU_ERROR_WRONG_STATE,
 };
 pub use wire::{BasalNow, Profile, Record, StatusFields};
 
-use medtrum_core::{PumpState, RESPONSE_WAITING};
+use medtrum_core::{OpCode, PumpState, RESPONSE_WAITING};
 use patch::{LinkState, Notes};
 
 /// One thing that the patch sends, or that happens to the link.
@@ -73,6 +76,7 @@ pub struct Emulator {
     out_of_range: bool,
     bad_packets: u32,
     notifications_lost: u32,
+    writes_without_link: u32,
 }
 
 impl Emulator {
@@ -87,6 +91,7 @@ impl Emulator {
             out_of_range: false,
             bad_packets: 0,
             notifications_lost: 0,
+            writes_without_link: 0,
         }
     }
 
@@ -105,19 +110,36 @@ impl Emulator {
         self.faults.fired()
     }
 
-    /// While true, [`Emulator::connect`] gives false.
-    pub fn set_out_of_range(&mut self, out_of_range: bool) {
+    /// While true, [`Emulator::connect`] gives false. Going out of range ends a link that is
+    /// up; the return value is true when it did.
+    ///
+    /// The emulator makes no [`Out::LinkDown`] for this: it is a call of the test, and the test
+    /// knows it made it. What a session under test sees is silence: its packets get no answer
+    /// ([`Emulator::writes_without_link`] counts them) and no notification comes. When a radio
+    /// would tell the session that the link is gone is a choice of the test.
+    pub fn set_out_of_range(&mut self, out_of_range: bool) -> bool {
         self.out_of_range = out_of_range;
+        let dropped = out_of_range && self.link.is_some();
         if out_of_range {
             self.disconnect();
         }
+        dropped
     }
 
     /// A driver connects. A new link is not authorized and has no subscription, and what was
-    /// joined or waiting on the old link is gone. False when the patch is out of range.
+    /// joined or waiting on the old link is gone. False when the patch is out of range, or
+    /// when a test asked for a connect that fails.
+    ///
+    /// GUESS G49: a connect to a patch in range works at once and every time. A test can make
+    /// the next ones fail ([`Faults::fail_next_connects`]).
     pub fn connect(&mut self) -> bool {
         self.disconnect();
         if self.out_of_range {
+            return false;
+        }
+        if self.faults.fail_connects > 0 {
+            self.faults.fail_connects -= 1;
+            self.faults.fired.connects_failed += 1;
             return false;
         }
         self.link = Some(LinkState::default());
@@ -146,11 +168,17 @@ impl Emulator {
         self.notifications_lost
     }
 
+    /// Packets that a driver wrote while no link was up, counted. They reach nothing.
+    pub fn writes_without_link(&self) -> u32 {
+        self.writes_without_link
+    }
+
     /// A driver writes one packet. The answer comes back at once, unless a failure switch holds
     /// it; then it comes out of [`Emulator::advance`].
     pub fn write(&mut self, packet: &[u8]) -> Vec<Event> {
         let now = self.patch.now_millis();
         let Some(mut link) = self.link else {
+            self.writes_without_link = self.writes_without_link.saturating_add(1);
             return Vec::new();
         };
         if self.faults.drop_writes > 0 {
@@ -179,11 +207,19 @@ impl Emulator {
         payload.extend_from_slice(&reply.fields);
         let mut packets = cut_answer(joined.op_code, sequence, &payload).unwrap_or_default();
 
+        // GUESS G45: the patch answers a command at once, answers commands in the order they
+        // came, and sends nothing between two packets of an answer. The failure switches can
+        // make an answer late and put a notification inside an answer.
         let mut outs: Vec<(u64, Out)> = Vec::new();
         let mut send_at = now;
         let mut link_drops = false;
 
-        if let Some(position) = self.faults.drop_answer_of.iter().position(|&op_code| op_code == joined.op_code) {
+        let bolus_started = joined.op_code == OpCode::SetBolus.code() && reply.code == 0;
+        if bolus_started && self.faults.lose_bolus_acks > 0 {
+            self.faults.lose_bolus_acks -= 1;
+            self.faults.fired.bolus_acks_lost += 1;
+            packets.clear();
+        } else if let Some(position) = self.faults.drop_answer_of.iter().position(|&op_code| op_code == joined.op_code) {
             self.faults.drop_answer_of.remove(position);
             self.faults.fired.answers_dropped += 1;
             packets.clear();
@@ -226,7 +262,15 @@ impl Emulator {
                 link_drops = true;
             }
         }
-        outs.extend(packets.into_iter().map(|packet| (send_at, Out::Indication(packet))));
+        let inside = packets.len() >= 2 && self.faults.notifications_in_answers > 0 && link.subscribed;
+        for (number, packet) in packets.into_iter().enumerate() {
+            outs.push((send_at, Out::Indication(packet)));
+            if inside && number == 0 {
+                self.faults.notifications_in_answers -= 1;
+                self.faults.fired.notifications_in_answers += 1;
+                outs.push((send_at, Out::Notification(self.patch.status_note())));
+            }
+        }
         if link_drops {
             outs.push((send_at, Out::LinkDown));
         } else {

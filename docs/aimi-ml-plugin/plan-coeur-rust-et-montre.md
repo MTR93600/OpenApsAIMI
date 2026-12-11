@@ -339,60 +339,91 @@ ne le nomme pas (il ne se compile d'ailleurs pas sans `std`).
 **Ce n'est pas un patch et il n'a jamais été comparé à un patch.** Chaque règle du code porte
 une marque : `SEEN` (un vecteur ou un test du pilote Kotlin montre un patch qui le fait, 18
 règles), `DRIVER` (le pilote Kotlin s'appuie dessus, 20 règles), `GUESS` (plausible, rien ne le
-montre, 38 règles, dont les codes d'erreur, les refus, et tout ce que le patch fait de lui-même
-dans le temps). Le README du crate les liste toutes, et un test vérifie que le code et le README
-disent la même chose. En particulier : **l'émulateur termine seul un basal temporaire (règle
-G06), mais c'est un modèle. Cela ne prouve rien sur un vrai patch : la vérification demandée par
-la ligne M4 reste à faire sur un vrai patch.**
+montre, 51 règles : les codes d'erreur, les refus, tout ce que le patch fait de lui-même dans le
+temps, et les hypothèses « gentilles » : ce qui tourne continue lien coupé, une réponse arrive
+tout de suite et entière, l'historique n'a que trois sortes d'enregistrements, le numéro de
+séquence ne reboucle pas). Le README du crate les liste toutes, et un test vérifie que le code
+et le README disent la même chose. En particulier : **l'émulateur termine seul un basal
+temporaire (règle G06), mais c'est un modèle. Cela ne prouve rien sur un vrai patch : la
+vérification demandée par la ligne M4 reste à faire sur un vrai patch.**
 
 Le piège d'un codec partagé est évité par construction : `medtrum-core` ne sait que construire
 une commande et lire une réponse, l'émulateur lit donc les commandes et écrit les réponses, les
 statuts et les enregistrements avec son propre code, écrit une seconde fois à partir des classes
-Kotlin. Ne sont partagés que la somme de contrôle, la clé d'autorisation, les listes et
-l'origine de l'horloge, déjà prouvées par les fichiers P1 et P2.
+Kotlin. Viennent de `medtrum-core` : la somme de contrôle, la clé d'autorisation, les listes des
+codes d'opération et des états, le code « attendre » et l'origine de l'horloge, déjà prouvés par
+les fichiers P1 et P2. Une seule règle de comportement existait des deux côtés (quels états
+sont « suspendus par le patch ») : l'émulateur l'écrit une seconde fois et un test compare les
+deux pour chaque état.
 
 Preuve : un fichier de transcriptions, `pump/medtrum/src/commonTest/vectors/medtrum_emu_p6.txt`,
-1 069 lignes, 17 scénarios. Côté Rust, le cœur du pilote (`Link`, `State`, les commandes,
+1 398 lignes, 21 scénarios. Côté Rust, le cœur du pilote (`Link`, `State`, les commandes,
 `ReadData`) parle à l'émulateur et chaque paquet est noté. Côté Kotlin, le test
-`MedtrumEmuTranscriptTest` rejoue le fichier dans le vrai `MedtrumSession` : chaque paquet que
-la session écrit doit être la ligne suivante du fichier (206 paquets), elle reçoit les 244
-paquets de réponse par le vrai `ReadDataPacket` et les 230 notifications, chacun des 92 appels
-doit rendre le résultat noté, et à 44 points de contrôle l'état Kotlin doit contenir ce que le
-patch émulé contient (192 valeurs comparées). Vert sur la JVM, le test hôte Android et le
-simulateur iOS. Le fichier montre donc trois choses qui s'accordent : le cœur Rust, la session
-Kotlin et l'émulateur. Il ne montre rien sur un vrai patch. Scénarios : appairage, amorçage et
-activation ; réglage de l'heure ; bolus jusqu'au bout ; bolus arrêté ; basal temporaire qui
-finit seul, remplacé, annulé ; changement de profil ; suspension par le patch et reprise ;
-lecture des enregistrements après une coupure ; arrêt du patch ; réponse « attendre » ; accusé
-de bolus perdu (le patch donne tout, le pilote relit l'état et l'enregistrement après
-reconnexion) ; écriture perdue ; somme de contrôle fausse ; lien coupé au milieu d'une réponse ;
-notification répétée ; mauvais jeton.
+`MedtrumEmuTranscriptTest` rejoue le fichier dans le vrai `MedtrumSession`. Ce qui est comparé
+des deux côtés : les 253 paquets écrits par le pilote, le résultat de chacun des 114 appels,
+les 16 enregistrements d'historique lus (champ par champ), et, à 57 points de contrôle, les
+valeurs nommées de l'état du pilote contre ce que le patch émulé contient : 250 valeurs, dont
+90 sont le même contrôle de 5 valeurs après l'activation par laquelle 18 scénarios commencent.
+Ce qui n'est pas comparé côté Kotlin : ce que l'état de la session ne garde pas (l'insuline
+déjà donnée par un basal, les réglages du patch, la réponse du type d'appareil), le paramètre
+d'alarme, l'heure rendue par le patch, et l'état entre deux points. Vert sur la JVM, le test
+hôte Android et le simulateur iOS. Le fichier montre donc que le cœur Rust, la session Kotlin et
+l'émulateur s'accordent sur ces points ; il ne montre rien sur un vrai patch.
 
-Côté Rust le crate a 35 tests : 23 tests de scénarios (les 17 scénarios du fichier, et 12
-tests réservés à Rust : réponse en retard, réponse perdue, patch hors de portée, refus, défaut
-pendant un bolus, réservoir vide, profil sur une journée, alarme, état « éjection », les deux
-formes de l'octet de séquence), 3 tests sans panique sur des paquets et des pas de temps au
-hasard, 2 sur le fichier, 1 sur les marques et 6 tests unitaires.
-Douze règles de l'émulateur ont été cassées à la main, une par une : onze font échouer les
-scénarios (l'état du pilote ne contient plus ce que le patch contient), la douzième (l'index du
-premier paquet d'une réponse longue, qu'aucun lecteur ne regarde) est prise par un test
-unitaire qui compare le découpage avec celui du cœur.
+Pendant qu'un appel de la session attend une réponse, le test Kotlin lui remet les lignes du
+fichier à leur instant, en temps virtuel : une notification arrivée pendant l'attente d'une
+réponse perdue lui parvient pendant cette attente, comme côté Rust (16 lignes remises ainsi ;
+sans cela le scénario de la réponse en retard échoue, ce qui a été vérifié par une exécution).
+Les durées d'attente (30, 60 et 120 secondes, 20 secondes sans progression d'un bolus, la durée
+d'un bolus) sont recopiées à la main dans le pilote de test Rust ; le rejeu ne les vérifie pas.
+
+Scénarios du fichier : appairage, amorçage et activation ; réglage de l'heure et du fuseau ;
+bolus jusqu'au bout ; bolus arrêté ; basal temporaire qui finit seul, remplacé, annulé ;
+changement de profil ; alarme, suspension par le patch et reprise ; lecture des enregistrements
+après une coupure ; arrêt du patch ; arrêt d'un patch amorcé jamais activé ; réponse
+« attendre » ; réponse en retard ; accusé de bolus perdu ; **reconnexion pendant qu'un bolus
+tourne encore** (le statut dit « pas fini » avec la quantité donnée, puis le bolus va au bout) ;
+écriture perdue ; somme de contrôle fausse ; lien coupé au milieu d'une réponse ; notification
+au milieu d'une réponse ; notification répétée ; mauvais jeton.
+
+Côté Rust le crate a 47 tests : 32 tests de scénarios (13 jouent les 21 scénarios du fichier
+avec des contrôles de sens en plus, 19 ne sont joués que par Rust : lien perdu au milieu d'un
+bolus, réponse perdue, patch hors de portée, connexion qui échoue une fois, tous les refus,
+arrêt pendant « éjection », profil envoyé sur un basal temporaire, les trois sortes de
+suspension, défaut pendant un bolus, réservoir vide, profil sur une journée, alarme, les deux
+formes de l'octet de séquence, historique plein), 4 tests sans panique (paquets et pas de temps
+au hasard, plus les plus grands pas de temps et durées : aucun dépassement, et tout appel se
+termine), 2 sur le fichier, 1 sur les marques et 8 tests unitaires. Le pilote de test compare
+aussi, à chaque fois, ce que l'émulateur envoie avec ce que le patch émulé contient, lu par les
+lecteurs de `medtrum-core` : chaque champ de chaque réponse de synchronisation, de chaque
+enregistrement lu, et de chaque notification qui est la dernière de son instant.
+
+Règles cassées à la main, une par une, en ne lançant que les tests unitaires et de scénarios,
+sans le test du fichier (donc chaque échec est un échec de sens, pas une différence d'octets
+avec le fichier figé) : 48, toutes prises. 46 font échouer un test de scénario ; les deux autres
+(l'index du premier paquet d'une réponse longue, et une commande à moitié reçue qui avalerait
+la suivante) sont prises par un test unitaire du découpage. Parmi ces 48 : les 28 qu'une relecture
+indépendante avait trouvées sans test de sens (13 que rien ne voyait, 15 que seul le fichier
+figé voyait). 26 échouent maintenant sur un test de sens ; les 2 autres étaient du code mort
+(l'heure de suspension remise à zéro à la reprise, le dernier bolus remis à zéro au départ d'un
+bolus) et ont été retirées du code.
 
 L'octet de séquence d'une réponse : les vecteurs des tests Kotlin portent 0 pour une
 autorisation, 3 pour une synchronisation, 4 pour un fuseau horaire, et de 5 à 19 pour les
 commandes d'après la poignée de main. Cela colle avec un patch qui renvoie le numéro de la
 commande (première commande 0, synchronisation en quatrième, fuseau en cinquième, rien sous 5
 ensuite), mais ce n'est pas une preuve : aucun vecteur ne tient une commande avec sa réponse, et
-ces vecteurs ont été retouchés à la main. L'émulateur renvoie donc le numéro (règle G34), avec
-un réglage pour ne pas le faire, et la vérification de cet octet dans le pilote attend une
-capture sur un vrai patch.
+ces vecteurs portent des valeurs choisies à la main. L'émulateur renvoie donc le numéro (règle
+G34), avec un réglage pour ne pas le faire, et la vérification de cet octet dans le pilote
+attend une capture sur un vrai patch.
 
 Reste ouvert : la session (tranche P7), qui reprendra l'émulateur et ses pannes pour « bolus
 incertain = compté » et « pas de renvoi de bolus avant relecture de l'état » ; la couche de
 sécurité des doses (P8) ; et, sur un vrai patch en lecture seule, chaque règle `GUESS`, d'abord
-la fin d'un basal temporaire, l'enregistrement d'un basal encore en cours (règle G02) et l'octet
-de séquence. L'émulateur ne compte pas l'insuline contre les plafonds horaire et journalier du
-patch : un test demande la suspension.
+la fin d'un basal temporaire, l'enregistrement d'un basal encore en cours (règle G02), la
+réponse à un arrêt avant l'activation (règle G41) et l'octet de séquence. L'émulateur ne compte
+pas l'insuline contre les plafonds horaire et journalier du patch : un test demande la
+suspension. À 65 535 enregistrements il s'arrête de façon visible au lieu de deviner la suite.
 
 **Essai du 11/12/2026 : le modèle UAM tourne sur un Cortex-M33 émulé.** Le QEMU du
 SDK PebbleOS a une machine `pebble-emery` (obelix). Un harnais nu `no_std`, hors dépôt, y a

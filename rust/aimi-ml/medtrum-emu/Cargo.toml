@@ -13,6 +13,6 @@ publish.workspace = true
 name = "medtrum_emu"
 
 [dependencies]
-# The checksum, the key, the lists and the time rule come from the driver core. See README.md,
-# "What comes from medtrum-core, and what does not".
+# The checksum, the key of authorize, two lists and the start of the pump clock come from the
+# driver core. See README.md, "The trap of a shared codec".
 medtrum-core = { path = "../medtrum-core" }

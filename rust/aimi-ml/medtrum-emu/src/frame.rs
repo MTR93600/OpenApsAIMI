@@ -6,10 +6,8 @@
 //! (`CommandPackets`) and joins an answer (`ReadData`). So the code here is a second writing of
 //! the frame, by hand, in the opposite direction. Only the checksum function is shared.
 //!
-//! `ReadData` of the core is not used to join a command, for one reason: it copies the Kotlin
-//! rule that reads the size byte with a sign, so a command of 124 bytes or more would count as
-//! complete after its first packet. A basal profile of 48 entries in an activate command is
-//! longer than that.
+//! `ReadData` of the core is the reader of answers. The packets of a command are joined by the
+//! code of this file.
 
 use medtrum_core::{crc8, crc8_update};
 
@@ -108,6 +106,12 @@ impl CommandJoiner {
         if rest.is_empty() {
             return JoinStep::Bad(BadPacket::TooShort);
         }
+        if index <= 1 {
+            // GUESS G50: a packet with the index 0 or 1 is the first packet of a command. It
+            // starts a new command, and a command that was half joined is dropped. So a
+            // command whose last packet was lost does not eat the next command.
+            self.partial = None;
+        }
         match self.partial.as_mut() {
             None if index == 0 => {
                 // One packet: `size` bytes with the checksum as the last one, then a byte 0
@@ -198,9 +202,8 @@ pub const MAX_PAYLOAD_LEN: usize = 250;
 /// `GetRecordPacketTest`, `ActivatePacketTest` and `SynchronizePacketTest`).
 ///
 /// GUESS G01: that one byte after the fields of a long answer is a checksum of the whole
-/// answer, made as for a command. The vectors of the Kotlin tests were changed by hand after
-/// they were taken, so their last byte fits no rule that was tried. The Kotlin driver never
-/// reads this byte.
+/// answer, made as for a command. The vectors of the Kotlin tests hold values chosen by hand,
+/// so their last byte cannot tell the rule. The Kotlin driver does not use this byte.
 pub fn cut_answer(op_code: u8, sequence: u8, payload: &[u8]) -> Option<Vec<Vec<u8>>> {
     if payload.len() > MAX_PAYLOAD_LEN {
         return None;
@@ -301,10 +304,36 @@ mod tests {
         }
         let mut joiner = CommandJoiner::new();
         assert_eq!(joiner.push(&first), JoinStep::More);
-        assert_eq!(joiner.push(&first), JoinStep::Bad(BadPacket::WrongIndex));
+        let mut third = second.clone();
+        third[3] = 3;
+        assert_eq!(joiner.push(&third), JoinStep::Bad(BadPacket::WrongIndex));
         assert_eq!(joiner.push(&second), JoinStep::Bad(BadPacket::WrongIndex), "a next packet with no first one");
         assert_eq!(joiner.push(&[1, 2, 3]), JoinStep::Bad(BadPacket::TooShort));
         assert_eq!(joiner.push(&[]), JoinStep::Bad(BadPacket::TooShort));
+    }
+
+    #[test]
+    fn a_new_first_packet_drops_a_command_that_was_half_joined() {
+        let (command, _) = set_basal_profile(&profile(10)).unwrap().into_parts();
+        let mut long = CommandPackets::new(command, 4);
+        let first = long.next_packet().unwrap().as_bytes().to_vec();
+        let second = long.next_packet().unwrap().as_bytes().to_vec();
+        let (command, _) = set_bolus(Steps::new(7)).unwrap().into_parts();
+        let short = CommandPackets::new(command, 5).next_packet().unwrap().as_bytes().to_vec();
+
+        // The last packet of the long command never comes. A short command follows.
+        let mut joiner = CommandJoiner::new();
+        assert_eq!(joiner.push(&first), JoinStep::More);
+        assert_eq!(joiner.push(&second), JoinStep::More);
+        let JoinStep::Done(joined) = joiner.push(&short) else {
+            panic!("the short command is taken");
+        };
+        assert_eq!((joined.op_code, joined.sequence), (19, 5));
+        // And a long command that starts again is joined from its first packet.
+        assert_eq!(joiner.push(&first), JoinStep::More);
+        assert_eq!(joiner.push(&first), JoinStep::More);
+        assert_eq!(joiner.push(&second), JoinStep::More);
+        assert!(joiner.in_progress());
     }
 
     /// What the cutter gives goes through the reader of the driver core, with its checks.
