@@ -173,11 +173,9 @@ class IosMedtrumBleTransport(
      * [writeSequenceNumber] would start at 0 again on a link the pump never saw drop, which is not
      * a case the protocol covers, and [readPacket] is empty, so the first indication of an answer
      * that was already running would be read as the head of a new message: it would pass its own
-     * CRC and give a wrong length. The session above is worse off still. `MedtrumSession` does not
-     * check its phase in `onNotification`, so a restored link would write pump state, reservoir,
-     * bolus progress and temp basal history from packets that no handshake stands behind, and
-     * `bolusDone` reads back as true after a relaunch, so a bolus could be sent to a pump that is
-     * still delivering the one that was in flight when iOS ended the app.
+     * CRC and give a wrong length. The session above has the same need: its pump state, its
+     * bolus progress and its temp basal history are only good after a handshake and a status
+     * read on this link. So the link is dropped, and the session starts again from the handshake.
      *
      * What was missed while the app was dead is recovered the way the driver is built to recover
      * it: a fresh auth flow and then a record sync over the stored sequence numbers. The patch
