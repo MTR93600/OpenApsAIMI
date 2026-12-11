@@ -45,6 +45,7 @@ val migratedModules = listOf(
     ":plugins:calibration",
     ":plugins:configuration",
     ":plugins:constraints",
+    ":plugins:dexcom_g6",
     ":plugins:dexcom_oneplus",
     // Vendored KEKS authentication. It builds for iOS now that it is Kotlin, so the guard above
     // requires it here. Nothing on the iOS side calls it yet - wiring the ONE+ handshake to it is

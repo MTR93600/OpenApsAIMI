@@ -71,6 +71,56 @@
     <string name="dexcom_oneplus_ios_notice_stale_sensor">Dexcom ONE+ / G7: another sensor is nearby, but the paired one stays silent. Start the sensor again to pair the new one.</string>
     <string name="dexcom_oneplus_ios_notice_failed">Dexcom ONE+ / G7 warm-up was interrupted. Open the app to retry.</string>
     <string name="description_source_dexcom_oneplus_native">Direct Bluetooth connection to a Dexcom G7 or ONE+ sensor.</string>
+
+    <!-- Native Dexcom G6 / ONE transmitter. Off until the user turns it on. -->
+    <string name="dexcom_g6_native">Dexcom G6</string>
+    <string name="description_source_dexcom_g6_native">Direct Bluetooth connection to a Dexcom G6 or Dexcom ONE transmitter. It stays off until you turn it on. A transmitter talks to one app at a time, so stop the Dexcom app before you use this.</string>
+    <string name="dexcom_g6_plugin_summary">Bluetooth to a G6 or ONE transmitter</string>
+    <string name="dexcom_g6_transmitter_id">Transmitter ID</string>
+    <string name="dexcom_g6_transmitter_id_summary">The 6 characters printed on the transmitter, for example 8ABCDE. The phone does not look for a transmitter until this is saved and this source is on.</string>
+    <string name="dexcom_g6_tab_status">Status</string>
+    <string name="dexcom_g6_tab_readings">Readings</string>
+    <string name="dexcom_g6_id_missing">No transmitter id yet. Set the 6-character id in this plugin\'s settings. The radio stays off until then.</string>
+    <string name="dexcom_g6_row_transmitter">Transmitter</string>
+    <string name="dexcom_g6_row_session">Session</string>
+    <string name="dexcom_g6_row_glucose">Glucose</string>
+    <string name="dexcom_g6_row_battery">Battery</string>
+    <string name="dexcom_g6_row_firmware">Firmware</string>
+    <string name="dexcom_g6_row_model">Model</string>
+    <string name="dexcom_g6_row_calibration">Calibration</string>
+    <string name="dexcom_g6_row_runtime">Runtime</string>
+    <string name="dexcom_g6_row_failure">Last problem</string>
+    <string name="dexcom_g6_value_none">\u2014</string>
+    <string name="dexcom_g6_session_up">Sensor session is running</string>
+    <string name="dexcom_g6_session_down">No sensor session</string>
+    <string name="dexcom_g6_calibration_ok">OK</string>
+    <string name="dexcom_g6_calibration_needed">Calibration needed</string>
+    <string name="dexcom_g6_calibration_warmup">Warming up</string>
+    <string name="dexcom_g6_calibration_failed">Sensor failed</string>
+    <string name="dexcom_g6_calibration_stopped">Sensor stopped</string>
+    <string name="dexcom_g6_calibration_none">No sensor session</string>
+    <string name="dexcom_g6_phase_idle">Idle</string>
+    <string name="dexcom_g6_phase_pairing">Pairing</string>
+    <string name="dexcom_g6_phase_connecting">Connecting</string>
+    <string name="dexcom_g6_phase_reconnecting">Reconnecting</string>
+    <string name="dexcom_g6_phase_warming">Warming up</string>
+    <string name="dexcom_g6_phase_ready">Ready</string>
+    <string name="dexcom_g6_phase_failed">Failed</string>
+    <string name="dexcom_g6_glucose_value" comment="%1$d = mg/dL, %2$s = trend words. Example: 204 mg/dL, Flat">%1$d mg/dL, %2$s</string>
+    <string name="dexcom_g6_time_left" comment="%1$s = hours, minutes and seconds left. Example: Time left 1:05:09">Time left %1$s</string>
+    <string name="dexcom_g6_runtime_days" comment="%1$d = days the transmitter has been running.">%1$d days</string>
+    <string name="dexcom_g6_trend_none">No trend</string>
+    <string name="dexcom_g6_trend_fast_up">Rising fast</string>
+    <string name="dexcom_g6_trend_up">Rising</string>
+    <string name="dexcom_g6_trend_slow_up">Rising slowly</string>
+    <string name="dexcom_g6_trend_flat">Flat</string>
+    <string name="dexcom_g6_trend_slow_down">Falling slowly</string>
+    <string name="dexcom_g6_trend_down">Falling</string>
+    <string name="dexcom_g6_trend_fast_down">Falling fast</string>
+    <string name="dexcom_g6_warmup_notice">Dexcom G6 is warming up. Keep the phone near the transmitter.</string>
+    <string name="dexcom_g6_alert_failed">Dexcom G6 could not keep the session. Open the driver log to see what failed.</string>
+    <string name="dexcom_g6_log_note_file">These are the lines of this driver in the app log file. They are kept when the app restarts.</string>
+    <string name="dexcom_g6_log_note_memory">These are the lines of this driver from the last 24 hours. This phone keeps them only while the app runs, so they are gone after a restart.</string>
     <string name="dexcom_oneplus_plugin_summary">Calibration, pre-soak sensor and watch</string>
     <string name="dexcom_oneplus_tab_status" comment="Tab at the top of the G7 / ONE+ plugin: the sensor status">Status</string>
     <string name="dexcom_oneplus_tab_readings" comment="Tab at the top of the G7 / ONE+ plugin: the list of received glucose values">Readings</string>
@@ -443,6 +493,7 @@
     <string name="cgm_driver_log_filter_all">All</string>
     <string name="cgm_driver_log_filter_libre3">Libre 3</string>
     <string name="cgm_driver_log_filter_oneplus">Dexcom ONE+/G7</string>
+    <string name="cgm_driver_log_filter_g6">Dexcom G6</string>
     <string name="cgm_driver_log_empty">Nothing yet. Lines appear here as soon as the driver starts working.</string>
     <string name="cgm_driver_log_count" comment="%1$d=how many lines are shown. Example: 320 lines">%1$d lines</string>
     <string name="cgm_driver_log_open">Driver log</string>

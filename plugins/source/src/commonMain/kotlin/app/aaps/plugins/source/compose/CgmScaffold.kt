@@ -54,6 +54,8 @@ enum class CgmNavIcon {
  *   [AapsSpacing.readableContentMaxWidth] instead of stretching to the screen edge. Pass
  *   `constrainWidth = false` for a screen that lays out its own panes.
  * - **The bar is the same everywhere**, with the navigation icon picked by screen role.
+ *   A plugin screen that already has the app toolbar passes `showTopBar = false` and keeps the
+ *   width rule without drawing a second bar.
  */
 @Composable
 fun CgmScaffold(
@@ -64,12 +66,13 @@ fun CgmScaffold(
     actions: @Composable RowScope.() -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
     constrainWidth: Boolean = true,
+    showTopBar: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Scaffold(
         modifier = modifier,
         topBar = {
-            AapsTopAppBar(
+            if (showTopBar) AapsTopAppBar(
                 title = { Text(title) },
                 navigationIcon = {
                     IconButton(onClick = onNavigate) {

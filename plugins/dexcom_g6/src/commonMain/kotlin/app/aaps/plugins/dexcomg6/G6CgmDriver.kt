@@ -129,12 +129,25 @@ class G6CgmDriver(
     }
 
     /**
+     * Clears a previous [stop] so the next [run] may start.
+     *
+     * Call this on the thread that launches the worker, before that worker enters [run].
+     * [run] does not clear [stop] itself: a stop that arrived first has to stick, or the
+     * radio keeps going after the plugin is switched off.
+     */
+    fun rearm() {
+        stopRequested = false
+    }
+
+    /**
      * Keep reading until [stop].
      * A successful cycle waits for the next advertising window. A failure retries a few times
      * first, then waits for that window.
+     *
+     * ⚠️ ASYNC IMPACT: does not clear a [stop] that already happened. [rearm] does that, and
+     * only before the worker is started.
      */
     fun run(listener: G6ReadingListener = object : G6ReadingListener {}) {
-        stopRequested = false
         var attempt = 0
         while (!stopRequested) {
             val started = nowMs()
