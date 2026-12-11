@@ -1,5 +1,6 @@
 package app.aaps.plugins.source.logs
 
+import app.aaps.plugins.dexcomg6.G6LogMarkers
 import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -21,6 +22,25 @@ class DriverLogReaderTest {
         assertThat(DriverLogReader.keep(lines, DriverLogFilter.DEXCOM_ONE_PLUS.loggerNames, 100))
             .containsExactly("10:00:00.002 [main] I/DEXCOM_ONEPLUS: DEXCOM_ONEPLUS_SESSION: link is up")
         assertThat(DriverLogReader.keep(lines, DriverLogFilter.ALL.loggerNames, 100)).hasSize(2)
+    }
+
+    @Test
+    fun `keeps a G6 line, its stack trace, and the G6 logger name`() {
+        val lines = listOf(
+            "10:00:00.001 [main] I/LIBRE3: LIBRE3_SESSION: link is up",
+            "10:00:00.002 [main] I/DEXCOM_G6: DEXCOM_G6_BG: OK mg/dL=204",
+            "10:00:00.003 [main] E/DEXCOM_G6: DEXCOM_G6_ERROR: FAIL scan timed out",
+            "java.io.IOException: link closed",
+        )
+
+        assertThat(DriverLogReader.keep(lines, DriverLogFilter.DEXCOM_G6.loggerNames, 100))
+            .containsExactly(
+                "10:00:00.002 [main] I/DEXCOM_G6: DEXCOM_G6_BG: OK mg/dL=204",
+                "10:00:00.003 [main] E/DEXCOM_G6: DEXCOM_G6_ERROR: FAIL scan timed out",
+                "java.io.IOException: link closed",
+            ).inOrder()
+        assertThat(DriverLogFilter.DEXCOM_G6.loggerNames).containsExactly(G6LogMarkers.TAG)
+        assertThat(DriverLogFilter.ALL.loggerNames).contains(G6LogMarkers.TAG)
     }
 
     @Test
