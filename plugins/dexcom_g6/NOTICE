@@ -1,0 +1,12 @@
+Module: :plugins:dexcom_g6 (Dexcom G6, Dexcom ONE, and Anubis — native KMP protocol)
+
+This tree is AGPL-3 (see repository root LICENSE.txt).
+
+Lot 1 is original Kotlin. The wire facts (opcodes, AES-128-ECB auth hash, CRC-16
+CCITT/XMODEM, 4-digit sensor-code parameters, and the published message fixtures)
+were read from https://github.com/trioneer-dev/G6SensorKit (MIT), Sources/G6SensorCore,
+which itself adapts LoopKit CGMBLEKit (MIT). No Swift from that tree, and no Trio
+or LoopKit code, was copied into this module.
+
+The AES-128 ECB block is the shared KMP function in :core:objects. It is not a
+second cipher.

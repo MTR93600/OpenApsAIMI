@@ -1,0 +1,208 @@
+package app.aaps.plugins.dexcomg6
+
+import app.aaps.core.objects.crypto.platformAesEcbBlock
+import app.aaps.plugins.dexcomg6.parse.G6Crc16
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class G6SessionMachineTest {
+
+    private val token = "0123456789abcdef".g6Hex()
+    private val aes = platformAesEcbBlock()
+    private val log = G6CommLog()
+
+    @Test
+    fun aBondedCycleReadsTimeBatteryGlucoseAndDisconnects() {
+        val machine = machine()
+        val start = machine.start()
+        assertEquals(G6SessionPhase.WAITING_FOR_AUTH, start.phase)
+        assertEquals(G6Opcode.AUTH_REQUEST_TX, start.writes.single().bytes[0].toInt() and 0xff)
+
+        val challenge = machine.accept(G6Characteristic.AUTHENTICATION, authRx())
+        assertEquals("04e60d4a7999b0fbb2", challenge.writes.single().bytes.g6Hex())
+
+        val time = machine.accept(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01))
+        assertEquals(G6Opcode.TRANSMITTER_TIME_TX, time.writes.single().bytes[0].toInt() and 0xff)
+        assertTrue(G6Crc16.check(time.writes.single().bytes))
+        assertTrue(machine.snapshot.authenticated)
+        assertEquals(true, machine.snapshot.bonded)
+
+        val battery = machine.accept(G6Characteristic.CONTROL, "2500470272007cff710001000000fa1d".g6Hex())
+        assertEquals(7471687L, machine.snapshot.transmitterTimeDexSeconds)
+        assertTrue(machine.snapshot.hasSensorSession)
+        assertEquals(G6Opcode.BATTERY_STATUS_TX, battery.writes.single().bytes[0].toInt() and 0xff)
+
+        val glucose = machine.accept(G6Characteristic.CONTROL, "23003c012f01cd021f247bae".g6Hex())
+        assertEquals(316, machine.snapshot.batteryVoltageAHundredths)
+        assertEquals(31, machine.snapshot.runtimeDays)
+        assertEquals(G6Opcode.GLUCOSE_G6_TX, glucose.writes.single().bytes[0].toInt() and 0xff)
+
+        val calibration = machine.accept(G6Characteristic.CONTROL, "3100680a00008a715700cc0006ffc42a".g6Hex())
+        assertEquals(204, machine.snapshot.glucoseMgDl)
+        assertEquals(G6TrendArrow.FLAT, machine.snapshot.trendArrow)
+        assertEquals(G6Opcode.CALIBRATION_DATA_TX, calibration.writes.single().bytes[0].toInt() and 0xff)
+
+        val version = machine.accept(G6Characteristic.CONTROL, broken())
+        assertEquals(G6Opcode.TRANSMITTER_VERSION_TX, version.writes.single().bytes[0].toInt() and 0xff)
+        assertEquals("WARN", version.events.first().level)
+
+        val disconnect = machine.accept(G6Characteristic.CONTROL, version(180))
+        assertTrue(machine.snapshot.anubis)
+        assertEquals(180, machine.snapshot.expiryDays)
+        assertEquals(20, machine.snapshot.effectiveSensorLifeDays)
+        assertEquals(G6Opcode.DISCONNECT_TX, disconnect.writes.single().bytes[0].toInt() and 0xff)
+        assertEquals(G6SessionPhase.CLOSED, machine.phase)
+        assertTrue(log.lines(1_000L).any { it.text.startsWith("DEXCOM_G6_BG: OK") })
+        assertTrue(log.lines(1_000L).any { it.text.startsWith("DEXCOM_G6_ERROR: FAIL") })
+    }
+
+    @Test
+    fun anUnbondedTransmitterAsksForThePairingKeepAlive() {
+        val machine = machine()
+        machine.start()
+        machine.accept(G6Characteristic.AUTHENTICATION, authRx())
+        val bond = machine.accept(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x00))
+        assertEquals(G6SessionPhase.WAITING_FOR_BOND, bond.phase)
+        assertEquals("063c", bond.writes[0].bytes.g6Hex())
+        assertEquals("07", bond.writes[1].bytes.g6Hex())
+        val time = machine.bondFinished(accepted = true)
+        assertEquals(G6Opcode.TRANSMITTER_TIME_TX, time.writes.single().bytes[0].toInt() and 0xff)
+    }
+
+    @Test
+    fun bondingIsDeferredWhenTheAppIsNotOpen() {
+        val machine = machine(bondingAllowed = false)
+        machine.start()
+        machine.accept(G6Characteristic.AUTHENTICATION, authRx())
+        val deferred = machine.accept(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x00))
+        assertEquals(G6SessionPhase.BOND_DEFERRED, deferred.phase)
+        assertTrue(deferred.writes.isEmpty())
+    }
+
+    @Test
+    fun aRejectedChallengeAndABadTokenHashStopBeforeControl() {
+        val rejected = machine()
+        rejected.start()
+        rejected.accept(G6Characteristic.AUTHENTICATION, authRx())
+        val challenge = rejected.accept(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x00, 0x00))
+        assertEquals(G6SessionPhase.FAILED, challenge.phase)
+        assertTrue(challenge.writes.isEmpty())
+
+        val mismatch = machine()
+        mismatch.start()
+        val auth = mismatch.accept(G6Characteristic.AUTHENTICATION, byteArrayOf(0x03, 0, 0, 0, 0, 0, 0, 0, 0) + token)
+        assertEquals(G6SessionPhase.FAILED, auth.phase)
+        assertEquals(false, mismatch.snapshot.authenticated)
+        assertTrue(mismatch.snapshot.lastFailure != null)
+    }
+
+    @Test
+    fun aBadTimeCrcDisconnectsAndABadBatteryCrcContinues() {
+        val time = machine()
+        time.start()
+        time.accept(G6Characteristic.AUTHENTICATION, authRx())
+        time.accept(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01))
+        val failed = time.accept(G6Characteristic.CONTROL, flipped("2500470272007cff710001000000fa1d"))
+        assertEquals(G6SessionPhase.FAILED, failed.phase)
+        assertEquals(G6Opcode.DISCONNECT_TX, failed.writes.single().bytes[0].toInt() and 0xff)
+
+        val battery = machine()
+        battery.start()
+        battery.accept(G6Characteristic.AUTHENTICATION, authRx())
+        battery.accept(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01))
+        battery.accept(G6Characteristic.CONTROL, "2500470272007cff710001000000fa1d".g6Hex())
+        val glucose = battery.accept(G6Characteristic.CONTROL, flipped("23003c012f01cd021f247bae"))
+        assertEquals(G6SessionPhase.READING, glucose.phase)
+        assertEquals(G6Opcode.GLUCOSE_G6_TX, glucose.writes.single().bytes[0].toInt() and 0xff)
+    }
+
+    @Test
+    fun aSessionStartIsSentAfterTimeAndARefusedCodeStillContinues() {
+        val machine = machine(readBattery = false, readVersion = false)
+        machine.enqueue(G6Command.StartSensor(100, 200, G6SensorCode.parse("9713")!!))
+        machine.start()
+        machine.accept(G6Characteristic.AUTHENTICATION, authRx())
+        val start = machine.accept(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01))
+        val command = machine.accept(G6Characteristic.CONTROL, "2500470272007cff710001000000fa1d".g6Hex())
+        assertEquals("2664000000c8000000fc08540b7203", command.writes.single().bytes.g6Hex())
+        assertEquals(G6Opcode.TRANSMITTER_TIME_TX, start.writes.single().bytes[0].toInt() and 0xff)
+
+        val body = "270005000000000000000000000000".g6Hex()
+        val response = machine.accept(G6Characteristic.CONTROL, G6Crc16.append(body))
+        assertEquals(G6Opcode.GLUCOSE_G6_TX, response.writes.single().bytes[0].toInt() and 0xff)
+        assertEquals(G6DialogueOutcome.FAIL, response.events.first().outcome)
+        assertEquals(G6SessionPhase.READING, response.phase)
+    }
+
+    @Test
+    fun dexcomOneUsesTheG6GlucoseOpcodeAndAnExtraSlotIsThePhoneUntilAnubis() {
+        val one = G6TransmitterId("C12345")
+        assertEquals(G6TransmitterModel.ONE, one.model)
+        val machine = machine(id = "C12345", slot = G6TransmitterSlot.ANUBIS_EXTRA)
+        val start = machine.start()
+        assertEquals(G6TransmitterModel.ONE, machine.snapshot.model)
+        assertEquals(G6TransmitterSlot.PHONE_APP.raw, start.writes.single().bytes[9].toInt() and 0xff)
+    }
+
+    @Test
+    fun aReliableGlucoseAsksForBackfillAndThenWaitsForFrames() {
+        val machine = machine(readVersion = false)
+        machine.armBackfill(5_542_950L, 5_560_000L)
+        machine.start()
+        machine.accept(G6Characteristic.AUTHENTICATION, authRx())
+        machine.accept(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01))
+        machine.accept(G6Characteristic.CONTROL, "2500470272007cff710001000000fa1d".g6Hex())
+        machine.accept(G6Characteristic.CONTROL, "23003c012f01cd021f247bae".g6Hex())
+        val backfill = machine.accept(G6Characteristic.CONTROL, "3100680a00008a715700cc0006ffc42a".g6Hex())
+        assertEquals(G6Opcode.GLUCOSE_BACKFILL_TX, backfill.writes.single().bytes[0].toInt() and 0xff)
+        val calibration = machine.accept(G6Characteristic.CONTROL, "51000100b7ff52006604530032000000e6cb9805".g6Hex())
+        assertEquals(G6Opcode.CALIBRATION_DATA_TX, calibration.writes.single().bytes[0].toInt() and 0xff)
+        val waiting = machine.accept(G6Characteristic.CONTROL, broken())
+        assertEquals(G6SessionPhase.WAITING_FOR_BACKFILL, waiting.phase)
+    }
+
+    private fun machine(
+        id: String = "123456",
+        bondingAllowed: Boolean = true,
+        slot: G6TransmitterSlot = G6TransmitterSlot.PHONE_APP,
+        readBattery: Boolean = true,
+        readVersion: Boolean = true,
+    ) = G6SessionMachine(
+        transmitterId = id,
+        token = token,
+        nowMs = { 1_000L },
+        log = log,
+        bondingAllowed = bondingAllowed,
+        requestedSlot = slot,
+        readBattery = readBattery,
+        readVersion = readVersion,
+        sensorLifeDays = 20,
+        aes = aes,
+    )
+
+    private fun authRx(): ByteArray {
+        val hash = G6TransmitterId("123456").computeHash(token, aes)!!
+        return byteArrayOf(0x03) + hash + token
+    }
+
+    private fun version(expiry: Int): ByteArray {
+        val body = byteArrayOf(
+            0x4b, 0x00,
+            0x01, 0x00, 0x00, 0x11,
+            0xdf.toByte(), 0x29, 0x00, 0x00, 0x51, 0x00, 0x03,
+            (expiry and 0xff).toByte(),
+            ((expiry shr 8) and 0xff).toByte(),
+            0xf0.toByte(), 0x00,
+        )
+        return G6Crc16.append(body)
+    }
+
+    private fun broken(): ByteArray = byteArrayOf(0)
+
+    private fun flipped(hex: String): ByteArray {
+        val copy = hex.g6Hex().copyOf()
+        copy[copy.size - 1] = (copy[copy.size - 1].toInt() xor 0xff).toByte()
+        return copy
+    }
+}
