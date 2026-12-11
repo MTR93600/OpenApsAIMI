@@ -65,7 +65,7 @@ class G6CgmDriver(
     private val scanner: G6BleScanner,
     private val gatt: G6GattClient,
     private val store: G6SessionStore,
-    private val log: G6CommLog = G6CommLog.shared,
+    private val log: G6CommLog = G6CommLog(),
     private val nowMs: () -> Long,
     private val sleep: (Long) -> Unit,
     private val bondingAllowed: () -> Boolean = { true },
@@ -79,6 +79,9 @@ class G6CgmDriver(
 
     private var livePoint: G6GlucosePoint? = null
     private var backfillPoints: List<G6GlucosePoint> = emptyList()
+    private var backfillArmed = false
+    private var backfillAcknowledged = false
+    private var backfillRejected = false
 
     /** The snapshot from the last finished cycle, including a failed one. */
     var lastSnapshot: G6StatusSnapshot? = null
@@ -147,7 +150,9 @@ class G6CgmDriver(
                     val delay = G6ReconnectPolicy.delayAfterFailure(attempt, result.retrySoon)
                     note("WARN", G6LogMarkers.RECONNECT, "retry $attempt in ${delay}ms (${result.reason})")
                     if (!pause(delay)) return
-                    if (!result.retrySoon || attempt >= G6ReconnectPolicy.MAX_FAST_ATTEMPTS) attempt = 0
+                    // Reset only after the quiet gap. Resetting at the last fast try would
+                    // scan at low latency forever and never reach that gap.
+                    if (delay >= G6ReconnectPolicy.QUIET_GAP_MS) attempt = 0
                 }
                 G6CycleResult.Stopped -> return
             }
@@ -170,6 +175,8 @@ class G6CgmDriver(
     ): G6CycleResult {
         livePoint = null
         backfillPoints = emptyList()
+        backfillAcknowledged = false
+        backfillRejected = false
         val machine = G6SessionMachine(
             transmitterId = identity.id,
             token = store.token(),
@@ -183,6 +190,7 @@ class G6CgmDriver(
             machine.enqueue(pending.command, pending.queuedAtMs, pending.notifyIfUndelivered)
         }
         val lastDex = store.lastDexSeconds
+        backfillArmed = lastDex != null
         if (lastDex != null) {
             machine.armBackfill(lastDex + 1, lastDex + BACKFILL_SPAN_SECONDS)
         }
@@ -249,7 +257,10 @@ class G6CgmDriver(
     private fun resultOf(machine: G6SessionMachine): G6CycleResult {
         val snapshot = machine.snapshot
         return when (machine.phase) {
-            G6SessionPhase.CLOSED -> G6CycleResult.Read(snapshot, livePoint, backfillPoints)
+            G6SessionPhase.CLOSED -> {
+                commitDexCursor()
+                G6CycleResult.Read(snapshot, livePoint, backfillPoints)
+            }
             G6SessionPhase.BOND_DEFERRED ->
                 G6CycleResult.Failed("bond deferred", retrySoon = false, snapshot = snapshot)
             else -> G6CycleResult.Failed(
@@ -265,19 +276,39 @@ class G6CgmDriver(
             val glucose = G6Messages.parseGlucoseRx(packet.bytes)
             if (glucose != null) {
                 livePoint = glucose.point
-                if (glucose.point.mgDl != null) {
-                    store.lastDexSeconds = turn.snapshot.timestampDexSeconds ?: glucose.point.timestampDexSeconds
-                }
                 listener.onLive(glucose.point, turn.snapshot)
             }
+        }
+        for (event in turn.events) {
+            if ("backfill length=" in event.text) backfillAcknowledged = true
+            if (event.outcome == G6DialogueOutcome.FAIL && "backfill" in event.text) backfillRejected = true
         }
         val points = turn.backfillGlucose
         if (points.isEmpty()) return
         backfillPoints = points
-        val newest = points.filter { it.mgDl != null }.maxByOrNull { it.timestampDexSeconds }
-        if (newest != null) store.lastDexSeconds = newest.timestampDexSeconds
         listener.onBackfill(points, turn.snapshot)
     }
+
+    /**
+     * Move the stored Dex time only when this cycle finished, and only forward.
+     *
+     * A live reading is not enough. Backfill for the gap before it may still fail or time out,
+     * and the next cycle has to ask for that same gap. A finished backfill can also contain
+     * older points than the live reading, so the stored time is the later of the two.
+     */
+    private fun commitDexCursor() {
+        if (backfillArmed && (backfillRejected || !backfillAcknowledged)) return
+        var cursor = store.lastDexSeconds
+        val live = livePoint
+        if (live != null && live.mgDl != null) cursor = laterDex(cursor, live.timestampDexSeconds)
+        for (point in backfillPoints) {
+            if (point.mgDl != null) cursor = laterDex(cursor, point.timestampDexSeconds)
+        }
+        if (cursor != null) store.lastDexSeconds = cursor
+    }
+
+    private fun laterDex(current: Long?, candidate: Long): Long =
+        if (current == null || candidate > current) candidate else current
 
     private fun publish(turn: G6Turn, listener: G6ReadingListener) {
         listener.onStatus(turn.snapshot)
