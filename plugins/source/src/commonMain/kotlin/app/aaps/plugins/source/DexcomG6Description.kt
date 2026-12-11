@@ -13,8 +13,7 @@ const val DEXCOM_G6_PLUGIN_ORDER: Int = 445
 /**
  * The plugin description shared by Android and iPhone.
  *
- * [PluginDescription.defaultPlugin] stays false. The driver has not been checked on a real
- * transmitter, so a fresh install must not select it.
+ * [PluginDescription.defaultPlugin] stays false, so a fresh install does not select it.
  */
 fun dexcomG6Description(): PluginDescription = PluginDescription()
     .mainType(PluginType.BGSOURCE)

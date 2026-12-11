@@ -49,7 +49,6 @@ object DriverLogReader {
     /** How many lines to keep, newest last. */
     const val MAX_LINES = 1000
 
-
     /**
      * @param directory the folder `logback.xml` writes to, from `LoggerUtils.logDirectory`.
      * @return the kept lines, oldest first. An empty list when the file is not there yet, which is
