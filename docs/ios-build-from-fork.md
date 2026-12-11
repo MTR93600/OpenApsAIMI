@@ -11,6 +11,9 @@ built Trio this way before, it works the same and uses the same secrets.
 ## What you need
 
 - A **paid Apple Developer account** (99 USD per year). A free account cannot use TestFlight.
+  The same paid account is required for NFC, which is how the iPhone starts a Libre 3 sensor.
+  A build signed with a free account still installs and runs. Libre 3 stays inactive on that
+  build, because a Personal Team cannot use NFC Tag Reading.
 - A **GitHub account**.
 - An **iPhone** with iOS 18.5 or newer, and the **TestFlight** app from the App Store.
 

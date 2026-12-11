@@ -11,7 +11,11 @@
 
 	     What is lost: urgent alarms are still posted, but iOS treats them as ordinary
 	     notifications, so a Focus mode (Do Not Disturb, Sleep) can hide them. Keep that in mind
-	     when testing at night. Keep HealthKit in step with Device.entitlements. -->
+	     when testing at night. Keep HealthKit in step with Device.entitlements.
+
+	     NFC Tag Reading is also left out, on purpose. A Personal Team cannot sign it, and
+	     adding it here would make the profile fail. The app still builds and runs. Libre 3
+	     NFC stays inactive. Do not copy com.apple.developer.nfc.readersession.formats here. -->
 	<key>com.apple.developer.healthkit</key>
 	<true/>
 	<key>com.apple.developer.healthkit.access</key>
