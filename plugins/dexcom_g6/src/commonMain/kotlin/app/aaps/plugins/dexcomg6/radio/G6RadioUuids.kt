@@ -1,14 +1,12 @@
 package app.aaps.plugins.dexcomg6.radio
 
 import app.aaps.plugins.dexcomg6.G6Characteristic
-import app.aaps.plugins.dexcomg6.G6Uuids
 
 /**
  * Radio spellings of the G6 identifiers.
  *
- * [G6Uuids.ADVERTISEMENT] is the 16-bit form `FEBC`. Android scan filters and iOS background
- * scans need the full 128-bit Bluetooth UUID. The characteristic strings in [G6Uuids] are
- * already full length.
+ * `G6Uuids.ADVERTISEMENT` is the 16-bit form `FEBC`. Android scan filters and iOS background
+ * scans need the full 128-bit Bluetooth UUID. The characteristic strings are already full length.
  */
 internal object G6RadioUuids {
 
@@ -34,5 +32,3 @@ internal fun g6IsAdvertisement(uuid: String): Boolean {
 
 internal fun g6CharacteristicOf(uuid: String): G6Characteristic? =
     G6Characteristic.entries.firstOrNull { g6SameUuid(it.uuid, uuid) }
-
-internal fun g6CgmService(uuid: String): Boolean = g6SameUuid(uuid, G6Uuids.CGM_SERVICE)

@@ -40,7 +40,6 @@ class G6IosPlatform {
         scanner = scanner,
         gatt = gatt,
         store = store,
-        log = G6CommLog(),
         nowMs = { Clock.System.now().toEpochMilliseconds() },
         sleep = ::sleepMillis,
         echoToPlatform = true,

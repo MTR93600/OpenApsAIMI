@@ -112,27 +112,10 @@ class G6CgmDriverTest {
 
     @Test
     fun backfillFramesAreEmittedWhenTheCrcMatches() {
-        val record = "8a715700cc0006ff".g6Hex()
-        val frame = byteArrayOf(1, 0, 0, 0, 0, 0) + record
-        val crc = G6Crc16.value(frame)
-        val body = ByteArray(18)
-        body[0] = G6Opcode.GLUCOSE_BACKFILL_RX.toByte()
-        body[2] = 1
-        body[12] = (frame.size and 0xff).toByte()
-        body[13] = ((frame.size shr 8) and 0xff).toByte()
-        body[16] = (crc and 0xff).toByte()
-        body[17] = ((crc shr 8) and 0xff).toByte()
-        val gatt = scripted(
-            packet(G6Characteristic.AUTHENTICATION, authRx()),
-            packet(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01)),
-            packet(G6Characteristic.CONTROL, "2500470272007cff710001000000fa1d".g6Hex()),
-            packet(G6Characteristic.CONTROL, "3100680a00008a715700cc0006ffc42a".g6Hex()),
-            packet(G6Characteristic.CONTROL, G6Crc16.append(body)),
-            packet(G6Characteristic.CONTROL, byteArrayOf(0)),
-            packet(G6Characteristic.BACKFILL, frame),
-        )
+        val previous = 5_000_000L
+        val gatt = scripted(*backfillPackets(crcMatches = true, includeFrame = true))
         val store = store()
-        store.lastDexSeconds = 5_000_000L
+        store.lastDexSeconds = previous
         val listener = RecordingListener()
         val result = driver(
             gatt = gatt,
@@ -145,6 +128,82 @@ class G6CgmDriverTest {
         assertEquals(204, read.backfill.single().mgDl)
         assertEquals(204, listener.backfill.single().single().mgDl)
         assertTrue(gatt.writes.any { opcode(it) == G6Opcode.GLUCOSE_BACKFILL_TX })
+        val liveTime = read.live!!.timestampDexSeconds
+        val backfillTime = read.backfill.maxOf { it.timestampDexSeconds }
+        assertEquals(maxOf(previous, liveTime, backfillTime), store.lastDexSeconds)
+        assertTrue(store.lastDexSeconds!! > previous)
+    }
+
+    @Test
+    fun aCursorAheadOfTheReadingIsNotMovedBackward() {
+        val ahead = 20_000_000L
+        val gatt = scripted(*backfillPackets(crcMatches = true, includeFrame = true))
+        val store = store()
+        store.lastDexSeconds = ahead
+        val result = driver(gatt = gatt, store = store, readBattery = false, readVersion = false).runOnce()
+        assertIs<G6CycleResult.Read>(result)
+        assertEquals(ahead, store.lastDexSeconds)
+    }
+
+    @Test
+    fun aBackfillTimeoutDoesNotAdvanceTheCursor() {
+        val previous = 5_000_000L
+        val gatt = scripted(*backfillPackets(crcMatches = true, includeFrame = false))
+        val store = store()
+        store.lastDexSeconds = previous
+        val listener = RecordingListener()
+        val result = driver(
+            gatt = gatt,
+            store = store,
+            readBattery = false,
+            readVersion = false,
+        ).runOnce(listener)
+        val failed = assertIs<G6CycleResult.Failed>(result)
+        assertTrue(failed.reason.contains("WAITING_FOR_BACKFILL"))
+        assertEquals(1, listener.live.size)
+        assertTrue(listener.backfill.isEmpty())
+        assertEquals(previous, store.lastDexSeconds)
+    }
+
+    @Test
+    fun aBackfillCrcMismatchDoesNotAdvanceTheCursor() {
+        val previous = 5_000_000L
+        val gatt = scripted(*backfillPackets(crcMatches = false, includeFrame = true))
+        val store = store()
+        store.lastDexSeconds = previous
+        val listener = RecordingListener()
+        val log = G6CommLog()
+        val result = driver(
+            gatt = gatt,
+            store = store,
+            log = log,
+            readBattery = false,
+            readVersion = false,
+        ).runOnce(listener)
+        assertIs<G6CycleResult.Read>(result)
+        assertTrue(listener.backfill.isEmpty())
+        assertEquals(previous, store.lastDexSeconds)
+        assertTrue(log.lines(2_000_000L).any { "backfill crc does not match" in it.text })
+    }
+
+    @Test
+    fun stopDuringTheGlucoseReplyLeavesTheCursorAlone() {
+        val previous = 5_000_000L
+        val store = store()
+        store.lastDexSeconds = previous
+        lateinit var reading: G6CgmDriver
+        val gatt = bondedShort()
+        gatt.onPacket = { packet ->
+            val opcode = packet.bytes.firstOrNull()?.toInt()?.and(0xff)
+            if (opcode == G6Opcode.GLUCOSE_RX) reading.stop()
+        }
+        val listener = RecordingListener()
+        reading = driver(gatt = gatt, store = store, readBattery = false, readVersion = false)
+        val result = reading.runOnce(listener)
+        assertIs<G6CycleResult.Stopped>(result)
+        assertEquals(1, listener.live.size)
+        assertEquals(previous, store.lastDexSeconds)
+        assertTrue(gatt.disconnectCount >= 1)
     }
 
     @Test
@@ -219,6 +278,31 @@ class G6CgmDriverTest {
         reading.run()
         assertTrue(scans >= 2)
         assertEquals(G6ReconnectPolicy.FIRST_RETRY_MS, sleeps.take(3).sum())
+    }
+
+    @Test
+    fun fiveScanFailuresReachTheQuietGap() {
+        var scans = 0
+        val scanner = object : G6BleScanner {
+            override fun startScan(listener: G6ScanListener) = Unit
+            override fun stopScan() = Unit
+            override fun isScanning(): Boolean = false
+            override fun awaitMatch(timeoutMs: Long, accept: (G6ScanHit) -> Boolean): G6ScanHit? {
+                scans += 1
+                return null
+            }
+        }
+        lateinit var reading: G6CgmDriver
+        val sleeps = mutableListOf<Long>()
+        val log = G6CommLog()
+        reading = driver(scanner = scanner, log = log, sleep = { millis ->
+            sleeps += millis
+            if (scans >= 5) reading.stop()
+        })
+        reading.run()
+        assertTrue(scans >= 5)
+        assertTrue(sleeps.sum() >= G6ReconnectPolicy.QUIET_GAP_MS)
+        assertTrue(log.lines(2_000_000L).any { "in ${G6ReconnectPolicy.QUIET_GAP_MS}ms" in it.text })
     }
 
     @Test
@@ -302,6 +386,29 @@ class G6CgmDriverTest {
         return G6Crc16.append(body)
     }
 
+    private fun backfillPackets(crcMatches: Boolean, includeFrame: Boolean): Array<G6Packet> {
+        val record = "8a715700cc0006ff".g6Hex()
+        val frame = byteArrayOf(1, 0, 0, 0, 0, 0) + record
+        val crc = if (crcMatches) G6Crc16.value(frame) else G6Crc16.value(frame) xor 0xffff
+        val body = ByteArray(18)
+        body[0] = G6Opcode.GLUCOSE_BACKFILL_RX.toByte()
+        body[2] = 1
+        body[12] = (frame.size and 0xff).toByte()
+        body[13] = ((frame.size shr 8) and 0xff).toByte()
+        body[16] = (crc and 0xff).toByte()
+        body[17] = ((crc shr 8) and 0xff).toByte()
+        val packets = mutableListOf(
+            packet(G6Characteristic.AUTHENTICATION, authRx()),
+            packet(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01)),
+            packet(G6Characteristic.CONTROL, "2500470272007cff710001000000fa1d".g6Hex()),
+            packet(G6Characteristic.CONTROL, "3100680a00008a715700cc0006ffc42a".g6Hex()),
+            packet(G6Characteristic.CONTROL, G6Crc16.append(body)),
+            packet(G6Characteristic.CONTROL, byteArrayOf(0)),
+        )
+        if (includeFrame) packets += packet(G6Characteristic.BACKFILL, frame)
+        return packets.toTypedArray()
+    }
+
     private fun opcode(write: G6Write): Int = write.bytes[0].toInt() and 0xff
 
     private fun packet(characteristic: G6Characteristic, bytes: ByteArray) = G6Packet(characteristic, bytes)
@@ -343,6 +450,7 @@ private class ScriptedGatt(packets: List<G6Packet>) : G6GattClient {
     var bondCalls = 0
     var removeBondCalls = 0
     var bonded = false
+    var onPacket: ((G6Packet) -> Unit)? = null
 
     override fun connect(deviceAddress: String) {
         connectError?.let { error(it) }
@@ -360,8 +468,12 @@ private class ScriptedGatt(packets: List<G6Packet>) : G6GattClient {
         writes += G6Write(characteristic, bytes.copyOf())
     }
 
-    override fun awaitPacket(timeoutMs: Long): G6Packet? =
-        if (incoming.isEmpty()) null else incoming.removeFirst()
+    override fun awaitPacket(timeoutMs: Long): G6Packet? {
+        if (incoming.isEmpty()) return null
+        val next = incoming.removeFirst()
+        onPacket?.invoke(next)
+        return next
+    }
 
     override fun isBonded(): Boolean = bonded
 
