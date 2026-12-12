@@ -2,12 +2,14 @@ package app.aaps.plugins.dexcomg6.scan
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.os.ParcelUuid
+import android.os.SystemClock
 import app.aaps.plugins.dexcomg6.G6Log
 import app.aaps.plugins.dexcomg6.G6LogMarkers
 import app.aaps.plugins.dexcomg6.gatt.G6GattUuids
@@ -27,10 +29,22 @@ import kotlin.concurrent.Volatile
  *
  * [awaitMatch] uses its own callback. A later [stopScan] ends that wait.
  *
+ * Android silently stops delivering results to an app that starts more than five scans in
+ * thirty seconds. Every [awaitMatch] start therefore books a slot through [reserveScanStart]
+ * first, which returns 0 when the start is booked, or how long to wait. The plugin passes the
+ * budget it shares with the Dexcom ONE+ driver, so the two cannot burn the quota together.
+ *
+ * Before scanning, [awaitMatch] looks at the devices the phone already holds connected. A
+ * transmitter connected by the official Dexcom app does not advertise, but this app can share
+ * that link (Trio does the same with `retrieveConnectedPeripherals`).
+ *
  * ⚠️ ASYNC IMPACT: [awaitMatch] blocks the caller. Scan results arrive on the binder thread.
  */
 @SuppressLint("MissingPermission")
-class G6BleScannerAndroid(context: Context) : G6BleScanner {
+class G6BleScannerAndroid(
+    context: Context,
+    private val reserveScanStart: () -> Long = { 0L },
+) : G6BleScanner {
 
     private val appContext = context.applicationContext
     private val bluetoothManager =
@@ -76,6 +90,29 @@ class G6BleScannerAndroid(context: Context) : G6BleScanner {
         val found = AtomicReference<G6ScanHit?>(null)
         val latch = CountDownLatch(1)
         waitLatch = latch
+        connectedMatch(accept)?.let { hit ->
+            waitLatch = null
+            G6Log.i("${G6LogMarkers.SCAN}: transmitter already connected to this phone, sharing the link")
+            return hit
+        }
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (true) {
+            val wait = reserveScanStart()
+            if (wait <= 0L) break
+            val left = deadline - SystemClock.elapsedRealtime()
+            if (left <= 0L) {
+                G6Log.w("${G6LogMarkers.SCAN}: no scan slot before the timeout")
+                waitLatch = null
+                return null
+            }
+            val slice = minOf(wait, left, SCAN_BUDGET_SLICE_MS)
+            // stopScan counts the latch down: then stop waiting at once.
+            if (latch.await(slice, TimeUnit.MILLISECONDS)) {
+                waitLatch = null
+                return null
+            }
+        }
+        val remaining = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val hit = toHit(result) ?: return
@@ -93,7 +130,7 @@ class G6BleScannerAndroid(context: Context) : G6BleScanner {
             waitLatch = null
             return null
         }
-        latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        latch.await(remaining, TimeUnit.MILLISECONDS)
         stop(callback)
         if (activeCallback === callback) activeCallback = null
         waitLatch = null
@@ -130,11 +167,33 @@ class G6BleScannerAndroid(context: Context) : G6BleScanner {
         }
     }
 
+    /** A G6 the phone already holds connected (for example by the Dexcom app), or null. */
+    private fun connectedMatch(accept: (G6ScanHit) -> Boolean): G6ScanHit? =
+        try {
+            bluetoothManager.getConnectedDevices(BluetoothProfile.GATT)
+                .asSequence()
+                .mapNotNull { device ->
+                    val id = device.address ?: return@mapNotNull null
+                    val name = device.name ?: return@mapNotNull null
+                    G6ScanHit(id = id, name = name, rssi = 0)
+                }
+                .firstOrNull(accept)
+        } catch (error: SecurityException) {
+            G6Log.e("${G6LogMarkers.SCAN}: connected devices denied ${error.message}")
+            null
+        }
+
     private fun toHit(result: ScanResult): G6ScanHit? {
         val remote = result.device ?: return null
         val id = remote.address ?: return null
         val name = remote.name ?: result.scanRecord?.deviceName
         val services = result.scanRecord?.serviceUuids?.map { it.uuid.toString() }.orEmpty()
         return G6ScanHit(id = id, name = name, rssi = result.rssi, serviceUuids = services)
+    }
+
+    private companion object {
+
+        /** Longest single wait for a scan slot, so [stopScan] stays quick. */
+        const val SCAN_BUDGET_SLICE_MS = 500L
     }
 }

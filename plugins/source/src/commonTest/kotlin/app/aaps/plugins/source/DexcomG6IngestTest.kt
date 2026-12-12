@@ -60,13 +60,15 @@ class DexcomG6IngestTest {
     }
 
     @Test
-    fun aDisplayOnlyValueWithARealNumberIsKept() {
-        val gv = DexcomG6Ingest.take(
-            point(dex = 9_700L, mgdl = 88, trend = 0, displayOnly = true),
-            snapshot(tx = 10_000L),
-            1_700_000_000_000L,
-        )
-        assertEquals(88.0, gv?.value)
+    fun aDisplayOnlyValueIsNotSentToAaps() {
+        // A value made by a calibration: for the loop it would look like a real step in glucose.
+        val displayOnly = point(dex = 9_700L, mgdl = 88, trend = 0, displayOnly = true)
+        val gv = DexcomG6Ingest.take(displayOnly, snapshot(tx = 10_000L), 1_700_000_000_000L)
+        assertNull(gv)
+        assertTrue(DexcomG6Ingest.isDisplayOnlyValue(displayOnly))
+        // It does not reserve the slot either: the next real reading of that time is stored.
+        val real = DexcomG6Ingest.take(point(dex = 9_700L, mgdl = 90, trend = 0), snapshot(tx = 10_000L), 1_700_000_000_000L)
+        assertEquals(90.0, real?.value)
     }
 
     @Test

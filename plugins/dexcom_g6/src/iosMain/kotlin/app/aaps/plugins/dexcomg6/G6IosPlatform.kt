@@ -13,21 +13,24 @@ import platform.posix.usleep
  * iOS pieces of the G6 driver.
  *
  * Building this object asks iOS for Bluetooth, because a `CBCentralManager` is what raises
- * the permission prompt. Lot 3 should build it when the plugin starts, not while the
- * dependency graph is being created.
+ * the permission prompt. It is built when the plugin starts, which is during the app launch when
+ * the plugin is on, the same as the Dexcom ONE+ driver: after iOS relaunches the app for a
+ * Bluetooth event, the plugin start opens this central with the same restore identifier and iOS
+ * hands back the kept peripheral.
  *
  * The central uses [BleRestoreIdentifier.DEXCOM_G6]. Log lines from this platform are written
  * into [G6CommLog.shared], which is the buffer the iOS log screen reads.
  *
  * [driver] blocks inside [G6CgmDriver.run]. Call it off the main thread. The central delivers
- * events on its own queue, and the driver waits for those events.
+ * events on its own queue, and the driver waits for those events. Between windows the driver
+ * waits inside a pending connection, which iOS keeps open while the app is suspended.
  */
 class G6IosPlatform {
 
     private val central = CoreBluetoothCentral(BleRestoreIdentifier.DEXCOM_G6)
     private val scanner = G6BleScannerIos(central)
     private val gatt = G6GattClientIos(central)
-    private val radio = G6IosRadio(central, scanner, gatt)
+    private val radio = G6IosRadio(scanner, gatt)
 
     init {
         central.events = radio::onEvent
@@ -36,13 +39,17 @@ class G6IosPlatform {
 
     fun store(): G6SessionStore = G6SessionStore(G6PrefsIos())
 
-    fun driver(store: G6SessionStore = store()): G6CgmDriver = G6CgmDriver(
+    fun driver(
+        store: G6SessionStore = store(),
+        listenOnly: () -> Boolean = { false },
+    ): G6CgmDriver = G6CgmDriver(
         scanner = scanner,
         gatt = gatt,
         store = store,
         nowMs = { Clock.System.now().toEpochMilliseconds() },
         sleep = ::sleepMillis,
         echoToPlatform = true,
+        listenOnly = listenOnly,
     )
 }
 

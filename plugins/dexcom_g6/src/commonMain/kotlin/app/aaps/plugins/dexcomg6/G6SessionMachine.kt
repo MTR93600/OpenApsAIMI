@@ -21,6 +21,12 @@ import app.aaps.plugins.dexcomg6.parse.G6Messages
  * Anubis is a 180-day expiry in the version response, and it is the only firmware
  * that accepts the third auth slot. The first auth happens before that version
  * is known, so an extra slot requested up front is sent as the phone slot.
+ * [knownAnubisAtStart] carries what an earlier connection learned, so the next
+ * auth can use that slot.
+ *
+ * Backfill is asked only when the live reading shows a gap after the last stored
+ * reading ([armBackfillAfter]). Its frames are collected from the moment it is asked,
+ * so frames that come before the answer are kept. [backfillOutcome] says how it ended.
  */
 class G6SessionMachine(
     val transmitterId: String,
@@ -32,6 +38,7 @@ class G6SessionMachine(
     private val readBattery: Boolean = true,
     private val readVersion: Boolean = true,
     private val sensorLifeDays: Int = G6SensorLife.STOCK_DAYS,
+    knownAnubisAtStart: Boolean = false,
     private val aes: AesEcbBlock = platformAesEcbBlock(),
 ) {
 
@@ -39,11 +46,15 @@ class G6SessionMachine(
     private val queue = G6CommandQueue()
     private var expect: Expect = Expect.None
     private var controlOpen = false
-    private var knownAnubis = false
+    private var knownAnubis = knownAnubisAtStart
     private var expectedTokenHash: ByteArray? = null
-    private var backfillWindow: Pair<Long, Long>? = null
+    private var backfillAfterDex: Long? = null
     private var backfillAck: G6BackfillRx? = null
     private var assembler: G6BackfillAssembler? = null
+
+    /** How the backfill of this connection ended. [G6BackfillOutcome.NOT_REQUESTED] until one is asked. */
+    var backfillOutcome: G6BackfillOutcome = G6BackfillOutcome.NOT_REQUESTED
+        private set
     private var batteryDone = false
     private var versionDone = false
 
@@ -54,7 +65,8 @@ class G6SessionMachine(
         phase = G6SessionPhase.IDLE,
         model = id.model,
         transmitterId = transmitterId,
-        slot = requestedSlot.resolved(false).raw,
+        slot = requestedSlot.resolved(knownAnubisAtStart).raw,
+        anubis = knownAnubisAtStart,
         effectiveSensorLifeDays = G6SensorLife.effectiveDays(null, sensorLifeDays),
     )
         private set
@@ -63,9 +75,23 @@ class G6SessionMachine(
         queue.enqueue(command, queuedAtMs, notifyIfUndelivered)
     }
 
-    /** Ask for history after the next reliable glucose. Ignored when the glucose is withheld. */
-    fun armBackfill(startDexSeconds: Long, endDexSeconds: Long) {
-        backfillWindow = startDexSeconds to endDexSeconds
+    /**
+     * Ask for the readings after [lastStoredDexSeconds] when the next reliable glucose is more
+     * than [G6SessionTiming.BACKFILL_GAP_SECONDS] later. No gap, or a withheld glucose: nothing
+     * is asked, so a normal five-minute cycle stays short.
+     */
+    fun armBackfillAfter(lastStoredDexSeconds: Long) {
+        backfillAfterDex = lastStoredDexSeconds
+    }
+
+    /**
+     * The driver waited [G6SessionTiming.BACKFILL_FRAME_TIMEOUT_MS] and no more frame came.
+     * The prefix that arrived is delivered when it is usable (G6SensorKit `drainBackfill`), and
+     * the session ends with a disconnect.
+     */
+    fun backfillTimedOut(): G6Turn {
+        if (phase != G6SessionPhase.WAITING_FOR_BACKFILL) return ignore(G6Characteristic.BACKFILL)
+        return finishBackfillThenDisconnect()
     }
 
     fun start(): G6Turn {
@@ -89,8 +115,8 @@ class G6SessionMachine(
         if (payload.isEmpty()) {
             return turn(emptyList(), listOf(note(G6LogMarkers.ERROR, G6DialogueOutcome.FAIL, "empty indication", continued = true)))
         }
-        if (characteristic == G6Characteristic.BACKFILL && assembler != null) {
-            return onFrame(payload)
+        if (characteristic == G6Characteristic.BACKFILL) {
+            return if (assembler != null) onFrame(payload) else ignore(characteristic)
         }
         return when (expect) {
             Expect.AuthRx -> if (characteristic == G6Characteristic.AUTHENTICATION) onAuthRx(payload) else ignore(characteristic)
@@ -106,7 +132,7 @@ class G6SessionMachine(
         snapshot = snapshot.copy(bonded = true)
         val acceptedEvent = note(G6LogMarkers.SESSION, G6DialogueOutcome.OK, "bond accepted")
         val control = beginControl()
-        return turn(control.writes, listOf(acceptedEvent) + control.events)
+        return after(listOf(acceptedEvent), control)
     }
 
     private fun onAuthRx(payload: ByteArray): G6Turn {
@@ -168,7 +194,7 @@ class G6SessionMachine(
             note(G6LogMarkers.SESSION, G6DialogueOutcome.FAIL, "command still waiting ${command.kind()}", continued = true)
         }
         val time = sendTime()
-        return turn(time.writes, delayed + time.events)
+        return after(delayed, time)
     }
 
     private fun sendTime(): G6Turn {
@@ -190,7 +216,7 @@ class G6SessionMachine(
             if (control.required) return fail(G6LogMarkers.ERROR, why, control = true)
             val continued = note(G6LogMarkers.ERROR, G6DialogueOutcome.FAIL, why, continued = true)
             val next = skip(control.kind)
-            return turn(next.writes, listOf(continued) + next.events)
+            return after(listOf(continued), next)
         }
         return when (control.kind) {
             Kind.TIME -> onTime(payload)
@@ -217,7 +243,7 @@ class G6SessionMachine(
             "transmitter time ${time.currentTime} session=${time.hasValidSensorSession}",
         )
         val next = afterTime()
-        return turn(next.writes, listOf(event) + next.events)
+        return after(listOf(event), next)
     }
 
     private fun afterTime(): G6Turn {
@@ -228,10 +254,10 @@ class G6SessionMachine(
         val command = dequeued.first
         if (command != null) {
             val send = sendCommand(command)
-            return turn(send.writes, dropped + send.events)
+            return after(dropped, send)
         }
         val battery = sendBattery()
-        return turn(battery.writes, dropped + battery.events)
+        return after(dropped, battery)
     }
 
     private fun sendCommand(command: G6Command): G6Turn {
@@ -287,7 +313,7 @@ class G6SessionMachine(
             else -> return fail(G6LogMarkers.ERROR, "command response ${opcode}", control = true)
         }
         val next = afterTime()
-        return turn(next.writes, listOf(event) + next.events)
+        return after(listOf(event), next)
     }
 
     private fun sendBattery(): G6Turn {
@@ -314,7 +340,7 @@ class G6SessionMachine(
             "battery ${battery.voltageA / 100}.${(battery.voltageA % 100).toString().padStart(2, '0')} V",
         )
         val glucose = sendGlucose()
-        return turn(glucose.writes, listOf(event) + glucose.events)
+        return after(listOf(event), glucose)
     }
 
     private fun sendGlucose(): G6Turn {
@@ -348,8 +374,16 @@ class G6SessionMachine(
             sequence = glucose.sequence,
         )
         val reading = glucoseEvent(point)
-        val next = if (backfillWindow != null && point.state.hasReliableGlucose) sendBackfill() else sendCalibration()
-        return turn(next.writes, listOf(reading) + next.events)
+        val lastStored = backfillAfterDex
+        val next = if (
+            lastStored != null && point.state.hasReliableGlucose &&
+            point.timestampDexSeconds - lastStored > G6SessionTiming.BACKFILL_GAP_SECONDS
+        ) {
+            sendBackfill(lastStored + 1, point.timestampDexSeconds)
+        } else {
+            sendCalibration()
+        }
+        return after(listOf(reading), next)
     }
 
     private fun glucoseEvent(point: G6GlucosePoint): G6ProtocolEvent = when {
@@ -359,11 +393,13 @@ class G6SessionMachine(
         else -> note(G6LogMarkers.BG, G6DialogueOutcome.FAIL, "withheld state=${point.state.raw}", continued = true)
     }
 
-    private fun sendBackfill(): G6Turn {
-        val window = backfillWindow ?: return sendCalibration()
+    private fun sendBackfill(startDexSeconds: Long, endDexSeconds: Long): G6Turn {
+        // Collect frames from now on: some arrive before the answer on the control characteristic.
+        assembler = G6BackfillAssembler()
+        backfillOutcome = G6BackfillOutcome.REJECTED
         expect = Expect.Control(setOf(G6Opcode.GLUCOSE_BACKFILL_RX), "backfill", required = false, kind = Kind.BACKFILL)
         return turn(
-            listOf(writeControl(G6Messages.backfillRequest(window.first, window.second))),
+            listOf(writeControl(G6Messages.backfillRequest(startDexSeconds, endDexSeconds))),
             listOf(note(G6LogMarkers.SESSION, G6DialogueOutcome.OK, "backfill requested")),
         )
     }
@@ -371,10 +407,13 @@ class G6SessionMachine(
     private fun onBackfillAck(payload: ByteArray): G6Turn {
         val ack = G6Messages.parseBackfillRx(payload) ?: return skipWith(Kind.BACKFILL, "backfill did not parse")
         backfillAck = ack
-        assembler = G6BackfillAssembler(ack.identifier)
+        if (ack.bufferLength <= 0L) {
+            assembler = null
+            backfillOutcome = G6BackfillOutcome.NOTHING_STORED
+        }
         val event = note(G6LogMarkers.SESSION, G6DialogueOutcome.OK, "backfill length=${ack.bufferLength}")
         val next = sendCalibration()
-        return turn(next.writes, listOf(event) + next.events)
+        return after(listOf(event), next)
     }
 
     private fun sendCalibration(): G6Turn {
@@ -393,7 +432,7 @@ class G6SessionMachine(
             note(G6LogMarkers.SESSION, G6DialogueOutcome.OK, "calibration data mg/dL=${data.glucose}")
         }
         val next = sendVersion()
-        return turn(next.writes, listOf(event) + next.events)
+        return after(listOf(event), next)
     }
 
     private fun sendVersion(): G6Turn {
@@ -421,13 +460,13 @@ class G6SessionMachine(
             note(G6LogMarkers.SESSION, G6DialogueOutcome.OK, "firmware ${version.firmwareText()} days=${version.expiryDays}")
         }
         val next = afterVersion()
-        return turn(next.writes, listOf(event) + next.events)
+        return after(listOf(event), next)
     }
 
     private fun afterVersion(): G6Turn {
         val ack = backfillAck
         val frames = assembler
-        if (ack != null && frames != null && ack.bufferLength > 0L && frames.byteCount.toLong() != ack.bufferLength) {
+        if (ack != null && frames != null && ack.bufferLength > 0L && frames.byteCount.toLong() < ack.bufferLength) {
             phase = G6SessionPhase.WAITING_FOR_BACKFILL
             expect = Expect.None
             snapshot = snapshot.copy(phase = phase)
@@ -443,7 +482,7 @@ class G6SessionMachine(
         val frames = assembler ?: return ignore(G6Characteristic.BACKFILL)
         frames.append(payload)
         val ack = backfillAck
-        if (phase != G6SessionPhase.WAITING_FOR_BACKFILL || ack == null || frames.byteCount.toLong() != ack.bufferLength) {
+        if (phase != G6SessionPhase.WAITING_FOR_BACKFILL || ack == null || frames.byteCount.toLong() < ack.bufferLength) {
             return turn(emptyList(), listOf(note(G6LogMarkers.SESSION, G6DialogueOutcome.OK, "backfill frame ${frames.frameCount}")))
         }
         return finishBackfillThenDisconnect()
@@ -451,22 +490,57 @@ class G6SessionMachine(
 
     private fun finishBackfillThenDisconnect(): G6Turn {
         val ack = backfillAck
-        val frames = assembler
         val events = ArrayList<G6ProtocolEvent>()
         var points = emptyList<G6GlucosePoint>()
-        if (ack != null && frames != null && ack.bufferLength > 0L) {
-            val matched = frames.byteCount.toLong() == ack.bufferLength && frames.crc() == ack.bufferCrc
-            if (matched) points = frames.glucose()
+        if (ack != null && ack.bufferLength > 0L) {
+            val checked = checkBackfill(ack, assembler)
+            backfillOutcome = checked.first
+            points = checked.second
             events.add(
-                if (matched) {
-                    note(G6LogMarkers.BG, G6DialogueOutcome.OK, "backfill glucose ${points.size}")
-                } else {
-                    note(G6LogMarkers.ERROR, G6DialogueOutcome.FAIL, "backfill crc does not match", continued = true)
+                when (backfillOutcome) {
+                    G6BackfillOutcome.COMPLETE -> note(G6LogMarkers.BG, G6DialogueOutcome.OK, "backfill glucose ${points.size}")
+                    G6BackfillOutcome.PARTIAL -> note(
+                        G6LogMarkers.BG,
+                        G6DialogueOutcome.FAIL,
+                        "backfill partial ${assembler?.byteCount ?: 0} of ${ack.bufferLength} bytes, glucose ${points.size}",
+                        continued = true,
+                    )
+                    else -> note(G6LogMarkers.ERROR, G6DialogueOutcome.FAIL, checked.third, continued = true)
                 },
             )
         }
         val disconnect = disconnect()
         return turn(disconnect.writes, events + disconnect.events, points)
+    }
+
+    /**
+     * The outcome, the points to deliver, and the reason when there are none.
+     *
+     * A complete buffer needs its CRC, and its first and last records must be the start and the
+     * end the answer gave (CGMBLEKit). A partial buffer cannot be checked by the CRC, which covers
+     * the whole buffer. Its records are delivered as G6SensorKit does, but only when they start at
+     * the answer's start, never go back in time, and stay inside the answer's window.
+     */
+    private fun checkBackfill(ack: G6BackfillRx, frames: G6BackfillAssembler?): Triple<G6BackfillOutcome, List<G6GlucosePoint>, String> {
+        val got = frames?.byteCount?.toLong() ?: 0L
+        if (frames == null || got == 0L) return Triple(G6BackfillOutcome.REJECTED, emptyList(), "no backfill frame arrived")
+        if (got > ack.bufferLength) return Triple(G6BackfillOutcome.REJECTED, emptyList(), "backfill longer than announced")
+        val points = frames.glucose()
+        val inOrder = points.zipWithNext().all { (a, b) -> a.timestampDexSeconds <= b.timestampDexSeconds }
+        if (got == ack.bufferLength) {
+            if (frames.crc() != ack.bufferCrc) return Triple(G6BackfillOutcome.REJECTED, emptyList(), "backfill crc does not match")
+            if (points.isEmpty()) return Triple(G6BackfillOutcome.COMPLETE, emptyList(), "")
+            val timesMatch = inOrder &&
+                points.first().timestampDexSeconds == ack.startTime &&
+                points.last().timestampDexSeconds == ack.endTime
+            if (!timesMatch) return Triple(G6BackfillOutcome.REJECTED, emptyList(), "backfill times do not match the answer")
+            return Triple(G6BackfillOutcome.COMPLETE, points, "")
+        }
+        val usable = points.isNotEmpty() && inOrder &&
+            points.first().timestampDexSeconds == ack.startTime &&
+            points.last().timestampDexSeconds <= ack.endTime
+        if (!usable) return Triple(G6BackfillOutcome.REJECTED, emptyList(), "partial backfill is not usable")
+        return Triple(G6BackfillOutcome.PARTIAL, points, "")
     }
 
     private fun skip(kind: Kind): G6Turn = when (kind) {
@@ -480,7 +554,7 @@ class G6SessionMachine(
     private fun skipWith(kind: Kind, summary: String): G6Turn {
         val continued = note(G6LogMarkers.ERROR, G6DialogueOutcome.FAIL, summary, continued = true)
         val next = skip(kind)
-        return turn(next.writes, listOf(continued) + next.events)
+        return after(listOf(continued), next)
     }
 
     private fun disconnect(): G6Turn {
@@ -526,6 +600,13 @@ class G6SessionMachine(
         if (outcome == G6DialogueOutcome.FAIL && !continued) snapshot = snapshot.copy(lastFailure = summary)
         return G6ProtocolEvent(marker, level, outcome, text)
     }
+
+    /**
+     * [events] then the step [next]. Keeps the backfill points of [next]: a backfill can finish
+     * inside any later step, because its frames may all have come before its answer.
+     */
+    private fun after(events: List<G6ProtocolEvent>, next: G6Turn): G6Turn =
+        turn(next.writes, events + next.events, next.backfillGlucose)
 
     private fun turn(
         writes: List<G6Write>,

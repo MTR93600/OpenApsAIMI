@@ -79,4 +79,16 @@ data class G6Turn(
 object G6SessionTiming {
     const val AUTH_TIMEOUT_MS: Long = 10_000L
     const val PAIRING_KEEP_ALIVE_SECONDS: Int = 60
+
+    /**
+     * How long to wait for the next backfill frame. G6SensorKit uses 5 s, so the wait ends well
+     * inside the time the transmitter keeps the link open.
+     */
+    const val BACKFILL_FRAME_TIMEOUT_MS: Long = 5_000L
+
+    /**
+     * A live reading this much later than the last stored one means at least one reading was
+     * missed, so backfill is asked. Readings come every 300 s; 330 s leaves room for clock jitter.
+     */
+    const val BACKFILL_GAP_SECONDS: Long = 330L
 }

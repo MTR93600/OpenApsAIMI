@@ -40,6 +40,10 @@ import kotlin.concurrent.Volatile
  * Writes use the default write type (write with response). A write without response is
  * easy for this transmitter to ignore.
  *
+ * [connect] subscribes to authentication only. Control and backfill come in [openControl], after
+ * the authentication and the bond, as CGMBLEKit does: the control characteristic needs an
+ * encrypted link, and subscribing to it before the bond can fail on a first pairing.
+ *
  * Bonding uses `createBond(TRANSPORT_LE)`. On some phones a bond fails while notifications
  * are enabled, so the subscriptions are taken down before the bond and put back after it.
  *
@@ -67,6 +71,7 @@ class G6GattClientAndroid(context: Context) : G6GattClient {
     @Volatile private var lastStatus: Int? = null
     @Volatile private var setup = Setup.NONE
     @Volatile private var discoverStarted = false
+    @Volatile private var controlOpen = false
 
     private var authChar: BluetoothGattCharacteristic? = null
     private var controlChar: BluetoothGattCharacteristic? = null
@@ -77,7 +82,7 @@ class G6GattClientAndroid(context: Context) : G6GattClient {
     private var bondLatch: CountDownLatch? = null
     private var bondReceiver: BroadcastReceiver? = null
 
-    private enum class Setup { NONE, AUTH, CONTROL, BACKFILL, DONE }
+    private enum class Setup { NONE, AUTH, DONE }
 
     private sealed class Inbound {
         class Packet(val packet: G6Packet) : Inbound()
@@ -92,10 +97,11 @@ class G6GattClientAndroid(context: Context) : G6GattClient {
         val remote = try {
             adapter.getRemoteDevice(deviceAddress)
         } catch (_: IllegalArgumentException) {
-            error("G6_GATT: bad address $deviceAddress")
+            error("G6_GATT: bad address")
         }
         device = remote
         discoverStarted = false
+        controlOpen = false
         setup = Setup.NONE
         inbound.clear()
         readyLatch.reset()
@@ -118,6 +124,16 @@ class G6GattClientAndroid(context: Context) : G6GattClient {
         }
         inbound.clear()
         G6Log.i("${G6LogMarkers.SESSION}: GATT ready")
+    }
+
+    override fun openControl() {
+        if (controlOpen) return
+        val current = gatt ?: error("G6_GATT: not connected")
+        if (controlChar == null) error("G6_GATT: missing CONTROL")
+        blockingSubscribe(current, controlChar, controlIndicate)
+        blockingSubscribe(current, backfillChar, indicate = false)
+        controlOpen = true
+        G6Log.i("${G6LogMarkers.SESSION}: control and backfill subscribed")
     }
 
     override fun disconnect() {
@@ -296,20 +312,6 @@ class G6GattClientAndroid(context: Context) : G6GattClient {
         }
         when (setup) {
             Setup.AUTH -> {
-                setup = Setup.CONTROL
-                if (!submitSubscribe(g, controlChar, controlIndicate)) readyLatch.fail("control subscribe failed")
-            }
-            Setup.CONTROL -> {
-                val backfill = backfillChar
-                if (backfill == null) {
-                    setup = Setup.DONE
-                    readyLatch.complete()
-                } else {
-                    setup = Setup.BACKFILL
-                    if (!submitSubscribe(g, backfill, indicate = false)) readyLatch.fail("backfill subscribe failed")
-                }
-            }
-            Setup.BACKFILL -> {
                 setup = Setup.DONE
                 readyLatch.complete()
             }
@@ -382,7 +384,8 @@ class G6GattClientAndroid(context: Context) : G6GattClient {
 
     private fun tearDownSubscriptions() {
         val current = gatt ?: return
-        listOf(authChar, controlChar, backfillChar).forEach { characteristic ->
+        val subscribed = if (controlOpen) listOf(authChar, controlChar, backfillChar) else listOf(authChar)
+        subscribed.forEach { characteristic ->
             if (characteristic == null) return@forEach
             try {
                 current.setCharacteristicNotification(characteristic, false)
@@ -397,8 +400,10 @@ class G6GattClientAndroid(context: Context) : G6GattClient {
         val current = gatt ?: return
         try {
             blockingSubscribe(current, authChar, authIndicate)
-            blockingSubscribe(current, controlChar, controlIndicate)
-            blockingSubscribe(current, backfillChar, indicate = false)
+            if (controlOpen) {
+                blockingSubscribe(current, controlChar, controlIndicate)
+                blockingSubscribe(current, backfillChar, indicate = false)
+            }
             G6Log.i("${G6LogMarkers.SESSION}: subscriptions restored after bond")
         } catch (error: Exception) {
             G6Log.e("${G6LogMarkers.ERROR}: restore subscriptions failed: ${error.message}", error)
@@ -484,6 +489,7 @@ class G6GattClientAndroid(context: Context) : G6GattClient {
 
     private fun disconnectInternal(poison: Boolean) {
         connected = false
+        controlOpen = false
         setup = Setup.NONE
         bondLatch?.countDown()
         unregisterBondReceiver()

@@ -2,6 +2,7 @@ package app.aaps.plugins.dexcomg6
 
 import app.aaps.plugins.dexcomg6.store.G6Prefs
 import app.aaps.plugins.dexcomg6.store.G6SessionStore
+import app.aaps.plugins.dexcomg6.store.newG6AuthToken
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -10,15 +11,15 @@ import kotlin.test.assertTrue
 class G6SessionStoreTest {
 
     @Test
-    fun commandsAndTheTokenSurviveANewStoreOnTheSamePrefs() {
+    fun commandsAndLearnedFactsSurviveANewStoreOnTheSamePrefs() {
         val prefs = MemoryPrefs()
         val store = G6SessionStore(prefs)
         store.transmitterId = "8ABCDE"
         store.peripheralId = "peripheral-1"
         store.bonded = true
         store.lastDexSeconds = 42L
-        val token = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)
-        store.setToken(token)
+        store.knownAnubis = true
+        store.dexEpochMs = 1_700_000_000_000L
         store.enqueue(
             G6Command.Calibrate(glucoseMgDl = 118, atDexSeconds = 40L, measuredAtMs = 90L),
             queuedAtMs = 100L,
@@ -31,7 +32,8 @@ class G6SessionStoreTest {
         assertEquals("peripheral-1", again.peripheralId)
         assertEquals(true, again.bonded)
         assertEquals(42L, again.lastDexSeconds)
-        assertTrue(token.contentEquals(again.token()))
+        assertEquals(true, again.knownAnubis)
+        assertEquals(1_700_000_000_000L, again.dexEpochMs)
         assertEquals(2, again.pending().size)
         val calibrate = again.pending()[0]
         assertEquals(118, (calibrate.command as G6Command.Calibrate).glucoseMgDl)
@@ -42,10 +44,11 @@ class G6SessionStoreTest {
     }
 
     @Test
-    fun clearRadioDropsTheTokenAndKeepsTheTransmitterId() {
+    fun clearRadioForgetsTheOldTransmitterAndKeepsTheId() {
         val store = G6SessionStore(MemoryPrefs())
         store.transmitterId = "123456"
-        store.setToken(byteArrayOf(9, 9, 9, 9, 9, 9, 9, 9))
+        store.knownAnubis = true
+        store.dexEpochMs = 5L
         store.lastDexSeconds = 7L
         store.enqueue(G6Command.StopSensor(10L), queuedAtMs = 1L)
         store.clearRadio()
@@ -54,7 +57,16 @@ class G6SessionStoreTest {
         assertEquals(false, store.bonded)
         assertNull(store.lastDexSeconds)
         assertTrue(store.pending().isEmpty())
-        assertTrue(!byteArrayOf(9, 9, 9, 9, 9, 9, 9, 9).contentEquals(store.token()))
+        assertEquals(false, store.knownAnubis)
+        assertNull(store.dexEpochMs)
+    }
+
+    @Test
+    fun everyAuthGetsANewToken() {
+        val first = newG6AuthToken()
+        val second = newG6AuthToken()
+        assertEquals(8, first.size)
+        assertTrue(!first.contentEquals(second))
     }
 }
 

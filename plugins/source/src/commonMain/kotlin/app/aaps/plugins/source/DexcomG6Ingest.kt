@@ -68,7 +68,11 @@ object DexcomG6Ingest {
     /**
      * One reading for the database, or null when it must not be stored.
      * Warm-up and a value the parser already withheld (`mgDl == null`) are dropped.
-     * A display-only flag with a real value is kept: that flag does not mean the number is false.
+     *
+     * A display-only value is dropped too. The transmitter marks a value display-only when it
+     * comes from a calibration (a fingerstick), not from the sensor's own reading. Trio stores it
+     * marked as entered by the user; AAPS has no such mark, so for the loop it would look like a
+     * sudden real step in glucose. The plugin logs each one it drops ([isDisplayOnlyValue]).
      *
      * The point is reserved here so a live reading and its backfill copy are not both inserted.
      * Call [release] if the database insert does not happen. Otherwise a failed insert would
@@ -76,6 +80,7 @@ object DexcomG6Ingest {
      */
     fun hold(point: G6GlucosePoint, snapshot: G6StatusSnapshot, nowMs: Long): DexcomG6Pending? {
         val mgdl = point.mgDl ?: return null
+        if (point.displayOnly) return null
         if (snapshot.inWarmup) return null
         val wall = wallClockMs(point.timestampDexSeconds, snapshot.transmitterTimeDexSeconds, nowMs) ?: return null
         return lock.withLock {
@@ -104,6 +109,9 @@ object DexcomG6Ingest {
             )
         }
     }
+
+    /** True for a real number that [hold] drops because it is display-only. Used for the log line. */
+    fun isDisplayOnlyValue(point: G6GlucosePoint): Boolean = point.displayOnly && point.mgDl != null
 
     fun take(point: G6GlucosePoint, snapshot: G6StatusSnapshot, nowMs: Long): GV? =
         hold(point, snapshot, nowMs)?.reading

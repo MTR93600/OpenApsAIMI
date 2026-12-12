@@ -16,8 +16,22 @@ data class DexcomG6DriverLog(
  * [openDriver] is the first moment Bluetooth is opened. The host constructor must not call it.
  */
 interface DexcomG6Host {
-    fun openDriver(): G6CgmDriver
+
+    /**
+     * Builds the driver once. [listenOnly] is read on every connection, so a change of the
+     * setting applies from the next window.
+     */
+    fun openDriver(listenOnly: () -> Boolean): G6CgmDriver
     suspend fun driverLog(): DexcomG6DriverLog
     val logSharer: ((String) -> Unit)?
     val platformOpened: Boolean
+
+    /**
+     * Android: keep a `connectedDevice` foreground service while the radio runs, so the phone
+     * does not stop the driver when the screen is off. iOS has no such service and does nothing.
+     */
+    fun setSessionServiceWanted(wanted: Boolean) {}
+
+    /** True when the phone has not given the Bluetooth permission. iOS asks by itself: false. */
+    fun bluetoothPermissionMissing(): Boolean = false
 }
