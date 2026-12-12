@@ -7,8 +7,14 @@ import app.aaps.plugins.dexcomg6.G6TransmitterModel
 import app.aaps.plugins.source.compose.CgmWarmupInfo
 import app.aaps.plugins.source.compose.CgmWarmupPhase
 
-/** Stock G6 warm-up. Two hours, counted on the transmitter clock. */
+/** Stock G6 and Dexcom ONE warm-up. Two hours, counted on the transmitter clock. */
 const val G6_WARMUP_SECONDS: Long = 2L * 60L * 60L
+
+/** Anubis warm-up. Fifty minutes, like Trio's sensor start for Anubis. */
+const val G6_ANUBIS_WARMUP_SECONDS: Long = 50L * 60L
+
+/** The warm-up length of this transmitter. */
+fun dexcomG6WarmupSeconds(anubis: Boolean): Long = if (anubis) G6_ANUBIS_WARMUP_SECONDS else G6_WARMUP_SECONDS
 
 /** What the calibration row says. The screen turns this into words. */
 enum class DexcomG6CalibrationUi {
@@ -39,6 +45,10 @@ data class DexcomG6ScreenState(
     val sessionUp: Boolean,
     val lastFailure: String?,
     val idMissing: Boolean,
+    /** The full warm-up, for the progress ring: two hours, or fifty minutes on Anubis. */
+    val warmupTotalMs: Long = G6_WARMUP_SECONDS * 1000L,
+    /** True when the listen-only setting is on: the screen says what is lost. */
+    val listenOnly: Boolean = false,
 )
 
 /** The six-character id the radio and the AES key use. Lower case is the same transmitter. */
@@ -105,7 +115,7 @@ fun dexcomG6RemainingMs(snapshot: G6StatusSnapshot?): Long? {
     if (snapshot == null || !snapshot.inWarmup) return null
     val start = snapshot.sessionStartDexSeconds ?: return null
     val now = snapshot.transmitterTimeDexSeconds ?: return null
-    val leftSeconds = start + G6_WARMUP_SECONDS - now
+    val leftSeconds = start + dexcomG6WarmupSeconds(snapshot.anubis) - now
     return (leftSeconds * 1000L).coerceAtLeast(0L)
 }
 
@@ -152,6 +162,7 @@ fun dexcomG6Screen(
     running: Boolean,
     previous: DexcomG6ScreenState? = null,
     pluginStopped: Boolean = false,
+    listenOnly: Boolean = false,
 ): DexcomG6ScreenState {
     val id = normalizedG6TransmitterId(transmitterId)
     val idle = pluginStopped || id.length != 6
@@ -179,5 +190,7 @@ fun dexcomG6Screen(
         sessionUp = !idle && shown?.hasSensorSession == true,
         lastFailure = if (idle) null else shown?.lastFailure,
         idMissing = id.length != 6,
+        warmupTotalMs = dexcomG6WarmupSeconds(shown?.anubis == true) * 1000L,
+        listenOnly = listenOnly,
     )
 }

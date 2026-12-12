@@ -3,8 +3,10 @@ package app.aaps.plugins.dexcomg6
 import app.aaps.core.objects.crypto.platformAesEcbBlock
 import app.aaps.plugins.dexcomg6.parse.G6Crc16
 import app.aaps.plugins.dexcomg6.radio.G6BleScanner
+import app.aaps.plugins.dexcomg6.radio.G6CpuHold
 import app.aaps.plugins.dexcomg6.radio.G6GattClient
 import app.aaps.plugins.dexcomg6.radio.G6Packet
+import app.aaps.plugins.dexcomg6.radio.G6Power
 import app.aaps.plugins.dexcomg6.radio.G6RadioUuids
 import app.aaps.plugins.dexcomg6.radio.G6ReconnectPolicy
 import app.aaps.plugins.dexcomg6.radio.G6ScanHit
@@ -136,17 +138,29 @@ class G6CgmDriverTest {
 
     @Test
     fun aCursorAheadOfTheReadingIsNotMovedBackward() {
-        val ahead = 20_000_000L
-        val gatt = scripted(*backfillPackets(crcMatches = true, includeFrame = true))
+        // Ahead of the live reading, but behind the transmitter clock: a normal state, kept.
+        val ahead = 5_730_798L
+        val gatt = bondedShort()
         val store = store()
         store.lastDexSeconds = ahead
         val result = driver(gatt = gatt, store = store, readBattery = false, readVersion = false).runOnce()
         assertIs<G6CycleResult.Read>(result)
         assertEquals(ahead, store.lastDexSeconds)
+        assertTrue(gatt.writes.none { opcode(it) == G6Opcode.GLUCOSE_BACKFILL_TX })
     }
 
     @Test
-    fun aBackfillTimeoutDoesNotAdvanceTheCursor() {
+    fun aCursorAheadOfTheTransmitterClockStartsAgainAfterAReset() {
+        val gatt = bondedShort()
+        val store = store()
+        store.lastDexSeconds = 20_000_000L
+        val result = driver(gatt = gatt, store = store, readBattery = false, readVersion = false).runOnce()
+        val read = assertIs<G6CycleResult.Read>(result)
+        assertEquals(read.live!!.timestampDexSeconds, store.lastDexSeconds)
+    }
+
+    @Test
+    fun aBackfillWithNoFrameEndsTheCycleWithoutMovingTheCursor() {
         val previous = 5_000_000L
         val gatt = scripted(*backfillPackets(crcMatches = true, includeFrame = false))
         val store = store()
@@ -158,11 +172,165 @@ class G6CgmDriverTest {
             readBattery = false,
             readVersion = false,
         ).runOnce(listener)
-        val failed = assertIs<G6CycleResult.Failed>(result)
-        assertTrue(failed.reason.contains("WAITING_FOR_BACKFILL"))
+        assertIs<G6CycleResult.Read>(result)
         assertEquals(1, listener.live.size)
         assertTrue(listener.backfill.isEmpty())
         assertEquals(previous, store.lastDexSeconds)
+        assertEquals(G6Opcode.DISCONNECT_TX, opcode(gatt.writes.last()))
+    }
+
+    @Test
+    fun noBackfillIsAskedWhenTheLastStoredReadingIsTheOneBefore() {
+        val gatt = bondedShort()
+        val store = store()
+        store.lastDexSeconds = 5_730_698L - 300L
+        val result = driver(gatt = gatt, store = store, readBattery = false, readVersion = false).runOnce()
+        assertIs<G6CycleResult.Read>(result)
+        assertTrue(gatt.writes.none { opcode(it) == G6Opcode.GLUCOSE_BACKFILL_TX })
+        assertEquals(5_730_698L, store.lastDexSeconds)
+    }
+
+    @Test
+    fun controlIsOpenedOnceAfterTheAuthAndBeforeTheFirstControlWrite() {
+        val gatt = bondedShort()
+        assertIs<G6CycleResult.Read>(driver(gatt = gatt, readBattery = false, readVersion = false).runOnce())
+        assertEquals(1, gatt.openControlCalls)
+        // Auth request and challenge first, then the channel, then the time request.
+        assertEquals(2, gatt.writesBeforeOpenControl)
+        assertEquals(G6Opcode.TRANSMITTER_TIME_TX, opcode(gatt.writes[2]))
+    }
+
+    @Test
+    fun pairingPausesAfterTwoFailedPairingsUntilRearm() {
+        val store = store()
+        fun unbonded(): ScriptedGatt = scripted(
+            packet(G6Characteristic.AUTHENTICATION, authRx()),
+            packet(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x00)),
+        ).also { it.bondAccepted = false }
+        val first = unbonded()
+        val second = unbonded()
+        val third = unbonded()
+        val gatts = ArrayDeque(listOf(first, second, third))
+        val switching = SwitchingGatt { gatts.first() }
+        val reading = G6CgmDriver(
+            scanner = FakeScanner(listOf(hit)),
+            gatt = switching,
+            store = store.also { it.transmitterId = "123456" },
+            log = G6CommLog(),
+            nowMs = { 1_000_000L },
+            sleep = {},
+            readBattery = false,
+            readVersion = false,
+            newToken = { token },
+        )
+        assertIs<G6CycleResult.Failed>(reading.runOnce())
+        gatts.removeFirst()
+        assertIs<G6CycleResult.Failed>(reading.runOnce())
+        gatts.removeFirst()
+        val paused = assertIs<G6CycleResult.Failed>(reading.runOnce())
+        assertEquals("bond deferred", paused.reason)
+        assertEquals(1, first.bondCalls)
+        assertEquals(1, second.bondCalls)
+        assertEquals(0, third.bondCalls)
+        reading.rearm()
+        val again = unbonded()
+        gatts.removeFirst()
+        gatts.addLast(again)
+        assertIs<G6CycleResult.Failed>(reading.runOnce())
+        assertEquals(1, again.bondCalls)
+    }
+
+    @Test
+    fun listenOnlyNeverWritesAndReadsWhatTheTransmitterSays() {
+        val gatt = scripted(
+            packet(G6Characteristic.AUTHENTICATION, authRx()),
+            packet(G6Characteristic.CONTROL, "2500470272007cff710001000000fa1d".g6Hex()),
+            packet(G6Characteristic.CONTROL, "3100680a00008a715700cc0006ffc42a".g6Hex()),
+        )
+        gatt.bonded = true
+        val store = store()
+        store.bonded = true
+        val listener = RecordingListener()
+        val result = driver(gatt = gatt, store = store, listenOnly = true).runOnce(listener)
+        val read = assertIs<G6CycleResult.Read>(result)
+        assertTrue(gatt.writes.isEmpty())
+        assertEquals(1, gatt.openControlCalls)
+        assertEquals(0, gatt.bondCalls)
+        assertEquals(0, gatt.removeBondCalls)
+        assertEquals(204, read.live?.mgDl)
+        assertEquals(204, listener.live.single().mgDl)
+        assertEquals(7_471_687L, read.snapshot.transmitterTimeDexSeconds)
+        assertEquals(5_730_698L, store.lastDexSeconds)
+        assertEquals(1_000_000L - 7_471_687L * 1000L, store.dexEpochMs)
+    }
+
+    @Test
+    fun listenOnlyDatesAGlucoseWithTheLearnedClockWhenNoTimeIsHeard() {
+        val gatt = scripted(packet(G6Characteristic.CONTROL, "3100680a00008a715700cc0006ffc42a".g6Hex()))
+        val store = store()
+        store.dexEpochMs = 1_000_000L - 5_730_758L * 1000L
+        val result = driver(gatt = gatt, store = store, listenOnly = true).runOnce()
+        val read = assertIs<G6CycleResult.Read>(result)
+        assertEquals(5_730_758L, read.snapshot.transmitterTimeDexSeconds)
+        assertTrue(gatt.writes.isEmpty())
+    }
+
+    @Test
+    fun aPendingConnectIsUsedWhenThePlatformKeepsOneAndATimeoutScansNext() {
+        var scans = 0
+        val scanner = object : G6BleScanner {
+            override fun startScan(listener: G6ScanListener) = Unit
+            override fun stopScan() = Unit
+            override fun isScanning(): Boolean = false
+            override fun awaitMatch(timeoutMs: Long, accept: (G6ScanHit) -> Boolean): G6ScanHit? {
+                scans += 1
+                return null
+            }
+        }
+        val gatt = bondedShort()
+        gatt.pending = true
+        val store = store()
+        store.peripheralId = "peripheral-1"
+        val reading = driver(scanner = scanner, gatt = gatt, store = store, readBattery = false, readVersion = false)
+        assertIs<G6CycleResult.Read>(reading.runOnce(startDelaySeconds = 240))
+        assertEquals(0, scans)
+        assertEquals(240, gatt.pendingDelays.single())
+
+        gatt.pendingAnswer = false
+        val timedOut = assertIs<G6CycleResult.Failed>(reading.runOnce())
+        assertEquals("pending connect timed out", timedOut.reason)
+        assertEquals(0, scans)
+        reading.runOnce()
+        assertEquals(1, scans)
+    }
+
+    @Test
+    fun theWaitAsksForAWakeAlarmAndEndsOnThePhoneClock() {
+        var now = 1_000_000L
+        val power = RecordingPower()
+        lateinit var reading: G6CgmDriver
+        val sleeps = mutableListOf<Long>()
+        reading = G6CgmDriver(
+            scanner = FakeScanner(emptyList()),
+            gatt = scripted(),
+            store = store().also { it.transmitterId = "123456" },
+            log = G6CommLog(),
+            nowMs = { now },
+            // Deep sleep: one slice of thread time is a whole minute on the phone clock.
+            sleep = { millis ->
+                sleeps += millis
+                now += 60_000L
+                if (sleeps.size >= 10) reading.stop()
+            },
+            power = power,
+            newToken = { token },
+        )
+        reading.run()
+        // The first wait is the first fast retry (3 s): one slice, then the clock is past it.
+        assertEquals(1_000_000L + G6ReconnectPolicy.FIRST_RETRY_MS, power.wakes.first())
+        assertTrue(power.cancels >= 1)
+        assertTrue(power.holds >= 1)
+        assertEquals(power.holds, power.releases)
     }
 
     @Test
@@ -324,18 +492,26 @@ class G6CgmDriverTest {
     }
 
     @Test
-    fun theSameTokenIsReusedForTheNextConnection() {
-        val firstGatt = bondedShort()
-        val secondGatt = bondedShort()
+    fun aNewTokenIsAskedForEveryConnection() {
+        var asked = 0
         val store = store()
         store.transmitterId = "123456"
-        store.setToken(token)
-        val first = driver(gatt = firstGatt, store = store, readBattery = false, readVersion = false, configure = false)
-        assertIs<G6CycleResult.Read>(first.runOnce())
-        store.lastDexSeconds = null
-        val second = driver(gatt = secondGatt, store = store, readBattery = false, readVersion = false, configure = false)
-        assertIs<G6CycleResult.Read>(second.runOnce())
-        assertTrue(firstGatt.writes.first().bytes.contentEquals(secondGatt.writes.first().bytes))
+        val reading = G6CgmDriver(
+            scanner = FakeScanner(listOf(hit)),
+            gatt = SwitchingGatt { bondedShort() },
+            store = store,
+            nowMs = { 1_000_000L },
+            sleep = {},
+            readBattery = false,
+            readVersion = false,
+            newToken = {
+                asked += 1
+                token
+            },
+        )
+        reading.runOnce()
+        reading.runOnce()
+        assertEquals(2, asked)
     }
 
     @Test
@@ -367,10 +543,10 @@ class G6CgmDriverTest {
         readVersion: Boolean = true,
         configure: Boolean = true,
         sleep: (Long) -> Unit = {},
+        listenOnly: Boolean = false,
     ): G6CgmDriver {
         if (configure) {
             if (store.transmitterId.isEmpty()) store.transmitterId = "123456"
-            store.setToken(token)
         }
         return G6CgmDriver(
             scanner = scanner,
@@ -382,6 +558,8 @@ class G6CgmDriverTest {
             bondingAllowed = { bondingAllowed },
             readBattery = readBattery,
             readVersion = readVersion,
+            listenOnly = { listenOnly },
+            newToken = { token },
         )
     }
 
@@ -411,6 +589,13 @@ class G6CgmDriverTest {
         val body = ByteArray(18)
         body[0] = G6Opcode.GLUCOSE_BACKFILL_RX.toByte()
         body[2] = 1
+        // Start and end of the answer: the one record in the frame, 0x0057718a.
+        for (at in listOf(4, 8)) {
+            body[at] = 0x8a.toByte()
+            body[at + 1] = 0x71
+            body[at + 2] = 0x57
+            body[at + 3] = 0x00
+        }
         body[12] = (frame.size and 0xff).toByte()
         body[13] = ((frame.size shr 8) and 0xff).toByte()
         body[16] = (crc and 0xff).toByte()
@@ -468,10 +653,28 @@ private class ScriptedGatt(packets: List<G6Packet>) : G6GattClient {
     var bondCalls = 0
     var removeBondCalls = 0
     var bonded = false
+    var bondAccepted = true
     var onPacket: ((G6Packet) -> Unit)? = null
+    var openControlCalls = 0
+    var writesBeforeOpenControl = -1
+    var pending = false
+    var pendingAnswer = true
+    val pendingDelays = mutableListOf<Int>()
+
+    override val keepsPendingConnect: Boolean get() = pending
 
     override fun connect(deviceAddress: String) {
         connectError?.let { error(it) }
+    }
+
+    override fun connectPending(deviceAddress: String, startDelaySeconds: Int, timeoutMs: Long): Boolean {
+        pendingDelays += startDelaySeconds
+        return pendingAnswer
+    }
+
+    override fun openControl() {
+        openControlCalls += 1
+        if (writesBeforeOpenControl < 0) writesBeforeOpenControl = writes.size
     }
 
     override fun disconnect() {
@@ -501,14 +704,60 @@ private class ScriptedGatt(packets: List<G6Packet>) : G6GattClient {
     }
 
     override fun awaitBondComplete(timeoutMs: Long): Boolean {
-        bonded = true
-        return true
+        bonded = bondAccepted
+        return bondAccepted
     }
 
     override fun removeBond(): Boolean {
         removeBondCalls += 1
         bonded = false
         return true
+    }
+}
+
+/** Hands every call to the gatt [current] gives, so one driver can meet a new script per connection. */
+private class SwitchingGatt(private val current: () -> G6GattClient) : G6GattClient {
+    private var active: G6GattClient? = null
+    private fun gatt(): G6GattClient = active ?: current().also { active = it }
+
+    override fun connect(deviceAddress: String) {
+        active = current()
+        active!!.connect(deviceAddress)
+    }
+
+    override fun openControl() = gatt().openControl()
+    override fun disconnect() {
+        active?.disconnect()
+    }
+
+    override fun isConnected(): Boolean = gatt().isConnected()
+    override fun lastLinkDownStatus(): Int? = gatt().lastLinkDownStatus()
+    override fun write(characteristic: G6Characteristic, bytes: ByteArray) = gatt().write(characteristic, bytes)
+    override fun awaitPacket(timeoutMs: Long): G6Packet? = gatt().awaitPacket(timeoutMs)
+    override fun isBonded(): Boolean = gatt().isBonded()
+    override fun createBond(): Boolean = gatt().createBond()
+    override fun awaitBondComplete(timeoutMs: Long): Boolean = gatt().awaitBondComplete(timeoutMs)
+    override fun removeBond(): Boolean = gatt().removeBond()
+}
+
+private class RecordingPower : G6Power {
+    val wakes = mutableListOf<Long>()
+    var cancels = 0
+    var holds = 0
+    var releases = 0
+
+    override fun wakeAt(epochMs: Long): Boolean {
+        wakes += epochMs
+        return true
+    }
+
+    override fun cancelWake() {
+        cancels += 1
+    }
+
+    override fun holdCpu(maxMs: Long): G6CpuHold {
+        holds += 1
+        return G6CpuHold { releases += 1 }
     }
 }
 

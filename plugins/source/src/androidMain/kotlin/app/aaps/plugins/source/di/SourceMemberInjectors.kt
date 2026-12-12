@@ -1,6 +1,7 @@
 package app.aaps.plugins.source.di
 
 import app.aaps.core.interfaces.di.FeatureMemberInjectors
+import app.aaps.plugins.source.DexcomG6SessionService
 import app.aaps.plugins.source.DexcomOnePlusSessionService
 import app.aaps.plugins.source.activities.CgmDriverLogActivity
 import app.aaps.plugins.source.activities.DexcomOnePlusStartActivity
@@ -100,5 +101,13 @@ object SourceMemberInjectors {
     @ClassKey(DexcomOnePlusSessionService::class)
     fun bindDexcomOnePlusSessionService(
         injector: MembersInjector<DexcomOnePlusSessionService>
+    ): MembersInjector<*> = injector
+
+    @Provides
+    @FeatureMemberInjectors
+    @IntoMap
+    @ClassKey(DexcomG6SessionService::class)
+    fun bindDexcomG6SessionService(
+        injector: MembersInjector<DexcomG6SessionService>
     ): MembersInjector<*> = injector
 }

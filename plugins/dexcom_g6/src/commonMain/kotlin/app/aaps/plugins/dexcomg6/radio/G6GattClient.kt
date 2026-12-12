@@ -22,9 +22,13 @@ data class G6Packet(
 /**
  * The connected G6 radio.
  *
- * [connect] blocks until the CGM service is discovered and the session subscriptions are on:
- * authentication indicate, control indicate, backfill notify. It throws when that does not
- * finish. The driver runs this off the main thread.
+ * [connect] blocks until the CGM service is discovered and the authentication subscription is
+ * on. It throws when that does not finish. The driver runs this off the main thread.
+ *
+ * Control (indicate) and backfill (notify) are subscribed later, by [openControl], after the
+ * authentication and the bond. That is the order of CGMBLEKit (`enableNotify(shouldWaitForBond:)`):
+ * the control characteristic needs an encrypted link, so subscribing to it before the bond can
+ * fail on a first pairing.
  *
  * Bonding is not the same on the two platforms. Android can call `createBond` and can watch
  * the bond state. iOS pairs by itself the first time an encrypted write needs it, and there
@@ -39,6 +43,30 @@ data class G6Packet(
 interface G6GattClient {
 
     fun connect(deviceAddress: String)
+
+    /**
+     * True when this platform keeps a connection request open with no time limit, and wakes the
+     * app when the transmitter comes. This is iOS (`connectPeripheral` has no timeout). The driver
+     * then waits for the next window inside [connectPending] instead of sleeping and scanning.
+     */
+    val keepsPendingConnect: Boolean get() = false
+
+    /**
+     * Ask the platform to connect to [deviceAddress] and wait up to [timeoutMs] for it.
+     * The request starts after [startDelaySeconds], counted by the platform, also while the app
+     * is suspended. True when the link is up and the authentication subscription is on.
+     * False on timeout: the request is cancelled. Throws on any other error.
+     * Only called when [keepsPendingConnect] is true.
+     */
+    fun connectPending(deviceAddress: String, startDelaySeconds: Int, timeoutMs: Long): Boolean = false
+
+    /**
+     * Subscribe to control (indicate) and backfill (notify). Blocks until both are on.
+     * Throws when a subscription fails. Called once per connection, after the authentication
+     * and the bond, before the first control write. Also used by the listen-only mode, which
+     * then only listens.
+     */
+    fun openControl() {}
 
     fun disconnect()
 

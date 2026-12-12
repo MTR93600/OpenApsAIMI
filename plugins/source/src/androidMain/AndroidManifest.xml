@@ -75,6 +75,13 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Same reason for the Dexcom G6: its window every five minutes is missed when the phone
+             stops the driver in its sleep. -->
+        <service
+            android:name=".DexcomG6SessionService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
     </application>
 
 </manifest>

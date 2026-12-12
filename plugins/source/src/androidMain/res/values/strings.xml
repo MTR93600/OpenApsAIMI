@@ -121,6 +121,10 @@
     <string name="dexcom_g6_alert_failed">Dexcom G6 could not keep the session. Open the driver log to see what failed.</string>
     <string name="dexcom_g6_log_note_file">These are the lines of this driver in the app log file. They are kept when the app restarts.</string>
     <string name="dexcom_g6_log_note_memory">These are the lines of this driver from the last 24 hours. This phone keeps them only while the app runs, so they are gone after a restart.</string>
+    <string name="dexcom_g6_listen_only">Listen only (Dexcom app also connected)</string>
+    <string name="dexcom_g6_listen_only_summary">Turn on only when the official Dexcom app runs on this phone and keeps the transmitter paired. AAPS then only listens and never sends anything. What is lost: no missed readings are fetched (no backfill), no start, stop or calibration from AAPS, and no pairing. If the Dexcom app stops, AAPS gets no glucose.</string>
+    <string name="dexcom_g6_listen_only_on">Listen only: AAPS reads what the transmitter sends to the Dexcom app. No backfill, no commands, no pairing.</string>
+    <string name="dexcom_g6_bluetooth_permission">Dexcom G6 needs the Bluetooth permission (Nearby devices). Open AAPS and allow it, or the glucose will stop.</string>
     <string name="dexcom_oneplus_plugin_summary">Calibration, pre-soak sensor and watch</string>
     <string name="dexcom_oneplus_tab_status" comment="Tab at the top of the G7 / ONE+ plugin: the sensor status">Status</string>
     <string name="dexcom_oneplus_tab_readings" comment="Tab at the top of the G7 / ONE+ plugin: the list of received glucose values">Readings</string>

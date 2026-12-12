@@ -23,17 +23,24 @@ import kotlin.time.Clock
 /**
  * [G6GattClient] on CoreBluetooth, through [BleCentral].
  *
- * The order is the same as Android: connect, discover, subscribe authentication (indicate),
- * control (indicate), then backfill (notify). CoreBluetooth picks notify or indicate from the
- * characteristic itself. Passing `indicate` tells our central which one we asked for.
+ * The order is the same as Android: connect, discover, subscribe authentication (indicate).
+ * Control (indicate) and backfill (notify) follow in [openControl], after the authentication and
+ * the bond (CGMBLEKit `enableNotify(shouldWaitForBond:)`). CoreBluetooth picks notify or indicate
+ * from the characteristic itself. Passing `indicate` tells our central which one we asked for.
+ *
+ * [connectPending] is how the driver waits for the next window: `connectPeripheral` has no time
+ * limit, iOS keeps it open while the app is suspended and wakes the app when the transmitter
+ * comes (Trio's BluetoothManager does the same). A sleeping thread cannot do that.
  *
  * There is no bond API. [createBond] returns true so the driver still sends the bond request.
- * [awaitBondComplete] gives the next write the whole pairing window, which is when iOS shows
- * its pairing dialog. [isBonded] stays false because the platform cannot tell. [removeBond]
- * stays false: the person forgets the transmitter in Settings.
+ * [awaitBondComplete] cannot know the answer: it opens a pairing window for the next encrypted
+ * step and returns true. The real check is [openControl]: the control characteristic needs the
+ * encrypted link, so a pairing the person cancelled makes it fail, and the driver counts that as a
+ * failed pairing (and stops asking after two). [isBonded] stays false because the platform cannot
+ * tell. [removeBond] stays false: the person forgets the transmitter in Settings.
  *
- * A restored link is not continued. Frames from before the app was killed would be read as a
- * new glucose value. [G6IosRadio] releases those peripherals.
+ * A link that iOS restored is not continued in the middle: the session starts again from the
+ * authentication, and a packet that arrives before [connect] or [connectPending] is dropped.
  *
  * ⚠️ ASYNC IMPACT: [connect], [write] and [awaitPacket] block the caller. [onEvent] runs on
  * the central queue and must not call those methods.
@@ -54,29 +61,48 @@ class G6GattClientIos(
 
     private var steps: List<Step> = emptyList()
     private var stepIndex = 0
+    private var controlStep: Step? = null
+    private var backfillStep: Step? = null
+    @Volatile private var controlOpen = false
 
     private data class Step(val uuid: String, val indicate: Boolean, val label: String)
 
+    override val keepsPendingConnect: Boolean get() = true
+
     override fun connect(deviceAddress: String) {
+        if (!open(deviceAddress, startDelaySeconds = 0, timeoutMs = CONNECT_TIMEOUT_MS)) {
+            error("G6_GATT: connect timeout ${CONNECT_TIMEOUT_MS}ms")
+        }
+    }
+
+    override fun connectPending(deviceAddress: String, startDelaySeconds: Int, timeoutMs: Long): Boolean =
+        open(deviceAddress, startDelaySeconds, timeoutMs)
+
+    /** Connect and subscribe to authentication. False on timeout (the request is cancelled). */
+    private fun open(deviceAddress: String, startDelaySeconds: Int, timeoutMs: Long): Boolean {
         disconnectInternal(poison = false)
         if (deviceAddress.isBlank()) error("G6_GATT: device identifier is blank")
         if (central.adapterState() != BleAdapterState.PoweredOn) error("G6_GATT: Bluetooth is off")
         val latch = CompletableDeferred<String>()
         ready = latch
         setupDone = false
+        controlOpen = false
         stepIndex = 0
         steps = emptyList()
+        controlStep = null
+        backfillStep = null
         inbound = Channel(capacity = INBOUND_CAPACITY)
         linkId = deviceAddress
-        if (!central.connect(deviceAddress)) {
+        if (!central.connect(deviceAddress, startDelaySeconds)) {
             linkId = null
             ready = null
             error("G6_GATT: central refused the connection")
         }
-        val outcome = runBlocking { withTimeoutOrNull(CONNECT_TIMEOUT_MS) { latch.await() } }
+        val outcome = runBlocking { withTimeoutOrNull(timeoutMs) { latch.await() } }
         if (outcome == null) {
             disconnectInternal(poison = true)
-            error("G6_GATT: connect timeout ${CONNECT_TIMEOUT_MS}ms")
+            G6Log.w("${G6LogMarkers.SESSION}: no connection after ${timeoutMs}ms")
+            return false
         }
         if (outcome != READY_OK) {
             disconnectInternal(poison = true)
@@ -84,6 +110,32 @@ class G6GattClientIos(
         }
         inbound = Channel(capacity = INBOUND_CAPACITY)
         G6Log.i("${G6LogMarkers.SESSION}: GATT ready")
+        return true
+    }
+
+    override fun openControl() {
+        if (controlOpen) return
+        val id = linkId ?: error("G6_GATT: not connected")
+        val control = controlStep ?: error("G6_GATT: control characteristic missing")
+        subscribeBlocking(id, control)
+        backfillStep?.let { subscribeBlocking(id, it) }
+        controlOpen = true
+        G6Log.i("${G6LogMarkers.SESSION}: control and backfill subscribed")
+    }
+
+    /**
+     * One subscription after setup. The first one on control may sit on the iOS pairing dialog,
+     * so it gets the pairing window that [awaitBondComplete] opened.
+     */
+    private fun subscribeBlocking(id: String, step: Step) {
+        if (!connected) error("G6_GATT: not connected")
+        val op = CompletableDeferred<Int>()
+        pendingOp = op
+        val timeout = takePairingTimeout(OP_TIMEOUT_MS)
+        if (!central.enableNotify(id, step.uuid, step.indicate)) error("G6_GATT: ${step.label} subscribe refused")
+        val status = runBlocking { withTimeoutOrNull(timeout) { op.await() } }
+        if (status == null) error("G6_GATT: ${step.label} subscribe timeout")
+        if (status != 0) error("G6_GATT: ${step.label} subscribe status=$status")
     }
 
     override fun disconnect() {
@@ -214,11 +266,10 @@ class G6GattClientIos(
             finishReady("auth or control characteristic missing")
             return
         }
-        steps = buildList {
-            add(Step(auth.first, indicate = indicates(auth.second), label = "auth"))
-            add(Step(control.first, indicate = indicates(control.second), label = "control"))
-            if (backfill != null) add(Step(backfill.first, indicate = false, label = "backfill"))
-        }
+        // Only authentication now. Control and backfill wait for openControl().
+        steps = listOf(Step(auth.first, indicate = indicates(auth.second), label = "auth"))
+        controlStep = Step(control.first, indicate = indicates(control.second), label = "control")
+        backfillStep = backfill?.let { Step(it.first, indicate = false, label = "backfill") }
         stepIndex = 0
         subscribeCurrent()
     }
@@ -306,6 +357,7 @@ class G6GattClientIos(
         connected = false
         linkId = null
         setupDone = false
+        controlOpen = false
         finishReady("disconnected")
         failOp()
         if (poison) poison()

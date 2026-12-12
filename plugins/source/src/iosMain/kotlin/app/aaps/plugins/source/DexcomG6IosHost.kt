@@ -25,11 +25,16 @@ class DexcomG6IosHost(
     private val dateUtil: () -> DateUtil,
 ) : DexcomG6Host {
 
-    private val gate = DexcomG6PlatformGate { G6IosPlatform().driver() }
+    private var listenOnly: () -> Boolean = { false }
+
+    private val gate = DexcomG6PlatformGate { G6IosPlatform().driver(listenOnly = { listenOnly() }) }
 
     override val platformOpened: Boolean get() = gate.opened
 
-    override fun openDriver(): G6CgmDriver = gate.open()
+    override fun openDriver(listenOnly: () -> Boolean): G6CgmDriver {
+        this.listenOnly = listenOnly
+        return gate.open()
+    }
 
     override suspend fun driverLog(): DexcomG6DriverLog {
         val lines = G6CommLog.shared.lines(Clock.System.now().toEpochMilliseconds()).map { line ->

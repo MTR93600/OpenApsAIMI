@@ -91,14 +91,36 @@ class G6GlucoseParseTest {
     fun backfillFramesYieldTheGlucoseAfterTheHeader() {
         val record = "8a715700cc0006ff".g6Hex()
         val frame = byteArrayOf(1, 0, 0, 0, 0, 0) + record
-        val assembler = G6BackfillAssembler(identifier = 0)
+        val assembler = G6BackfillAssembler()
         assembler.append(frame)
         assembler.append(byteArrayOf(0, 0))
         assertEquals(1, assembler.frameCount)
         assertEquals(14, assembler.byteCount)
+        assertEquals(0, assembler.identifier)
         val points = assembler.glucose()
         assertEquals(1, points.size)
         assertEquals(204, points[0].rawMgDl)
+    }
+
+    @Test
+    fun frameOneStartsANewBufferAndAFrameOutOfOrderIsDropped() {
+        val record = "8a715700cc0006ff".g6Hex()
+        val assembler = G6BackfillAssembler()
+        // Frame 2 before any frame 1: dropped.
+        assembler.append(byteArrayOf(2, 5) + record)
+        assertEquals(0, assembler.frameCount)
+        assembler.append(byteArrayOf(1, 5, 0, 0, 0, 0) + record)
+        assembler.append(byteArrayOf(3, 5) + record)
+        assertEquals(1, assembler.frameCount)
+        assembler.append(byteArrayOf(2, 9) + record)
+        assertEquals(1, assembler.frameCount)
+        assembler.append(byteArrayOf(2, 5) + record)
+        assertEquals(2, assembler.frameCount)
+        assertEquals(5, assembler.identifier)
+        // A new frame 1 starts again.
+        assembler.append(byteArrayOf(1, 6, 0, 0, 0, 0) + record)
+        assertEquals(1, assembler.frameCount)
+        assertEquals(6, assembler.identifier)
     }
 
     private fun point(raw: Int, state: Int, trend: Int): G6GlucosePoint =

@@ -3,17 +3,21 @@ package app.aaps.plugins.dexcomg6
 import app.aaps.plugins.dexcomg6.parse.G6Messages
 import app.aaps.plugins.dexcomg6.radio.G6BleScanner
 import app.aaps.plugins.dexcomg6.radio.G6GattClient
+import app.aaps.plugins.dexcomg6.radio.G6NoPower
 import app.aaps.plugins.dexcomg6.radio.G6Packet
+import app.aaps.plugins.dexcomg6.radio.G6Power
 import app.aaps.plugins.dexcomg6.radio.G6ReconnectPolicy
 import app.aaps.plugins.dexcomg6.radio.G6ScanHit
 import app.aaps.plugins.dexcomg6.radio.g6IsAdvertisement
 import app.aaps.plugins.dexcomg6.store.G6SessionStore
+import app.aaps.plugins.dexcomg6.store.newG6AuthToken
 import kotlin.concurrent.Volatile
 
 /**
  * What one connection produced.
  *
- * [Read] means the session reached [G6SessionPhase.CLOSED] after a disconnect write.
+ * [Read] means the session reached [G6SessionPhase.CLOSED] after a disconnect write, or, in the
+ * listen-only mode, that the link closed after the transmitter spoke.
  * [Failed.retrySoon] is true when another try inside the same advertising window might work.
  */
 sealed class G6CycleResult {
@@ -35,9 +39,9 @@ sealed class G6CycleResult {
 /**
  * Live glucose, backfill points, and the status snapshot.
  *
- * Backfill points are [G6Turn.backfillGlucose], which the session machine fills only after
- * the frame CRC matches. The live point is parsed from the glucose response. Its transmitter
- * time is also [G6StatusSnapshot.timestampDexSeconds].
+ * Backfill points are [G6Turn.backfillGlucose], which the session machine fills only after the
+ * checks of [G6SessionMachine.backfillOutcome] passed. The live point is parsed from the glucose
+ * response. Its transmitter time is also [G6StatusSnapshot.timestampDexSeconds].
  */
 interface G6ReadingListener {
     fun onStatus(snapshot: G6StatusSnapshot) {}
@@ -48,14 +52,31 @@ interface G6ReadingListener {
 /**
  * One G6, Dexcom ONE, or Anubis transmitter.
  *
- * Each connection is one pass of [G6SessionMachine]: scan, connect, auth, bond if needed,
- * read, optional backfill, disconnect. [run] repeats that and sleeps between windows.
- * Lot 3 is what starts [run] and shows [G6ReadingListener].
+ * Each connection is one pass of [G6SessionMachine]: find, connect, auth, bond if needed, open
+ * the control channel, read, backfill when there is a gap, disconnect. [run] repeats that and
+ * waits between windows.
  *
- * The transmitter advertises as `Dexcom` plus the last two characters of its id, on service
- * `FEBC`. A named advertisement that does not start with `Dexcom` is ignored, so a ONE+ on
- * the same service is not connected. A missing name is still accepted. The auth handshake
- * rejects the wrong transmitter.
+ * Finding the transmitter:
+ * - Android scans. The transmitter advertises as `Dexcom` plus the last two characters of its
+ *   id, on service `FEBC`. A named advertisement that does not start with `Dexcom` is ignored, so
+ *   a ONE+ on the same service is not connected. A missing name is still accepted; the auth
+ *   handshake rejects the wrong transmitter.
+ * - iOS keeps a connection request open on the known peripheral ([G6GattClient.connectPending]),
+ *   the way Trio's BluetoothManager does. iOS wakes the app when the transmitter comes, which a
+ *   sleeping thread cannot do. The first connection, and any timeout, still scans.
+ *
+ * Waiting between windows ([pause]) ends at a phone-clock deadline and asks [power] for an alarm
+ * at that deadline, so a phone in deep sleep wakes for the next window. The CPU is held only while
+ * one connection runs.
+ *
+ * Listen-only mode ([listenOnly]): the driver never writes. It connects, subscribes, and reads what
+ * the transmitter says to the official Dexcom app ([G6ListenSession]). No backfill of its own, no
+ * commands, no pairing, and the system bond is never removed.
+ *
+ * Pairing that keeps failing: after [MAX_BOND_FAILURES] failed pairings in a row the driver stops
+ * asking for a bond (the session is deferred) until [rearm], which runs when the plugin starts
+ * again or the transmitter id changes. On iOS a cancelled pairing dialog would otherwise come back
+ * on every window, also in the background.
  *
  * ⚠️ ASYNC IMPACT: [run] and [runOnce] block. [stop] is safe from another thread. It does not
  * interrupt a platform wait that has already started until that wait returns, except where
@@ -72,16 +93,23 @@ class G6CgmDriver(
     private val readBattery: Boolean = true,
     private val readVersion: Boolean = true,
     private val echoToPlatform: Boolean = true,
+    private val power: G6Power = G6NoPower,
+    private val listenOnly: () -> Boolean = { false },
+    private val requestedSlot: () -> G6TransmitterSlot = { G6TransmitterSlot.DEFAULT },
+    private val newToken: () -> ByteArray = ::newG6AuthToken,
 ) {
 
     @Volatile
     private var stopRequested = false
 
+    @Volatile
+    private var bondFailures = 0
+
     private var livePoint: G6GlucosePoint? = null
     private var backfillPoints: List<G6GlucosePoint> = emptyList()
-    private var backfillArmed = false
-    private var backfillAcknowledged = false
-    private var backfillRejected = false
+
+    /** True after a pending connect timed out, so the next try scans instead. */
+    private var scanNext = false
 
     /** The snapshot from the last finished cycle, including a failed one. */
     var lastSnapshot: G6StatusSnapshot? = null
@@ -104,32 +132,42 @@ class G6CgmDriver(
     }
 
     /**
-     * Scan and run one session.
+     * Find the transmitter and run one session.
      * Returns when the link is down, or when [stop] was requested.
      */
-    fun runOnce(listener: G6ReadingListener = object : G6ReadingListener {}): G6CycleResult {
+    fun runOnce(listener: G6ReadingListener = object : G6ReadingListener {}, startDelaySeconds: Int = 0): G6CycleResult {
         if (stopRequested) return G6CycleResult.Stopped
         val idText = store.transmitterId
         if (idText.length != 6) {
             note("ERROR", G6LogMarkers.ERROR, "transmitter id is missing")
             return G6CycleResult.Failed("transmitter id is missing", retrySoon = false, snapshot = null)
         }
-        val identity = G6TransmitterId(idText)
-        note("INFO", G6LogMarkers.SCAN, "looking for Dexcom${identity.advertisedSuffix()}")
-        val hit = scanner.awaitMatch(SCAN_TIMEOUT_MS) { g6HitMatches(identity, it) }
-        if (stopRequested) return G6CycleResult.Stopped
-        if (hit == null) {
-            note("WARN", G6LogMarkers.RECONNECT, "scan timed out")
-            return G6CycleResult.Failed("scan timed out", retrySoon = true, snapshot = lastSnapshot)
+        val hold = power.holdCpu(CYCLE_CPU_MS + startDelaySeconds * 1000L)
+        try {
+            val identity = G6TransmitterId(idText)
+            val known = store.peripheralId
+            if (gatt.keepsPendingConnect && known != null && !scanNext) {
+                return runPending(identity, known, listener, startDelaySeconds)
+            }
+            scanNext = false
+            note("INFO", G6LogMarkers.SCAN, "looking for Dexcom${identity.advertisedSuffix()}")
+            val hit = scanner.awaitMatch(SCAN_TIMEOUT_MS) { g6HitMatches(identity, it) }
+            if (stopRequested) return G6CycleResult.Stopped
+            if (hit == null) {
+                note("WARN", G6LogMarkers.RECONNECT, "scan timed out")
+                return G6CycleResult.Failed("scan timed out", retrySoon = true, snapshot = lastSnapshot)
+            }
+            note("INFO", G6LogMarkers.SCAN, "found ${hit.name ?: "unnamed"} rssi=${hit.rssi}")
+            store.peripheralId = hit.id
+            scanner.stopScan()
+            return runConnected(identity, hit.id, listener) { gatt.connect(hit.id) }
+        } finally {
+            hold?.release()
         }
-        note("INFO", G6LogMarkers.SCAN, "found ${hit.name ?: "unnamed"} rssi=${hit.rssi}")
-        store.peripheralId = hit.id
-        scanner.stopScan()
-        return runSession(identity, hit, listener)
     }
 
     /**
-     * Clears a previous [stop] so the next [run] may start.
+     * Clears a previous [stop] so the next [run] may start, and lets pairing be tried again.
      *
      * Call this on the thread that launches the worker, before that worker enters [run].
      * [run] does not clear [stop] itself: a stop that arrived first has to stick, or the
@@ -137,29 +175,39 @@ class G6CgmDriver(
      */
     fun rearm() {
         stopRequested = false
+        bondFailures = 0
     }
 
     /**
      * Keep reading until [stop].
      * A successful cycle waits for the next advertising window. A failure retries a few times
-     * first, then waits for that window.
+     * first, then waits for that window. On a platform with a pending connect the wait after a
+     * reading is done by the platform ([G6GattClient.connectPending]), not by a sleep.
      *
      * ⚠️ ASYNC IMPACT: does not clear a [stop] that already happened. [rearm] does that, and
      * only before the worker is started.
      */
     fun run(listener: G6ReadingListener = object : G6ReadingListener {}) {
         var attempt = 0
+        var nextDelaySeconds = 0
         while (!stopRequested) {
             val started = nowMs()
-            when (val result = runOnce(listener)) {
+            when (val result = runOnce(listener, nextDelaySeconds)) {
                 is G6CycleResult.Read -> {
                     attempt = 0
                     val gap = G6ReconnectPolicy.gapAfterReading(started, nowMs())
-                    note("INFO", G6LogMarkers.RECONNECT, "next window in ${gap}ms")
-                    if (!pause(gap)) return
+                    if (gatt.keepsPendingConnect && store.peripheralId != null) {
+                        nextDelaySeconds = (gap / 1000L).toInt()
+                        note("INFO", G6LogMarkers.RECONNECT, "next window: pending connect in ${nextDelaySeconds}s")
+                    } else {
+                        nextDelaySeconds = 0
+                        note("INFO", G6LogMarkers.RECONNECT, "next window in ${gap}ms")
+                        if (!pause(gap)) return
+                    }
                 }
                 is G6CycleResult.Failed -> {
                     attempt += 1
+                    nextDelaySeconds = 0
                     val delay = G6ReconnectPolicy.delayAfterFailure(attempt, result.retrySoon)
                     note("WARN", G6LogMarkers.RECONNECT, "retry $attempt in ${delay}ms (${result.reason})")
                     if (!pause(delay)) return
@@ -179,42 +227,91 @@ class G6CgmDriver(
             gatt.disconnect()
         } catch (_: Exception) {
         }
+        power.cancelWake()
     }
+
+    /** iOS: wait for the transmitter on the known peripheral. A timeout scans on the next try. */
+    private fun runPending(
+        identity: G6TransmitterId,
+        peripheralId: String,
+        listener: G6ReadingListener,
+        startDelaySeconds: Int,
+    ): G6CycleResult {
+        note("INFO", G6LogMarkers.SCAN, "pending connect to Dexcom${identity.advertisedSuffix()} in ${startDelaySeconds}s")
+        val timeoutMs = startDelaySeconds * 1000L + PENDING_CONNECT_WINDOW_MS
+        val result = try {
+            runConnected(identity, peripheralId, listener) {
+                if (!gatt.connectPending(peripheralId, startDelaySeconds, timeoutMs)) throw PendingConnectTimeout()
+            }
+        } catch (_: PendingConnectTimeout) {
+            null
+        }
+        if (stopRequested) return G6CycleResult.Stopped
+        if (result == null) {
+            scanNext = true
+            note("WARN", G6LogMarkers.RECONNECT, "pending connect timed out, scanning next")
+            return G6CycleResult.Failed("pending connect timed out", retrySoon = true, snapshot = lastSnapshot)
+        }
+        return result
+    }
+
+    private class PendingConnectTimeout : Exception("pending connect timed out")
+
+    private fun runConnected(
+        identity: G6TransmitterId,
+        peripheralId: String,
+        listener: G6ReadingListener,
+        connect: () -> Unit,
+    ): G6CycleResult =
+        if (listenOnly()) runListen(identity, peripheralId, listener, connect)
+        else runSession(identity, peripheralId, listener, connect)
 
     private fun runSession(
         identity: G6TransmitterId,
-        hit: G6ScanHit,
+        peripheralId: String,
         listener: G6ReadingListener,
+        connect: () -> Unit,
     ): G6CycleResult {
         livePoint = null
         backfillPoints = emptyList()
-        backfillAcknowledged = false
-        backfillRejected = false
+        val bondAllowedNow = bondingAllowed() && bondFailures < MAX_BOND_FAILURES
+        if (bondingAllowed() && !bondAllowedNow) {
+            note("WARN", G6LogMarkers.SESSION, "pairing paused after $bondFailures failed tries; it is tried again when the plugin starts")
+        }
         val machine = G6SessionMachine(
             transmitterId = identity.id,
-            token = store.token(),
+            token = newToken(),
             nowMs = nowMs,
             log = log,
-            bondingAllowed = bondingAllowed(),
+            bondingAllowed = bondAllowedNow,
+            requestedSlot = requestedSlot(),
             readBattery = readBattery,
             readVersion = readVersion,
+            knownAnubisAtStart = store.knownAnubis,
         )
         for (pending in store.pending()) {
             machine.enqueue(pending.command, pending.queuedAtMs, pending.notifyIfUndelivered)
         }
-        val lastDex = store.lastDexSeconds
-        backfillArmed = lastDex != null
-        if (lastDex != null) {
-            machine.armBackfill(lastDex + 1, lastDex + BACKFILL_SPAN_SECONDS)
-        }
+        store.lastDexSeconds?.let { machine.armBackfillAfter(it) }
+        var bondRequested = false
+        var controlOpen = false
         try {
-            note("INFO", G6LogMarkers.SESSION, "connecting ${hit.id}")
-            gatt.connect(hit.id)
+            note("INFO", G6LogMarkers.SESSION, "connecting ${maskedId(peripheralId)}")
+            connect()
             if (stopRequested) return G6CycleResult.Stopped
             var turn = machine.start()
             publish(turn, listener)
             while (true) {
                 if (stopRequested) return G6CycleResult.Stopped
+                if (!controlOpen && turn.writes.any { it.characteristic == G6Characteristic.CONTROL }) {
+                    try {
+                        gatt.openControl()
+                    } catch (error: Exception) {
+                        if (bondRequested) bondFailures += 1
+                        throw error
+                    }
+                    controlOpen = true
+                }
                 for (write in turn.writes) {
                     gatt.write(write.characteristic, write.bytes)
                 }
@@ -226,13 +323,22 @@ class G6CgmDriver(
                     G6SessionPhase.IDLE,
                     -> break
                     G6SessionPhase.WAITING_FOR_BOND -> {
+                        bondRequested = true
                         val accepted = gatt.createBond() && gatt.awaitBondComplete(BOND_TIMEOUT_MS)
+                        if (!accepted) bondFailures += 1
                         turn = machine.bondFinished(accepted)
                         publish(turn, listener)
                     }
                     else -> {
                         val packet = gatt.awaitPacket(replyTimeout(turn.phase))
                         if (packet == null) {
+                            if (turn.phase == G6SessionPhase.WAITING_FOR_BACKFILL) {
+                                // No more frames: deliver what arrived, then disconnect.
+                                turn = machine.backfillTimedOut()
+                                publish(turn, listener)
+                                deliverBackfill(turn, listener)
+                                continue
+                            }
                             val status = gatt.lastLinkDownStatus()
                             val why = if (status == null) {
                                 "no reply during ${turn.phase}"
@@ -252,6 +358,8 @@ class G6CgmDriver(
             remember(machine.snapshot)
             repairBondIfRejected(machine.snapshot)
             return resultOf(machine)
+        } catch (timeout: PendingConnectTimeout) {
+            throw timeout
         } catch (error: Exception) {
             note("ERROR", G6LogMarkers.ERROR, "radio ${error.message ?: error::class.simpleName}")
             return G6CycleResult.Failed(
@@ -267,11 +375,72 @@ class G6CgmDriver(
         }
     }
 
+    /**
+     * Listen-only: never write. Subscribe and read what the transmitter says to the other app,
+     * until the link closes or nothing comes for [LISTEN_IDLE_MS].
+     */
+    private fun runListen(
+        identity: G6TransmitterId,
+        peripheralId: String,
+        listener: G6ReadingListener,
+        connect: () -> Unit,
+    ): G6CycleResult {
+        val session = G6ListenSession(
+            transmitterId = identity.id,
+            nowMs = nowMs,
+            log = log,
+            knownAnubis = store.knownAnubis,
+            dexEpochMs = store.dexEpochMs,
+        )
+        try {
+            note("INFO", G6LogMarkers.SESSION, "listen-only: connecting ${maskedId(peripheralId)}")
+            connect()
+            if (stopRequested) return G6CycleResult.Stopped
+            gatt.openControl()
+            listener.onStatus(session.snapshot)
+            val deadline = nowMs() + LISTEN_WINDOW_MS
+            while (!stopRequested) {
+                val left = deadline - nowMs()
+                if (left <= 0L) break
+                val packet = gatt.awaitPacket(if (left < LISTEN_IDLE_MS) left else LISTEN_IDLE_MS) ?: break
+                val turn = session.accept(packet.characteristic, packet.bytes)
+                publish(turn, listener)
+                if (packet.characteristic == G6Characteristic.CONTROL) {
+                    val glucose = G6Messages.parseGlucoseRx(packet.bytes)
+                    if (glucose != null) listener.onLive(glucose.point, turn.snapshot)
+                }
+                if (turn.backfillGlucose.isNotEmpty()) listener.onBackfill(turn.backfillGlucose, turn.snapshot)
+            }
+            if (stopRequested) return G6CycleResult.Stopped
+            val closed = session.finish()
+            publish(closed, listener)
+            remember(closed.snapshot)
+            session.learnedDexEpochMs?.let { store.dexEpochMs = it }
+            if (closed.snapshot.anubis) store.knownAnubis = true
+            val live = session.live
+                ?: return G6CycleResult.Failed("listen-only: no glucose heard", retrySoon = true, snapshot = closed.snapshot)
+            if (live.mgDl != null) store.lastDexSeconds = laterDex(store.lastDexSeconds, live.timestampDexSeconds)
+            return G6CycleResult.Read(closed.snapshot, live, session.backfill)
+        } catch (timeout: PendingConnectTimeout) {
+            throw timeout
+        } catch (error: Exception) {
+            note("ERROR", G6LogMarkers.ERROR, "listen-only radio ${error.message ?: error::class.simpleName}")
+            return G6CycleResult.Failed(error.message ?: "radio error", retrySoon = true, snapshot = lastSnapshot)
+        } finally {
+            try {
+                gatt.disconnect()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     private fun resultOf(machine: G6SessionMachine): G6CycleResult {
         val snapshot = machine.snapshot
         return when (machine.phase) {
             G6SessionPhase.CLOSED -> {
-                commitDexCursor()
+                bondFailures = 0
+                if (snapshot.anubis) store.knownAnubis = true
+                commitDexCursor(machine.backfillOutcome, snapshot)
                 G6CycleResult.Read(snapshot, livePoint, backfillPoints)
             }
             G6SessionPhase.BOND_DEFERRED ->
@@ -292,10 +461,10 @@ class G6CgmDriver(
                 listener.onLive(glucose.point, turn.snapshot)
             }
         }
-        for (event in turn.events) {
-            if ("backfill length=" in event.text) backfillAcknowledged = true
-            if (event.outcome == G6DialogueOutcome.FAIL && "backfill" in event.text) backfillRejected = true
-        }
+        deliverBackfill(turn, listener)
+    }
+
+    private fun deliverBackfill(turn: G6Turn, listener: G6ReadingListener) {
         val points = turn.backfillGlucose
         if (points.isEmpty()) return
         backfillPoints = points
@@ -303,20 +472,40 @@ class G6CgmDriver(
     }
 
     /**
-     * Move the stored Dex time only when this cycle finished, and only forward.
+     * Move the stored Dex time after a finished cycle, from what the backfill really gave.
      *
-     * A live reading is not enough. Backfill for the gap before it may still fail or time out,
-     * and the next cycle has to ask for that same gap. A finished backfill can also contain
-     * older points than the live reading, so the stored time is the later of the two.
+     * - No backfill needed, nothing stored, or a complete backfill: up to the newest reading.
+     * - A partial backfill: only up to its last point, so the next cycle asks for the rest.
+     * - A refused backfill: not at all, so the next cycle asks for the same gap.
+     *
+     * The stored time never goes backward, except when the transmitter clock is behind it: that
+     * is a transmitter reset, and the old value would keep the backfill window in the future.
      */
-    private fun commitDexCursor() {
-        if (backfillArmed && (backfillRejected || !backfillAcknowledged)) return
+    private fun commitDexCursor(outcome: G6BackfillOutcome, snapshot: G6StatusSnapshot) {
+        val transmitterNow = snapshot.transmitterTimeDexSeconds
         var cursor = store.lastDexSeconds
-        val live = livePoint
-        if (live != null && live.mgDl != null) cursor = laterDex(cursor, live.timestampDexSeconds)
-        for (point in backfillPoints) {
-            if (point.mgDl != null) cursor = laterDex(cursor, point.timestampDexSeconds)
+        if (cursor != null && transmitterNow != null && transmitterNow < cursor) {
+            note("WARN", G6LogMarkers.SESSION, "transmitter clock is behind the stored reading time, the stored time starts again")
+            cursor = null
         }
+        val live = livePoint
+        when (outcome) {
+            G6BackfillOutcome.NOT_REQUESTED,
+            G6BackfillOutcome.NOTHING_STORED,
+            G6BackfillOutcome.COMPLETE,
+            -> {
+                if (live != null && live.mgDl != null) cursor = laterDex(cursor, live.timestampDexSeconds)
+                for (point in backfillPoints) {
+                    if (point.mgDl != null) cursor = laterDex(cursor, point.timestampDexSeconds)
+                }
+            }
+            G6BackfillOutcome.PARTIAL -> {
+                for (point in backfillPoints) cursor = laterDex(cursor, point.timestampDexSeconds)
+            }
+            G6BackfillOutcome.REJECTED -> Unit
+        }
+        val epoch = snapshot.transmitterTimeDexSeconds?.let { nowMs() - it * 1000L }
+        if (epoch != null) store.dexEpochMs = epoch
         if (cursor != null) store.lastDexSeconds = cursor
     }
 
@@ -355,17 +544,20 @@ class G6CgmDriver(
     /**
      * A rejected challenge while the phone still believes it is bonded will fail the same
      * way on every retry. Drop the Android bond so the next window can pair again.
-     * iOS cannot drop a pairing from here.
+     * iOS cannot drop a pairing from here, and says so only once per failed pairing.
+     * Never in the listen-only mode: the system bond belongs to the official app too.
      */
     private fun repairBondIfRejected(snapshot: G6StatusSnapshot) {
         val failure = snapshot.lastFailure ?: return
         if ("rejected the challenge" !in failure) return
+        if (listenOnly()) return
         if (!store.bonded && !gatt.isBonded()) return
         val removed = gatt.removeBond()
         if (removed) {
             store.bonded = false
             note("WARN", G6LogMarkers.SESSION, "bond removed after a rejected challenge")
         } else {
+            store.bonded = false
             note("ERROR", G6LogMarkers.ERROR, "bond could not be removed after a rejected challenge")
         }
     }
@@ -378,12 +570,28 @@ class G6CgmDriver(
         else -> G6SessionTiming.AUTH_TIMEOUT_MS
     }
 
+    /**
+     * Wait [ms], or less when [stop] is asked.
+     *
+     * The wait ends at a phone-clock deadline, and [power] sets an alarm there. A thread sleep
+     * does not count deep sleep on Android, so counting slices alone would end the wait far too
+     * late. The slices are still counted, so a clock that does not move (a test) also ends.
+     */
     private fun pause(ms: Long): Boolean {
-        var left = ms
-        while (left > 0 && !stopRequested) {
-            val slice = if (left > PAUSE_SLICE_MS) PAUSE_SLICE_MS else left
-            sleep(slice)
-            left -= slice
+        val deadline = nowMs() + ms
+        power.wakeAt(deadline)
+        try {
+            var left = ms
+            while (left > 0 && !stopRequested) {
+                val untilDeadline = deadline - nowMs()
+                if (untilDeadline <= 0L) break
+                var slice = if (left > PAUSE_SLICE_MS) PAUSE_SLICE_MS else left
+                if (untilDeadline < slice) slice = untilDeadline
+                sleep(slice)
+                left -= slice
+            }
+        } finally {
+            power.cancelWake()
         }
         return !stopRequested
     }
@@ -403,14 +611,38 @@ class G6CgmDriver(
     companion object {
         const val SCAN_TIMEOUT_MS: Long = 30_000L
         const val BOND_TIMEOUT_MS: Long = G6SessionTiming.PAIRING_KEEP_ALIVE_SECONDS * 1000L
-        const val BACKFILL_TIMEOUT_MS: Long = 15_000L
+        const val BACKFILL_TIMEOUT_MS: Long = G6SessionTiming.BACKFILL_FRAME_TIMEOUT_MS
 
-        /** How far past the last stored reading a backfill request asks. The transmitter clips it. */
+        /** How far past the last stored reading a backfill request may reach. The transmitter clips it. */
         const val BACKFILL_SPAN_SECONDS: Long = 6L * 60L * 60L
+
+        /** Failed pairings in a row before pairing waits for the next plugin start. */
+        const val MAX_BOND_FAILURES: Int = 2
+
+        /**
+         * How long the CPU is held for one connection: the scan, then a session with a pairing
+         * prompt and a backfill. Released as soon as the connection ends.
+         */
+        const val CYCLE_CPU_MS: Long = SCAN_TIMEOUT_MS + 90_000L
+
+        /** A pending connect waits its start delay plus this, about two windows. */
+        const val PENDING_CONNECT_WINDOW_MS: Long = 2L * G6ReconnectPolicy.READING_PERIOD_MS
+
+        /** Listen-only: the longest a link is followed. */
+        const val LISTEN_WINDOW_MS: Long = 60_000L
+
+        /** Listen-only: no packet for this long ends the link. */
+        const val LISTEN_IDLE_MS: Long = 20_000L
 
         private const val PAUSE_SLICE_MS: Long = 1_000L
     }
 }
+
+/**
+ * The peripheral id for the log: the last two characters only, like the transmitter id. A MAC
+ * address in a log file that people share says which device they carry.
+ */
+internal fun maskedId(id: String): String = if (id.length <= 2) "**" else "…" + id.takeLast(2)
 
 /**
  * True when [hit] can be this transmitter.

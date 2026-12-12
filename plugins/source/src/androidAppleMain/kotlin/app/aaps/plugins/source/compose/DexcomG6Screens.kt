@@ -48,7 +48,6 @@ import app.aaps.plugins.source.DexcomG6CalibrationUi
 import app.aaps.plugins.source.DexcomG6DriverLog
 import app.aaps.plugins.source.DexcomG6Host
 import app.aaps.plugins.source.DexcomG6ScreenState
-import app.aaps.plugins.source.G6_WARMUP_SECONDS
 import app.aaps.plugins.source.SourceStrings
 import app.aaps.plugins.source.dexcomG6DurationText
 import kotlinx.coroutines.delay
@@ -196,7 +195,7 @@ internal fun DexcomG6StatusPane(
             item {
                 val phase = state.warmup.phase
                 if (phase == CgmWarmupPhase.WARMING || phase == CgmWarmupPhase.PAIRING) {
-                    val totalMs = G6_WARMUP_SECONDS * 1000f
+                    val totalMs = state.warmupTotalMs.toFloat()
                     val progress = state.warmup.remainingMs?.let { left ->
                         (1f - left / totalMs).coerceIn(0f, 1f)
                     }
@@ -232,6 +231,9 @@ internal fun DexcomG6StatusPane(
                     )
                     if (state.idMissing) {
                         Text(stringResource(SourceStrings.dexcom_g6_id_missing))
+                    }
+                    if (state.listenOnly) {
+                        Text(stringResource(SourceStrings.dexcom_g6_listen_only_on))
                     }
                     CgmKeyValueRow(
                         label = stringResource(SourceStrings.dexcom_g6_row_transmitter),

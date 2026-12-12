@@ -148,7 +148,7 @@ class G6SessionMachineTest {
     @Test
     fun aReliableGlucoseAsksForBackfillAndThenWaitsForFrames() {
         val machine = machine(readVersion = false)
-        machine.armBackfill(5_542_950L, 5_560_000L)
+        machine.armBackfillAfter(5_542_950L)
         machine.start()
         machine.accept(G6Characteristic.AUTHENTICATION, authRx())
         machine.accept(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01))
@@ -189,6 +189,82 @@ class G6SessionMachineTest {
     }
 
     @Test
+    fun noGapAfterTheLastStoredReadingAsksNoBackfill() {
+        val machine = machine(readBattery = false, readVersion = false)
+        // The live reading is 300 s after the stored one: one normal cycle, nothing missed.
+        machine.armBackfillAfter(5_730_698L - 300L)
+        machine.start()
+        machine.accept(G6Characteristic.AUTHENTICATION, authRx())
+        machine.accept(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01))
+        machine.accept(G6Characteristic.CONTROL, "2500470272007cff710001000000fa1d".g6Hex())
+        val next = machine.accept(G6Characteristic.CONTROL, "3100680a00008a715700cc0006ffc42a".g6Hex())
+        assertEquals(G6Opcode.CALIBRATION_DATA_TX, next.writes.single().bytes[0].toInt() and 0xff)
+        assertEquals(G6BackfillOutcome.NOT_REQUESTED, machine.backfillOutcome)
+    }
+
+    @Test
+    fun framesThatComeBeforeTheAnswerAreKept() {
+        val frame = backfillFrame()
+        val machine = reachBackfillRequest()
+        // The frame arrives first, the answer after it.
+        machine.accept(G6Characteristic.BACKFILL, frame)
+        machine.accept(G6Characteristic.CONTROL, backfillAck(frame.size, G6Crc16.value(frame)))
+        val done = machine.accept(G6Characteristic.CONTROL, broken())
+        assertEquals(G6SessionPhase.CLOSED, done.phase)
+        assertEquals(1, done.backfillGlucose.size)
+        assertEquals(G6BackfillOutcome.COMPLETE, machine.backfillOutcome)
+    }
+
+    @Test
+    fun theFrameIdentifierComesFromFrameOneNotFromTheAnswer() {
+        val frame = byteArrayOf(1, 7, 0, 0, 0, 0) + "8a715700cc0006ff".g6Hex()
+        val machine = reachBackfillWait(G6Crc16.value(frame), length = frame.size)
+        val done = machine.accept(G6Characteristic.BACKFILL, frame)
+        assertEquals(1, done.backfillGlucose.size)
+        assertEquals(G6BackfillOutcome.COMPLETE, machine.backfillOutcome)
+    }
+
+    @Test
+    fun timesThatDoNotMatchTheAnswerAreRefused() {
+        val frame = backfillFrame()
+        val machine = reachBackfillWait(G6Crc16.value(frame), start = 5_730_000L)
+        val done = machine.accept(G6Characteristic.BACKFILL, frame)
+        assertTrue(done.backfillGlucose.isEmpty())
+        assertEquals(G6BackfillOutcome.REJECTED, machine.backfillOutcome)
+    }
+
+    @Test
+    fun aPartialBackfillDeliversItsPrefixWhenTheWaitEnds() {
+        val first = byteArrayOf(1, 0, 0, 0, 0, 0) + "8a715700cc0006ff".g6Hex()
+        // The answer announces two frames; only the first comes.
+        val machine = reachBackfillWait(0x1234, length = first.size * 2, end = 5_731_000L)
+        machine.accept(G6Characteristic.BACKFILL, first)
+        assertEquals(G6SessionPhase.WAITING_FOR_BACKFILL, machine.phase)
+        val done = machine.backfillTimedOut()
+        assertEquals(G6SessionPhase.CLOSED, done.phase)
+        assertEquals(G6Opcode.DISCONNECT_TX, done.writes.single().bytes[0].toInt() and 0xff)
+        assertEquals(1, done.backfillGlucose.size)
+        assertEquals(G6BackfillOutcome.PARTIAL, machine.backfillOutcome)
+    }
+
+    @Test
+    fun aBackfillWithNoFrameAtAllIsRefusedAndStillDisconnects() {
+        val machine = reachBackfillWait(0x1234)
+        val done = machine.backfillTimedOut()
+        assertEquals(G6SessionPhase.CLOSED, done.phase)
+        assertTrue(done.backfillGlucose.isEmpty())
+        assertEquals(G6BackfillOutcome.REJECTED, machine.backfillOutcome)
+    }
+
+    @Test
+    fun anubisLearnedOnAnEarlierLinkUsesSlotThreeAtOnce() {
+        val machine = machine(slot = G6TransmitterSlot.ANUBIS_EXTRA, knownAnubis = true)
+        val first = machine.start()
+        assertEquals(G6TransmitterSlot.ANUBIS_EXTRA.raw, first.writes.single().bytes[9].toInt() and 0xff)
+        assertTrue(machine.snapshot.anubis)
+    }
+
+    @Test
     fun anubisUsesSlotThreeOnTheNextAuthAfterVersion() {
         val machine = machine(slot = G6TransmitterSlot.ANUBIS_EXTRA, readBattery = false)
         val first = machine.start()
@@ -214,6 +290,7 @@ class G6SessionMachineTest {
         slot: G6TransmitterSlot = G6TransmitterSlot.PHONE_APP,
         readBattery: Boolean = true,
         readVersion: Boolean = true,
+        knownAnubis: Boolean = false,
     ) = G6SessionMachine(
         transmitterId = id,
         token = token,
@@ -224,20 +301,32 @@ class G6SessionMachineTest {
         readBattery = readBattery,
         readVersion = readVersion,
         sensorLifeDays = 20,
+        knownAnubisAtStart = knownAnubis,
         aes = aes,
     )
 
-    private fun reachBackfillWait(bufferCrc: Int): G6SessionMachine {
-        val frame = backfillFrame()
+    /** Up to the backfill request: the answer has not come yet. */
+    private fun reachBackfillRequest(): G6SessionMachine {
         val machine = machine(readBattery = false, readVersion = false)
-        machine.armBackfill(1, 2)
+        machine.armBackfillAfter(1L)
         machine.start()
         machine.accept(G6Characteristic.AUTHENTICATION, authRx())
         machine.accept(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01))
         machine.accept(G6Characteristic.CONTROL, "2500470272007cff710001000000fa1d".g6Hex())
         val reading = machine.accept(G6Characteristic.CONTROL, "3100680a00008a715700cc0006ffc42a".g6Hex())
         assertEquals(5730698L, reading.snapshot.timestampDexSeconds)
-        machine.accept(G6Characteristic.CONTROL, backfillAck(frame.size, bufferCrc))
+        assertEquals(G6Opcode.GLUCOSE_BACKFILL_TX, reading.writes.single().bytes[0].toInt() and 0xff)
+        return machine
+    }
+
+    private fun reachBackfillWait(
+        bufferCrc: Int,
+        length: Int = backfillFrame().size,
+        start: Long = 5_730_698L,
+        end: Long = 5_730_698L,
+    ): G6SessionMachine {
+        val machine = reachBackfillRequest()
+        machine.accept(G6Characteristic.CONTROL, backfillAck(length, bufferCrc, start, end))
         val waiting = machine.accept(G6Characteristic.CONTROL, broken())
         assertEquals(G6SessionPhase.WAITING_FOR_BACKFILL, waiting.phase)
         return machine
@@ -245,7 +334,7 @@ class G6SessionMachineTest {
 
     private fun backfillFrame(): ByteArray = byteArrayOf(1, 0, 0, 0, 0, 0) + "8a715700cc0006ff".g6Hex()
 
-    private fun backfillAck(length: Int, bufferCrc: Int): ByteArray {
+    private fun backfillAck(length: Int, bufferCrc: Int, start: Long = 5_730_698L, end: Long = 5_730_698L): ByteArray {
         val body = ArrayList<Byte>()
         fun u8(value: Int) {
             body.add((value and 0xff).toByte())
@@ -260,8 +349,8 @@ class G6SessionMachineTest {
         u8(0)
         u8(0)
         u8(0)
-        u32(1)
-        u32(2)
+        u32(start)
+        u32(end)
         u32(length.toLong())
         u8(bufferCrc)
         u8(bufferCrc shr 8)

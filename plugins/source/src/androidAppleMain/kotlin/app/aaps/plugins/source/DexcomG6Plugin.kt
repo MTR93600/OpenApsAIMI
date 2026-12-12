@@ -1,6 +1,7 @@
 package app.aaps.plugins.source
 
 import app.aaps.core.data.model.SourceSensor
+import app.aaps.core.data.model.TE
 import app.aaps.core.data.ue.Sources
 import app.aaps.core.interfaces.configuration.Config
 import app.aaps.core.interfaces.db.PersistenceLayer
@@ -15,6 +16,7 @@ import app.aaps.core.interfaces.source.BgSource
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import app.aaps.core.interfaces.concurrent.withLock
+import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.BooleanNonKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
@@ -22,6 +24,8 @@ import app.aaps.plugins.dexcomg6.G6GlucosePoint
 import app.aaps.plugins.dexcomg6.G6ReadingListener
 import app.aaps.plugins.dexcomg6.G6StatusSnapshot
 import app.aaps.plugins.source.compose.DexcomG6ComposeContent
+import app.aaps.plugins.source.keys.DexcomG6BooleanKey
+import app.aaps.plugins.source.keys.DexcomG6LongKey
 import app.aaps.plugins.source.keys.DexcomG6StringKey
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -52,6 +56,13 @@ import kotlinx.coroutines.launch
  *
  * On iPhone, [DexcomG6Host.openDriver] is the first use of `G6IosPlatform`. This constructor does
  * not call it, so creating the app graph does not create `CBCentralManager`.
+ *
+ * On Android the radio runs under a `connectedDevice` foreground service while it is on
+ * ([DexcomG6Host.setSessionServiceWanted]), and a missing Bluetooth permission is said in a
+ * notification instead of failing silently.
+ *
+ * Display-only values (made by a calibration) are not stored, and the sensor start is written
+ * once per session as a `SENSOR_CHANGE` ([DexcomG6SensorChange]).
  */
 @ContributesIntoMap(AppScope::class, binding = binding<PluginBase>())
 @IntKey(DEXCOM_G6_PLUGIN_ORDER)
@@ -70,7 +81,7 @@ class DexcomG6Plugin(
         .composeContent { _ ->
             DexcomG6ComposeContent(title = rh.gs(SourceStrings.dexcom_g6_native))
         },
-    ownPreferences = listOf(DexcomG6StringKey.TransmitterId),
+    ownPreferences = DexcomG6StringKey.entries + DexcomG6BooleanKey.entries + DexcomG6LongKey.entries,
     aapsLogger,
     rh,
     preferences,
@@ -93,6 +104,10 @@ class DexcomG6Plugin(
     private val notices = DexcomG6NoticeGate()
 
     private var lastAppliedId: String? = null
+
+    /** The sensor start being written now, so a live reading and its backfill do not both write it. */
+    @Volatile
+    private var sensorChangeInFlightMs: Long = 0L
     private var starting = false
     private var session: DexcomG6Session? = null
     private var scope: CoroutineScope? = null
@@ -113,6 +128,7 @@ class DexcomG6Plugin(
             lastSnapshot = snapshot
             publishScreen()
             offer(listOf(point), snapshot)
+            logSensorChangeOnce(snapshot)
         }
 
         override fun onBackfill(points: List<G6GlucosePoint>, snapshot: G6StatusSnapshot) {
@@ -128,7 +144,7 @@ class DexcomG6Plugin(
             key = "dexcom_g6_settings",
             title = SourceStrings.dexcom_g6_native,
             summary = SourceStrings.dexcom_g6_plugin_summary,
-            items = listOf(DexcomG6StringKey.TransmitterId) + base.items,
+            items = listOf(DexcomG6StringKey.TransmitterId, DexcomG6BooleanKey.ListenOnly) + base.items,
         )
     }
 
@@ -156,6 +172,7 @@ class DexcomG6Plugin(
         val finished = session?.stop() ?: true
         if (!finished) aapsLogger.error(LTag.BGSOURCE, "DEXCOM_G6_SESSION: driver thread did not stop")
         cancelScope()
+        host.setSessionServiceWanted(false)
         notificationManager.dismiss(NotificationId.DEXCOM_G6_WARMUP)
         notificationManager.dismiss(NotificationId.DEXCOM_G6_ALERT)
         notices.clear()
@@ -219,6 +236,7 @@ class DexcomG6Plugin(
         if (stopRadio) {
             aapsLogger.info(LTag.BGSOURCE, "DEXCOM_G6_SESSION: transmitter id is missing, radio stays off")
             session?.stop()
+            host.setSessionServiceWanted(false)
             lastSnapshot = null
         }
         val replacing = restartId
@@ -229,6 +247,7 @@ class DexcomG6Plugin(
             } else if (!stopped) {
                 aapsLogger.info(LTag.BGSOURCE, "DEXCOM_G6_SESSION: transmitter id changed, radio starting")
                 lastSnapshot = null
+                beforeRadioStart()
                 session().start(listener, replacing)
                 if (stopped) session?.stop()
             }
@@ -237,6 +256,7 @@ class DexcomG6Plugin(
         if (toStart != null) {
             try {
                 aapsLogger.info(LTag.BGSOURCE, "DEXCOM_G6_SESSION: radio starting")
+                beforeRadioStart()
                 session().start(listener, toStart)
             } finally {
                 life.withLock { starting = false }
@@ -246,8 +266,22 @@ class DexcomG6Plugin(
         publishScreen()
     }
 
+    /**
+     * Android: the foreground service, and a notification when the Bluetooth permission is
+     * missing (the driver would only log a SecurityException on every window). iOS: nothing.
+     */
+    private fun beforeRadioStart() {
+        host.setSessionServiceWanted(true)
+        if (host.bluetoothPermissionMissing()) {
+            aapsLogger.error(LTag.BGSOURCE, "DEXCOM_G6_ERROR: Bluetooth permission is missing")
+            ioScope()?.launch {
+                notificationManager.post(NotificationId.DEXCOM_G6_ALERT, rh.gs(SourceStrings.dexcom_g6_bluetooth_permission))
+            }
+        }
+    }
+
     private fun session(): DexcomG6Session = session ?: DexcomG6Session(
-        openDriver = { host.openDriver() },
+        openDriver = { host.openDriver { preferences.get(DexcomG6BooleanKey.ListenOnly) } },
         onCrashed = { t ->
             aapsLogger.error(LTag.BGSOURCE, "DEXCOM_G6_ERROR: driver stopped: ${t.message}", t)
         },
@@ -256,6 +290,12 @@ class DexcomG6Plugin(
     private fun offer(points: List<G6GlucosePoint>, snapshot: G6StatusSnapshot) {
         if (stopped) return
         val now = Clock.System.now().toEpochMilliseconds()
+        points.filter { DexcomG6Ingest.isDisplayOnlyValue(it) }.forEach { point ->
+            aapsLogger.info(
+                LTag.BGSOURCE,
+                "DEXCOM_G6_BG: FAIL display-only value ${point.mgDl} mg/dL not sent to AAPS (made by a calibration)",
+            )
+        }
         val pending = points.mapNotNull { DexcomG6Ingest.hold(it, snapshot, now) }
         if (pending.isEmpty()) return
         ioScope()?.launch {
@@ -272,6 +312,41 @@ class DexcomG6Plugin(
         }
     }
 
+    /**
+     * Writes the `SENSOR_CHANGE` of the running session once. Follows
+     * [BooleanKey.BgSourceCreateSensorChange] like every other source. An event already in the
+     * database near that start (for example entered by hand) is kept, and nothing is written.
+     */
+    private fun logSensorChangeOnce(snapshot: G6StatusSnapshot) {
+        if (stopped || !preferences.get(BooleanKey.BgSourceCreateSensorChange)) return
+        val now = Clock.System.now().toEpochMilliseconds()
+        val logged = maxOf(preferences.get(DexcomG6LongKey.SensorChangeLoggedAt), sensorChangeInFlightMs)
+        val startMs = DexcomG6SensorChange.startToLog(snapshot, now, logged) ?: return
+        sensorChangeInFlightMs = startMs
+        ioScope()?.launch {
+            try {
+                val near = persistenceLayer.getTherapyEventDataFromToTime(
+                    startMs - DexcomG6SensorChange.SAME_SESSION_MS,
+                    startMs + DexcomG6SensorChange.SAME_SESSION_MS,
+                ).firstOrNull { it.type == TE.Type.SENSOR_CHANGE }
+                if (near != null) {
+                    preferences.put(DexcomG6LongKey.SensorChangeLoggedAt, startMs)
+                    aapsLogger.info(LTag.BGSOURCE, "DEXCOM_G6_SESSION: sensor change already in the database, none written")
+                    return@launch
+                }
+                val result = persistenceLayer.insertCgmSourceData(Sources.Dexcom, emptyList(), emptyList(), sensorInsertionTime = startMs)
+                preferences.put(DexcomG6LongKey.SensorChangeLoggedAt, startMs)
+                aapsLogger.info(
+                    LTag.BGSOURCE,
+                    "DEXCOM_G6_SESSION: sensor change written startMs=$startMs inserted=${result.sensorInsertionsInserted.size}",
+                )
+            } catch (t: Throwable) {
+                sensorChangeInFlightMs = 0L
+                aapsLogger.error(LTag.BGSOURCE, "DEXCOM_G6_ERROR: sensor change not written: ${t.message}", t)
+            }
+        }
+    }
+
     private fun publishScreen() {
         val state = dexcomG6Screen(
             snapshot = lastSnapshot,
@@ -279,6 +354,7 @@ class DexcomG6Plugin(
             running = session?.isRunning() == true,
             previous = _screen.value,
             pluginStopped = stopped,
+            listenOnly = preferences.get(DexcomG6BooleanKey.ListenOnly),
         )
         _screen.value = state
         if (stopped) return
