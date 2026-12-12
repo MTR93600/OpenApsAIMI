@@ -12,6 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -103,11 +104,31 @@ class Libre3IosStatusStateTest {
 
     @Test
     fun missingPairingFilesBecomeABanner() {
-        val ui = Libre3IosStatusState.assemble(input(tablesBlockedReason = "phone_cert.bin"))
+        val ui = Libre3IosStatusState.assemble(
+            input(
+                tablesBlockedReason = "this build does not ship the files the pairing needs: phone_cert.bin, phase5.bin",
+            ),
+        )
         val banner = ui.tablesBanner
         assertIs<TextRef.Named>(banner)
         assertEquals("libre3_ios_tables_blocked", banner.name)
-        assertEquals(listOf("phone_cert.bin"), banner.args)
+        assertEquals(listOf("phone_cert.bin, phase5.bin"), banner.args)
+    }
+
+    @Test
+    fun aDriverMessageHidesAnAddressBeforeItIsShown() {
+        val ui = Libre3IosStatusState.assemble(
+            input(
+                production = slot(
+                    phase = Libre3WarmupState.Phase.FAILED,
+                    message = "link lost AA:BB:CC:DD:EE:FF",
+                ),
+            ),
+        )
+        val message = ui.production.message
+        assertNotNull(message)
+        assertTrue(message.contains("***EE:FF"))
+        assertFalse(message.contains("AA:BB:CC:DD:EE:FF"))
     }
 
     @Test

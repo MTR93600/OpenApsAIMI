@@ -1,6 +1,8 @@
 package app.aaps.plugins.source
 
+import app.aaps.plugins.libre3.nfc.Libre3NfcFailure
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -36,5 +38,38 @@ class Libre3IosStartPolicyTest {
         assertFalse(Libre3IosStartPolicy.reconnectAfterLease(wasLentOut = true, lentOutNow = false, sessionUp = true))
         assertFalse(Libre3IosStartPolicy.reconnectAfterLease(wasLentOut = false, lentOutNow = false, sessionUp = false))
         assertFalse(Libre3IosStartPolicy.reconnectAfterLease(wasLentOut = true, lentOutNow = true, sessionUp = false))
+    }
+
+    @Test
+    fun aStoredScanWhileThePluginIsOnResetsIngestAndReconnects() {
+        var resets = 0
+        var reconnects = 0
+        val stored = Libre3NfcScanOutcome.Stored(serial = "0D00012ABC", generation = 0)
+        Libre3IosScanFollowUp.onStoredSensor(
+            pluginStarted = true,
+            outcome = stored,
+            resetIngest = { resets += 1 },
+            reconnect = { reconnects += 1 },
+        )
+        assertEquals(1, resets)
+        assertEquals(1, reconnects)
+    }
+
+    @Test
+    fun aStoredScanWhileThePluginIsOffDoesNothing() {
+        var calls = 0
+        Libre3IosScanFollowUp.onStoredSensor(
+            pluginStarted = false,
+            outcome = Libre3NfcScanOutcome.Stored(serial = "0D00012ABC", generation = 0),
+            resetIngest = { calls += 1 },
+            reconnect = { calls += 1 },
+        )
+        Libre3IosScanFollowUp.onStoredSensor(
+            pluginStarted = true,
+            outcome = Libre3NfcScanOutcome.Failed(Libre3NfcFailure.LINK_LOST),
+            resetIngest = { calls += 1 },
+            reconnect = { calls += 1 },
+        )
+        assertEquals(0, calls)
     }
 }

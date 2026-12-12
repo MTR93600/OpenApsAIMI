@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontFamily
 import app.aaps.core.ui.compose.AapsCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.stringResource
+import app.aaps.plugins.libre3.Libre3CommLog
 import app.aaps.plugins.libre3.Libre3WarmupState
 import app.aaps.plugins.source.SourceStrings
 
@@ -45,7 +46,7 @@ internal fun Libre3IosStatusScreen(
     ) {
         if (!ui.pluginStarted) {
             Text(
-                text = stringResource(SourceStrings.libre3_plugin_stopped),
+                text = stringResource(SourceStrings.libre3_ios_plugin_stopped),
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -142,7 +143,7 @@ private fun Libre3IosSlotCard(card: Libre3SlotCard) {
             }
             card.message?.let { message ->
                 Text(
-                    text = message,
+                    text = Libre3CommLog.scrub(message),
                     color = if (card.phase == Libre3WarmupState.Phase.FAILED) {
                         MaterialTheme.colorScheme.error
                     } else {

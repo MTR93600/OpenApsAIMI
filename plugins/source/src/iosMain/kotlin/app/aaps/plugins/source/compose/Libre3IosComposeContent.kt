@@ -100,17 +100,20 @@ internal class Libre3IosComposeContent(
             }
         }
         val backLabel = stringResource(CoreUiStrings.back)
-        setToolbarConfig(
-            ToolbarConfig(
-                title = title,
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = backLabel)
-                    }
-                },
-                actions = {},
-            ),
-        )
+        // Once per visit. The status refresh must not write the toolbar again on every tick.
+        LaunchedEffect(title, backLabel) {
+            setToolbarConfig(
+                ToolbarConfig(
+                    title = title,
+                    navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = backLabel)
+                        }
+                    },
+                    actions = {},
+                ),
+            )
+        }
         ui?.let { current ->
             Libre3IosStatusScreen(
                 ui = current,
@@ -135,17 +138,19 @@ internal class Libre3IosComposeContent(
         }
         val backLabel = stringResource(CoreUiStrings.back)
         val logTitle = stringResource(SourceStrings.cgm_driver_log_title)
-        setToolbarConfig(
-            ToolbarConfig(
-                title = logTitle,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = backLabel)
-                    }
-                },
-                actions = {},
-            ),
-        )
+        LaunchedEffect(logTitle, backLabel) {
+            setToolbarConfig(
+                ToolbarConfig(
+                    title = logTitle,
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = backLabel)
+                        }
+                    },
+                    actions = {},
+                ),
+            )
+        }
         Libre3IosLogScreen(lines = lines)
     }
 }

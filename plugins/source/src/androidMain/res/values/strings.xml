@@ -322,6 +322,7 @@
     <string name="libre3_ios_nfc_unavailable">NFC scan is not available. A free Apple developer account cannot use CoreNFC, and the iOS simulator has no NFC radio. The scan button stays off until a CoreNFC reader is plugged into this build.</string>
     <string name="libre3_ios_tables_blocked" comment="%1$s=missing pairing file names. Example: Bluetooth is not started. This build is missing the pairing files: phone_cert.bin">Bluetooth is not started. This build is missing the pairing files: %1$s</string>
     <string name="libre3_ios_log_note">The last 24 hours of the Libre 3 driver log, kept in memory. Addresses and serials are already hidden. The list is empty after the app stops.</string>
+    <string name="libre3_ios_plugin_stopped">Libre 3 is switched off. Turn it on as the BG source, then try again.</string>
     <string name="libre3_ios_tab_status">Status</string>
     <string name="libre3_ios_tab_readings">Readings</string>
     <string name="libre3_plugin_summary">Status, sensor start by NFC, and warm-up</string>

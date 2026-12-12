@@ -91,7 +91,9 @@ object Libre3IosStatusState {
         pluginStarted = input.pluginStarted,
         production = card(input.production, input.nowMs),
         staging = input.staging?.let { card(it, input.nowMs) },
-        tablesBanner = input.tablesBlockedReason?.let { SourceStrings.libre3_ios_tables_blocked.withArgs(it) },
+        tablesBanner = input.tablesBlockedReason?.let { reason ->
+            SourceStrings.libre3_ios_tables_blocked.withArgs(pairingFileNames(reason))
+        },
         nfc = nfc(input.nfcHook),
         logLines = input.logLines.map(::formatLogLine),
     )
@@ -121,6 +123,18 @@ object Libre3IosStatusState {
     /** One kept log line, level then text. The text is already scrubbed. */
     fun formatLogLine(line: Libre3CommLog.Line): String = "${line.level} ${line.text}"
 
+    /**
+     * The file names inside `Libre3CgmDrivers.realDriverBlockedReason`.
+     *
+     * That method already returns a full sentence. The banner has its own sentence, so only the
+     * names after the last colon are kept. A reason with no colon is shown whole.
+     */
+    fun pairingFileNames(reason: String): String {
+        val mark = ": "
+        val at = reason.lastIndexOf(mark)
+        return if (at >= 0 && at + mark.length < reason.length) reason.substring(at + mark.length) else reason
+    }
+
     private fun card(slot: Libre3SlotInput, nowMs: Long): Libre3SlotCard {
         val info = Libre3WarmupState(
             phase = slot.phase,
@@ -143,7 +157,7 @@ object Libre3IosStatusState {
             hasSensor = serial != null,
             maskedSerial = Libre3LogMask.serial(serial),
             maskedMac = Libre3LogMask.mac(slot.mac),
-            message = slot.message?.takeIf { it.isNotBlank() },
+            message = slot.message?.takeIf { it.isNotBlank() }?.let(Libre3CommLog::scrub),
             countdown = left?.let { Libre3WarmupCountdown.format(it) },
         )
     }

@@ -32,6 +32,7 @@ import dev.zacsweers.metro.binding
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -46,18 +47,22 @@ import kotlinx.coroutines.launch
  * The list entry is [libre3IosPluginDescription]. `setDefault(false)` is the gate: a fresh
  * install does not select this source. Nothing enforces the switch off, so the person can opt
  * in. ADR G1: this build has no proof on a real Libre 3, so it must not be on by default.
- * [Libre3IosHost.isDefaultBgSource] is the same fact, and the description text says it again
- * where the switch is.
+ * [libre3IosPluginDescription] passes [Libre3IosHost.isDefaultBgSource] to `setDefault`. The
+ * description text says the same thing where the switch is.
  *
- * Bluetooth is a second gate. [Libre3IosHost.ensurePlatform] runs from [onStart] only. The
- * constructor does not build `Libre3IosPlatform`, so assembling the dependency graph does not
- * ask iOS for Bluetooth. While the plugin stays off, [onStart] does not run.
+ * Bluetooth is a second gate. [onStart] calls [Libre3IosHost.attach] only when the pairing files
+ * are present. [Libre3IosHost.attach] is what calls [Libre3IosHost.ensurePlatform]. When the files
+ * are missing, [onStart] returns before that, so `Libre3IosPlatform` is not built. The constructor
+ * does not build it either. While the plugin stays off, [onStart] does not run.
+ * [Libre3IosHost.sensorStore] also calls [Libre3IosHost.ensurePlatform]. It is used only after a
+ * start that already opened the platform, to save the life counter.
  *
  * Android keeps its own plugin (`Libre3NativePlugin`, map key 447). This one is iPhone only,
  * map key 448, so the two graphs never share a key.
  *
- * NFC scan is not implemented here. [Libre3IosNfc.hook] stays null until the CoreNFC lot assigns
- * a reader. The status screen says so.
+ * NFC scan is not implemented here. [Libre3IosNfc.hook] stays null until an adapter from
+ * `Libre3NfcScanResult` is assigned. The status screen says so. A scan that stores a sensor while
+ * this plugin is on resets ingest and connects immediately.
  *
  * ⚠️ ASYNC IMPACT: [Libre3GlucoseWatcher] is called from the driver's BLE executor. [onGlucose]
  * only decides and then inserts on [ioScope]. It does not block the executor.
@@ -76,7 +81,7 @@ class Libre3IosPlugin(
     private val persistenceLayer: PersistenceLayer,
     private val bleRadioPriority: BleRadioPriority,
 ) : AbstractBgSourcePlugin(
-    pluginDescription = libre3IosPluginDescription(host.platformNote) { _ ->
+    pluginDescription = libre3IosPluginDescription(host.platformNote, host.isDefaultBgSource) { _ ->
         Libre3IosComposeContent(
             title = rh.gs(SourceStrings.libre3_native),
             host = host,
@@ -88,6 +93,11 @@ class Libre3IosPlugin(
     config = config,
     notificationManager = notificationManager,
 ), StopsWithAaps {
+
+    init {
+        host.onResetIngest = { Libre3Ingest.reset() }
+        host.onReconnect = { reconnectStoredSensor() }
+    }
 
     private val workLock = AapsLock()
     private var workScope: CoroutineScope? = null
@@ -143,6 +153,15 @@ class Libre3IosPlugin(
         super.onStart()
         if (preferences.get(BooleanNonKey.AapsStoppedByUser)) {
             aapsLogger.info(LTag.BGSOURCE, "${Libre3LogMarkers.SESSION}: plugin start skipped, AAPS is stopped by the user")
+            return
+        }
+        val blocked = host.tablesBlockedReason()
+        if (blocked != null) {
+            // The plugin is on, so the screen can show the banner. Bluetooth stays closed:
+            // attach is what builds Libre3IosPlatform, and this return is before that.
+            workLock.withLock { stopped = false }
+            host.markStarted()
+            aapsLogger.info(LTag.BGSOURCE, "${Libre3LogMarkers.SESSION}: BLE not started, $blocked")
             return
         }
         workLock.withLock { stopped = false }
@@ -212,7 +231,17 @@ class Libre3IosPlugin(
                 emptyList(),
                 sensorInsertionTime = null,
             )
-            host.sensorStore(null).saveLastLifeCount(Libre3Ingest.lastAcceptedLifeCount())
+            try {
+                host.sensorStore(null).saveLastLifeCount(Libre3Ingest.lastAcceptedLifeCount())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                aapsLogger.error(
+                    LTag.BGSOURCE,
+                    "${Libre3LogMarkers.BG}: could not save the life counter, ${t.message}",
+                    t,
+                )
+            }
             aapsLogger.info(
                 LTag.BGSOURCE,
                 "${Libre3LogMarkers.BG}: insert done, inserted=${result.inserted.size} updated=${result.updated.size}",
@@ -240,6 +269,18 @@ class Libre3IosPlugin(
         host.attach(staging)
         staging.addWatcher(stagingWatcher)
         connectIfAllowed(staging, address)
+    }
+
+    /**
+     * A scan stored a new sensor while this plugin is on.
+     *
+     * The old life counter would refuse every reading of the new sensor. Reset first, then
+     * connect. When the pairing files are missing there is no driver, and this does not build
+     * the platform.
+     */
+    private fun reconnectStoredSensor() {
+        val driver = Libre3CgmDrivers.productionOrNull() ?: return
+        connectIfAllowed(driver, host.storedBleAddress(null))
     }
 
     private fun connectIfAllowed(driver: Libre3CgmDriver, address: String?) {
@@ -279,7 +320,11 @@ class Libre3IosPlugin(
 
     private fun ioScope(): CoroutineScope? = workLock.withLock {
         if (stopped) null
-        else workScope ?: CoroutineScope(SupervisorJob() + aapsIoDispatcher).also { workScope = it }
+        else workScope ?: CoroutineScope(
+            SupervisorJob() + aapsIoDispatcher + CoroutineExceptionHandler { _, t ->
+                aapsLogger.error(LTag.BGSOURCE, "${Libre3LogMarkers.ERROR}: background work failed, ${t.message}", t)
+            },
+        ).also { workScope = it }
     }
 
     private fun cancelWork() {

@@ -10,10 +10,10 @@ import app.aaps.plugins.libre3.Libre3IosPlatform
 import app.aaps.plugins.libre3.Libre3LogMarkers
 import app.aaps.plugins.libre3.Libre3Platform
 import app.aaps.plugins.libre3.Libre3WarmupState
-import app.aaps.plugins.libre3.sensorStore
 import app.aaps.plugins.libre3.identity.Libre3SensorIdentity
 import app.aaps.plugins.libre3.identity.Libre3SensorStore
 import app.aaps.plugins.libre3.libre3IosLoadIdentity
+import app.aaps.plugins.libre3.sensorStore
 import app.aaps.plugins.source.compose.Libre3IosStatusInput
 import app.aaps.plugins.source.compose.Libre3IosStatusState
 import app.aaps.plugins.source.compose.Libre3IosStatusUi
@@ -31,17 +31,17 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * What the iPhone Libre 3 plugin needs from this phone.
  *
- * ## Bluetooth stays closed until the plugin starts
+ * ## Bluetooth stays closed until a real start
  *
- * [platform] is built by [ensurePlatform], and only that method builds it. [Libre3IosPlatform]
- * opens a `CBCentralManager` in its constructor, which is what asks iOS for Bluetooth. The
- * dependency graph constructs this host at startup and must not be the thing that asks. Opening
- * the status screen does not call [ensurePlatform] either: a stored serial is read with
- * [libre3IosLoadIdentity], which does not open Bluetooth.
+ * [ensurePlatform] is what builds `Libre3IosPlatform`. [attach] and [sensorStore] call it.
+ * `Libre3IosPlugin.onStart` calls [attach] only when the pairing files are present. When they are
+ * missing, that start returns before [attach], so Bluetooth stays closed. The dependency graph
+ * constructs this host at startup and must not be the thing that asks. Opening the status screen
+ * does not call [ensurePlatform] either: a stored serial is read with [libre3IosLoadIdentity].
  *
  * ## Not the default source
  *
- * [isDefaultBgSource] is false. [libre3IosPluginDescription] copies that into
+ * [isDefaultBgSource] is false. [libre3IosPluginDescription] passes it to
  * `PluginDescription.setDefault`. The source is listed, and the person opts in with the switch.
  * This build has not been proven on a real Libre 3.
  */
@@ -68,6 +68,21 @@ class Libre3IosHost(
     /** Tests replace this. The screen reads [Libre3IosNfc.hook] unless a test says otherwise. */
     internal var nfcHook: () -> Libre3NfcScanHook? = { Libre3IosNfc.hook }
 
+    /**
+     * Drops the old ingest marks after a scan stored a sensor while the plugin is on.
+     *
+     * The plugin sets this. Empty until then.
+     */
+    internal var onResetIngest: () -> Unit = {}
+
+    /**
+     * Connects the sensor that a scan just stored, while the plugin is on.
+     *
+     * The plugin sets this. Empty until then. It must not build the platform when the pairing
+     * files are missing.
+     */
+    internal var onReconnect: () -> Unit = {}
+
     private val gate = Libre3LazyPlatform { platformFactory() }
 
     /** True after [ensurePlatform] has run. Reading this does not open Bluetooth. */
@@ -91,11 +106,17 @@ class Libre3IosHost(
     /**
      * The platform, created on the first call.
      *
-     * ⚠️ This opens Bluetooth. Call it from the plugin start path only.
+     * ⚠️ This opens Bluetooth. [attach] and [sensorStore] are the callers. The plugin calls
+     * [attach] from its start path only when the pairing files are present.
      */
     fun ensurePlatform(): Libre3Platform = gate.getOrCreate()
 
-    /** The store of one slot. Builds the platform on first use. See [ensurePlatform]. */
+    /**
+     * The store of one slot. Calls [ensurePlatform] on first use.
+     *
+     * Used after a start that already opened the platform, to save the life counter. Do not call
+     * it when the pairing files are missing.
+     */
     fun sensorStore(namespace: String?): Libre3SensorStore = ensurePlatform().sensorStore(namespace)
 
     /**
@@ -116,14 +137,21 @@ class Libre3IosHost(
      * Does nothing when [Libre3IosNfc.hook] is null. Does not build the platform: a reader that
      * needs the store asks for it itself, from the scan, not from here.
      *
-     * ⚠️ ASYNC IMPACT: [Libre3NfcScanHook.startScan] may call back on a background thread. The
-     * notice is a [StateFlow], so the screen can collect it from any thread.
+     * ⚠️ ASYNC IMPACT: [Libre3NfcScanHook.startScan] is called on the main thread and [onFinished]
+     * runs on the main thread. [onResetIngest] and [onReconnect] therefore run on the main thread.
+     * They must not block. A connect from there only queues work on the driver.
      */
     fun startNfcScan() {
         val hook = nfcHook()
         if (hook == null || !hook.availability().available) return
         hook.startScan { outcome ->
             scanNoticeFlow.value = Libre3IosStatusState.noticeFor(outcome)
+            Libre3IosScanFollowUp.onStoredSensor(
+                pluginStarted = isPluginStarted(),
+                outcome = outcome,
+                resetIngest = onResetIngest,
+                reconnect = onReconnect,
+            )
         }
     }
 

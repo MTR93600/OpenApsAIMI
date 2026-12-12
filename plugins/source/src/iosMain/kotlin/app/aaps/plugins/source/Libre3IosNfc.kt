@@ -1,17 +1,19 @@
 package app.aaps.plugins.source
 
 /**
- * Where the CoreNFC reader is plugged in.
+ * Where the CoreNFC adapter is plugged in.
  *
  * [hook] is null in this lot. The status screen then says NFC is unavailable. A free Apple
  * developer account cannot use CoreNFC, and the iOS simulator has no NFC radio.
  *
- * When the CoreNFC reader lands, one line replaces the hook. Do it where a scan is offered, not
- * while the dependency graph is built:
+ * `Libre3NfcReaderIos.start` runs on the main thread and calls back on the main thread. It does
+ * not implement [Libre3NfcScanHook]. The plug-in is a small adapter from `Libre3NfcScanResult` to
+ * [Libre3NfcScanOutcome], assigned here when a scan is offered, not while the dependency graph is
+ * built:
  *
- * `Libre3IosNfc.hook = theReader`
+ * `Libre3IosNfc.hook = adapter`
  *
- * The reader implements [Libre3NfcScanHook]. This object does not construct `Libre3IosPlatform`.
+ * This object does not construct `Libre3IosPlatform`.
  */
 object Libre3IosNfc {
 

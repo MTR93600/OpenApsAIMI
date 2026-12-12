@@ -83,6 +83,28 @@ class Libre3IosHostTest {
         assertEquals(1, scans)
         assertTrue(host.scanNotice.value is Libre3ScanNotice.Failed)
     }
+
+    @Test
+    fun aStoredScanResetsAndReconnectsOnlyWhileThePluginIsOn() {
+        var resets = 0
+        var reconnects = 0
+        host.onResetIngest = { resets += 1 }
+        host.onReconnect = { reconnects += 1 }
+        Libre3IosNfc.hook = object : Libre3NfcScanHook {
+            override fun availability() = Libre3NfcAvailability(available = true)
+            override fun startScan(onFinished: (Libre3NfcScanOutcome) -> Unit) {
+                onFinished(Libre3NfcScanOutcome.Stored(serial = "0D00012ABC", generation = 0))
+            }
+        }
+        host.startNfcScan()
+        assertEquals(0, resets)
+        assertEquals(0, reconnects)
+        host.markStarted()
+        host.startNfcScan()
+        assertEquals(1, resets)
+        assertEquals(1, reconnects)
+        assertFalse(host.platformBuilt)
+    }
 }
 
 private object FakePlatform : Libre3Platform {

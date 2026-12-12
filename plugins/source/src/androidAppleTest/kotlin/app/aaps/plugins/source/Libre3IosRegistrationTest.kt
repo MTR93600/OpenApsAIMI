@@ -17,9 +17,16 @@ class Libre3IosRegistrationTest {
 
     @Test
     fun theSourceIsNotTheDefaultAndNothingLocksItOff() {
-        val description = libre3IosPluginDescription(SourceStrings.libre3_ios_caution) { _ -> "content" }
+        val description = libre3IosPluginDescription(
+            SourceStrings.libre3_ios_caution,
+            defaultSource = false,
+        ) { _ -> "content" }
         assertEquals(PluginType.BGSOURCE, description.mainType)
         assertFalse(description.defaultPlugin)
+        assertTrue(
+            libre3IosPluginDescription(SourceStrings.libre3_ios_caution, defaultSource = true) { _ -> "content" }
+                .defaultPlugin,
+        )
         assertTrue(description.enforcements.isEmpty())
         assertTrue(description.showInList())
         assertEquals(SourceStrings.libre3_ios_caution, description.description)
