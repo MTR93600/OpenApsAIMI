@@ -1,14 +1,12 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.ml
 
-import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlSample
 import app.aaps.core.interfaces.aps.ml.MlSampleRegimeRow
 import app.aaps.core.interfaces.aps.ml.MlSampleRow
 import app.aaps.plugins.aimilearning.corpus.CorpusProvenance
-import app.aaps.plugins.aimilearning.corpus.value.SampleDecisionOrigin
-import app.aaps.plugins.aimilearning.corpus.value.SamplePhase
-import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusSample
+import app.aaps.plugins.aimilearning.corpus.SampleDecisionOrigin
+import app.aaps.plugins.aimilearning.corpus.residual.AimiResidualCorpusSample
 import app.aaps.plugins.aimilearning.inference.AimiUamTickValues
 import app.aaps.plugins.aimilearning.regime.RegimeAssignment
 import app.aaps.plugins.aimilearning.regime.RegimeEvent
@@ -83,25 +81,25 @@ internal fun hostRegimeIds(rows: List<MlSampleRegimeRow>, regimeEvents: List<Reg
     )
 }
 
-/** The stored row as the VALUE corpus reads it (spec 7, lot L8), with its regime id ([hostRegimeIds]). */
-internal fun MlSampleRow.toValueCorpusSample(regimeId: Int, regimeIncoherent: Boolean = false) = ValueCorpusSample(
+/**
+ * The stored row as the AIMI RESIDUAL corpus reads it (spec 7 D7-18), with its regime id
+ * ([hostRegimeIds]). The head mode of the row is not read: the rows written before D7-18 say VALUE.
+ */
+internal fun MlSampleRow.toAimiResidualCorpusSample(regimeId: Int, regimeIncoherent: Boolean = false) = AimiResidualCorpusSample(
     rowId = rowId,
     timestampMs = sample.timestamp,
     hostId = sample.hostId,
     featureSchemaVersion = sample.schemaVersion,
-    valueHead = sample.headMode == MlHeadMode.VALUE,
     provenance = sample.provenance.toCorpusProvenance(),
     tick = sample.toAimiUamTickValues(),
-    deliveredSmbU = sample.deliveredSmbU,
     outcomeBg30Mgdl = sample.outcomeBg30Mgdl,
     predBg30Mgdl = sample.predBg30Mgdl,
-    maxSmbU = sample.maxSmbU,
     baselineSmbU = sample.baselineSmbU,
+    maxSmbU = sample.maxSmbU,
     baselineFormulaVersion = sample.baselineFormulaVersion,
     exclusionFlags = sample.exclusionFlags,
     decisionOrigin = sample.decisionOrigin.toSampleDecisionOrigin(),
-    phase = sample.phase.toSamplePhase(),
-    activeModelId = sample.activeModelId,
+    pluginValueU = sample.pluginValueU,
     regimeId = regimeId,
     regimeIncoherent = regimeIncoherent,
 )
@@ -151,10 +149,4 @@ internal fun MlSample.DecisionOrigin.toSampleDecisionOrigin(): SampleDecisionOri
     MlSample.DecisionOrigin.SHADOW_BASELINE -> SampleDecisionOrigin.SHADOW_BASELINE
     MlSample.DecisionOrigin.MANUAL          -> SampleDecisionOrigin.MANUAL
     MlSample.DecisionOrigin.UNKNOWN         -> SampleDecisionOrigin.UNKNOWN
-}
-
-internal fun MlSample.Phase.toSamplePhase(): SamplePhase = when (this) {
-    MlSample.Phase.BASELINE -> SamplePhase.BASELINE
-    MlSample.Phase.SHADOW   -> SamplePhase.SHADOW
-    MlSample.Phase.ACTIVE   -> SamplePhase.ACTIVE
 }

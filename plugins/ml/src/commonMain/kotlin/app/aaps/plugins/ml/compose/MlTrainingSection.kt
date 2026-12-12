@@ -69,6 +69,13 @@ enum class MlTrainingResult(val showsCode: Boolean = false) {
     MODEL_ADDED,
     NOT_ENOUGH_DATA,
     KERNEL_FAILED(showsCode = true),
+
+    /**
+     * The kernel ran to the end, but the model did no better than the plain average of the labels
+     * (kernel outcome `NON_CONVERGENCE`). Not a fault of the engine. The kernel reports it with the
+     * C code `NUMERIC_FAILURE`, which would read as a crash, so the screen shows this kind instead.
+     */
+    NO_BETTER_MODEL(showsCode = true),
     MODEL_NOT_ACCEPTED(showsCode = true),
     REGISTRY_NOT_READABLE,
     REGISTRY_REFUSED(showsCode = true),
@@ -148,21 +155,33 @@ internal fun lastTraining(record: MlTrainingRecord): MlLastTraining {
         }
     }
     if (started != null && started > outcome.atMs) return MlLastTraining.NoResult(started)
-    val result = outcome.kind.toResult()
+    val kernelLine = kernelLineOf(outcome.detail)
+    val noBetterModel = outcome.kind == TrainingOutcomeKind.KERNEL_FAILED && kernelLine?.startsWith(KERNEL_NON_CONVERGENCE) == true
+    val result = if (noBetterModel) MlTrainingResult.NO_BETTER_MODEL else outcome.kind.toResult()
     val split = if (result == MlTrainingResult.NOT_ENOUGH_DATA) MlTrainingWorker.parseSplit(outcome.detail) else null
     return MlLastTraining.Done(
         startedAtMs = outcome.atMs,
         result = result,
-        code = if (result.showsCode) outcome.failureCode else null,
+        code = when {
+            noBetterModel    -> NON_CONVERGENCE
+            result.showsCode -> outcome.failureCode
+            else             -> null
+        },
         modelShortId = outcome.modelId?.let { shortModelId(it) },
         samples = outcome.corpusRows,
         // With the split, "at least 2000" would be wrong: the split lines say what is missing.
         samplesNeeded = if (result == MlTrainingResult.NOT_ENOUGH_DATA && split == null) TrainRunConstants.MIN_LABELLED_ROWS else null,
         leftOut = if (result == MlTrainingResult.NOT_ENOUGH_DATA) leftOutOf(outcome.detail) else null,
         split = split,
-        kernelLine = kernelLineOf(outcome.detail),
+        kernelLine = kernelLine,
     )
 }
+
+/** The kernel outcome name of a run that ended without a better model than the average. */
+private const val NON_CONVERGENCE = "NON_CONVERGENCE"
+
+/** How the kernel line of such a run starts ([KernelJournalSummary.of]). */
+private const val KERNEL_NON_CONVERGENCE = KernelJournalSummary.MARKER + NON_CONVERGENCE
 
 /** The kernel part of a stored detail, from [KernelJournalSummary.MARKER] on, or null when there is none. */
 internal fun kernelLineOf(detail: String): String? {

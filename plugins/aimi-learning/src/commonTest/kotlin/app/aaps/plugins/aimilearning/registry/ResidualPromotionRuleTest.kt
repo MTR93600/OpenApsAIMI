@@ -107,7 +107,7 @@ class ResidualPromotionRuleTest {
     }
 
     @Test
-    fun the_rule_uses_the_numbers_of_the_value_rule() {
+    fun the_rule_uses_the_shared_numbers() {
         assertEquals(14, PromotionRule.MIN_SHADOW_DAYS)
         assertEquals(4_000, PromotionRule.MIN_PREDICTIONS)
         assertEquals(0.95, ResidualPromotionRule.MAX_ERROR_RATIO)

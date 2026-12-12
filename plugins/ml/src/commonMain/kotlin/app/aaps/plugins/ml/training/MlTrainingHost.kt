@@ -27,13 +27,18 @@ class MlTrainingHost internal constructor(
 
     companion object {
 
-        /** AIMI: VALUE models of `aimi-uam-v1`, trained on the VALUE corpus. */
+        /**
+         * AIMI: RESIDUAL models of `aimi-uam-v1` (spec 7 D7-18), trained on the AIMI RESIDUAL corpus.
+         * The baseline version stays the one the AIMI rows are written with (the TFLite output), so
+         * the rows written before D7-18 stay in the same regime. The corpus also gives the training
+         * reference, stored with the model.
+         */
         val AIMI = MlTrainingHost(
             hostId = HostModelKind.HOST_AIMI,
-            headMode = HeadMode.VALUE,
+            headMode = HeadMode.RESIDUAL,
             baselineFormulaVersion = TrainRunConstants.AIMI_VALUE_BASELINE_VERSION,
             logName = "AIMI_ML training",
-            readCorpus = { samples, regimeEvents, fromMs, toMs -> readValueCorpus(samples, regimeEvents, HostModelKind.HOST_AIMI, fromMs, toMs) },
+            readCorpus = { samples, regimeEvents, fromMs, toMs -> readAimiResidualCorpus(samples, regimeEvents, HostModelKind.HOST_AIMI, fromMs, toMs) },
         )
 
         /**

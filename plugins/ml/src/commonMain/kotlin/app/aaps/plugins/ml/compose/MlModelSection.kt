@@ -4,16 +4,16 @@ package app.aaps.plugins.ml.compose
 import androidx.compose.runtime.Immutable
 import app.aaps.plugins.aimilearning.registry.ModelEntry
 import app.aaps.plugins.aimilearning.registry.ModelState
+import app.aaps.plugins.ml.aimi.MlAimiPath
 import app.aaps.plugins.ml.residual.MlResidualPath
 import app.aaps.plugins.ml.serving.MlServingStatus
 import app.aaps.plugins.ml.serving.ModelSnapshot
 import app.aaps.plugins.ml.serving.RegistryStatus
-import app.aaps.plugins.ml.value.MlValuePath
 
 /** The host of a model card. Each host has its own models, switch and texts. */
 enum class MlModelHost {
 
-    /** AIMI, VALUE models: the value of the model can replace the usual AIMI value. */
+    /** AIMI, RESIDUAL models (spec 7 D7-18): the model can add or remove a little insulin to the TFLite value. */
     AIMI,
 
     /** OpenAPS SMB, RESIDUAL models: the model can add or remove a little insulin to the SMB. */
@@ -116,7 +116,7 @@ data class MlOutcomeRow(val kind: MlOutcomeKind, val count: Long, val codes: Lis
 data class MlOutcomeCode(val code: String, val count: Long)
 
 /**
- * The kinds of [MlValuePath] and [MlResidualPath] outcomes. The order is the order of the rows on the
+ * The kinds of [MlAimiPath] and [MlResidualPath] outcomes. The order is the order of the rows on the
  * screen.
  */
 enum class MlOutcomeKind(val groupsCodes: Boolean = false) {
@@ -128,39 +128,37 @@ enum class MlOutcomeKind(val groupsCodes: Boolean = false) {
     ACTIVE_NOT_BOUND,
     ACTIVE_STALE,
     MISSING_INPUT(groupsCodes = true),
-    PLAN_NOT_VALID,
     KERNEL_FAILED(groupsCodes = true),
     NON_FINITE,
     MAX_SMB_UNKNOWN,
     NOT_VALUE_HOST,
 
-    /** OpenAPS SMB gave no SMB on this run: the model never creates one ([MlResidualPath]). */
+    /** The host gave no SMB on this run (TFLite 0 for AIMI): the model never creates one. */
     NO_HOST_SMB,
 
-    /** The context of the run had no data, or was not known: the cap was 0 ([MlResidualPath]). */
+    /** The context of the run had no data, or was not known: the cap was 0. */
     CONTEXT_OFF(groupsCodes = true),
 
     /** An `error:` outcome or a code this screen does not know. */
     OTHER(groupsCodes = true),
 }
 
-/** The kind of the raw outcome [code] of [MlValuePath] or [MlResidualPath]. */
+/** The kind of the raw outcome [code] of [MlAimiPath] or [MlResidualPath]. */
 internal fun outcomeKind(code: String): MlOutcomeKind = when {
-    code == MlValuePath.OUTCOME_ACTIVE                                                -> MlOutcomeKind.ANSWERED_ACTIVE
-    code == MlValuePath.OUTCOME_SHADOW                                                -> MlOutcomeKind.ANSWERED_SHADOW
-    code == MlValuePath.OUTCOME_SWITCH_OFF                                            -> MlOutcomeKind.SWITCH_OFF
-    code == MlValuePath.OUTCOME_NOT_VALUE_HOST                                        -> MlOutcomeKind.NOT_VALUE_HOST
-    code == MlValuePath.OUTCOME_PLAN_NOT_VALID                                        -> MlOutcomeKind.PLAN_NOT_VALID
-    code == MlValuePath.OUTCOME_NON_FINITE                                            -> MlOutcomeKind.NON_FINITE
-    code == MlValuePath.OUTCOME_MAX_SMB_UNKNOWN                                       -> MlOutcomeKind.MAX_SMB_UNKNOWN
+    code == MlAimiPath.OUTCOME_ACTIVE                                                -> MlOutcomeKind.ANSWERED_ACTIVE
+    code == MlAimiPath.OUTCOME_SHADOW                                                -> MlOutcomeKind.ANSWERED_SHADOW
+    code == MlAimiPath.OUTCOME_SWITCH_OFF                                            -> MlOutcomeKind.SWITCH_OFF
+    code == MlAimiPath.OUTCOME_NOT_VALUE_HOST                                        -> MlOutcomeKind.NOT_VALUE_HOST
+    code == MlAimiPath.OUTCOME_NON_FINITE                                            -> MlOutcomeKind.NON_FINITE
+    code == MlAimiPath.OUTCOME_MAX_SMB_UNKNOWN                                       -> MlOutcomeKind.MAX_SMB_UNKNOWN
     code == MlResidualPath.OUTCOME_BASELINE_ZERO                                      -> MlOutcomeKind.NO_HOST_SMB
     code == MlResidualPath.OUTCOME_CONTEXT_UNKNOWN                                    -> MlOutcomeKind.CONTEXT_OFF
     code.startsWith(MlResidualPath.OUTCOME_CONTEXT_OFF)                               -> MlOutcomeKind.CONTEXT_OFF
-    code == MlValuePath.OUTCOME_ACTIVE_BLOCKED + ModelSnapshot.BLOCK_NOT_BOUND -> MlOutcomeKind.ACTIVE_NOT_BOUND
-    code == MlValuePath.OUTCOME_ACTIVE_BLOCKED + ModelSnapshot.BLOCK_STALE     -> MlOutcomeKind.ACTIVE_STALE
-    code.startsWith(MlValuePath.OUTCOME_NO_MODEL)                                     -> MlOutcomeKind.NO_MODEL
-    code.startsWith(MlValuePath.OUTCOME_FALLBACK)                                     -> MlOutcomeKind.MISSING_INPUT
-    code.startsWith(MlValuePath.OUTCOME_KERNEL)                                       -> MlOutcomeKind.KERNEL_FAILED
+    code == MlAimiPath.OUTCOME_ACTIVE_BLOCKED + ModelSnapshot.BLOCK_NOT_BOUND -> MlOutcomeKind.ACTIVE_NOT_BOUND
+    code == MlAimiPath.OUTCOME_ACTIVE_BLOCKED + ModelSnapshot.BLOCK_STALE     -> MlOutcomeKind.ACTIVE_STALE
+    code.startsWith(MlAimiPath.OUTCOME_NO_MODEL)                                     -> MlOutcomeKind.NO_MODEL
+    code.startsWith(MlAimiPath.OUTCOME_FALLBACK)                                     -> MlOutcomeKind.MISSING_INPUT
+    code.startsWith(MlAimiPath.OUTCOME_KERNEL)                                       -> MlOutcomeKind.KERNEL_FAILED
     else                                                                              -> MlOutcomeKind.OTHER
 }
 

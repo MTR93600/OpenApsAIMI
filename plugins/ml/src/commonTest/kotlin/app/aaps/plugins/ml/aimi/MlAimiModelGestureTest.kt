@@ -1,9 +1,8 @@
 // Plugin ML AIMI - MTRDIAB
-package app.aaps.plugins.ml.value
+package app.aaps.plugins.ml.aimi
 
 import app.aaps.plugins.aimilearning.history.HistoryWindow
 import app.aaps.plugins.aimilearning.history.TreatmentHistory
-import app.aaps.plugins.aimilearning.inference.ValueModelInputPlan
 import app.aaps.plugins.aimilearning.registry.DecisionBy
 import app.aaps.plugins.aimilearning.registry.DecisionCode
 import app.aaps.plugins.aimilearning.registry.HeadMode
@@ -18,8 +17,8 @@ import app.aaps.plugins.aimilearning.registry.PromotionBlock
 import app.aaps.plugins.aimilearning.registry.RefusalReason
 import app.aaps.plugins.aimilearning.registry.RegistryMachine
 import app.aaps.plugins.aimilearning.registry.RegistryOutcome
+import app.aaps.plugins.aimilearning.registry.ResidualShadowEvidence
 import app.aaps.plugins.aimilearning.registry.Sha256
-import app.aaps.plugins.aimilearning.registry.ShadowEvidence
 import app.aaps.plugins.aimilearning.registry.StoreRead
 import app.aaps.plugins.aimilearning.schema.AimiUamFeatureSchemaV1
 import app.aaps.plugins.ml.MlHistorySource
@@ -30,6 +29,8 @@ import app.aaps.plugins.ml.kernel.ModelInfo
 import app.aaps.plugins.ml.kernel.TrainRunId
 import app.aaps.plugins.ml.kernel.TrainRunOutput
 import app.aaps.plugins.ml.kernel.TrainStatus
+import app.aaps.plugins.ml.residual.MlResidualModelHolder
+import app.aaps.plugins.ml.residual.ResidualHost
 import app.aaps.plugins.ml.serving.ActiveModelBinding
 import app.aaps.plugins.ml.serving.BoundModel
 import app.aaps.plugins.ml.serving.ModelGestureResult
@@ -48,10 +49,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The user gestures of [MlValueModelHolder]: turn a READY model on, turn the ACTIVE model off.
- * Synthetic values only: no real model, no real data.
+ * The user gestures of the AIMI holder ([MlResidualModelHolder] of [ResidualHost.AIMI], spec 7
+ * D7-18): turn a READY model on, turn the ACTIVE model off. Synthetic values only: no real model,
+ * no real data.
  */
-class MlValueModelGestureTest {
+class MlAimiModelGestureTest {
 
     private val day = 24L * 60L * 60L * 1000L
     private val t0 = 1_800_000_000_000L
@@ -150,21 +152,21 @@ class MlValueModelGestureTest {
         return NewChallenger(
             modelId = id,
             schemaId = AimiUamFeatureSchemaV1.SCHEMA_ID,
-            headMode = HeadMode.VALUE,
+            headMode = HeadMode.RESIDUAL,
             modelVersion = 1,
             formatVersion = 1,
             trainingRunId = "run-$id",
             datasetFingerprint = Sha256.fingerprint("corpus-$id".encodeToByteArray()),
             artifactSha256 = Sha256.fingerprint(bytes),
             artifactSizeBytes = bytes.size.toLong(),
-            blockMask = ValueModelInputPlan.STEPS_KEPT_GATE_PASSED_BIT,
+            blockMask = 0,
             stepsMissingPermille = 0,
         )
     }
 
     private fun infoOf(c: NewChallenger) = ModelInfo(
         hostId = HostModelKind.HOST_AIMI,
-        headMode = HeadMode.VALUE,
+        headMode = HeadMode.RESIDUAL,
         schemaId = c.schemaId,
         featureCount = AimiUamFeatureSchemaV1.FEATURE_COUNT,
         modelVersion = c.modelVersion,
@@ -186,12 +188,12 @@ class MlValueModelGestureTest {
         store.files["AIMI/$id.aimi"] = bytesOf(id)
         var reg = applied(RegistryMachine.addChallenger(r, c, start))
         val end = start + 14 * day
-        val evidence = ShadowEvidence(
-            fromMs = start, toMs = end, predictions = 4_000, modelMaeU = 0.20, tfliteMaeU = 0.25,
+        val evidence = ResidualShadowEvidence(
+            fromMs = start, toMs = end, predictions = 4_000, modelMaeU = 0.20, constantMaeU = 0.25, modelRmseU = 0.24, constantRmseU = 0.30,
             hypo = HypoVetoSummary(hypoSetTicks = 12, vetoEvents = 0, maxExcessU = 0.01, worstTickMs = start + day),
             recordedAtMs = end,
         )
-        reg = applied(RegistryMachine.recordShadowEvidence(reg, id, evidence, end))
+        reg = applied(RegistryMachine.recordResidualShadowEvidence(reg, id, evidence, end))
         return applied(RegistryMachine.promoteToReady(reg, id, end))
     }
 
@@ -210,7 +212,8 @@ class MlValueModelGestureTest {
 
     private fun empty() = ModelRegistry.empty(HostModelKind.HOST_AIMI)!!
 
-    private fun TestScope.holder(kernel: FakeKernel) = MlValueModelHolder(
+    private fun TestScope.holder(kernel: FakeKernel) = MlResidualModelHolder(
+        host = ResidualHost.AIMI,
         store = { store }, kernel = { kernel }, binding = binding, history = NoHistory(), scope = backgroundScope,
         now = { clock }, log = {}, logError = {},
     )

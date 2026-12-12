@@ -7,7 +7,7 @@ import app.aaps.plugins.aimilearning.corpus.CorpusMarker
 import app.aaps.plugins.aimilearning.corpus.CorpusPresence
 import app.aaps.plugins.aimilearning.corpus.CorpusProvenance
 import app.aaps.plugins.aimilearning.corpus.CorpusSchema
-import app.aaps.plugins.aimilearning.corpus.value.SampleDecisionOrigin
+import app.aaps.plugins.aimilearning.corpus.SampleDecisionOrigin
 import app.aaps.plugins.aimilearning.enrich.ExclusionFlags
 import app.aaps.plugins.aimilearning.inference.SmbFeatureVector
 import app.aaps.plugins.aimilearning.inference.SmbInput

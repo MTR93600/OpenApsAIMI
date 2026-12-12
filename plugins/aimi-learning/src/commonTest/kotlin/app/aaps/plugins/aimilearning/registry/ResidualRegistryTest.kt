@@ -101,9 +101,10 @@ class ResidualRegistryTest {
     }
 
     @Test
-    fun a_value_challenger_with_a_reference_or_a_reference_that_is_not_finite_is_refused() {
-        val value = RegistryFixtures.valueChallenger("v1").copy(trainingReference = reference)
-        assertEquals(RefusalReason.BAD_INPUT, refused(RegistryMachine.addChallenger(RegistryFixtures.aimi(), value, T0)).reason)
+    fun an_aimi_challenger_takes_a_reference_and_a_reference_that_is_not_finite_is_refused() {
+        // Spec 7 D7-18: an AIMI model is a RESIDUAL model and stores its training reference too.
+        val aimi = RegistryFixtures.aimiChallenger("v1").copy(trainingReference = reference)
+        assertEquals(reference, applied(RegistryMachine.addChallenger(RegistryFixtures.aimi(), aimi, T0)).registry.byId("v1")!!.trainingReference)
         val broken = RegistryFixtures.residualChallenger("s1").copy(trainingReference = ResidualTrainingReference(Double.NaN, 0.0))
         assertEquals(RefusalReason.BAD_INPUT, refused(RegistryMachine.addChallenger(RegistryFixtures.smb(), broken, T0)).reason)
     }
@@ -116,7 +117,6 @@ class ResidualRegistryTest {
         val entry = assertNotNull(stored.byId("s1"))
         assertEquals(ModelState.SHADOW, entry.state)
         assertEquals(evidence, entry.residualEvidence)
-        assertNull(entry.shadowEvidence)
     }
 
     // ---- promotion and activation -----------------------------------------------------------
@@ -227,9 +227,7 @@ class ResidualRegistryTest {
     }
 
     @Test
-    fun residual_evidence_is_refused_on_a_value_host_or_with_a_wrong_start_or_an_older_end() {
-        val aimi = RegistryFixtures.add(RegistryFixtures.aimi(), "v1", T0)
-        assertEquals(RefusalReason.WRONG_KIND, refused(RegistryMachine.recordResidualShadowEvidence(aimi, "v1", residualEvidence(T0), T0 + 15 * DAY)).reason)
+    fun residual_evidence_is_refused_with_a_wrong_start_or_an_older_end() {
         val r = smbWithChallenger()
         assertEquals(RefusalReason.BAD_EVIDENCE, refused(RegistryMachine.recordResidualShadowEvidence(r, "s1", residualEvidence(T0 + 1), T0 + 15 * DAY)).reason)
         val stored = applied(RegistryMachine.recordResidualShadowEvidence(r, "s1", residualEvidence(T0, days = 10), T0 + 15 * DAY)).registry

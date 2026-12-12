@@ -14,7 +14,7 @@ import app.aaps.plugins.aimilearning.history.HistoryWindow
 import app.aaps.plugins.aimilearning.history.ProfileEntry
 import app.aaps.plugins.aimilearning.history.PumpDailyTotal
 import app.aaps.plugins.aimilearning.history.TreatmentHistory
-import app.aaps.plugins.aimilearning.label.ValueLabel
+import app.aaps.plugins.aimilearning.label.ResidualLabel
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -614,10 +614,10 @@ class MlCaptureTest {
         assertEquals(1.0, s.maxSmbU)
         assertEquals(0.3, s.deliveredSmbU)
         assertEquals(140.0, s.outcomeBg30Mgdl)
-        // D7-3: 0.3 + (140 - 130) / 45, inside [0, 1.0].
-        val label = ValueLabel.compute(s.deliveredSmbU, s.outcomeBg30Mgdl, s.predBg30Mgdl, s.sensUsedMgdlPerU, s.maxSmbU)
+        // The AIMI label of spec 7 D7-18: (140 - 130) / 45, signed, from the stored raw fields only.
+        val label = ResidualLabel.compute(s.outcomeBg30Mgdl, s.predBg30Mgdl, s.sensUsedMgdlPerU)
         assertNotNull(label)
-        assertEquals(0.3 + 10.0 / 45.0, label, 1e-9)
+        assertEquals(10.0 / 45.0, label, 1e-9)
     }
 
     @Test

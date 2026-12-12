@@ -2,96 +2,17 @@
 package app.aaps.plugins.aimilearning.registry
 
 import app.aaps.plugins.aimilearning.registry.RegistryFixtures.DAY
-import app.aaps.plugins.aimilearning.registry.RegistryFixtures.T0
-import app.aaps.plugins.aimilearning.registry.RegistryFixtures.goodEvidence
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Spec 7 section 2.2 promotion rule and spec 4 section 1 step 3 hypo veto. Synthetic numbers only. */
+/**
+ * Spec 4 section 1 step 3 hypo veto. Synthetic numbers only. The promotion rule itself is tested in
+ * `ResidualPromotionRuleTest` (spec 7 D7-18: the VALUE rule is gone).
+ */
 class PromotionRuleTest {
-
-    private val now = T0 + 14 * DAY
-
-    @Test
-    fun good_evidence_passes() {
-        assertTrue(PromotionRule.blocks(goodEvidence(T0), lastActivationMs = null, nowMs = now).isEmpty())
-    }
-
-    @Test
-    fun fourteen_days_exactly_pass_and_one_ms_less_does_not() {
-        val ev = goodEvidence(T0)
-        assertTrue(PromotionRule.blocks(ev, null, now).isEmpty())
-        val short = ev.copy(toMs = ev.toMs - 1)
-        assertEquals(listOf(PromotionBlock.SHADOW_TOO_SHORT), PromotionRule.blocks(short, null, now))
-    }
-
-    @Test
-    fun four_thousand_predictions_exactly_pass() {
-        assertTrue(PromotionRule.blocks(goodEvidence(T0).copy(predictions = 4_000), null, now).isEmpty())
-        assertEquals(listOf(PromotionBlock.TOO_FEW_PREDICTIONS), PromotionRule.blocks(goodEvidence(T0).copy(predictions = 3_999), null, now))
-    }
-
-    @Test
-    fun model_error_must_be_strictly_smaller_than_tflite_error() {
-        val ev = goodEvidence(T0)
-        assertEquals(listOf(PromotionBlock.NOT_BETTER_THAN_TFLITE), PromotionRule.blocks(ev.copy(modelMaeU = 0.25, tfliteMaeU = 0.25), null, now))
-        assertEquals(listOf(PromotionBlock.NOT_BETTER_THAN_TFLITE), PromotionRule.blocks(ev.copy(modelMaeU = 0.30, tfliteMaeU = 0.25), null, now))
-        assertTrue(PromotionRule.blocks(ev.copy(modelMaeU = 0.2499, tfliteMaeU = 0.25), null, now).isEmpty())
-    }
-
-    @Test
-    fun not_finite_or_negative_errors_block() {
-        val ev = goodEvidence(T0)
-        for (bad in listOf(ev.copy(modelMaeU = Double.NaN), ev.copy(tfliteMaeU = Double.POSITIVE_INFINITY), ev.copy(modelMaeU = -0.1))) {
-            assertEquals(listOf(PromotionBlock.ERROR_NOT_VALID), PromotionRule.blocks(bad, null, now), bad.toString())
-        }
-    }
-
-    @Test
-    fun a_veto_event_blocks() {
-        val ev = goodEvidence(T0).copy(hypo = HypoVetoSummary(20, 1, 0.03, T0))
-        assertEquals(listOf(PromotionBlock.HYPO_VETO), PromotionRule.blocks(ev, null, now))
-    }
-
-    @Test
-    fun too_few_hypo_ticks_is_inconclusive_until_twenty_eight_days() {
-        val few = goodEvidence(T0).copy(hypo = HypoVetoSummary(9, 0, 0.0, T0))
-        assertEquals(listOf(PromotionBlock.HYPO_VETO_INCONCLUSIVE), PromotionRule.blocks(few, null, now))
-        val empty = goodEvidence(T0).copy(hypo = HypoVetoSummary(0, 0, null, null))
-        assertEquals(listOf(PromotionBlock.HYPO_VETO_INCONCLUSIVE), PromotionRule.blocks(empty, null, now))
-        val long = goodEvidence(T0, days = 28).copy(hypo = HypoVetoSummary(0, 0, null, null))
-        assertTrue(PromotionRule.blocks(long, null, T0 + 28 * DAY).isEmpty())
-        val ten = goodEvidence(T0).copy(hypo = HypoVetoSummary(10, 0, 0.0, T0))
-        assertTrue(PromotionRule.blocks(ten, null, now).isEmpty())
-    }
-
-    @Test
-    fun seven_days_after_the_last_activation_pass() {
-        val ev = goodEvidence(T0)
-        assertTrue(PromotionRule.blocks(ev, lastActivationMs = now - 7 * DAY, nowMs = now).isEmpty())
-        assertEquals(listOf(PromotionBlock.TOO_SOON_AFTER_LAST_ACTIVATION), PromotionRule.blocks(ev, now - 7 * DAY + 1, now))
-    }
-
-    @Test
-    fun every_failing_check_is_listed() {
-        val ev = ShadowEvidence(
-            fromMs = T0, toMs = T0 + DAY, predictions = 10, modelMaeU = 0.5, tfliteMaeU = 0.4,
-            hypo = HypoVetoSummary(2, 1, 0.1, T0), recordedAtMs = T0 + DAY,
-        )
-        assertEquals(
-            listOf(
-                PromotionBlock.SHADOW_TOO_SHORT,
-                PromotionBlock.TOO_FEW_PREDICTIONS,
-                PromotionBlock.NOT_BETTER_THAN_TFLITE,
-                PromotionBlock.HYPO_VETO,
-                PromotionBlock.TOO_SOON_AFTER_LAST_ACTIVATION,
-            ),
-            PromotionRule.blocks(ev, lastActivationMs = T0, nowMs = T0 + DAY),
-        )
-    }
 
     // --- hypo veto rule ---
 
@@ -137,14 +58,6 @@ class PromotionRuleTest {
         assertEquals(0, s.hypoSetTicks)
         assertNull(s.maxExcessU)
         assertNull(s.worstTickMs)
-    }
-
-    @Test
-    fun value_excess_is_the_capped_value_minus_tflite() {
-        assertEquals(0.2, HypoVetoRule.valueExcessU(pluginValueU = 0.7, maxSmbU = 0.6, tfliteValueU = 0.4), 1e-12)
-        assertEquals(0.3, HypoVetoRule.valueExcessU(pluginValueU = 0.7, maxSmbU = null, tfliteValueU = 0.4), 1e-12)
-        assertEquals(-0.1, HypoVetoRule.valueExcessU(pluginValueU = 0.3, maxSmbU = 1.0, tfliteValueU = 0.4), 1e-12)
-        assertEquals(0.3, HypoVetoRule.valueExcessU(pluginValueU = 0.7, maxSmbU = Double.NaN, tfliteValueU = 0.4), 1e-12)
     }
 
     @Test

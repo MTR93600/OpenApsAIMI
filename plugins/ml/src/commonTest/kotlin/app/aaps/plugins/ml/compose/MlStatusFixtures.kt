@@ -36,7 +36,7 @@ internal fun syntheticEntry(id: String, state: ModelState, createdAtMs: Long, sh
     retiredAtMs = null,
     artifactDeletedAtMs = null,
     inRing = state == ModelState.ACTIVE || state == ModelState.RETIRED,
-    shadowEvidence = null,
+    residualEvidence = null,
     liveVetoEvents = 0,
 )
 

@@ -1,7 +1,6 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.aimilearning.registry
 
-import app.aaps.plugins.aimilearning.inference.ValueModelInputPlan
 import app.aaps.plugins.aimilearning.schema.AimiUamFeatureSchemaV1
 import app.aaps.plugins.aimilearning.schema.SmbFeatureSchemaV1
 import kotlin.test.assertIs
@@ -15,13 +14,14 @@ internal object RegistryFixtures {
     /** The synthetic bytes of model [id]: different per id. */
     fun bytesOf(id: String): ByteArray = "synthetic-model-$id".encodeToByteArray()
 
-    fun valueChallenger(
+    /** A RESIDUAL challenger of the AIMI host (spec 7 D7-18): schema `aimi-uam-v1`, block fields 0. */
+    fun aimiChallenger(
         id: String,
         run: String = "run-$id",
-        blockMask: Int = ValueModelInputPlan.STEPS_KEPT_GATE_PASSED_BIT,
-        permille: Int = 60,
+        blockMask: Int = 0,
+        permille: Int = 0,
         schemaId: String = AimiUamFeatureSchemaV1.SCHEMA_ID,
-        headMode: HeadMode = HeadMode.VALUE,
+        headMode: HeadMode = HeadMode.RESIDUAL,
     ): NewChallenger {
         val bytes = bytesOf(id)
         return NewChallenger(
@@ -40,19 +40,21 @@ internal object RegistryFixtures {
     }
 
     fun residualChallenger(id: String): NewChallenger =
-        valueChallenger(id, blockMask = 0, permille = 0, schemaId = SmbFeatureSchemaV1.SCHEMA_ID, headMode = HeadMode.RESIDUAL)
+        aimiChallenger(id, schemaId = SmbFeatureSchemaV1.SCHEMA_ID)
 
     fun aimi(): ModelRegistry = ModelRegistry.empty(HostModelKind.HOST_AIMI)!!
 
     fun smb(): ModelRegistry = ModelRegistry.empty(HostModelKind.HOST_OPENAPS_SMB)!!
 
-    /** Evidence that passes the promotion rule for a shadow that started at [shadowStart]. */
-    fun goodEvidence(shadowStart: Long, days: Int = 14): ShadowEvidence = ShadowEvidence(
+    /** Evidence that passes [ResidualPromotionRule] for a shadow that started at [shadowStart]. */
+    fun goodEvidence(shadowStart: Long, days: Int = 14): ResidualShadowEvidence = ResidualShadowEvidence(
         fromMs = shadowStart,
         toMs = shadowStart + days * DAY,
         predictions = 4_000,
         modelMaeU = 0.20,
-        tfliteMaeU = 0.25,
+        constantMaeU = 0.25,
+        modelRmseU = 0.24,
+        constantRmseU = 0.30,
         hypo = HypoVetoSummary(hypoSetTicks = 12, vetoEvents = 0, maxExcessU = 0.01, worstTickMs = shadowStart + DAY),
         recordedAtMs = shadowStart + days * DAY,
     )
@@ -62,13 +64,13 @@ internal object RegistryFixtures {
     fun refused(outcome: RegistryOutcome): RegistryOutcome.Refused = assertIs<RegistryOutcome.Refused>(outcome)
 
     fun add(r: ModelRegistry, id: String, now: Long): ModelRegistry =
-        applied(RegistryMachine.addChallenger(r, valueChallenger(id), now)).registry
+        applied(RegistryMachine.addChallenger(r, aimiChallenger(id), now)).registry
 
     /** Adds [id], gives it good evidence, promotes it, activates it. Returns the registry at [start] + 14 days. */
     fun activate(r: ModelRegistry, id: String, start: Long): ModelRegistry {
         var reg = add(r, id, start)
         val end = start + 14 * DAY
-        reg = applied(RegistryMachine.recordShadowEvidence(reg, id, goodEvidence(start), end)).registry
+        reg = applied(RegistryMachine.recordResidualShadowEvidence(reg, id, goodEvidence(start), end)).registry
         reg = applied(RegistryMachine.promoteToReady(reg, id, end)).registry
         val bytes = bytesOf(id)
         return applied(RegistryMachine.activateByUser(reg, id, Sha256.fingerprint(bytes), bytes.size.toLong(), end)).registry

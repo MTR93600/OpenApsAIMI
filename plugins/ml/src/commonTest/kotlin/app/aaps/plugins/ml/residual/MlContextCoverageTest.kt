@@ -17,7 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /** The coverage levels the OpenAPS SMB cap reads. Synthetic counts only. */
-class MlSmbContextCoverageTest {
+class MlContextCoverageTest {
 
     private val noSamples = MlSampleCounts(0, 0, 0, 0, 0, null, null)
 
@@ -54,26 +54,26 @@ class MlSmbContextCoverageTest {
     @Test
     fun the_level_is_unknown_before_the_first_read_and_when_the_read_is_too_old() = runTest {
         val store = StatsStore(stats(MlContextCounts(MlSample.ContextCode.OTHER, samples = 700, usableSamples = 600, usableLabelNonZero = 120)))
-        val coverage = MlSmbContextCoverage(store, backgroundScope, logError = {})
+        val coverage = MlContextCoverage(ResidualFixtures.HOST, store, backgroundScope, logError = {})
 
         assertNull(coverage.levelAt(SampleContext.OTHER, T0))
         coverage.onTick(T0)
         runCurrent()
         assertEquals(CoverageLevel.COVERED, coverage.levelAt(SampleContext.OTHER, T0 + HOUR))
         assertEquals(CoverageLevel.ABSENT, coverage.levelAt(SampleContext.NIGHT, T0 + HOUR))
-        assertNull(coverage.levelAt(SampleContext.OTHER, T0 + MlSmbContextCoverage.MAX_AGE_MS + 1))
+        assertNull(coverage.levelAt(SampleContext.OTHER, T0 + MlContextCoverage.MAX_AGE_MS + 1))
     }
 
     @Test
     fun the_counts_are_read_at_most_every_half_hour() = runTest {
         val store = StatsStore(stats())
-        val coverage = MlSmbContextCoverage(store, backgroundScope, logError = {})
+        val coverage = MlContextCoverage(ResidualFixtures.HOST, store, backgroundScope, logError = {})
         coverage.onTick(T0)
         runCurrent()
-        coverage.onTick(T0 + MlSmbContextCoverage.REFRESH_MS - 1)
+        coverage.onTick(T0 + MlContextCoverage.REFRESH_MS - 1)
         runCurrent()
         assertEquals(1, store.reads)
-        coverage.onTick(T0 + MlSmbContextCoverage.REFRESH_MS)
+        coverage.onTick(T0 + MlContextCoverage.REFRESH_MS)
         runCurrent()
         assertEquals(2, store.reads)
     }

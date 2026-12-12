@@ -105,8 +105,8 @@
     <string name="ml_import_reject_no_baseline">the stored result does not say exactly what OpenAPS SMB decided</string>
 
     <string name="ml_about_title">About this plugin</string>
-    <string name="ml_about_does">What it does: when a model is ready and you turn it on, it can change the SMB. With OpenAPS SMB, it adds or removes a small amount of insulin to the SMB that the algorithm has already decided: at most 0.05 U per SMB and at most a quarter of that SMB, less or nothing in situations with little data. With AIMI, the value of the model can replace the usual AIMI value, always within every AIMI limit.</string>
-    <string name="ml_about_never">What it never does: with OpenAPS SMB, it does not give insulin when the algorithm gives none. With AIMI, the value of the model goes through every AIMI safety step, the same as the usual value. It never goes above any limit (max IOB, max SMB, stop at low glucose). It never sets the basal itself. Like any SMB, the insulin it gives counts in your IOB, and the AIMI basal decision and the AIMI basal learning take your IOB into account.</string>
+    <string name="ml_about_does">What it does: when a model is ready and you turn it on, it can change the SMB. With OpenAPS SMB, it adds or removes a small amount of insulin to the SMB that the algorithm has already decided: at most 0.05 U per SMB and at most a quarter of that SMB, less or nothing in situations with little data. With AIMI it works the same way on the usual AIMI value (the TFLite value), always within every AIMI limit.</string>
+    <string name="ml_about_never">What it never does: it does not give insulin when the algorithm gives none. With AIMI, the changed value goes through every AIMI safety step, the same as the usual value. It never goes above any limit (max IOB, max SMB, stop at low glucose). It never sets the basal itself. Like any SMB, the insulin it gives counts in your IOB, and the AIMI basal decision and the AIMI basal learning take your IOB into account.</string>
     <string name="ml_about_consent">Nothing changes without you: collecting data and the silent evaluation never change a dose. Turning the adjustment on needs your own action, one algorithm at a time.</string>
     <string name="ml_about_stop">How to stop it: turn it off with its switch. This takes effect at the next loop run.</string>
     <string name="ml_about_disclaimer">This plugin is a software tool, not medical advice. Talk with your care team before you turn the adjustment on. Keep checking your glucose as usual.</string>
@@ -114,7 +114,7 @@
     <!-- Model section of the AIMI host (spec 7). Only real state. -->
     <string name="ml_refresh">Refresh</string>
     <string name="ml_model_title">AIMI model</string>
-    <string name="ml_model_usual_value">AIMI\'s usual value: the SMB that AIMI computes today with its own built-in model (the TFLite file). A model of this plugin can take its place only when you turned that model on yourself.</string>
+    <string name="ml_model_usual_value">AIMI\'s usual value: the SMB that AIMI computes today with its own built-in model (the TFLite file). A model of this plugin can change it a little (at most 0.05 U and a quarter of it) only when you turned that model on yourself.</string>
     <string name="ml_model_load_failed">The state of the AIMI model could not be read. Tap Refresh to try again.</string>
 
     <string name="ml_model_engine_title">Model engine</string>
@@ -136,7 +136,7 @@
     <string name="ml_model_state_retired">retired, no longer in use</string>
     <string name="ml_model_state_rejected">rejected, it did not pass the checks and is never used</string>
     <string name="ml_model_state_quarantined">stopped for safety, never used</string>
-    <string name="ml_model_in_use" comment="%1$s = short model id. Example: Model in use: aimi-20261122…">Model in use: %1$s. Its value can replace the usual AIMI value, always within every AIMI limit.</string>
+    <string name="ml_model_in_use" comment="%1$s = short model id. Example: Model in use: aimi-20261122…">Model in use: %1$s. It can change the usual AIMI value a little, always within every AIMI limit.</string>
     <string name="ml_model_in_use_not_bound" comment="%1$s = short model id">The list names %1$s as active, but it was not turned on on this phone. It is not used. AIMI uses its usual value.</string>
     <string name="ml_model_active_switch_off" comment="%1$s = short model id. Example: aimi-20261122…">%1$s is marked active, but it is not used now because the switch is off. AIMI uses its usual value.</string>
     <string name="ml_model_active_plugin_off" comment="%1$s = short model id">%1$s is marked active, but it is not used now because the plugin is off. AIMI uses its usual value.</string>
@@ -150,7 +150,7 @@
     <string name="ml_model_turn_on_needs_engine">A model can be turned on only on a phone where the model engine works.</string>
     <string name="ml_model_gesture_running">Saving your change…</string>
     <string name="ml_model_turn_on_title" comment="%1$s = short model id. Example: Turn on the model aimi-20261122…?">Turn on the model %1$s?</string>
-    <string name="ml_model_turn_on_what">What changes: on each AIMI loop run, the value of this model can replace the usual AIMI value (the SMB, a small automatic bolus). It always goes through every AIMI safety step and stays within every AIMI limit, the same as the usual value.</string>
+    <string name="ml_model_turn_on_what">What changes: on each AIMI loop run, this model can add or remove a little insulin (at most 0.05 U and a quarter of it) to the usual AIMI value (the SMB, a small automatic bolus). It always goes through every AIMI safety step and stays within every AIMI limit, the same as the usual value.</string>
     <string name="ml_model_turn_on_replaces" comment="%1$s = short model id of the model in use now">The model in use now, %1$s, will be turned off.</string>
     <string name="ml_model_turn_on_switch_off">The switch \"Use the AIMI model\" is off. The model will be used only once you turn the switch on.</string>
     <string name="ml_model_turn_on_plugin_off">The plugin is off. The model will be used only once the plugin is on.</string>
@@ -203,6 +203,7 @@
     <string name="ml_training_result_model_added">A new model was made and added for silent evaluation. Its value is only recorded and changes no dose.</string>
     <string name="ml_training_result_not_enough_data">Not enough data yet to train a model. The plugin keeps collecting and tries again later.</string>
     <string name="ml_training_result_kernel_failed">The model engine could not finish the training. No model was added.</string>
+    <string name="ml_training_result_no_better_model">The training ran to the end, but the new model did not do better than a plain average of the past data, so no model was added. This is not a fault. The phone tries again with more data.</string>
     <string name="ml_training_result_model_not_accepted">The engine made a model, but it did not pass the checks. It was not added and is never used.</string>
     <string name="ml_training_result_registry_not_readable">The list of models could not be read, so no model was added.</string>
     <string name="ml_training_result_registry_refused">The new model was not added to the list of models (for example, a model was already made from the same data).</string>
@@ -235,7 +236,6 @@
     <string name="ml_outcome_active_not_bound">The active model was not turned on on this phone, so it was not used</string>
     <string name="ml_outcome_active_stale">The list of models was not checked recently, so the active model was not used</string>
     <string name="ml_outcome_missing_input">A value the model needs was missing, so it was not used</string>
-    <string name="ml_outcome_plan_not_valid">The model file asks for inputs this version cannot give, so it was not used</string>
     <string name="ml_outcome_kernel_failed">The model engine could not answer</string>
     <string name="ml_outcome_non_finite">The model gave a value that is not valid. It was not used, and an active model is stopped for safety</string>
     <string name="ml_outcome_max_smb_unknown">The max SMB limit was not known, so the model value was not used</string>
@@ -276,7 +276,7 @@
     <string name="ml_smb_model_runs_none">No OpenAPS SMB loop run asked the plugin since the app started.</string>
     <string name="ml_smb_model_runs_usual">OpenAPS SMB used its usual SMB on every run, except the runs where the model you turned on adjusted it.</string>
     <string name="ml_smb_outcome_answered_active">The model you turned on adjusted the SMB</string>
-    <string name="ml_outcome_no_host_smb">OpenAPS SMB gave no SMB, so the model was not asked</string>
+    <string name="ml_outcome_no_host_smb">The loop gave no SMB (the TFLite value for AIMI), so the model was not asked</string>
     <string name="ml_outcome_context_off">Not enough data for this situation, or the situation was not known, so the model was not asked</string>
 
     <string name="ml_model_folder_title">Model folder</string>

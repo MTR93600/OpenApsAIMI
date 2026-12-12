@@ -71,14 +71,16 @@ sealed interface MlTrainingCheck {
  * challenger (spec 2 section 3, spec 7 section 7, lot C). A SHADOW model never changes a dose: its
  * answer is only recorded. Only a gesture of the user can turn a model on.
  *
- * Two hosts, one worker each, with their own stored state ([MlTrainingHost]):
- * - [MlTrainingHost.AIMI]: VALUE models from the VALUE corpus, driven by the AIMI tick;
- * - [MlTrainingHost.OPENAPS_SMB]: RESIDUAL models from the RESIDUAL corpus, driven by the OpenAPS
- *   SMB tick. The run also stores the training reference (median and mean of the labels) with the
- *   model, for the shadow evaluation and the promotion rule.
+ * Two hosts, one worker each, with their own stored state ([MlTrainingHost]). Both train RESIDUAL
+ * models (spec 7 D7-18), each on the features of its own schema:
+ * - [MlTrainingHost.AIMI]: from the AIMI RESIDUAL corpus (`aimi-uam-v1`), driven by the AIMI tick;
+ * - [MlTrainingHost.OPENAPS_SMB]: from the RESIDUAL corpus (`aimi-smb-core-v1`), driven by the
+ *   OpenAPS SMB tick.
+ * The run also stores the training reference (median and mean of the labels) with the model, for
+ * the shadow evaluation and the promotion rule.
  *
  * When it runs: [onTick] is called on each loop tick of the host (the periodic path both platforms
- * already have, the same that drives `MlValueModelHolder`). On the tick it only compares two times and, at
+ * already have, the same that drives the model holders). On the tick it only compares two times and, at
  * most every [CHECK_EVERY_MS], posts [runIfDue] on [scope] (the IO dispatcher in the app). Nothing
  * heavy ever runs on the tick thread. The kernel trains on its own native thread; this class only
  * asks for its status every [pollEveryMs], with `delay`, so no thread is blocked while it waits.
@@ -105,9 +107,8 @@ sealed interface MlTrainingCheck {
  * [TrainingOutcome] ([MlTrainingState.saveOutcome]) and written to the log with its kernel code.
  *
  * [commitRegistry] is the compare and swap write of the registry. In the app it is
- * [app.aaps.plugins.ml.value.MlValueModelHolder.commitTrainedModel] for AIMI and
- * [app.aaps.plugins.ml.residual.MlResidualModelHolder.commitTrainedModel] for OpenAPS SMB: it runs
- * under the same lock as every other registry write of that host in this process, so no other
+ * [app.aaps.plugins.ml.residual.MlResidualModelHolder.commitTrainedModel] of the holder of the
+ * host: it runs under the same lock as every other registry write of that host in this process, so no other
  * writer can write between the check of the bytes and the write.
  */
 class MlTrainingWorker(

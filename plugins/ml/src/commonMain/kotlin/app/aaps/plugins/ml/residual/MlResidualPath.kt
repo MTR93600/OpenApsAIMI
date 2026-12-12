@@ -14,20 +14,21 @@ import app.aaps.plugins.aimilearning.inference.SmbInput
 import app.aaps.plugins.aimilearning.inference.SmbTickValues
 import app.aaps.plugins.aimilearning.progress.CoverageLevel
 import app.aaps.plugins.aimilearning.registry.HeadMode
+import app.aaps.plugins.aimilearning.registry.HostModelKind
 import app.aaps.plugins.aimilearning.registry.TickAnswer
 import app.aaps.plugins.aimilearning.registry.TickModelSelector
 import app.aaps.plugins.ml.MlTickDecision
 import app.aaps.plugins.ml.kernel.KernelFailure
 import app.aaps.plugins.ml.kernel.KernelResult
 import app.aaps.plugins.ml.serving.MlSmbTickFacts
-import app.aaps.plugins.ml.value.MlValuePath
+import app.aaps.plugins.ml.aimi.MlAimiPath
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
 /** The coverage level of each context, for the cap of the tick. Memory reads only. */
-interface MlSmbCoverageFacts {
+interface MlCoverageFacts {
 
     /** On the tick: may ask for a new read, off the tick. */
     fun onTick(nowMs: Long)
@@ -66,7 +67,7 @@ interface MlSmbCoverageFacts {
 class MlResidualPath(
     private val holder: MlResidualModelHolder,
     private val facts: MlSmbTickFacts,
-    private val coverage: MlSmbCoverageFacts,
+    private val coverage: MlCoverageFacts,
     private val isSwitchOn: () -> Boolean,
     private val timeZone: () -> TimeZone,
     private val log: (String) -> Unit,
@@ -201,28 +202,28 @@ class MlResidualPath(
 
     companion object {
 
-        const val HOST = MlResidualModelHolder.HOST
+        const val HOST = HostModelKind.HOST_OPENAPS_SMB
 
         // The codes this path shares with the AIMI path have the same text, so the screen reads both alike.
-        const val OUTCOME_SWITCH_OFF = MlValuePath.OUTCOME_SWITCH_OFF
-        const val OUTCOME_NON_FINITE = MlValuePath.OUTCOME_NON_FINITE
-        const val OUTCOME_ACTIVE = MlValuePath.OUTCOME_ACTIVE
-        const val OUTCOME_ACTIVE_BLOCKED = MlValuePath.OUTCOME_ACTIVE_BLOCKED
-        const val OUTCOME_NO_MODEL = MlValuePath.OUTCOME_NO_MODEL
-        const val OUTCOME_FALLBACK = MlValuePath.OUTCOME_FALLBACK
-        const val OUTCOME_KERNEL = MlValuePath.OUTCOME_KERNEL
-        const val OUTCOME_ERROR = MlValuePath.OUTCOME_ERROR
+        const val OUTCOME_SWITCH_OFF = MlAimiPath.OUTCOME_SWITCH_OFF
+        const val OUTCOME_NON_FINITE = MlAimiPath.OUTCOME_NON_FINITE
+        const val OUTCOME_ACTIVE = MlAimiPath.OUTCOME_ACTIVE
+        const val OUTCOME_ACTIVE_BLOCKED = MlAimiPath.OUTCOME_ACTIVE_BLOCKED
+        const val OUTCOME_NO_MODEL = MlAimiPath.OUTCOME_NO_MODEL
+        const val OUTCOME_FALLBACK = MlAimiPath.OUTCOME_FALLBACK
+        const val OUTCOME_KERNEL = MlAimiPath.OUTCOME_KERNEL
+        const val OUTCOME_ERROR = MlAimiPath.OUTCOME_ERROR
 
         const val OUTCOME_NOT_RESIDUAL_HOST = "not_residual_host"
 
         /** The host gave no SMB (0 U): the model never creates one. */
-        const val OUTCOME_BASELINE_ZERO = "baseline_zero"
+        const val OUTCOME_BASELINE_ZERO = MlAimiPath.OUTCOME_BASELINE_ZERO
 
         /** The context of the tick is not known (the readings in memory are too old): factor 0. */
-        const val OUTCOME_CONTEXT_UNKNOWN = "context_unknown"
+        const val OUTCOME_CONTEXT_UNKNOWN = MlAimiPath.OUTCOME_CONTEXT_UNKNOWN
 
         /** Followed by the [SampleContext] of the tick: its level gives a factor of 0, or is not known. */
-        const val OUTCOME_CONTEXT_OFF = "context_off:"
+        const val OUTCOME_CONTEXT_OFF = MlAimiPath.OUTCOME_CONTEXT_OFF
 
         /** After [OUTCOME_NO_MODEL]: a model exists but none is ACTIVE (only a model in silent evaluation). */
         const val NOT_ACTIVE = "NOT_ACTIVE"

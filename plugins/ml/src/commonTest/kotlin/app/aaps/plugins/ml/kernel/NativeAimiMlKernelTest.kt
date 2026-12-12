@@ -154,25 +154,56 @@ class NativeAimiMlKernelTest {
         assertTrue(kernelOf(FakeNative()).isAvailable)
     }
 
+    /**
+     * The golden model as a RESIDUAL model (spec 7 D7-18): head mode 0 and block mask 0 in the
+     * training meta section. Only the fake native is called, so the CRC is not checked here.
+     */
+    private fun residualGoldenModel(): ByteArray {
+        val bytes = KernelGoldenFixture.model()
+        fun u16(o: Int) = (bytes[o].toInt() and 0xFF) or ((bytes[o + 1].toInt() and 0xFF) shl 8)
+        fun u32(o: Int) = u16(o) or (u16(o + 2) shl 16)
+        var offset = 48
+        while (offset + 8 <= bytes.size) {
+            val id = u16(offset)
+            val length = u32(offset + 4)
+            if (id == 0x0006) {
+                bytes[offset + 8 + 124] = 0 // head mode RESIDUAL
+                bytes[offset + 8 + 125] = 0 // block mask
+                return bytes
+            }
+            offset += 8 + ((length + 3) and 3.inv())
+        }
+        error("no training meta section in the golden model")
+    }
+
     @Test
-    fun readModelInfoGivesTheRegistryFactsOfTheGoldenModel() {
+    fun readModelInfoGivesTheRegistryFactsOfAnAimiResidualModel() {
         val native = FakeNative()
-        val model = KernelGoldenFixture.model()
+        val model = residualGoldenModel()
         val info = assertIs<KernelResult.Ok<ModelInfo>>(NativeAimiMlKernel(native).readModelInfo(model, HostModelKind.HOST_AIMI)).value
         assertEquals("AIMI", info.hostId)
-        assertEquals(HeadMode.VALUE, info.headMode)
+        assertEquals(HeadMode.RESIDUAL, info.headMode)
         assertEquals(AimiUamFeatureSchemaV1.SCHEMA_ID, info.schemaId)
         assertEquals(KernelGoldenFixture.FEATURE_COUNT, info.featureCount)
         assertEquals(KernelGoldenFixture.MODEL_VERSION, info.modelVersion)
         assertEquals(1, info.formatVersion)
-        assertEquals(KernelGoldenFixture.BLOCK_MASK, info.blockMask)
+        assertEquals(0, info.blockMask)
         assertEquals(0, info.stepsMissingPermille)
         assertEquals(Sha256.fingerprint(model), info.artifactSha256)
         assertEquals(model.size.toLong(), info.artifactSizeBytes)
         assertEquals(32, info.trainingRunId.length)
         assertTrue(Sha256.isFingerprint(info.datasetFingerprint))
-        // The kernel was asked to validate the file, on 28 zero inputs.
+        // The kernel was asked to validate the file, on 28 zero inputs, as a RESIDUAL model.
         assertEquals(28, native.lastFeatureCount)
+    }
+
+    @Test
+    fun aValueModelIsNoLongerAModelOfTheAimiHost() {
+        // Spec 7 D7-18: the golden file is a VALUE model; AIMI takes RESIDUAL models only.
+        val native = FakeNative()
+        val r = assertIs<KernelResult.Failed>(NativeAimiMlKernel(native).readModelInfo(KernelGoldenFixture.model(), HostModelKind.HOST_AIMI))
+        assertEquals(KernelFailure.INVALID_ARGUMENT, r.failure)
+        assertNull(native.lastHost)
     }
 
     @Test

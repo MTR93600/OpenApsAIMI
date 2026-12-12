@@ -1,8 +1,6 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.aimilearning.corpus
 
-import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusBuilder
-import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusFixtures
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -44,22 +42,7 @@ class CorpusGoldenTest {
 
     @Test
     fun encoderWritesTheGoldenBytesOfTheRustWriter() {
-        val bytes = CorpusEncoder.encode(CorpusSchema.AIMI_UAM_V1, CorpusHeadMode.VALUE, "AIMI", rowsInTable = 5, rows = ValueCorpusFixtures.goldenRows)
+        val bytes = CorpusEncoder.encode(CorpusSchema.AIMI_UAM_V1, CorpusHeadMode.VALUE, "AIMI", rowsInTable = 5, rows = CorpusGoldenFixtures.goldenRows)
         assertEquals(goldenHex, bytes.toHex())
-    }
-
-    @Test
-    fun builderFromSamplesGivesTheGoldenBytes() {
-        val corpus = ValueCorpusBuilder.build(ValueCorpusFixtures.goldenSamples)
-        assertEquals(ValueCorpusFixtures.goldenRows, corpus.rows)
-        assertEquals(5, corpus.rowsInTable)
-        assertEquals(2, corpus.excludedTotal)
-        assertEquals(goldenHex, corpus.encode("AIMI").toHex())
-    }
-
-    @Test
-    fun rowOrderOfTheInputDoesNotChangeTheBytes() {
-        val corpus = ValueCorpusBuilder.build(ValueCorpusFixtures.goldenSamples.reversed())
-        assertEquals(goldenHex, corpus.encode("AIMI").toHex())
     }
 }

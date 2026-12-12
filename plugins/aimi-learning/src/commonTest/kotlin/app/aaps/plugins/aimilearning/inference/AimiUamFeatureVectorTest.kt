@@ -12,14 +12,11 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
- * The `aimi-uam-v1` input of a VALUE model (spec 7 section 4 and 4.1). Sleeping gives 0 measured
- * steps with `stepsAvailable` = 1: a normal case, never "missing".
+ * The `aimi-uam-v1` input of the AIMI RESIDUAL model (spec 7 section 4 and D7-18). Sleeping gives 0
+ * measured steps with `stepsAvailable` = 1: a normal case, never "missing". Missing steps are a
+ * normal input too: the block takes its neutral value.
  */
 class AimiUamFeatureVectorTest {
-
-    private val keptRare = ValueModelInputPlan(stepsBlockMasked = false, trainingMissingPermille = 0)
-    private val keptOften = ValueModelInputPlan(stepsBlockMasked = false, trainingMissingPermille = 500)
-    private val masked = ValueModelInputPlan(stepsBlockMasked = true, trainingMissingPermille = 900)
 
     /** Every value inside its domain and different from its neutral value, so each position can be checked. */
     private val tick = AimiUamTickValues(
@@ -82,7 +79,7 @@ class AimiUamFeatureVectorTest {
 
     @Test
     fun vector_is_in_schema_order_for_every_id() {
-        val v = features(AimiUamFeatureVector.prepare(tick, keptRare))
+        val v = features(AimiUamFeatureVector.prepareResidual(tick))
         assertEquals(AimiUamFeatureSchemaV1.FEATURE_COUNT, v.size)
         assertEquals(tickVector, v)
         // The test tick must really differ from neutral at every position, or the order check is weak.
@@ -105,14 +102,13 @@ class AimiUamFeatureVectorTest {
             stepsAvailable = false,
             mealSignalAgeMin = null,
         )
-        assertEquals(neutral, features(AimiUamFeatureVector.prepare(t, keptOften)))
-        assertEquals(neutral, features(AimiUamFeatureVector.prepare(t, masked)))
+        assertEquals(neutral, features(AimiUamFeatureVector.prepareResidual(t)))
     }
 
     @Test
     fun missing_optional_features_take_their_neutral_value() {
         val t = tick.copy(sensitivityRatio = null, lastCarbAgeMin = null, mealSignalAgeMin = null)
-        val v = features(AimiUamFeatureVector.prepare(t, keptRare))
+        val v = features(AimiUamFeatureVector.prepareResidual(t))
         assertEquals(1.0, v[8]) // id 9 sensitivityRatio
         assertEquals(360.0, v[15]) // id 16 lastCarbAgeMin: no carbs in 6 h
         assertEquals(120.0, v[27]) // id 28 mealSignalAgeMin
@@ -120,31 +116,31 @@ class AimiUamFeatureVectorTest {
 
     @Test
     fun a_value_that_is_not_finite_is_missing() {
-        val optional = features(AimiUamFeatureVector.prepare(tick.copy(sensitivityRatio = Double.NaN), keptRare))
+        val optional = features(AimiUamFeatureVector.prepareResidual(tick.copy(sensitivityRatio = Double.NaN)))
         assertEquals(1.0, optional[8])
-        assertFallBack(AimiUamFeatureVector.prepare(tick.copy(iobU = Double.POSITIVE_INFINITY), keptRare), ValueFallBackReason.REQUIRED_FEATURE_MISSING, 5)
+        assertFallBack(AimiUamFeatureVector.prepareResidual(tick.copy(iobU = Double.POSITIVE_INFINITY)), ValueFallBackReason.REQUIRED_FEATURE_MISSING, 5)
     }
 
     @Test
     fun a_missing_required_feature_stops_the_call_and_is_never_made_neutral() {
-        assertFallBack(AimiUamFeatureVector.prepare(tick.copy(bgMgdl = null), keptRare), ValueFallBackReason.REQUIRED_FEATURE_MISSING, 1)
-        assertFallBack(AimiUamFeatureVector.prepare(tick.copy(iobU = null), keptRare), ValueFallBackReason.REQUIRED_FEATURE_MISSING, 5)
-        assertFallBack(AimiUamFeatureVector.prepare(tick.copy(tdd24hPerHour = null), masked), ValueFallBackReason.REQUIRED_FEATURE_MISSING, 13)
-        assertFallBack(AimiUamFeatureVector.prepare(tick.copy(isWeekend = null), masked), ValueFallBackReason.REQUIRED_FEATURE_MISSING, 15)
-        assertFallBack(AimiUamFeatureVector.prepare(tick.copy(insulinEndHours = null), masked), ValueFallBackReason.REQUIRED_FEATURE_MISSING, 20)
+        assertFallBack(AimiUamFeatureVector.prepareResidual(tick.copy(bgMgdl = null)), ValueFallBackReason.REQUIRED_FEATURE_MISSING, 1)
+        assertFallBack(AimiUamFeatureVector.prepareResidual(tick.copy(iobU = null)), ValueFallBackReason.REQUIRED_FEATURE_MISSING, 5)
+        assertFallBack(AimiUamFeatureVector.prepareResidual(tick.copy(tdd24hPerHour = null)), ValueFallBackReason.REQUIRED_FEATURE_MISSING, 13)
+        assertFallBack(AimiUamFeatureVector.prepareResidual(tick.copy(isWeekend = null)), ValueFallBackReason.REQUIRED_FEATURE_MISSING, 15)
+        assertFallBack(AimiUamFeatureVector.prepareResidual(tick.copy(insulinEndHours = null)), ValueFallBackReason.REQUIRED_FEATURE_MISSING, 20)
     }
 
     @Test
     fun a_value_outside_the_domain_is_not_clamped_and_stops_the_call() {
-        assertFallBack(AimiUamFeatureVector.prepare(tick.copy(bgMgdl = 450.0), keptRare), ValueFallBackReason.OUT_OF_DOMAIN, 1)
-        assertFallBack(AimiUamFeatureVector.prepare(tick.copy(iobU = 61.0), keptRare), ValueFallBackReason.OUT_OF_DOMAIN, 5)
-        assertFallBack(AimiUamFeatureVector.prepare(tick.copy(hourOfDay = 24), keptRare), ValueFallBackReason.OUT_OF_DOMAIN, 14)
-        assertFallBack(AimiUamFeatureVector.prepare(tick.copy(steps5m = 2_001), keptRare), ValueFallBackReason.OUT_OF_DOMAIN, 21)
+        assertFallBack(AimiUamFeatureVector.prepareResidual(tick.copy(bgMgdl = 450.0)), ValueFallBackReason.OUT_OF_DOMAIN, 1)
+        assertFallBack(AimiUamFeatureVector.prepareResidual(tick.copy(iobU = 61.0)), ValueFallBackReason.OUT_OF_DOMAIN, 5)
+        assertFallBack(AimiUamFeatureVector.prepareResidual(tick.copy(hourOfDay = 24)), ValueFallBackReason.OUT_OF_DOMAIN, 14)
+        assertFallBack(AimiUamFeatureVector.prepareResidual(tick.copy(steps5m = 2_001)), ValueFallBackReason.OUT_OF_DOMAIN, 21)
     }
 
     @Test
     fun domain_bounds_are_inside() {
-        val v = features(AimiUamFeatureVector.prepare(tick.copy(iobU = 60.0, steps5m = 2_000), keptRare))
+        val v = features(AimiUamFeatureVector.prepareResidual(tick.copy(iobU = 60.0, steps5m = 2_000)))
         assertEquals(60.0, v[4])
         assertEquals(2_000.0, v[20])
     }
@@ -153,15 +149,14 @@ class AimiUamFeatureVectorTest {
 
     @Test
     fun bg_39_and_401_fall_back_although_inside_the_domain() {
-        assertFallBack(AimiUamFeatureVector.prepare(tick.copy(bgMgdl = 39.0), keptRare), ValueFallBackReason.BG_OUTSIDE_TRAINED_RANGE, 1)
-        assertFallBack(AimiUamFeatureVector.prepare(tick.copy(bgMgdl = 401.0), keptRare), ValueFallBackReason.BG_OUTSIDE_TRAINED_RANGE, 1)
-        assertFallBack(AimiUamFeatureVector.prepare(tick.copy(bgMgdl = 39.0), masked), ValueFallBackReason.BG_OUTSIDE_TRAINED_RANGE, 1)
+        assertFallBack(AimiUamFeatureVector.prepareResidual(tick.copy(bgMgdl = 39.0)), ValueFallBackReason.BG_OUTSIDE_TRAINED_RANGE, 1)
+        assertFallBack(AimiUamFeatureVector.prepareResidual(tick.copy(bgMgdl = 401.0)), ValueFallBackReason.BG_OUTSIDE_TRAINED_RANGE, 1)
     }
 
     @Test
     fun bg_40_and_400_use_the_model() {
-        assertEquals(40.0, features(AimiUamFeatureVector.prepare(tick.copy(bgMgdl = 40.0), keptRare))[0])
-        assertEquals(400.0, features(AimiUamFeatureVector.prepare(tick.copy(bgMgdl = 400.0), keptRare))[0])
+        assertEquals(40.0, features(AimiUamFeatureVector.prepareResidual(tick.copy(bgMgdl = 40.0)))[0])
+        assertEquals(400.0, features(AimiUamFeatureVector.prepareResidual(tick.copy(bgMgdl = 400.0)))[0])
     }
 
     @Test
@@ -169,7 +164,7 @@ class AimiUamFeatureVectorTest {
         assertEquals(40.0, TrainedBgRange.MIN_MGDL)
         assertEquals(400.0, TrainedBgRange.MAX_MGDL)
         for (bg in listOf(39.0, 39.99, 40.0, 150.0, 400.0, 400.01, 401.0)) {
-            val call = AimiUamFeatureVector.prepare(tick.copy(bgMgdl = bg), keptRare)
+            val call = AimiUamFeatureVector.prepareResidual(tick.copy(bgMgdl = bg))
             assertEquals(SampleFilters.isBgOutOfRange(bg), call is AimiUamInput.FallBackTflite, "bg $bg")
         }
     }
@@ -177,49 +172,32 @@ class AimiUamFeatureVectorTest {
     @Test
     fun the_training_row_keeps_bg_outside_the_trained_range() {
         // The BG rule is for the call only: the row itself has no fault, F8 removes it from the corpus.
-        val row = AimiUamFeatureVector.row(tick.copy(bgMgdl = 39.0), stepsBlockMasked = false)
+        val row = AimiUamFeatureVector.row(tick.copy(bgMgdl = 39.0))
         assertEquals(39.0, row.features[0])
         assertTrue(row.faults.isEmpty())
     }
 
-    // --- Steps: night, missing, masked --------------------------------------------------------
+    // --- Steps: night and missing --------------------------------------------------------------
 
     @Test
     fun night_with_zero_measured_steps_uses_the_model_and_keeps_zero() {
         val night = tick.copy(steps5m = 0, steps10m = 0, steps15m = 0, steps30m = 0, steps60m = 0, steps180m = 0, stepsAvailable = true)
         assertTrue(AimiUamFeatureVector.stepsAvailable(night))
-        // The training had 0 per mille of missing steps: a night tick must still use the model.
-        assertEquals(0, keptRare.trainingMissingPermille)
-        val v = features(AimiUamFeatureVector.prepare(night, keptRare))
+        val v = features(AimiUamFeatureVector.prepareResidual(night))
         assertEquals(listOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0), stepsBlock(v))
     }
 
     @Test
-    fun missing_steps_fall_back_to_tflite_under_fifty_per_mille() {
-        val missing = noSteps(tick)
-        for (permille in listOf(0, 49)) {
-            val plan = ValueModelInputPlan(stepsBlockMasked = false, trainingMissingPermille = permille)
-            assertFallBack(AimiUamFeatureVector.prepare(missing, plan), ValueFallBackReason.STEPS_MISSING_RARE_IN_TRAINING, null)
-        }
-    }
-
-    @Test
-    fun missing_steps_use_the_model_from_fifty_per_mille_with_neutral_steps() {
-        val missing = noSteps(tick)
-        for (permille in listOf(50, 1000)) {
-            val plan = ValueModelInputPlan(stepsBlockMasked = false, trainingMissingPermille = permille)
-            val v = features(AimiUamFeatureVector.prepare(missing, plan))
-            assertEquals(neutral.subList(20, 27), stepsBlock(v))
-            assertEquals(0.0, v[26])
-            assertEquals(tickVector.subList(0, 20), v.subList(0, 20))
-        }
+    fun missing_steps_use_the_model_with_neutral_steps() {
+        val v = features(AimiUamFeatureVector.prepareResidual(noSteps(tick)))
+        assertEquals(neutral.subList(20, 27), stepsBlock(v))
+        assertEquals(0.0, v[26])
+        assertEquals(tickVector.subList(0, 20), v.subList(0, 20))
     }
 
     @Test
     fun steps_values_are_ignored_when_the_tick_says_no_source() {
-        val t = tick.copy(stepsAvailable = false)
-        assertFallBack(AimiUamFeatureVector.prepare(t, keptRare), ValueFallBackReason.STEPS_MISSING_RARE_IN_TRAINING, null)
-        val v = features(AimiUamFeatureVector.prepare(t, keptOften))
+        val v = features(AimiUamFeatureVector.prepareResidual(tick.copy(stepsAvailable = false)))
         assertEquals(neutral.subList(20, 27), stepsBlock(v))
     }
 
@@ -227,37 +205,18 @@ class AimiUamFeatureVectorTest {
     fun a_partial_steps_answer_counts_as_missing_and_is_never_read_as_zero() {
         val partial = tick.copy(steps180m = null)
         assertFalse(AimiUamFeatureVector.stepsAvailable(partial))
-        assertFallBack(AimiUamFeatureVector.prepare(partial, keptRare), ValueFallBackReason.STEPS_MISSING_RARE_IN_TRAINING, null)
-        val v = features(AimiUamFeatureVector.prepare(partial, keptOften))
-        assertEquals(neutral.subList(20, 27), stepsBlock(v))
+        assertEquals(neutral.subList(20, 27), stepsBlock(features(AimiUamFeatureVector.prepareResidual(partial))))
 
         val negative = tick.copy(steps5m = -1)
         assertFalse(AimiUamFeatureVector.stepsAvailable(negative))
-        assertEquals(neutral.subList(20, 27), stepsBlock(features(AimiUamFeatureVector.prepare(negative, keptOften))))
-    }
-
-    @Test
-    fun masked_block_ignores_the_steps_of_the_tick() {
-        val v = features(AimiUamFeatureVector.prepare(tick, masked))
-        assertEquals(neutral.subList(20, 27), stepsBlock(v))
-        assertEquals(0.0, v[26])
-        assertEquals(tickVector.subList(0, 20), v.subList(0, 20))
-        assertEquals(tickVector[27], v[27])
-    }
-
-    @Test
-    fun masked_block_ignores_steps_outside_the_domain_and_missing_steps() {
-        val wild = tick.copy(steps5m = 50_000, steps180m = -3)
-        assertEquals(neutral.subList(20, 27), stepsBlock(features(AimiUamFeatureVector.prepare(wild, masked))))
-        val rareMasked = ValueModelInputPlan(stepsBlockMasked = true, trainingMissingPermille = 0)
-        assertEquals(neutral.subList(20, 27), stepsBlock(features(AimiUamFeatureVector.prepare(noSteps(tick), rareMasked))))
+        assertEquals(neutral.subList(20, 27), stepsBlock(features(AimiUamFeatureVector.prepareResidual(negative))))
     }
 
     // --- Meal signal age ----------------------------------------------------------------------
 
     @Test
     fun meal_signal_age_follows_the_capture_mapping() {
-        fun age(min: Int?) = features(AimiUamFeatureVector.prepare(tick.copy(mealSignalAgeMin = min), keptRare))[27]
+        fun age(min: Int?) = features(AimiUamFeatureVector.prepareResidual(tick.copy(mealSignalAgeMin = min)))[27]
         assertEquals(0.0, age(0))
         assertEquals(119.0, age(119))
         assertEquals(120.0, age(120))

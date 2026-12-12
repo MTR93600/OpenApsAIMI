@@ -1,8 +1,6 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.aimilearning.registry
 
-import app.aaps.plugins.aimilearning.inference.ValueModelInputPlan
-
 /**
  * The summary of a hypo veto check over a set of ticks (spec 4 section 1 step 3, live rule, with
  * the change of spec 6 section 5.4). Built by [HypoVetoRule.summarize].
@@ -17,29 +15,6 @@ data class HypoVetoSummary(
     val vetoEvents: Int,
     val maxExcessU: Double?,
     val worstTickMs: Long?,
-)
-
-/**
- * What the shadow evaluation of one challenger measured (spec 7 section 2.2). It covers the ticks
- * from [fromMs] to [toMs]; the caller computes it from the sample table.
- *
- * It must cover the WHOLE shadow phase: [fromMs] is always the shadow start of the model
- * ([ModelEntry.shadowStartedAtMs]). A sliding window (for example "the last 14 days") is refused,
- * because it could forget a hypo veto event that happened earlier in the shadow.
- *
- * - [predictions]: ticks where the model answered and the label D7-3 is known.
- * - [modelMaeU] and [tfliteMaeU]: mean absolute error, in U, against the label D7-3, of the model
- *   and of `modelUAM.tflite`, on these same ticks.
- * - [hypo]: the live hypo veto over the same ticks.
- */
-data class ShadowEvidence(
-    val fromMs: Long,
-    val toMs: Long,
-    val predictions: Int,
-    val modelMaeU: Double,
-    val tfliteMaeU: Double,
-    val hypo: HypoVetoSummary,
-    val recordedAtMs: Long,
 )
 
 /**
@@ -65,13 +40,16 @@ data class ShadowEvidence(
  * null: a model stopped once by a safety action is never turned on again automatically, and the
  * user cannot roll back to it either.
  *
- * RESIDUAL models only (host OpenAPS SMB), null for a VALUE model and in registry files written
- * before these fields existed:
+ * RESIDUAL fields (every model since spec 7 D7-18), null in registry files written before these
+ * fields existed:
  * - [trainingReference]: the median and the mean of the training labels, computed by the training
  *   on the phone. The shadow evaluation measures the model against these constants (spec 6 section
  *   5.4). Without it no evidence can be computed.
  * - [residualEvidence]: the latest shadow evidence of the model
- *   ([RegistryMachine.recordResidualShadowEvidence]). [shadowEvidence] stays null for such a model.
+ *   ([RegistryMachine.recordResidualShadowEvidence]).
+ *
+ * An AIMI file written for VALUE models (before D7-18) also held a `shadowEvidence` field. Such a
+ * file is obsolete: it is read as the empty registry of the host ([ModelRegistryJson.decodeObsolete]).
  */
 data class ModelEntry(
     val modelId: String,
@@ -99,7 +77,6 @@ data class ModelEntry(
     val retiredAtMs: Long?,
     val artifactDeletedAtMs: Long?,
     val inRing: Boolean,
-    val shadowEvidence: ShadowEvidence?,
     val liveVetoEvents: Int,
     val author: String = AUTHOR,
     val firstUserActivationMs: Long? = null,
@@ -115,13 +92,6 @@ data class ModelEntry(
             ModelState.SHADOW, ModelState.READY -> ModelRole.CHALLENGER
             else -> ModelRole.NONE
         }
-
-    /**
-     * The input plan of a VALUE model (spec 7 section 4.1), or null when this is not a VALUE model
-     * or when the stored mask is not valid.
-     */
-    fun valueInputPlan(): ValueModelInputPlan? =
-        if (headMode == HeadMode.VALUE) ValueModelInputPlan.fromModelFile(blockMask, stepsMissingPermille) else null
 
     companion object {
 
@@ -196,28 +166,17 @@ object RegistryRules {
      * The problems of the model kind: host, head mode, schema and the block mask fields.
      * Null when the kind is valid.
      *
-     * - The host must take [mode] (a VALUE model never serves a RESIDUAL host, and the other way round).
-     * - The schema must be the one of [mode].
-     * - VALUE on `aimi-uam-v1`: exactly one of the bits masked / kept-gated, checked with
-     *   [ValueModelInputPlan.fromModelFile] (round-5 contract).
+     * - The host must take [mode]. Since spec 7 D7-18 every host takes RESIDUAL models, so a VALUE
+     *   model is never valid.
+     * - The schema must be the one of the host ([HostModelKind.schemaIdOf]).
      * - RESIDUAL: mask 0 and missing rate 0 (rust SPEC_NOTES point 24).
      */
     fun kindProblem(hostId: String, mode: HeadMode, schemaId: String, blockMask: Int, missingPermille: Int): String? {
         val hostMode = HostModelKind.headModeOf(hostId) ?: return "unknown host $hostId"
         if (hostMode != mode) return "host $hostId takes $hostMode models, not $mode"
-        val schema = HostModelKind.schemaIdOf(mode)
-        if (schemaId != schema) return "a $mode model must use schema $schema, not $schemaId"
-        return when (mode) {
-            HeadMode.VALUE ->
-                if (ValueModelInputPlan.fromModelFile(blockMask, missingPermille) == null) {
-                    "VALUE model: block mask $blockMask and missing rate $missingPermille are not valid"
-                } else {
-                    null
-                }
-
-            HeadMode.RESIDUAL ->
-                if (blockMask != 0 || missingPermille != 0) "RESIDUAL model: block mask and missing rate must be 0" else null
-        }
+        val schema = HostModelKind.schemaIdOf(hostId)
+        if (schemaId != schema) return "a model of host $hostId must use schema $schema, not $schemaId"
+        return if (blockMask != 0 || missingPermille != 0) "RESIDUAL model: block mask and missing rate must be 0" else null
     }
 
     fun problems(registry: ModelRegistry): List<String> {
@@ -243,9 +202,6 @@ object RegistryRules {
             if (m.state == ModelState.ACTIVE && m.activatedAtMs == null) out += "active model ${m.modelId} has no activation time"
             if (m.inRing && m.activatedAtMs == null) out += "model ${m.modelId} is in the ring but was never active"
             out += activeOrRetiredProblems(m)
-            if (m.headMode == HeadMode.VALUE && (m.trainingReference != null || m.residualEvidence != null)) {
-                out += "VALUE model ${m.modelId} has RESIDUAL fields"
-            }
             if (m.liveVetoEvents < 0) out += "model ${m.modelId} has a negative veto count"
             if (m.liveVetoEvents > 0 && m.state != ModelState.REJECTED && m.state != ModelState.QUARANTINED) {
                 out += "model ${m.modelId} had a live hypo veto but is ${m.state}"
@@ -287,8 +243,7 @@ object RegistryRules {
             }
             if (m.safetyStoppedAtMs != null) out += "active model ${m.modelId} was stopped by a safety action before"
             if (m.readyAtMs == null) out += "active model ${m.modelId} was never ready"
-            val evidence = if (m.headMode == HeadMode.RESIDUAL) m.residualEvidence else m.shadowEvidence
-            if (evidence == null) out += "active model ${m.modelId} has no shadow evidence"
+            if (m.residualEvidence == null) out += "active model ${m.modelId} has no shadow evidence"
         }
         if (m.state == ModelState.RETIRED && m.inRing) {
             if (m.readyAtMs == null) out += "retired model ${m.modelId} in the ring was never ready"

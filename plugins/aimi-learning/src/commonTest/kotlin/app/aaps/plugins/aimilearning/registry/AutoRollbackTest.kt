@@ -57,7 +57,7 @@ class AutoRollbackTest {
     @Test
     fun the_restored_model_is_served_on_the_next_tick() {
         val out = applied(RegistryMachine.deactivate(twoModels(), DecisionBy.VETO, T0 + 50 * DAY, null, bytesFor("m1")))
-        val tick = TickModelSelector.choose(out.registry, HostModelKind.HOST_AIMI, HeadMode.VALUE, mapOf("m1" to fp("m1")))
+        val tick = TickModelSelector.choose(out.registry, HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, mapOf("m1" to fp("m1")))
         assertEquals(TickAnswer.ACTIVE, tick.answer)
         assertEquals("m1", tick.answering!!.modelId)
     }
@@ -230,7 +230,7 @@ class AutoRollbackTest {
             decisionCode = DecisionCode.ROLLBACK_AUTO,
             firstUserActivationMs = 10,
         )
-        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.VALUE, listOf(auto)).problems().isEmpty())
+        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(auto)).problems().isEmpty())
         for (bad in listOf(
             auto.copy(firstUserActivationMs = null),
             auto.copy(safetyStoppedAtMs = 15),
@@ -240,7 +240,7 @@ class AutoRollbackTest {
             auto.copy(decisionBy = DecisionBy.USER),
             ModelEntryBuilder.validActive("a").copy(safetyStoppedAtMs = 15),
         )) {
-            val r = ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.VALUE, listOf(bad))
+            val r = ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(bad))
             assertTrue(r.problems().isNotEmpty(), bad.toString())
             assertNull(ModelRegistryJson.decode(ModelRegistryJson.encode(r)), bad.toString())
         }

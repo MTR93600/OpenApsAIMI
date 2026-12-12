@@ -4,7 +4,7 @@ package app.aaps.plugins.ml.residual
 import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlSample
 import app.aaps.core.interfaces.aps.ml.MlSampleRow
-import app.aaps.plugins.aimilearning.corpus.value.SampleDecisionOrigin
+import app.aaps.plugins.aimilearning.corpus.SampleDecisionOrigin
 import app.aaps.plugins.aimilearning.history.GlucoseEntry
 import app.aaps.plugins.aimilearning.registry.HeadMode
 import app.aaps.plugins.aimilearning.registry.HostModelKind
@@ -56,6 +56,7 @@ class MlResidualShadowEvaluatorTest {
     private val reference = ResidualTrainingReference(medianLabelU = 0.0, meanLabelU = 0.0)
 
     private fun TestScope.holder(kernel: ResidualKernel) = MlResidualModelHolder(
+        host = ResidualHost.OPENAPS_SMB,
         store = { store },
         kernel = { kernel },
         binding = MemoryBinding(),

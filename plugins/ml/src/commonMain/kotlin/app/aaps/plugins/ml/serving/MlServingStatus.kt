@@ -8,8 +8,8 @@ import app.aaps.plugins.ml.compose.MlModelHost
  * and never on the tick (see `MlSmbAdjusterImpl.readServingStatus`). Nothing here is made up: each
  * field comes from the object that owns it.
  *
- * - [host]: AIMI (VALUE models, [app.aaps.plugins.ml.value.MlValueModelHolder] and [app.aaps.plugins.ml.value.MlValuePath]) or OpenAPS SMB (RESIDUAL
- *   models, `MlResidualModelHolder` and `MlResidualPath`).
+ * - [host]: AIMI (RESIDUAL models of `aimi-uam-v1`, `MlResidualModelHolder` and `MlAimiPath`) or
+ *   OpenAPS SMB (RESIDUAL models of `aimi-smb-core-v1`, `MlResidualModelHolder` and `MlResidualPath`).
  * - [kernelAvailable]: `kernelAvailable()` of the holder of [host].
  * - [pluginOn], [switchOn]: the plugin, and the switch of [host] as the user set it
  *   (`aimi_ml_aimi_inference` or `aimi_ml_smb_adjustment`). The model is asked only when both are on.

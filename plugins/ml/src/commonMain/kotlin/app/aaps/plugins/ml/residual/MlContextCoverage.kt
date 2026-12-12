@@ -15,8 +15,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * The coverage level of each context ([SampleContext]) for the OpenAPS SMB host, as the status
- * screen shows it: [ContextCoverage.level] on the counts of [MlSampleStore.hostStats]. The serving
+ * The coverage level of each context ([SampleContext]) for the host [hostId] (AIMI or OpenAPS SMB),
+ * as the status screen shows it: [ContextCoverage.level] on the counts of [MlSampleStore.hostStats]. The serving
  * path reads it on the tick to get the context factor of the cap
  * ([app.aaps.plugins.aimilearning.cap.AdjustmentCap.contextFactor]).
  *
@@ -25,11 +25,12 @@ import kotlinx.coroutines.launch
  * the last good read is older than [MAX_AGE_MS], the level is not known (null): the factor is then 0
  * and the model changes nothing.
  */
-class MlSmbContextCoverage(
+class MlContextCoverage(
+    private val hostId: String,
     private val store: MlSampleStore,
     private val scope: CoroutineScope,
     private val logError: (String) -> Unit,
-) : MlSmbCoverageFacts {
+) : MlCoverageFacts {
 
     private val lock = AapsLock()
     private var levels: Map<SampleContext, CoverageLevel> = emptyMap()
@@ -50,7 +51,7 @@ class MlSmbContextCoverage(
         if (!due) return
         scope.launch {
             try {
-                val stats = store.hostStats(MlResidualModelHolder.HOST, nowMs - SlowPathProgress.RATE_WINDOW_MS)
+                val stats = store.hostStats(hostId, nowMs - SlowPathProgress.RATE_WINDOW_MS)
                 val read = coverageLevels(stats)
                 lock.withLock {
                     levels = read
@@ -59,7 +60,7 @@ class MlSmbContextCoverage(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logError("AIMI_ML SMB coverage read failed, tried again later: ${e.message}")
+                logError("AIMI_ML $hostId coverage read failed, tried again later: ${e.message}")
             } finally {
                 lock.withLock { reading = false }
             }

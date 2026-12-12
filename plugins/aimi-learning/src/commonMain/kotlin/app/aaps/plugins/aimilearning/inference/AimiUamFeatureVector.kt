@@ -54,9 +54,6 @@ data class AimiUamTickValues(
 /** Why the model is not called on this tick. In every case the host keeps the TFLite value. */
 enum class ValueFallBackReason {
 
-    /** The `STEPS` block is kept, the tick has no steps, and the training almost never had this case. */
-    STEPS_MISSING_RARE_IN_TRAINING,
-
     /** A required feature has no value. Its neutral value is never used to make it up. */
     REQUIRED_FEATURE_MISSING,
 
@@ -70,7 +67,7 @@ enum class ValueFallBackReason {
     BG_OUTSIDE_TRAINED_RANGE,
 }
 
-/** The result of [AimiUamFeatureVector.prepare]. */
+/** The result of [AimiUamFeatureVector.prepareResidual]. */
 sealed interface AimiUamInput {
 
     /**
@@ -93,20 +90,16 @@ internal data class AimiUamFault(val reason: ValueFallBackReason, val featureId:
 internal data class AimiUamRow(val features: List<Double>, val faults: List<AimiUamFault>)
 
 /**
- * Builds the `aimi-uam-v1` input of a VALUE model for one tick (spec 7 section 4 and 4.1). Pure,
- * no I/O, never throws. This is the only entry point the Kotlin to Rust binding should call.
+ * Builds the `aimi-uam-v1` input of the AIMI RESIDUAL model for one tick (spec 7 section 4 and
+ * D7-18). Pure, no I/O, never throws. [prepareResidual] is the only entry point of the call.
  *
  * Rules, in this order:
  *
  * 1. Steps availability of the tick: true only when the tick says `stepsAvailable` and all six
  *    windows have a value of 0 or more. A window with no value is never read as 0 steps, so a
  *    partial answer counts as "missing" for the whole block. A real 0 (night) stays 0.
- * 2. Call rule ([ValueModelCallRule.decide]) on that availability.
- * 3. One value per feature, in schema order:
- *    - `STEPS` block masked: features 21 to 27 take their neutral value (so `stepsAvailable` = 0),
- *      whatever the tick says;
- *    - block kept and steps missing: features 21 to 26 take their neutral value and
- *      `stepsAvailable` = 0;
+ * 2. One value per feature, in schema order:
+ *    - steps missing: features 21 to 26 take their neutral value and `stepsAvailable` = 0;
  *    - meal signal age: 120 or more becomes 120 ("no signal"), null or negative is unknown. This
  *      is the same mapping as the sample capture, so the model sees what the corpus stored;
  *    - a missing optional feature takes its neutral value; a missing required feature stops the
@@ -114,10 +107,13 @@ internal data class AimiUamRow(val features: List<Double>, val faults: List<Aimi
  *    - a value outside the feature domain is **not clamped**: the call stops
  *      ([ValueFallBackReason.OUT_OF_DOMAIN]). The training excludes such rows (spec 2 step 4), so
  *      the model never learned them, and the TFLite value is the safe answer.
- * 4. Call only, not the training row: BG outside [TrainedBgRange] (40 to 400 mg/dL, the range
+ * 3. Call only, not the training row: BG outside [TrainedBgRange] (40 to 400 mg/dL, the range
  *    filter F8 keeps for the training) stops the call
  *    ([ValueFallBackReason.BG_OUTSIDE_TRAINED_RANGE]). The `bg` domain (39 to 401) is wider, so
- *    rule 3 alone would call the model on a tick it never learned.
+ *    rule 2 alone would call the model on a tick it never learned.
+ *
+ * The masking of the `STEPS` block (the step rules of section 4.1) belonged to the VALUE head,
+ * removed by D7-18: a RESIDUAL file has block mask 0, so the block is always kept.
  */
 object AimiUamFeatureVector {
 
@@ -130,21 +126,21 @@ object AimiUamFeatureVector {
     /** Id of the `bg` feature. */
     const val BG_ID = 1
 
-    fun prepare(values: AimiUamTickValues, plan: ValueModelInputPlan): AimiUamInput {
-        val stepsAvailable = stepsAvailable(values)
-        if (ValueModelCallRule.decide(plan, stepsAvailable) == ValueModelCallDecision.FALL_BACK_TFLITE) {
-            return AimiUamInput.FallBackTflite(ValueFallBackReason.STEPS_MISSING_RARE_IN_TRAINING, featureId = null)
-        }
-        return build(values, stepsBlockMasked = plan.stepsBlockMasked)
-    }
+    /**
+     * The input of the AIMI RESIDUAL model (spec 7 D7-18): rules 1 to 3 with the `STEPS` block
+     * kept. The training kept every row, with the block at its neutral value when the tick had no
+     * steps, which is what [row] gives here too. So a tick without steps is a normal input, not a
+     * fall back.
+     */
+    fun prepareResidual(values: AimiUamTickValues): AimiUamInput = build(values)
 
     /** Rule 1: steps are available only when the tick says so and every window has a value >= 0. */
     fun stepsAvailable(values: AimiUamTickValues): Boolean =
         values.stepsAvailable && values.stepWindows().all { it != null && it >= 0 }
 
-    /** Rules 3 and 4, without the call rule. Kept internal so the binding cannot skip [ValueModelCallRule]. */
-    internal fun build(values: AimiUamTickValues, stepsBlockMasked: Boolean): AimiUamInput {
-        val row = row(values, stepsBlockMasked)
+    /** Rules 2 and 3. */
+    internal fun build(values: AimiUamTickValues): AimiUamInput {
+        val row = row(values)
         val fault = row.faults.firstOrNull()
         if (fault != null) return AimiUamInput.FallBackTflite(fault.reason, fault.featureId)
         // No fault: BG is a real, finite value here (a missing BG is a REQUIRED_FEATURE_MISSING fault).
@@ -155,9 +151,9 @@ object AimiUamFeatureVector {
     }
 
     /**
-     * The 28 raw values of rule 3 and every fault found, in schema order. This is the one place
+     * The 28 raw values of rule 2 and every fault found, in schema order. This is the one place
      * that turns a tick into the `aimi-uam-v1` row: the call ([build]) and the training corpus
-     * (`ValueCorpusBuilder`) both use it, so the model is trained on exactly what it is called with.
+     * (`AimiResidualCorpusBuilder`) both use it, so the model is trained on exactly what it is called with.
      *
      * Unlike [build], it never stops at a fault:
      * - a missing required feature gets its neutral value and a
@@ -165,8 +161,8 @@ object AimiUamFeatureVector {
      * - a value outside its domain is kept as it is (never clamped) with a
      *   [ValueFallBackReason.OUT_OF_DOMAIN] fault.
      */
-    internal fun row(values: AimiUamTickValues, stepsBlockMasked: Boolean): AimiUamRow {
-        val useSteps = !stepsBlockMasked && stepsAvailable(values)
+    internal fun row(values: AimiUamTickValues): AimiUamRow {
+        val useSteps = stepsAvailable(values)
         val out = ArrayList<Double>(AimiUamFeatureSchemaV1.FEATURE_COUNT)
         val faults = ArrayList<AimiUamFault>()
         for (feature in AimiUamFeatureSchemaV1.features.sortedBy { it.position }) {

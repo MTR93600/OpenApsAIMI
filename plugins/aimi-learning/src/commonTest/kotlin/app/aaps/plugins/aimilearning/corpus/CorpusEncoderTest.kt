@@ -1,7 +1,6 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.aimilearning.corpus
 
-import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusFixtures
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -12,7 +11,7 @@ class CorpusEncoderTest {
     private fun u16(b: ByteArray, o: Int) = (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8)
     private fun u32(b: ByteArray, o: Int) = u16(b, o) or (u16(b, o + 2) shl 16)
 
-    private val rows = ValueCorpusFixtures.goldenRows
+    private val rows = CorpusGoldenFixtures.goldenRows
 
     @Test
     fun headerFieldsAreAtTheirOffsets() {

@@ -1,8 +1,6 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.ml.kernel
 
-import app.aaps.plugins.aimilearning.registry.HeadMode
-import app.aaps.plugins.aimilearning.schema.AimiUamFeatureSchemaV1
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -63,11 +61,11 @@ class IosAimiMlKernelTest {
     }
 
     @Test
-    fun readModelInfoIsAcceptedByTheRealKernel() {
-        val info = assertIs<KernelResult.Ok<ModelInfo>>(kernel.readModelInfo(KernelGoldenFixture.model(), KernelGoldenFixture.HOST)).value
-        assertEquals(HeadMode.VALUE, info.headMode)
-        assertEquals(AimiUamFeatureSchemaV1.SCHEMA_ID, info.schemaId)
-        assertEquals(KernelGoldenFixture.BLOCK_MASK, info.blockMask)
+    fun theValueGoldenModelIsNoLongerAModelOfTheAimiHost() {
+        // Spec 7 D7-18: AIMI takes RESIDUAL models only. The golden file is a VALUE model, so the
+        // registry facts are refused before the kernel; the raw VALUE call above still checks the bits.
+        val r = assertIs<KernelResult.Failed>(kernel.readModelInfo(KernelGoldenFixture.model(), KernelGoldenFixture.HOST))
+        assertEquals(KernelFailure.INVALID_ARGUMENT, r.failure)
     }
 
     @Test

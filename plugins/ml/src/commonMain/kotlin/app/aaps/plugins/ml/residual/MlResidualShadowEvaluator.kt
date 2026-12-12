@@ -5,11 +5,15 @@ import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlSample
 import app.aaps.core.interfaces.aps.ml.MlSampleStore
 import app.aaps.plugins.aimilearning.corpus.CorpusProvenance
+import app.aaps.plugins.aimilearning.corpus.residual.AimiResidualCorpusBuilder
+import app.aaps.plugins.aimilearning.inference.AimiUamFeatureVector
+import app.aaps.plugins.aimilearning.inference.AimiUamInput
 import app.aaps.plugins.aimilearning.inference.SmbFeatureVector
 import app.aaps.plugins.aimilearning.inference.SmbInput
 import app.aaps.plugins.aimilearning.registry.ResidualShadowEvidence
 import app.aaps.plugins.aimilearning.registry.ResidualShadowEvidenceBuilder
 import app.aaps.plugins.aimilearning.registry.ResidualShadowTick
+import app.aaps.plugins.aimilearning.schema.AimiUamFeatureSchemaV1
 import app.aaps.plugins.aimilearning.schema.SmbFeatureSchemaV1
 import app.aaps.plugins.ml.MlHistorySource
 import app.aaps.plugins.ml.kernel.KernelResult
@@ -20,6 +24,7 @@ import app.aaps.plugins.ml.serving.ShadowRange
 import app.aaps.plugins.ml.serving.ShadowSchedule
 import app.aaps.plugins.ml.serving.readShadowPages
 import app.aaps.plugins.ml.serving.shadowRange
+import app.aaps.plugins.ml.toAimiUamTickValues
 import app.aaps.plugins.ml.toSampleDecisionOrigin
 import app.aaps.plugins.ml.toSmbTickValues
 import kotlinx.coroutines.CancellationException
@@ -36,24 +41,23 @@ sealed interface MlResidualShadowCheck {
 }
 
 /**
- * The silent evaluation of the RESIDUAL challenger of the OpenAPS SMB host (spec 6 section 5.4).
- * It measures and records: it never changes a dose. The registry writer
- * ([MlResidualModelHolder.recordResidualEvidence]) makes the challenger READY when the promotion rule
- * passes; only the user can then turn it on.
+ * The silent evaluation of the RESIDUAL challenger of one host (spec 6 section 5.4, spec 7 D7-18):
+ * the host of [holder], AIMI or OpenAPS SMB. It measures and records: it never changes a dose. The
+ * registry writer ([MlResidualModelHolder.recordResidualEvidence]) makes the challenger READY when
+ * the promotion rule passes; only the user can then turn it on.
  *
- * Same schedule and same range of ticks as [app.aaps.plugins.ml.value.MlShadowEvaluator] (a check at most every
- * [ShadowSchedule.CHECK_EVERY_MS], ticks from the shadow start to
- * [ShadowSchedule.EVIDENCE_LAG_MS] before now and before the oldest tick the capture still holds
- * in memory), driven by the OpenAPS SMB tick ([onTick], memory work only).
+ * A check runs at most every [ShadowSchedule.CHECK_EVERY_MS], on the ticks from the shadow start to
+ * [ShadowSchedule.EVIDENCE_LAG_MS] before now and before the oldest tick the capture still holds in
+ * memory, driven by the tick of the host ([onTick], memory work only).
  *
- * The difference: the challenger is never run on the tick (the serving path, `MlResidualPath`, runs
- * only the ACTIVE model). So the check runs the challenger itself on the stored ticks:
- * for each native OpenAPS SMB row of feature schema 1, [SmbFeatureVector.prepare] on the stored
- * values, then the kernel ([MlResidualModelHolder.predictResidual]) gives the raw output `r(t)`. A row
- * where the model is not called (a missing required feature, a value out of domain, BG outside the
- * trained range) or where the kernel gives no finite value has no answer and is not counted. The
- * evidence is built with [ResidualShadowEvidenceBuilder] and the training reference stored with the
- * model, then written by [MlResidualModelHolder.recordResidualEvidence].
+ * The challenger is never run on the tick (the serving paths run only the ACTIVE model). So the
+ * check runs the challenger itself on the stored ticks: for each native row of the host, the input
+ * of the host schema ([toResidualShadowTick] for OpenAPS SMB, [toAimiResidualShadowTick] for AIMI),
+ * then the kernel ([MlResidualModelHolder.predictResidual]) gives the raw output `r(t)`. A row where
+ * the model is not called (a missing required feature, a value out of domain, BG outside the trained
+ * range) or where the kernel gives no finite value has no answer and is not counted. The evidence is
+ * built with [ResidualShadowEvidenceBuilder] and the training reference stored with the model, then
+ * written by [MlResidualModelHolder.recordResidualEvidence].
  *
  * The stored rows are the values of the tick as the host sent them, with the TDD and the last carb
  * age added by the writer, so the model sees the same values as it would have seen live. Only native
@@ -72,8 +76,16 @@ class MlResidualShadowEvaluator(
 ) {
 
     private val gate = ShadowCheckGate(ShadowSchedule.CHECK_EVERY_MS)
+    private val host = holder.host
+    private val logTag = holder.host.logTag
 
-    /** On the OpenAPS SMB tick: posts a check at most every [ShadowSchedule.CHECK_EVERY_MS]. Memory work only. */
+    /** The stored row as a shadow tick of the host of [holder]. */
+    private fun MlSample.toShadowTick(predict: (List<Double>) -> Double?): ResidualShadowTick? = when (host) {
+        ResidualHost.AIMI        -> toAimiResidualShadowTick(predict)
+        ResidualHost.OPENAPS_SMB -> toResidualShadowTick(predict)
+    }
+
+    /** On the tick of the host: posts a check at most every [ShadowSchedule.CHECK_EVERY_MS]. Memory work only. */
     fun onTick(nowMs: Long) {
         if (gate.isRunning || !isPluginEnabled()) return
         if (!gate.takeSlot(nowMs)) return
@@ -83,7 +95,7 @@ class MlResidualShadowEvaluator(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logError("AIMI_ML SMB shadow evaluation failed: ${e.message}")
+                logError("$logTag shadow evaluation failed: ${e.message}")
             }
         }
     }
@@ -109,13 +121,13 @@ class MlResidualShadowEvaluator(
             val complete = readShadowPages<ResidualShadowTick>(
                 samples = samples,
                 history = history,
-                hostId = HOST,
+                hostId = host.hostId,
                 fromMs = range.fromMs,
                 toMs = range.toMs,
                 isPluginEnabled = isPluginEnabled,
                 // A kernel failure is no answer; a value that is not finite is left out by toResidualShadowTick.
                 toTicks = { page ->
-                    page.mapNotNull { row -> row.sample.toResidualShadowTick { features -> (holder.predictResidual(model, features) as? KernelResult.Ok<Float>)?.value?.toDouble() } }
+                    page.mapNotNull { row -> row.sample.toShadowTick { features -> (holder.predictResidual(model, features) as? KernelResult.Ok<Float>)?.value?.toDouble() } }
                 },
                 tickMs = { it.tickMs },
                 add = builder::add,
@@ -124,22 +136,18 @@ class MlResidualShadowEvaluator(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            logError("AIMI_ML SMB shadow evaluation of ${challenger.modelId}: data not read, tried again later: ${e.message}")
+            logError("$logTag shadow evaluation of ${challenger.modelId}: data not read, tried again later: ${e.message}")
             return MlResidualShadowCheck.Skipped(MlShadowSkip.DATA_NOT_READ)
         }
         val evidence = builder.build(recordedAtMs = now())
         log(
-            "AIMI_ML SMB shadow evaluation of ${challenger.modelId}: ${builder.answeredTicks} answers, ${evidence.predictions} predictions, " +
+            "$logTag shadow evaluation of ${challenger.modelId}: ${builder.answeredTicks} answers, ${evidence.predictions} predictions, " +
                 "MAE model ${evidence.modelMaeU} U, constant ${evidence.constantMaeU} U, hypo set ${evidence.hypo.hypoSetTicks}, veto events ${evidence.hypo.vetoEvents}",
         )
         val write = holder.recordResidualEvidence(challenger.modelId, evidence)
         return MlResidualShadowCheck.Evaluated(challenger.modelId, evidence, write)
     }
 
-    companion object {
-
-        const val HOST = MlResidualModelHolder.HOST
-    }
 }
 
 /**
@@ -156,7 +164,7 @@ class MlResidualShadowEvaluator(
 internal fun MlSample.toResidualShadowTick(predict: (List<Double>) -> Double?): ResidualShadowTick? {
     // A pending row has no result yet.
     if (resolvedAtMs == null) return null
-    if (provenance != MlSample.Provenance.NATIVE || hostId != MlResidualShadowEvaluator.HOST) return null
+    if (provenance != MlSample.Provenance.NATIVE || hostId != ResidualHost.OPENAPS_SMB.hostId) return null
     if (headMode != MlHeadMode.RESIDUAL || schemaVersion != SmbFeatureSchemaV1.SCHEMA_VERSION) return null
     val input = SmbFeatureVector.prepare(toSmbTickValues()) as? SmbInput.UseModel ?: return null
     val residual = predict(input.features)?.takeIf { it.isFinite() } ?: return null
@@ -171,5 +179,38 @@ internal fun MlSample.toResidualShadowTick(predict: (List<Double>) -> Double?): 
         exclusionFlags = exclusionFlags,
         decisionOrigin = decisionOrigin.toSampleDecisionOrigin(),
         appliedAdjustmentU = predictedActiveU,
+    )
+}
+
+/**
+ * The stored AIMI sample as a [ResidualShadowTick] (spec 7 D7-18), or null when it is still pending
+ * or is not a tick the challenger can answer: only resolved rows recorded live by this phone of the
+ * AIMI host and feature schema 1, whatever head mode the row was written with (the rows written
+ * before D7-18 say VALUE, and the label only reads raw fields), where
+ * [AimiUamFeatureVector.prepareResidual] says to call the model and [predict] gives a finite raw
+ * output `r(t)` in U.
+ *
+ * The baseline is the TFLite output of the tick. The applied adjustment is derived as in the corpus
+ * ([AimiResidualCorpusBuilder.appliedAdjustmentU]), so the corpus and the shadow error leave out the
+ * same ticks.
+ */
+internal fun MlSample.toAimiResidualShadowTick(predict: (List<Double>) -> Double?): ResidualShadowTick? {
+    if (resolvedAtMs == null) return null
+    if (provenance != MlSample.Provenance.NATIVE || hostId != ResidualHost.AIMI.hostId) return null
+    if (schemaVersion != AimiUamFeatureSchemaV1.SCHEMA_VERSION) return null
+    val input = AimiUamFeatureVector.prepareResidual(toAimiUamTickValues()) as? AimiUamInput.UseModel ?: return null
+    val residual = predict(input.features)?.takeIf { it.isFinite() } ?: return null
+    val origin = decisionOrigin.toSampleDecisionOrigin()
+    return ResidualShadowTick(
+        tickMs = timestamp,
+        provenance = CorpusProvenance.NATIVE,
+        residualU = residual,
+        baselineSmbU = baselineSmbU,
+        outcomeBg30Mgdl = outcomeBg30Mgdl,
+        predBg30Mgdl = predBg30Mgdl,
+        sensUsedMgdlPerU = sensUsedMgdlPerU,
+        exclusionFlags = exclusionFlags,
+        decisionOrigin = origin,
+        appliedAdjustmentU = AimiResidualCorpusBuilder.appliedAdjustmentU(origin, pluginValueU, baselineSmbU, maxSmbU),
     )
 }

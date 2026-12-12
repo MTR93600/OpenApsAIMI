@@ -114,8 +114,7 @@ data class NewChallenger(
  * | Function | From | To |
  * |---|---|---|
  * | [addChallenger] | (new) | SHADOW (an old SHADOW or READY becomes REJECTED / SUPERSEDED) |
- * | [recordShadowEvidence] | SHADOW, READY | same state, READY back to SHADOW when the rule no longer passes, or REJECTED on a live hypo veto |
- * | [recordResidualShadowEvidence] | SHADOW, READY (RESIDUAL host) | same state, READY back to SHADOW when [ResidualPromotionRule] no longer passes, or REJECTED on a live hypo veto |
+ * | [recordResidualShadowEvidence] | SHADOW, READY | same state, READY back to SHADOW when [ResidualPromotionRule] no longer passes, or REJECTED on a live hypo veto |
  * | [promoteToReady] | SHADOW | READY |
  * | [activateByUser] | READY | ACTIVE (the old ACTIVE becomes RETIRED) |
  * | [deactivate] | ACTIVE | RETIRED (by a safety action: the previous valid model may become ACTIVE, see below) |
@@ -200,7 +199,6 @@ object RegistryMachine {
             retiredAtMs = null,
             artifactDeletedAtMs = null,
             inRing = false,
-            shadowEvidence = null,
             liveVetoEvents = 0,
             trainingReference = model.trainingReference,
         )
@@ -208,7 +206,8 @@ object RegistryMachine {
     }
 
     /**
-     * Stores the latest [evidence] of the challenger [modelId].
+     * Stores the latest [evidence] of the RESIDUAL challenger [modelId] (spec 6 section 5.4, both
+     * hosts since spec 7 D7-18) in [ModelEntry.residualEvidence].
      *
      * The evidence must cover the whole shadow phase: it starts exactly at the shadow start of the
      * model, and ends at or before [nowMs] and not before the evidence already stored. A sliding
@@ -217,55 +216,9 @@ object RegistryMachine {
      *
      * - With one veto event or more, the challenger is rejected at once (`HYPO_VETO_LIVE`, spec 4
      *   section 1 step 3, live rule), also when it is already READY.
-     * - A READY model whose new evidence no longer passes [PromotionRule] goes back to SHADOW. Its
-     *   shadow start does not change. Spec 4 has no code for this move; `SHADOW_STARTED` is used,
-     *   with the blocks in the detail (a spec gap).
-     */
-    fun recordShadowEvidence(registry: ModelRegistry, modelId: String, evidence: ShadowEvidence, nowMs: Long): RegistryOutcome {
-        validOrRefused(registry)?.let { return it }
-        val m = registry.byId(modelId) ?: return refused(RefusalReason.UNKNOWN_MODEL, modelId)
-        if (m.role != ModelRole.CHALLENGER) return refused(RefusalReason.WRONG_STATE, "${m.state} is not a challenger")
-        evidenceProblem(m, evidence, nowMs)?.let { return refused(RefusalReason.BAD_EVIDENCE, it) }
-        val vetoCount = maxOf(m.liveVetoEvents, evidence.hypo.vetoEvents)
-        if (vetoCount > 0) {
-            val rejected = m.copy(
-                state = ModelState.REJECTED,
-                decisionCode = DecisionCode.HYPO_VETO_LIVE,
-                decisionBy = DecisionBy.VETO,
-                decisionDetail = "events $vetoCount",
-                retiredAtMs = nowMs,
-                artifactDeletedAtMs = nowMs,
-                shadowEvidence = evidence,
-                liveVetoEvents = vetoCount,
-            )
-            return applied(registry.replace(rejected), listOf(m.artifactFileName))
-        }
-        val stored = m.copy(shadowEvidence = evidence, liveVetoEvents = vetoCount)
-        if (m.state == ModelState.READY) {
-            val blocks = PromotionRule.blocks(evidence, lastActivationOf(registry), nowMs)
-            if (blocks.isNotEmpty()) {
-                val back = stored.copy(
-                    state = ModelState.SHADOW,
-                    decisionCode = DecisionCode.SHADOW_STARTED,
-                    decisionBy = DecisionBy.AUTO,
-                    decisionDetail = "back to shadow: ${blocks.joinToString()}",
-                    readyAtMs = null,
-                )
-                return applied(registry.replace(back))
-            }
-        }
-        return applied(registry.replace(stored))
-    }
-
-    /**
-     * Stores the latest [evidence] of the RESIDUAL challenger [modelId] (host OpenAPS SMB, spec 6
-     * section 5.4) in [ModelEntry.residualEvidence]. Same checks as [recordShadowEvidence]: the
-     * evidence starts at the shadow start, ends at or before [nowMs] and not before the evidence
-     * already stored, and the running veto count never goes down.
-     *
-     * - With one veto event or more, the challenger is rejected at once (`HYPO_VETO_LIVE`).
      * - A READY model whose new evidence no longer passes [ResidualPromotionRule] goes back to
-     *   SHADOW, like a VALUE model ([recordShadowEvidence]).
+     *   SHADOW. Its shadow start does not change. Spec 4 has no code for this move;
+     *   `SHADOW_STARTED` is used, with the blocks in the detail (a spec gap).
      * - Otherwise the evidence is stored and the state does not change. Only [promoteToReady] makes
      *   a model READY.
      */
@@ -307,9 +260,8 @@ object RegistryMachine {
     }
 
     /**
-     * SHADOW to READY, when the stored evidence of the model passes the rule of the host:
-     * [PromotionRule] on [ModelEntry.shadowEvidence] for a VALUE host, [ResidualPromotionRule] on
-     * [ModelEntry.residualEvidence] for a RESIDUAL host. No evidence of the right kind blocks it.
+     * SHADOW to READY, when the stored evidence of the model ([ModelEntry.residualEvidence]) passes
+     * [ResidualPromotionRule]. No evidence blocks it.
      */
     fun promoteToReady(registry: ModelRegistry, modelId: String, nowMs: Long): RegistryOutcome {
         validOrRefused(registry)?.let { return it }
@@ -662,27 +614,9 @@ object RegistryMachine {
      */
     private fun promotionRefusal(registry: ModelRegistry, m: ModelEntry, nowMs: Long): RegistryOutcome.Refused? {
         val lastActivationMs = lastActivationOf(registry)
-        val blocks = when (registry.headMode) {
-            HeadMode.VALUE    -> m.shadowEvidence?.let { PromotionRule.blocks(it, lastActivationMs, nowMs) }
-            HeadMode.RESIDUAL -> m.residualEvidence?.let { ResidualPromotionRule.blocks(it, lastActivationMs, nowMs) }
-        } ?: return refused(RefusalReason.PROMOTION_BLOCKED, "no evidence", listOf(PromotionBlock.SHADOW_TOO_SHORT))
+        val blocks = m.residualEvidence?.let { ResidualPromotionRule.blocks(it, lastActivationMs, nowMs) }
+            ?: return refused(RefusalReason.PROMOTION_BLOCKED, "no evidence", listOf(PromotionBlock.SHADOW_TOO_SHORT))
         return if (blocks.isEmpty()) null else refused(RefusalReason.PROMOTION_BLOCKED, blocks.joinToString(), blocks)
-    }
-
-    private fun evidenceProblem(m: ModelEntry, e: ShadowEvidence, nowMs: Long): String? {
-        val start = m.shadowStartedAtMs ?: return "model has no shadow start"
-        val old = m.shadowEvidence
-        return when {
-            e.fromMs != start -> "evidence must start at the shadow start"
-            old != null && e.toMs < old.toMs -> "evidence ends before the stored evidence"
-            e.hypo.vetoEvents < m.liveVetoEvents -> "fewer veto events than already counted"
-            e.toMs < e.fromMs -> "evidence ends before it starts"
-            e.toMs > nowMs -> "evidence ends in the future"
-            e.predictions < 0 -> "negative prediction count"
-            !e.modelMaeU.isFinite() || !e.tfliteMaeU.isFinite() || e.modelMaeU < 0.0 || e.tfliteMaeU < 0.0 -> "errors must be finite and not negative"
-            e.hypo.hypoSetTicks < 0 || e.hypo.vetoEvents < 0 || e.hypo.vetoEvents > e.hypo.hypoSetTicks -> "bad hypo counts"
-            else -> null
-        }
     }
 
     private fun residualEvidenceProblem(m: ModelEntry, e: ResidualShadowEvidence, nowMs: Long): String? {

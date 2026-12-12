@@ -1,5 +1,5 @@
 // Plugin ML AIMI - MTRDIAB
-package app.aaps.plugins.ml.value
+package app.aaps.plugins.ml.aimi
 
 import app.aaps.core.interfaces.aps.ml.MlHeadMode
 import app.aaps.core.interfaces.aps.ml.MlSample
@@ -8,52 +8,69 @@ import app.aaps.core.interfaces.aps.ml.MlSmbValue
 import app.aaps.core.interfaces.aps.ml.MlValueState
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
+import app.aaps.plugins.aimilearning.cap.AdjustmentCap
 import app.aaps.plugins.aimilearning.inference.AimiUamFeatureVector
 import app.aaps.plugins.aimilearning.inference.AimiUamInput
 import app.aaps.plugins.aimilearning.inference.AimiUamTickValues
-import app.aaps.plugins.aimilearning.inference.ValueModelInputPlan
 import app.aaps.plugins.aimilearning.registry.HeadMode
+import app.aaps.plugins.aimilearning.registry.HostModelKind
 import app.aaps.plugins.aimilearning.registry.TickAnswer
 import app.aaps.plugins.aimilearning.registry.TickModelSelector
 import app.aaps.plugins.ml.MlTickDecision
 import app.aaps.plugins.ml.kernel.KernelFailure
 import app.aaps.plugins.ml.kernel.KernelResult
+import app.aaps.plugins.ml.residual.MlCoverageFacts
+import app.aaps.plugins.ml.residual.MlResidualModelHolder
 import app.aaps.plugins.ml.serving.LoadedModel
-import app.aaps.plugins.ml.serving.MlTickFacts
+import app.aaps.plugins.ml.serving.MlSmbTickFacts
 import app.aaps.plugins.ml.serving.ModelSnapshot
 import app.aaps.plugins.ml.serving.ServedModelHolder
 import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
 /**
- * The AIMI VALUE answer of one tick (spec 7 section 2.1 and 2.2). Memory work only, never throws.
+ * The AIMI answer of one tick (spec 7 D7-18). Memory work only, never throws.
+ *
+ * AIMI asks for a whole dose (`predictValue`, request head mode VALUE) and stays as it is. The model
+ * is a RESIDUAL model on the 28 `aimi-uam-v1` features: it gives `r(t)`, the error of the AIMI
+ * prediction at 30 minutes in U. The dose is composed here, the same way as the OpenAPS SMB path:
+ *
+ * `B = clamp(TFLite ; 0 ; maxSMB)`, `a = clamp(r ; -cap ; cap)`, `value = clamp(B + a ; 0 ; maxSMB)`,
+ *
+ * with `cap` = [AdjustmentCap.forTick] of `B` and of the coverage level of the context of the tick
+ * (stage 0 cap: at most 0.05 U and a quarter of `B`, times the context factor). AIMI then applies
+ * every one of its own guards and caps after it (D7-7).
  *
  * Steps, in this order:
- * 1. Switch [isInferenceOn] off, another host, or not the VALUE mode: no model is touched. Switch
- *    off also empties the holder ([MlValueModelHolder.onSwitchOff]).
- * 2. [TickModelSelector.choose] on the snapshot of [holder]. NONE: no answer (the host keeps TFLite).
+ * 1. Not the AIMI host, or not a VALUE request: no model is touched.
+ * 2. Switch [isInferenceOn] off: no model is touched, and the holder forgets its models
+ *    ([ServedModelHolder.onSwitchOff]).
+ * 3. [TickModelSelector.choose] on the snapshot of [holder]. NONE: no answer (AIMI keeps TFLite).
  *    An ACTIVE model that was not turned on on this phone, or whose registry was not read with
- *    success for [ServedModelHolder.ACTIVE_MAX_AGE_MS], gives no answer
- *    ([ModelSnapshot.activeBlock]); the challenger is still recorded.
- * 3. [ValueModelInputPlan.fromModelFile] with the block mask and per mille the kernel read from the
- *    file; a plan that is not valid gives no answer.
- * 4. [AimiUamFeatureVector.prepare]; a fall back gives no answer, and its reason is counted.
- * 5. The kernel. A failure gives no answer. A value that is not finite from the ACTIVE model stops
- *    that model ([MlValueModelHolder.reportNonFinite]: quarantine and D7-14 rollback, off the tick).
- * 6. The value is capped to [0, maxSMB of the request]. Unknown maxSMB gives no answer.
- * 7. An ACTIVE answer is kept for the live hypo veto ([MlValueModelHolder.recordActiveTick]).
+ *    success recently, gives no answer ([ModelSnapshot.activeBlock]); the challenger is still
+ *    recorded.
+ * 4. maxSMB unknown: no answer. `B` of 0 (or not a number): no answer, the model never creates an
+ *    SMB.
+ * 5. The cap. An unknown context, or a cap of 0, gives no answer and the kernel is not called.
+ * 6. [AimiUamFeatureVector.prepareResidual]; a fall back gives no answer, and its reason is counted.
+ * 7. The kernel. A failure gives no answer. A value that is not finite from the ACTIVE model stops
+ *    that model ([MlResidualModelHolder.reportNonFinite]: quarantine and D7-14 rollback).
+ * 8. An ACTIVE answer keeps the applied adjustment `value - B` for the live hypo veto
+ *    ([MlResidualModelHolder.recordActiveTick]).
  *
  * The value is returned in the state of the model (SHADOW or ACTIVE) and always goes into the
- * sample (`pluginValueU`). Only an ACTIVE answer marks the row as influenced (origin ML).
- *
- * When the ACTIVE model answers, the challenger (if loaded) also runs; its value is only recorded
- * (`predictedShadowU`, `shadowModelId`).
+ * sample (`pluginValueU`). AIMI uses only an ACTIVE answer. Only an ACTIVE answer marks the row as
+ * influenced (origin ML); the corpus finds the applied adjustment again as `pluginValueU - B`.
+ * When the ACTIVE model answers, the challenger (if loaded) also runs; its composed value is only
+ * recorded (`predictedShadowU`, `shadowModelId`).
  */
-class MlValuePath(
-    private val holder: MlValueModelHolder,
-    private val context: MlTickFacts,
+class MlAimiPath(
+    private val holder: MlResidualModelHolder,
+    private val facts: MlSmbTickFacts,
+    private val coverage: MlCoverageFacts,
     private val isInferenceOn: () -> Boolean,
     private val timeZone: () -> TimeZone,
     private val log: (String) -> Unit,
@@ -87,63 +104,60 @@ class MlValuePath(
             return none(OUTCOME_SWITCH_OFF)
         }
         holder.onTick(nowMs)
-        context.onTick(nowMs)
+        facts.onTick(nowMs)
+        coverage.onTick(nowMs)
         val snapshot = holder.snapshot()
-        val models = TickModelSelector.choose(snapshot.registry, HOST, HeadMode.VALUE, snapshot.loadedFingerprints)
+        val models = TickModelSelector.choose(snapshot.registry, HOST, HeadMode.RESIDUAL, snapshot.loadedFingerprints)
         if (models.answer == TickAnswer.NONE) return none("$OUTCOME_NO_MODEL${models.noModelReason}")
         val answering = models.answering?.let { snapshot.models[it.modelId] } ?: return none("${OUTCOME_NO_MODEL}NOT_LOADED")
         val active = models.answer == TickAnswer.ACTIVE
-        val values = tickValues(request)
-        val maxSmb = request.maxSmbU?.takeIf { it.isFinite() && it >= 0.0 }
+        val noAnswer = MlTickDecision(
+            phase = if (active) MlSample.Phase.ACTIVE else MlSample.Phase.SHADOW,
+            decisionOrigin = if (active) MlSample.DecisionOrigin.BASELINE else MlSample.DecisionOrigin.SHADOW_BASELINE,
+        )
+        if (active) {
+            snapshot.activeBlock(nowMs)?.let { block -> return keep(noAnswer, "$OUTCOME_ACTIVE_BLOCKED$block") }
+        }
+        val maxSmb = request.maxSmbU?.takeIf { it.isFinite() && it >= 0.0 } ?: return keep(noAnswer, OUTCOME_MAX_SMB_UNKNOWN)
+        val baselineU = request.baselineSmbU.takeIf { it.isFinite() }?.coerceIn(0.0, maxSmb) ?: 0.0
+        if (baselineU <= 0.0) return keep(noAnswer, OUTCOME_BASELINE_ZERO)
+
+        val local = Instant.fromEpochMilliseconds(request.timestamp).toLocalDateTime(timeZone())
+        val context = facts.contextAt(request.timestamp, request.bgMgdl, request.shortAvgDeltaMgdl5m, request.cobG, local.hour)
+            ?: return keep(noAnswer.copy(adjustmentCapU = 0.0), OUTCOME_CONTEXT_UNKNOWN)
+        val capU = AdjustmentCap.forTick(baselineU, coverage.levelAt(context, nowMs))
+        if (!capU.isFinite() || capU <= 0.0) return keep(noAnswer.copy(adjustmentCapU = 0.0), "$OUTCOME_CONTEXT_OFF$context")
+        val values = tickValues(request, local)
 
         // The challenger next to an ACTIVE model: recorded only, never returned, never stopped here.
         var shadowU: Double? = null
         var shadowId: String? = null
         if (active) {
             val shadow = models.shadowOnly?.let { snapshot.models[it.modelId] }
-            if (shadow != null && maxSmb != null) {
+            if (shadow != null) {
                 val run = run(shadow, values)
                 if (run is Run.Value) {
-                    shadowU = run.rawU.coerceIn(0.0, maxSmb)
+                    shadowU = compose(baselineU, run.residualU, capU, maxSmb)
                     shadowId = shadow.modelId
                 }
             }
         }
-        val noAnswer = MlTickDecision(
-            phase = if (active) MlSample.Phase.ACTIVE else MlSample.Phase.SHADOW,
-            decisionOrigin = if (active) MlSample.DecisionOrigin.BASELINE else MlSample.DecisionOrigin.SHADOW_BASELINE,
-            predictedShadowU = shadowU,
-            shadowModelId = shadowId,
-        )
-        if (active) {
-            snapshot.activeBlock(nowMs)?.let { block ->
-                outcome("$OUTCOME_ACTIVE_BLOCKED$block")
-                return Answer(null, noAnswer)
-            }
-        }
-        val raw = when (val run = run(answering, values)) {
-            is Run.Skipped -> {
-                outcome(run.reason)
-                return Answer(null, noAnswer)
-            }
+        val withCap = noAnswer.copy(adjustmentCapU = capU, predictedShadowU = shadowU, shadowModelId = shadowId)
+        val residualU = when (val run = run(answering, values)) {
+            is Run.Skipped   -> return keep(withCap, run.reason)
             is Run.NonFinite -> {
                 if (active) holder.reportNonFinite(answering, run.detail)
-                outcome(OUTCOME_NON_FINITE)
-                return Answer(null, noAnswer)
+                return keep(withCap, OUTCOME_NON_FINITE)
             }
-            is Run.Value -> run.rawU
+            is Run.Value     -> run.residualU
         }
-        if (maxSmb == null) {
-            outcome(OUTCOME_MAX_SMB_UNKNOWN)
-            return Answer(null, noAnswer)
-        }
-        val valueU = raw.coerceIn(0.0, maxSmb)
+        val valueU = compose(baselineU, residualU, capU, maxSmb)
         return if (active) {
-            holder.recordActiveTick(answering, request.timestamp, valueU, maxSmb, request.baselineSmbU)
+            holder.recordActiveTick(answering, request.timestamp, valueU - baselineU)
             outcome(OUTCOME_ACTIVE)
             Answer(
                 MlSmbValue(valueU, answering.modelId, MlValueState.ACTIVE),
-                noAnswer.copy(
+                withCap.copy(
                     decisionOrigin = MlSample.DecisionOrigin.ML,
                     pluginValueU = valueU,
                     predictedActiveU = valueU,
@@ -154,27 +168,24 @@ class MlValuePath(
             outcome(OUTCOME_SHADOW)
             Answer(
                 MlSmbValue(valueU, answering.modelId, MlValueState.SHADOW),
-                noAnswer.copy(pluginValueU = valueU, predictedShadowU = valueU, shadowModelId = answering.modelId),
+                withCap.copy(pluginValueU = valueU, predictedShadowU = valueU, shadowModelId = answering.modelId),
             )
         }
     }
 
     private sealed interface Run {
-        class Value(val rawU: Double) : Run
+        class Value(val residualU: Double) : Run
         class Skipped(val reason: String) : Run
         class NonFinite(val detail: String) : Run
     }
 
     private fun run(model: LoadedModel, values: AimiUamTickValues): Run {
-        val plan = ValueModelInputPlan.fromModelFile(model.info.blockMask, model.info.stepsMissingPermille)
-            ?: return Run.Skipped(OUTCOME_PLAN_NOT_VALID)
-        val features = when (val input = AimiUamFeatureVector.prepare(values, plan)) {
+        val features = when (val input = AimiUamFeatureVector.prepareResidual(values)) {
             is AimiUamInput.FallBackTflite -> return Run.Skipped("$OUTCOME_FALLBACK${input.reason}" + (input.featureId?.let { ":$it" } ?: ""))
-            is AimiUamInput.UseModel -> input.features
+            is AimiUamInput.UseModel       -> input.features
         }
-        val floats = FloatArray(features.size) { features[it].toFloat() }
-        return when (val r = holder.kernelForTick().predictValue(model.bytes, HOST, floats)) {
-            is KernelResult.Ok ->
+        return when (val r = holder.predictResidual(model, features)) {
+            is KernelResult.Ok     ->
                 if (r.value.isFinite()) Run.Value(r.value.toDouble()) else Run.NonFinite("model ${model.modelId} gave ${r.value}")
             is KernelResult.Failed ->
                 if (r.failure == KernelFailure.NUMERIC_FAILURE) Run.NonFinite("model ${model.modelId}: ${r.message}")
@@ -182,10 +193,9 @@ class MlValuePath(
         }
     }
 
-    /** The request as `aimi-uam-v1` tick values (spec 7 section 4). TDD and last carbs come from [context]. */
-    private fun tickValues(r: MlSmbRequest): AimiUamTickValues {
-        val local = Instant.fromEpochMilliseconds(r.timestamp).toLocalDateTime(timeZone())
-        val tdd = context.tddAt(r.timestamp)
+    /** The request as `aimi-uam-v1` tick values (spec 7 section 4). TDD and last carbs come from [facts]. */
+    private fun tickValues(r: MlSmbRequest, local: LocalDateTime): AimiUamTickValues {
+        val tdd = facts.tddAt(r.timestamp)
         return AimiUamTickValues(
             bgMgdl = r.bgMgdl,
             deltaMgdl5m = r.deltaMgdl5m,
@@ -202,7 +212,7 @@ class MlValuePath(
             tdd24hPerHour = tdd?.tdd24hPerHour,
             hourOfDay = local.hour,
             isWeekend = local.dayOfWeek == DayOfWeek.SATURDAY || local.dayOfWeek == DayOfWeek.SUNDAY,
-            lastCarbAgeMin = context.lastCarbAgeMinAt(r.timestamp),
+            lastCarbAgeMin = facts.lastCarbAgeMinAt(r.timestamp),
             profileIsfMgdlPerU = r.profileIsfMgdlPerU,
             profileIcGPerU = r.profileIcGPerU,
             profileBasalUPerH = r.profileBasalUPerH,
@@ -218,9 +228,11 @@ class MlValuePath(
         )
     }
 
-    private fun none(reason: String): Answer {
+    private fun none(reason: String): Answer = keep(MlTickDecision.BASELINE, reason)
+
+    private fun keep(decision: MlTickDecision, reason: String): Answer {
         outcome(reason)
-        return Answer(null, MlTickDecision.BASELINE)
+        return Answer(null, decision)
     }
 
     /** Counts [reason] and logs it only when it differs from the last tick, so the log is not flooded. */
@@ -236,14 +248,27 @@ class MlValuePath(
 
     companion object {
 
-        const val HOST = MlValueModelHolder.HOST
+        const val HOST = HostModelKind.HOST_AIMI
+
+        /** `clamp(B + clamp(r ; -cap ; cap) ; 0 ; maxSMB)`: the dose AIMI receives. */
+        fun compose(baselineU: Double, residualU: Double, capU: Double, maxSmbU: Double): Double =
+            (baselineU + residualU.coerceIn(-capU, capU)).coerceIn(0.0, maxSmbU)
+
         const val OUTCOME_SWITCH_OFF = "switch_off"
         const val OUTCOME_NOT_VALUE_HOST = "not_value_host"
-        const val OUTCOME_PLAN_NOT_VALID = "plan_not_valid"
         const val OUTCOME_NON_FINITE = "non_finite"
         const val OUTCOME_MAX_SMB_UNKNOWN = "max_smb_unknown"
         const val OUTCOME_SHADOW = "answered_shadow"
         const val OUTCOME_ACTIVE = "answered_active"
+
+        /** The host baseline (TFLite for AIMI, the host SMB for OpenAPS SMB) is 0: the model never creates an SMB. */
+        const val OUTCOME_BASELINE_ZERO = "baseline_zero"
+
+        /** The context of the tick is not known (the readings in memory are too old): factor 0. */
+        const val OUTCOME_CONTEXT_UNKNOWN = "context_unknown"
+
+        /** Followed by the context of the tick: its level gives a factor of 0, or is not known. */
+        const val OUTCOME_CONTEXT_OFF = "context_off:"
 
         /** Followed by [ModelSnapshot.BLOCK_NOT_BOUND] or [ModelSnapshot.BLOCK_STALE]. */
         const val OUTCOME_ACTIVE_BLOCKED = "active_blocked:"

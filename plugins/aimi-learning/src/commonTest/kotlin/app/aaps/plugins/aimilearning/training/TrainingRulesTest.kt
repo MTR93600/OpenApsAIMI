@@ -7,7 +7,7 @@ import app.aaps.plugins.aimilearning.registry.RegistryFixtures.DAY
 import app.aaps.plugins.aimilearning.registry.RegistryFixtures.T0
 import app.aaps.plugins.aimilearning.registry.RegistryMachine
 import app.aaps.plugins.aimilearning.registry.RegistryRules
-import app.aaps.plugins.aimilearning.registry.ShadowEvidence
+import app.aaps.plugins.aimilearning.registry.ResidualShadowEvidence
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -76,7 +76,7 @@ class TrainingRulesTest {
     }
 
     @Test
-    fun a_model_not_better_than_tflite_makes_room_after_14_days() {
+    fun a_model_not_better_than_its_reference_makes_room_after_14_days() {
         val evidence = RegistryFixtures.goodEvidence(T0, days = 14).copy(modelMaeU = 0.30)
         val registry = withEvidence(evidence, T0 + 14 * DAY)
 
@@ -96,9 +96,9 @@ class TrainingRulesTest {
     }
 
     /** A registry with the SHADOW challenger "m-1" (shadow start [T0]) and [evidence] stored at [atMs]. */
-    private fun withEvidence(evidence: ShadowEvidence, atMs: Long): ModelRegistry {
+    private fun withEvidence(evidence: ResidualShadowEvidence, atMs: Long): ModelRegistry {
         val registry = RegistryFixtures.add(RegistryFixtures.aimi(), "m-1", T0)
-        return RegistryFixtures.applied(RegistryMachine.recordShadowEvidence(registry, "m-1", evidence, atMs)).registry
+        return RegistryFixtures.applied(RegistryMachine.recordResidualShadowEvidence(registry, "m-1", evidence, atMs)).registry
     }
 
     @Test

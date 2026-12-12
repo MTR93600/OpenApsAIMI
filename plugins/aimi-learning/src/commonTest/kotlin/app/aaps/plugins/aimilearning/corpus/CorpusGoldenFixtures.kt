@@ -1,19 +1,15 @@
 // Plugin ML AIMI - MTRDIAB
-package app.aaps.plugins.aimilearning.corpus.value
+package app.aaps.plugins.aimilearning.corpus
 
-import app.aaps.plugins.aimilearning.corpus.CorpusMarker
-import app.aaps.plugins.aimilearning.corpus.CorpusPresence
-import app.aaps.plugins.aimilearning.corpus.CorpusProvenance
-import app.aaps.plugins.aimilearning.corpus.CorpusRow
-import app.aaps.plugins.aimilearning.enrich.ExclusionFlags
 import app.aaps.plugins.aimilearning.inference.AimiUamTickValues
 
 /**
- * SYNTHETIC samples and rows of the VALUE corpus. No value comes from a person. The three golden
+ * SYNTHETIC ticks and rows of the corpus format. No value comes from a person. The three golden
  * rows are the same as `golden_corpus()` in `rust/aimi-ml/aimi-ml-train/tests/corpus_golden.rs`:
- * change both or neither.
+ * change both or neither. They were first built by the VALUE corpus builder, removed by spec 7
+ * D7-18; the bytes still check the encoder.
  */
-object ValueCorpusFixtures {
+object CorpusGoldenFixtures {
 
     private const val T0 = 1_700_000_000_000L
 
@@ -113,67 +109,7 @@ object ValueCorpusFixtures {
         mealSignalAgeMin = null,
     )
 
-    /** A VALUE sample that enters the corpus with label 0.5 + (172 - 150) / 44 = 1.0 U. */
-    fun sample(
-        rowId: Long = 1L,
-        timestampMs: Long = T0,
-        hostId: String? = "AIMI",
-        featureSchemaVersion: Int = 1,
-        valueHead: Boolean = true,
-        provenance: CorpusProvenance = CorpusProvenance.NATIVE,
-        tick: AimiUamTickValues = dayTick,
-        deliveredSmbU: Double? = 0.5,
-        outcomeBg30Mgdl: Double? = 172.0,
-        predBg30Mgdl: Double? = 150.0,
-        maxSmbU: Double? = 2.0,
-        baselineSmbU: Double? = 0.75,
-        baselineFormulaVersion: Int = 1,
-        exclusionFlags: Int = 0,
-        decisionOrigin: SampleDecisionOrigin = SampleDecisionOrigin.BASELINE,
-        phase: SamplePhase = SamplePhase.BASELINE,
-        activeModelId: String? = null,
-        regimeId: Int = 7,
-    ) = ValueCorpusSample(
-        rowId = rowId,
-        timestampMs = timestampMs,
-        hostId = hostId,
-        featureSchemaVersion = featureSchemaVersion,
-        valueHead = valueHead,
-        provenance = provenance,
-        tick = tick,
-        deliveredSmbU = deliveredSmbU,
-        outcomeBg30Mgdl = outcomeBg30Mgdl,
-        predBg30Mgdl = predBg30Mgdl,
-        maxSmbU = maxSmbU,
-        baselineSmbU = baselineSmbU,
-        baselineFormulaVersion = baselineFormulaVersion,
-        exclusionFlags = exclusionFlags,
-        decisionOrigin = decisionOrigin,
-        phase = phase,
-        activeModelId = activeModelId,
-        regimeId = regimeId,
-    )
-
-    /** Three samples that enter the corpus and two that do not (RESIDUAL row, no prediction). */
-    val goldenSamples: List<ValueCorpusSample> = listOf(
-        sample(rowId = 101, timestampMs = T0),
-        // 0 + (250 - 100) / 50 = 3.0 U, bounded to maxSMB 1.25 U.
-        sample(
-            rowId = 102, timestampMs = T0 + 300_000, provenance = CorpusProvenance.RECONSTRUCTED_BDD, tick = nightTick,
-            deliveredSmbU = 0.0, outcomeBg30Mgdl = 250.0, predBg30Mgdl = 100.0, maxSmbU = 1.25, baselineSmbU = null,
-            exclusionFlags = ExclusionFlags.F6_SMB_SHADOW,
-        ),
-        sample(rowId = 104, timestampMs = T0 + 900_000, valueHead = false),
-        // 0.25 + (150 - 200) / 40 = -1.0 U, bounded to 0. Decided by the model: ML influenced.
-        sample(
-            rowId = 103, timestampMs = T0 + 600_000, tick = partialTick,
-            deliveredSmbU = 0.25, outcomeBg30Mgdl = 150.0, predBg30Mgdl = 200.0, maxSmbU = 1.0, baselineSmbU = 0.5,
-            decisionOrigin = SampleDecisionOrigin.ML, regimeId = 8,
-        ),
-        sample(rowId = 105, timestampMs = T0 + 1_200_000, predBg30Mgdl = null),
-    )
-
-    /** The rows of [goldenSamples], in corpus order. */
+    /** The three golden rows, in corpus order. */
     val goldenRows: List<CorpusRow> = listOf(
         CorpusRow(
             timestampMs = T0,

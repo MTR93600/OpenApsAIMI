@@ -1,19 +1,18 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.aimilearning.registry
 
-import app.aaps.plugins.aimilearning.inference.ValueModelInputPlan
 import app.aaps.plugins.aimilearning.registry.RegistryFixtures.DAY
 import app.aaps.plugins.aimilearning.registry.RegistryFixtures.T0
 import app.aaps.plugins.aimilearning.registry.RegistryFixtures.activate
 import app.aaps.plugins.aimilearning.registry.RegistryFixtures.add
 import app.aaps.plugins.aimilearning.registry.RegistryFixtures.aimi
+import app.aaps.plugins.aimilearning.registry.RegistryFixtures.aimiChallenger
 import app.aaps.plugins.aimilearning.registry.RegistryFixtures.applied
 import app.aaps.plugins.aimilearning.registry.RegistryFixtures.bytesOf
 import app.aaps.plugins.aimilearning.registry.RegistryFixtures.goodEvidence
 import app.aaps.plugins.aimilearning.registry.RegistryFixtures.refused
 import app.aaps.plugins.aimilearning.registry.RegistryFixtures.residualChallenger
 import app.aaps.plugins.aimilearning.registry.RegistryFixtures.smb
-import app.aaps.plugins.aimilearning.registry.RegistryFixtures.valueChallenger
 import app.aaps.plugins.aimilearning.schema.SmbFeatureSchemaV1
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,15 +31,15 @@ class RegistryMachineTest {
 
     @Test
     fun new_challenger_enters_shadow_with_its_kind() {
-        val out = applied(RegistryMachine.addChallenger(aimi(), valueChallenger("m1"), T0))
+        val out = applied(RegistryMachine.addChallenger(aimi(), aimiChallenger("m1"), T0))
         val m = out.registry.byId("m1")!!
         assertEquals(ModelState.SHADOW, m.state)
         assertEquals(ModelRole.CHALLENGER, m.role)
         assertEquals(DecisionCode.SHADOW_STARTED, m.decisionCode)
         assertEquals(T0, m.shadowStartedAtMs)
         assertEquals("m1.aimi", m.artifactFileName)
-        assertEquals(HeadMode.VALUE, m.headMode)
-        assertEquals(ValueModelInputPlan.STEPS_KEPT_GATE_PASSED_BIT, m.blockMask)
+        assertEquals(HeadMode.RESIDUAL, m.headMode)
+        assertEquals(0, m.blockMask)
         assertEquals("MTRDIAB", m.author)
         assertFalse(m.inRing)
         assertTrue(out.filesToDelete.isEmpty())
@@ -49,7 +48,7 @@ class RegistryMachineTest {
     @Test
     fun new_challenger_replaces_the_old_challenger_and_deletes_its_file() {
         val r = add(aimi(), "m1", T0)
-        val out = applied(RegistryMachine.addChallenger(r, valueChallenger("m2"), T0 + DAY))
+        val out = applied(RegistryMachine.addChallenger(r, aimiChallenger("m2"), T0 + DAY))
         val old = out.registry.byId("m1")!!
         assertEquals(ModelState.REJECTED, old.state)
         assertEquals(DecisionCode.SUPERSEDED, old.decisionCode)
@@ -61,9 +60,9 @@ class RegistryMachineTest {
     @Test
     fun new_challenger_replaces_a_ready_challenger() {
         var r = add(aimi(), "m1", T0)
-        r = applied(RegistryMachine.recordShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY)).registry
+        r = applied(RegistryMachine.recordResidualShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY)).registry
         r = applied(RegistryMachine.promoteToReady(r, "m1", T0 + 14 * DAY)).registry
-        val out = applied(RegistryMachine.addChallenger(r, valueChallenger("m2"), T0 + 15 * DAY))
+        val out = applied(RegistryMachine.addChallenger(r, aimiChallenger("m2"), T0 + 15 * DAY))
         assertEquals(ModelState.REJECTED, out.registry.byId("m1")!!.state)
         assertEquals(ModelState.SHADOW, out.registry.byId("m2")!!.state)
     }
@@ -71,7 +70,7 @@ class RegistryMachineTest {
     @Test
     fun challenger_parent_is_the_active_model() {
         val r = activate(aimi(), "m1", T0)
-        val out = applied(RegistryMachine.addChallenger(r, valueChallenger("m2"), T0 + 20 * DAY))
+        val out = applied(RegistryMachine.addChallenger(r, aimiChallenger("m2"), T0 + 20 * DAY))
         assertEquals("m1", out.registry.byId("m2")!!.parentModelId)
         assertEquals(ModelState.ACTIVE, out.registry.byId("m1")!!.state)
     }
@@ -79,21 +78,21 @@ class RegistryMachineTest {
     @Test
     fun duplicate_model_id_is_refused() {
         val r = add(aimi(), "m1", T0)
-        val out = refused(RegistryMachine.addChallenger(r, valueChallenger("m1", run = "other"), T0))
+        val out = refused(RegistryMachine.addChallenger(r, aimiChallenger("m1", run = "other"), T0))
         assertEquals(RefusalReason.DUPLICATE, out.reason)
     }
 
     @Test
     fun duplicate_training_run_and_dataset_is_refused() {
         val r = add(aimi(), "m1", T0)
-        val out = refused(RegistryMachine.addChallenger(r, valueChallenger("m2", run = "run-m1"), T0))
+        val out = refused(RegistryMachine.addChallenger(r, aimiChallenger("m2", run = "run-m1"), T0))
         assertEquals(RefusalReason.DUPLICATE, out.reason)
     }
 
     @Test
     fun same_dataset_with_another_training_run_is_refused() {
         val r = add(aimi(), "m1", T0)
-        val sameData = valueChallenger("m2", run = "another-run").copy(datasetFingerprint = r.byId("m1")!!.datasetFingerprint)
+        val sameData = aimiChallenger("m2", run = "another-run").copy(datasetFingerprint = r.byId("m1")!!.datasetFingerprint)
         assertEquals(RefusalReason.DUPLICATE, refused(RegistryMachine.addChallenger(r, sameData, T0 + DAY)).reason)
         // Also when the first model was rejected: records are never removed.
         val gone = applied(RegistryMachine.rejectChallenger(r, "m1", DecisionCode.REPLAY_PARITY_FAIL, DecisionBy.AUTO, T0)).registry
@@ -101,13 +100,13 @@ class RegistryMachineTest {
     }
 
     @Test
-    fun value_model_is_refused_by_a_residual_host() {
-        val out = refused(RegistryMachine.addChallenger(smb(), valueChallenger("m1"), T0))
+    fun aimi_model_is_refused_by_the_smb_host() {
+        val out = refused(RegistryMachine.addChallenger(smb(), aimiChallenger("m1"), T0))
         assertEquals(RefusalReason.WRONG_KIND, out.reason)
     }
 
     @Test
-    fun residual_model_is_refused_by_a_value_host() {
+    fun smb_model_is_refused_by_the_aimi_host() {
         val out = refused(RegistryMachine.addChallenger(aimi(), residualChallenger("m1"), T0))
         assertEquals(RefusalReason.WRONG_KIND, out.reason)
     }
@@ -119,25 +118,23 @@ class RegistryMachineTest {
     }
 
     @Test
-    fun value_model_with_the_residual_schema_is_refused() {
-        val out = refused(RegistryMachine.addChallenger(aimi(), valueChallenger("m1", schemaId = SmbFeatureSchemaV1.SCHEMA_ID), T0))
+    fun a_value_model_is_refused_by_every_host() {
+        // Spec 7 D7-18: no host takes VALUE models any more.
+        val value = aimiChallenger("m1", headMode = HeadMode.VALUE, blockMask = 2, permille = 60)
+        assertEquals(RefusalReason.WRONG_KIND, refused(RegistryMachine.addChallenger(aimi(), value, T0)).reason)
+        assertEquals(RefusalReason.WRONG_KIND, refused(RegistryMachine.addChallenger(smb(), value, T0)).reason)
+    }
+
+    @Test
+    fun aimi_model_with_the_smb_schema_is_refused() {
+        val out = refused(RegistryMachine.addChallenger(aimi(), aimiChallenger("m1", schemaId = SmbFeatureSchemaV1.SCHEMA_ID), T0))
         assertEquals(RefusalReason.WRONG_KIND, out.reason)
     }
 
     @Test
-    fun value_model_needs_exactly_one_mask_bit() {
-        for (mask in listOf(0, 3, 4)) {
-            val out = refused(RegistryMachine.addChallenger(aimi(), valueChallenger("m1", blockMask = mask, permille = 0), T0))
-            assertEquals(RefusalReason.WRONG_KIND, out.reason, "mask $mask")
-        }
-        applied(RegistryMachine.addChallenger(aimi(), valueChallenger("m1", blockMask = ValueModelInputPlan.STEPS_MASKED_BIT, permille = 0), T0))
-        applied(RegistryMachine.addChallenger(aimi(), valueChallenger("m1", blockMask = ValueModelInputPlan.STEPS_KEPT_GATE_PASSED_BIT, permille = 0), T0))
-    }
-
-    @Test
-    fun masked_value_model_with_a_missing_rate_is_refused() {
-        val out = refused(RegistryMachine.addChallenger(aimi(), valueChallenger("m1", blockMask = ValueModelInputPlan.STEPS_MASKED_BIT, permille = 10), T0))
-        assertEquals(RefusalReason.WRONG_KIND, out.reason)
+    fun aimi_model_with_a_mask_or_a_missing_rate_is_refused() {
+        assertEquals(RefusalReason.WRONG_KIND, refused(RegistryMachine.addChallenger(aimi(), aimiChallenger("m1", blockMask = 2), T0)).reason)
+        assertEquals(RefusalReason.WRONG_KIND, refused(RegistryMachine.addChallenger(aimi(), aimiChallenger("m1", permille = 10), T0)).reason)
     }
 
     @Test
@@ -148,7 +145,7 @@ class RegistryMachineTest {
 
     @Test
     fun bad_model_id_or_fingerprint_or_size_is_refused() {
-        val good = valueChallenger("m1")
+        val good = aimiChallenger("m1")
         for (bad in listOf(
             good.copy(modelId = "../evil"),
             good.copy(modelId = ""),
@@ -167,8 +164,8 @@ class RegistryMachineTest {
     fun evidence_is_stored_on_the_challenger() {
         val r = add(aimi(), "m1", T0)
         val ev = goodEvidence(T0, days = 3)
-        val out = applied(RegistryMachine.recordShadowEvidence(r, "m1", ev, T0 + 3 * DAY))
-        assertEquals(ev, out.registry.byId("m1")!!.shadowEvidence)
+        val out = applied(RegistryMachine.recordResidualShadowEvidence(r, "m1", ev, T0 + 3 * DAY))
+        assertEquals(ev, out.registry.byId("m1")!!.residualEvidence)
         assertEquals(ModelState.SHADOW, out.registry.byId("m1")!!.state)
     }
 
@@ -176,7 +173,7 @@ class RegistryMachineTest {
     fun evidence_with_a_veto_event_rejects_the_challenger() {
         val r = add(aimi(), "m1", T0)
         val ev = goodEvidence(T0, days = 2).copy(hypo = HypoVetoSummary(3, 1, 0.05, T0 + DAY))
-        val out = applied(RegistryMachine.recordShadowEvidence(r, "m1", ev, T0 + 2 * DAY))
+        val out = applied(RegistryMachine.recordResidualShadowEvidence(r, "m1", ev, T0 + 2 * DAY))
         val m = out.registry.byId("m1")!!
         assertEquals(ModelState.REJECTED, m.state)
         assertEquals(DecisionCode.HYPO_VETO_LIVE, m.decisionCode)
@@ -187,10 +184,10 @@ class RegistryMachineTest {
     @Test
     fun evidence_with_a_veto_event_rejects_a_ready_challenger() {
         var r = add(aimi(), "m1", T0)
-        r = applied(RegistryMachine.recordShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY)).registry
+        r = applied(RegistryMachine.recordResidualShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY)).registry
         r = applied(RegistryMachine.promoteToReady(r, "m1", T0 + 14 * DAY)).registry
         val ev = goodEvidence(T0, days = 15).copy(hypo = HypoVetoSummary(13, 1, 0.03, T0 + 15 * DAY))
-        val out = applied(RegistryMachine.recordShadowEvidence(r, "m1", ev, T0 + 15 * DAY))
+        val out = applied(RegistryMachine.recordResidualShadowEvidence(r, "m1", ev, T0 + 15 * DAY))
         assertEquals(ModelState.REJECTED, out.registry.byId("m1")!!.state)
     }
 
@@ -205,10 +202,10 @@ class RegistryMachineTest {
             good.copy(toMs = now + 1),
             good.copy(predictions = -1),
             good.copy(modelMaeU = Double.NaN),
-            good.copy(tfliteMaeU = -0.1),
+            good.copy(constantMaeU = -0.1),
             good.copy(hypo = HypoVetoSummary(1, 2, null, null)),
         )) {
-            assertEquals(RefusalReason.BAD_EVIDENCE, refused(RegistryMachine.recordShadowEvidence(r, "m1", bad, now)).reason, bad.toString())
+            assertEquals(RefusalReason.BAD_EVIDENCE, refused(RegistryMachine.recordResidualShadowEvidence(r, "m1", bad, now)).reason, bad.toString())
         }
     }
 
@@ -218,26 +215,26 @@ class RegistryMachineTest {
         val r = add(aimi(), "m1", T0)
         val now = T0 + 16 * DAY
         val window = goodEvidence(T0 + 2 * DAY)
-        val out = refused(RegistryMachine.recordShadowEvidence(r, "m1", window, now))
+        val out = refused(RegistryMachine.recordResidualShadowEvidence(r, "m1", window, now))
         assertEquals(RefusalReason.BAD_EVIDENCE, out.reason)
-        assertNull(r.byId("m1")!!.shadowEvidence)
+        assertNull(r.byId("m1")!!.residualEvidence)
         // The same numbers over the whole shadow are taken.
-        applied(RegistryMachine.recordShadowEvidence(r, "m1", window.copy(fromMs = T0), now))
+        applied(RegistryMachine.recordResidualShadowEvidence(r, "m1", window.copy(fromMs = T0), now))
     }
 
     @Test
     fun evidence_older_than_the_stored_evidence_is_refused() {
         var r = add(aimi(), "m1", T0)
-        r = applied(RegistryMachine.recordShadowEvidence(r, "m1", goodEvidence(T0, days = 5), T0 + 5 * DAY)).registry
+        r = applied(RegistryMachine.recordResidualShadowEvidence(r, "m1", goodEvidence(T0, days = 5), T0 + 5 * DAY)).registry
         val older = goodEvidence(T0, days = 3)
-        assertEquals(RefusalReason.BAD_EVIDENCE, refused(RegistryMachine.recordShadowEvidence(r, "m1", older, T0 + 6 * DAY)).reason)
+        assertEquals(RefusalReason.BAD_EVIDENCE, refused(RegistryMachine.recordResidualShadowEvidence(r, "m1", older, T0 + 6 * DAY)).reason)
     }
 
     @Test
     fun live_veto_count_is_kept_on_the_rejected_entry() {
         val r = add(aimi(), "m1", T0)
         val ev = goodEvidence(T0, days = 2).copy(hypo = HypoVetoSummary(4, 2, 0.05, T0 + DAY))
-        val m = applied(RegistryMachine.recordShadowEvidence(r, "m1", ev, T0 + 2 * DAY)).registry.byId("m1")!!
+        val m = applied(RegistryMachine.recordResidualShadowEvidence(r, "m1", ev, T0 + 2 * DAY)).registry.byId("m1")!!
         assertEquals(2, m.liveVetoEvents)
         assertEquals(ModelState.REJECTED, m.state)
     }
@@ -245,33 +242,33 @@ class RegistryMachineTest {
     @Test
     fun served_entry_with_a_live_veto_breaks_the_rules() {
         val shadow = ModelEntryBuilder.entry("s", ModelState.SHADOW).copy(liveVetoEvents = 1)
-        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.VALUE, listOf(shadow)).problems().isNotEmpty())
+        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(shadow)).problems().isNotEmpty())
         val negative = ModelEntryBuilder.entry("s", ModelState.SHADOW).copy(liveVetoEvents = -1)
-        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.VALUE, listOf(negative)).problems().isNotEmpty())
+        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(negative)).problems().isNotEmpty())
         val rejected = ModelEntryBuilder.entry("s", ModelState.REJECTED).copy(liveVetoEvents = 1)
-        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.VALUE, listOf(rejected)).problems().isEmpty())
+        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(rejected)).problems().isEmpty())
     }
 
     @Test
     fun ready_model_goes_back_to_shadow_when_new_evidence_fails() {
         var r = add(aimi(), "m1", T0)
-        r = applied(RegistryMachine.recordShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY)).registry
+        r = applied(RegistryMachine.recordResidualShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY)).registry
         r = applied(RegistryMachine.promoteToReady(r, "m1", T0 + 14 * DAY)).registry
         val worse = goodEvidence(T0, days = 15).copy(modelMaeU = 0.30)
-        val m = applied(RegistryMachine.recordShadowEvidence(r, "m1", worse, T0 + 15 * DAY)).registry.byId("m1")!!
+        val m = applied(RegistryMachine.recordResidualShadowEvidence(r, "m1", worse, T0 + 15 * DAY)).registry.byId("m1")!!
         assertEquals(ModelState.SHADOW, m.state)
         assertNull(m.readyAtMs)
         assertEquals(T0, m.shadowStartedAtMs)
         assertEquals(DecisionBy.AUTO, m.decisionBy)
-        assertEquals(worse, m.shadowEvidence)
+        assertEquals(worse, m.residualEvidence)
     }
 
     @Test
     fun ready_model_stays_ready_when_new_evidence_passes() {
         var r = add(aimi(), "m1", T0)
-        r = applied(RegistryMachine.recordShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY)).registry
+        r = applied(RegistryMachine.recordResidualShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY)).registry
         r = applied(RegistryMachine.promoteToReady(r, "m1", T0 + 14 * DAY)).registry
-        val m = applied(RegistryMachine.recordShadowEvidence(r, "m1", goodEvidence(T0, days = 15), T0 + 15 * DAY)).registry.byId("m1")!!
+        val m = applied(RegistryMachine.recordResidualShadowEvidence(r, "m1", goodEvidence(T0, days = 15), T0 + 15 * DAY)).registry.byId("m1")!!
         assertEquals(ModelState.READY, m.state)
         assertEquals(T0 + 14 * DAY, m.readyAtMs)
     }
@@ -279,9 +276,9 @@ class RegistryMachineTest {
     @Test
     fun evidence_for_a_model_that_is_not_a_challenger_is_refused() {
         val r = activate(aimi(), "m1", T0)
-        val out = refused(RegistryMachine.recordShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY))
+        val out = refused(RegistryMachine.recordResidualShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY))
         assertEquals(RefusalReason.WRONG_STATE, out.reason)
-        assertEquals(RefusalReason.UNKNOWN_MODEL, refused(RegistryMachine.recordShadowEvidence(r, "nope", goodEvidence(T0), T0)).reason)
+        assertEquals(RefusalReason.UNKNOWN_MODEL, refused(RegistryMachine.recordResidualShadowEvidence(r, "nope", goodEvidence(T0), T0)).reason)
     }
 
     // --- promote to ready ---
@@ -289,7 +286,7 @@ class RegistryMachineTest {
     @Test
     fun promotion_makes_the_model_ready_not_active() {
         var r = add(aimi(), "m1", T0)
-        r = applied(RegistryMachine.recordShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY)).registry
+        r = applied(RegistryMachine.recordResidualShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY)).registry
         val out = applied(RegistryMachine.promoteToReady(r, "m1", T0 + 14 * DAY))
         val m = out.registry.byId("m1")!!
         assertEquals(ModelState.READY, m.state)
@@ -311,11 +308,11 @@ class RegistryMachineTest {
     fun promotion_with_weak_evidence_is_blocked_with_its_reasons() {
         var r = add(aimi(), "m1", T0)
         val weak = goodEvidence(T0, days = 13).copy(predictions = 3_999, modelMaeU = 0.25)
-        r = applied(RegistryMachine.recordShadowEvidence(r, "m1", weak, T0 + 13 * DAY)).registry
+        r = applied(RegistryMachine.recordResidualShadowEvidence(r, "m1", weak, T0 + 13 * DAY)).registry
         val out = refused(RegistryMachine.promoteToReady(r, "m1", T0 + 13 * DAY))
         assertEquals(RefusalReason.PROMOTION_BLOCKED, out.reason)
         assertEquals(
-            listOf(PromotionBlock.SHADOW_TOO_SHORT, PromotionBlock.TOO_FEW_PREDICTIONS, PromotionBlock.NOT_BETTER_THAN_TFLITE),
+            listOf(PromotionBlock.SHADOW_TOO_SHORT, PromotionBlock.TOO_FEW_PREDICTIONS, PromotionBlock.MAE_RATIO_TOO_HIGH),
             out.promotionBlocks,
         )
     }
@@ -325,7 +322,7 @@ class RegistryMachineTest {
         // m1 is active from day 14. m2 shadows from day 14 to day 28.
         var r = activate(aimi(), "m1", T0)
         r = add(r, "m2", T0 + 14 * DAY)
-        r = applied(RegistryMachine.recordShadowEvidence(r, "m2", goodEvidence(T0 + 14 * DAY), T0 + 28 * DAY)).registry
+        r = applied(RegistryMachine.recordResidualShadowEvidence(r, "m2", goodEvidence(T0 + 14 * DAY), T0 + 28 * DAY)).registry
         // Allowed at day 28: the last activation was 14 days ago.
         applied(RegistryMachine.promoteToReady(r, "m2", T0 + 28 * DAY))
         // The user turns m1 off at day 25 and on again at day 26: the last activation is now 2 days ago.
@@ -336,12 +333,10 @@ class RegistryMachineTest {
     }
 
     @Test
-    fun a_residual_model_is_not_promoted_on_value_evidence() {
+    fun both_hosts_promote_on_the_same_residual_rule() {
         var r = applied(RegistryMachine.addChallenger(smb(), residualChallenger("m1"), T0)).registry
-        r = applied(RegistryMachine.recordShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY)).registry
-        val out = refused(RegistryMachine.promoteToReady(r, "m1", T0 + 14 * DAY))
-        assertEquals(RefusalReason.PROMOTION_BLOCKED, out.reason)
-        assertEquals(listOf(PromotionBlock.SHADOW_TOO_SHORT), out.promotionBlocks)
+        r = applied(RegistryMachine.recordResidualShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY)).registry
+        assertEquals(ModelState.READY, applied(RegistryMachine.promoteToReady(r, "m1", T0 + 14 * DAY)).registry.byId("m1")!!.state)
     }
 
     @Test
@@ -373,7 +368,7 @@ class RegistryMachineTest {
     @Test
     fun activation_with_wrong_bytes_is_refused() {
         var r = add(aimi(), "m1", T0)
-        r = applied(RegistryMachine.recordShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY)).registry
+        r = applied(RegistryMachine.recordResidualShadowEvidence(r, "m1", goodEvidence(T0), T0 + 14 * DAY)).registry
         r = applied(RegistryMachine.promoteToReady(r, "m1", T0 + 14 * DAY)).registry
         assertEquals(RefusalReason.INTEGRITY_MISMATCH, refused(RegistryMachine.activateByUser(r, "m1", fp("other"), size("m1"), T0 + 14 * DAY)).reason)
         assertEquals(RefusalReason.INTEGRITY_MISMATCH, refused(RegistryMachine.activateByUser(r, "m1", fp("m1"), size("m1") + 1, T0 + 14 * DAY)).reason)
@@ -384,7 +379,7 @@ class RegistryMachineTest {
         // m1 active from day 14. m2 shadows from day 14 and is ready at day 28.
         var r = activate(aimi(), "m1", T0)
         r = add(r, "m2", T0 + 14 * DAY)
-        r = applied(RegistryMachine.recordShadowEvidence(r, "m2", goodEvidence(T0 + 14 * DAY), T0 + 28 * DAY)).registry
+        r = applied(RegistryMachine.recordResidualShadowEvidence(r, "m2", goodEvidence(T0 + 14 * DAY), T0 + 28 * DAY)).registry
         r = applied(RegistryMachine.promoteToReady(r, "m2", T0 + 28 * DAY)).registry
         // The user turns m1 off and on again at day 29 and 30: the last activation is now day 30.
         r = applied(RegistryMachine.deactivate(r, DecisionBy.USER, T0 + 29 * DAY)).registry
@@ -418,7 +413,7 @@ class RegistryMachineTest {
         assertEquals(3, r.ring.size)
         var reg = add(r, "m4", T0 + 90 * DAY)
         val end = T0 + 104 * DAY
-        reg = applied(RegistryMachine.recordShadowEvidence(reg, "m4", goodEvidence(T0 + 90 * DAY), end)).registry
+        reg = applied(RegistryMachine.recordResidualShadowEvidence(reg, "m4", goodEvidence(T0 + 90 * DAY), end)).registry
         reg = applied(RegistryMachine.promoteToReady(reg, "m4", end)).registry
         val out = applied(RegistryMachine.activateByUser(reg, "m4", fp("m4"), size("m4"), end))
         assertEquals(listOf("m1.aimi"), out.filesToDelete)
@@ -435,7 +430,7 @@ class RegistryMachineTest {
     fun active_model_is_never_evicted() {
         val active = ModelEntryBuilder.entry("a", ModelState.ACTIVE, activatedAtMs = 1, inRing = true)
         val retired = (2..4).map { ModelEntryBuilder.entry("r$it", ModelState.RETIRED, activatedAtMs = it.toLong() + 10, inRing = true) }
-        val r = ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.VALUE, listOf(active) + retired)
+        val r = ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(active) + retired)
         val out = RegistryMachine.evictOutsideRing(r, T0)
         assertEquals(listOf("r2.aimi"), out.filesToDelete)
         assertTrue(out.registry.byId("a")!!.inRing)
@@ -593,7 +588,7 @@ class RegistryMachineTest {
     fun quarantined_challenger_does_not_block_a_new_challenger() {
         var r = add(aimi(), "m1", T0)
         r = applied(RegistryMachine.quarantine(r, "m1", DecisionCode.QUARANTINE_HASH, T0)).registry
-        val out = applied(RegistryMachine.addChallenger(r, valueChallenger("m2"), T0 + DAY))
+        val out = applied(RegistryMachine.addChallenger(r, aimiChallenger("m2"), T0 + DAY))
         assertEquals("m2", out.registry.challenger?.modelId)
         assertEquals(ModelState.QUARANTINED, out.registry.byId("m1")!!.state)
     }
@@ -604,25 +599,25 @@ class RegistryMachineTest {
     fun broken_registry_refuses_every_transition() {
         val a = ModelEntryBuilder.entry("a", ModelState.ACTIVE, activatedAtMs = 1, inRing = true)
         val b = ModelEntryBuilder.entry("b", ModelState.ACTIVE, activatedAtMs = 2, inRing = true)
-        val r = ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.VALUE, listOf(a, b))
+        val r = ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(a, b))
         assertTrue(r.problems().isNotEmpty())
-        assertEquals(RefusalReason.REGISTRY_NOT_VALID, refused(RegistryMachine.addChallenger(r, valueChallenger("m1"), T0)).reason)
+        assertEquals(RefusalReason.REGISTRY_NOT_VALID, refused(RegistryMachine.addChallenger(r, aimiChallenger("m1"), T0)).reason)
         assertEquals(RefusalReason.REGISTRY_NOT_VALID, refused(RegistryMachine.deactivate(r, DecisionBy.USER, T0)).reason)
     }
 
     @Test
     fun hand_made_active_entry_breaks_the_rules() {
         val good = ModelEntryBuilder.validActive("a")
-        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.VALUE, listOf(good)).problems().isEmpty())
+        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(good)).problems().isEmpty())
         for (bad in listOf(
             good.copy(decisionBy = DecisionBy.AUTO),
             good.copy(decisionBy = DecisionBy.VETO),
             good.copy(decisionCode = DecisionCode.PROMOTED),
             good.copy(decisionCode = DecisionCode.CREATED),
             good.copy(readyAtMs = null),
-            good.copy(shadowEvidence = null),
+            good.copy(residualEvidence = null),
         )) {
-            val r = ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.VALUE, listOf(bad))
+            val r = ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(bad))
             assertTrue(r.problems().isNotEmpty(), bad.toString())
             // Written to a file and read back, it gives no registry: no model is served.
             assertNull(ModelRegistryJson.decode(ModelRegistryJson.encode(r)), bad.toString())
@@ -632,9 +627,9 @@ class RegistryMachineTest {
     @Test
     fun retired_entry_in_the_ring_must_have_been_ready_and_active() {
         val retired = ModelEntryBuilder.validActive("r").copy(state = ModelState.RETIRED, decisionCode = DecisionCode.SUPERSEDED, retiredAtMs = 30)
-        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.VALUE, listOf(retired)).problems().isEmpty())
-        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.VALUE, listOf(retired.copy(readyAtMs = null))).problems().isNotEmpty())
-        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.VALUE, listOf(retired.copy(activatedAtMs = null))).problems().isNotEmpty())
+        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(retired)).problems().isEmpty())
+        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(retired.copy(readyAtMs = null))).problems().isNotEmpty())
+        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(retired.copy(activatedAtMs = null))).problems().isNotEmpty())
     }
 
     @Test
@@ -652,7 +647,7 @@ internal object ModelEntryBuilder {
         return ModelEntry(
             modelId = id,
             hostId = HostModelKind.HOST_AIMI,
-            headMode = HeadMode.VALUE,
+            headMode = HeadMode.RESIDUAL,
             schemaId = "aimi-uam-v1",
             modelVersion = 1,
             formatVersion = 1,
@@ -661,7 +656,7 @@ internal object ModelEntryBuilder {
             artifactFileName = "$id.aimi",
             artifactSha256 = Sha256.fingerprint(bytes),
             artifactSizeBytes = bytes.size.toLong(),
-            blockMask = ValueModelInputPlan.STEPS_MASKED_BIT,
+            blockMask = 0,
             stepsMissingPermille = 0,
             parentModelId = null,
             state = state,
@@ -675,7 +670,7 @@ internal object ModelEntryBuilder {
             retiredAtMs = activatedAtMs,
             artifactDeletedAtMs = null,
             inRing = inRing,
-            shadowEvidence = null,
+            residualEvidence = null,
             liveVetoEvents = 0,
         )
     }
@@ -686,6 +681,6 @@ internal object ModelEntryBuilder {
         decisionBy = DecisionBy.USER,
         readyAtMs = 10,
         retiredAtMs = null,
-        shadowEvidence = RegistryFixtures.goodEvidence(0),
+        residualEvidence = RegistryFixtures.goodEvidence(0),
     )
 }

@@ -12,8 +12,8 @@ enum class MlStringKey(
 
     /**
      * The ACTIVE AIMI model that was turned on on this phone: `<model id>|<sha256>`, empty for none.
-     * The VALUE path serves an ACTIVE model only when the registry names the same model with the
-     * same fingerprint (see `MlValueModelHolder`). So a registry copied from another phone, restored
+     * The AIMI path serves an ACTIVE model only when the registry names the same model with the
+     * same fingerprint (see `ServedModelHolder`). So a registry copied from another phone, restored
      * from a backup, or written by another app never gives a dose here.
      *
      * Not exportable on purpose: a settings file from another phone must not carry it.

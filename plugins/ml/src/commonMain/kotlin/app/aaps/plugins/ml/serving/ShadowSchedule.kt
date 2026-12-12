@@ -17,7 +17,7 @@ object ShadowSchedule {
     /**
      * The evidence ends this long before now: the samples of older ticks are in the table and
      * their 60 minutes of glucose (with late readings) are known (see the documentation of
-     * [app.aaps.plugins.ml.value.MlShadowEvaluator]).
+     * `MlResidualShadowEvaluator`).
      */
     const val EVIDENCE_LAG_MS = 3L * 60L * 60_000L
 
@@ -26,8 +26,8 @@ object ShadowSchedule {
 }
 
 /**
- * The parts that both shadow evaluations share ([app.aaps.plugins.ml.value.MlShadowEvaluator] for AIMI and
- * `MlResidualShadowEvaluator` for OpenAPS SMB): when a check may be posted from the tick, one check
+ * The parts that the shadow evaluations share (`MlResidualShadowEvaluator`, one per host): when a
+ * check may be posted from the tick, one check
  * at a time, which ticks a check may judge, and the page by page read of the samples.
  */
 internal class ShadowCheckGate(private val checkEveryMs: Long) {
@@ -76,7 +76,7 @@ internal sealed interface ShadowRange {
 }
 
 /**
- * The range of ticks a shadow check may judge (see the documentation of [app.aaps.plugins.ml.value.MlShadowEvaluator]): from
+ * The range of ticks a shadow check may judge (see the documentation of `MlResidualShadowEvaluator`): from
  * the shadow start [fromMs] to [ShadowSchedule.EVIDENCE_LAG_MS] before [nowMs], and before the
  * oldest tick whose final row is not written yet (in the memory of the capture, or still pending in
  * the table). [storedToMs] is the end of the evidence already

@@ -3,7 +3,7 @@ package app.aaps.plugins.aimilearning.registry
 
 import app.aaps.plugins.aimilearning.corpus.CorpusProvenance
 import app.aaps.plugins.aimilearning.corpus.residual.ResidualCorpusBuilder
-import app.aaps.plugins.aimilearning.corpus.value.SampleDecisionOrigin
+import app.aaps.plugins.aimilearning.corpus.SampleDecisionOrigin
 import app.aaps.plugins.aimilearning.enrich.ExclusionFlags
 import app.aaps.plugins.aimilearning.history.GlucoseEntry
 import kotlin.math.sqrt
