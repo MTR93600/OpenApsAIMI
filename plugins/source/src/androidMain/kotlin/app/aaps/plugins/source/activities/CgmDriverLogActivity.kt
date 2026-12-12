@@ -210,6 +210,11 @@ internal fun CgmDriverLogScreen(
                     onClick = { filter = DriverLogFilter.DEXCOM_ONE_PLUS },
                     label = { Text(stringResource(R.string.cgm_driver_log_filter_oneplus)) },
                 )
+                FilterChip(
+                    selected = filter == DriverLogFilter.DEXCOM_G6,
+                    onClick = { filter = DriverLogFilter.DEXCOM_G6 },
+                    label = { Text(stringResource(R.string.cgm_driver_log_filter_g6)) },
+                )
             }
             if (lines.isEmpty()) {
                 Text(stringResource(R.string.cgm_driver_log_empty))

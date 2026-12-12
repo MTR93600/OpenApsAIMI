@@ -1,0 +1,53 @@
+# Step 1 of building the iOS apps from a fork, like Trio's "Validate Secrets" and "Add Identifiers".
+#
+# It checks that the App Store Connect API key works and registers the bundle ids of AAPS, AAPS2 and
+# their widget extensions for the team in TEAMID. Run it once, before the first build: the app
+# records in App Store Connect can only be created for ids that are already registered.
+#
+# Fast and cheap (a Linux runner, under a minute), so a wrong secret shows up here and not after the
+# two hour build. Running it again does no harm: ids that exist are left as they are.
+#
+# Secrets, with the same names as Trio: TEAMID, FASTLANE_KEY_ID, FASTLANE_ISSUER_ID, FASTLANE_KEY.
+# The guide is docs/ios-build-from-fork.md.
+
+name: "iOS 1. Validate secrets and add identifiers"
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  identifiers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # See ios-testflight.yml: on nightscout/AndroidAPS the secrets live in this environment. On a
+    # fork GitHub creates it empty and the job reads the repository secrets.
+    environment: testflight
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install the JWT library
+        run: python -m pip install --quiet "pyjwt[crypto]==2.9.0"
+
+      - name: Validate the secrets and register the identifiers
+        env:
+          FASTLANE_KEY: ${{ secrets.FASTLANE_KEY || secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          FASTLANE_KEY_ID: ${{ secrets.FASTLANE_KEY_ID || secrets.APP_STORE_CONNECT_KEY_ID }}
+          FASTLANE_ISSUER_ID: ${{ secrets.FASTLANE_ISSUER_ID || secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          TEAMID: ${{ secrets.TEAMID || secrets.APPLE_TEAM_ID }}
+          BUNDLE_ID_OVERRIDE: ${{ vars.AAPS_BUNDLE_ID }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$TEAMID" | grep -qE '^[A-Z0-9]{10}$'; then
+            echo "::error::TEAMID must be the ten character team id (capital letters and digits), with no spaces."
+            exit 1
+          fi
+          BUNDLE_ID=$(bash .github/scripts/ios-bundle-id.sh)
+          export BUNDLE_ID
+          python .github/scripts/ios_add_identifiers.py

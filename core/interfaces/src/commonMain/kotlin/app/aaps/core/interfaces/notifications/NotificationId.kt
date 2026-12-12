@@ -360,7 +360,16 @@ enum class NotificationId(
      * An acute insulin-delivery problem, so an alarm. Taken away by the next normal run. Appended
      * last on purpose.
      */
-    AIMI_SAFE_HOLD_ALARM(URGENT, LOOP);
+    AIMI_SAFE_HOLD_ALARM(URGENT, LOOP),
+
+    /**
+     * Dexcom G6 warm-up. Android and iPhone both post it. Appended last on purpose, because the
+     * system notification id is the ordinal.
+     */
+    DEXCOM_G6_WARMUP(NORMAL, CGM),
+
+    /** A Dexcom G6 problem the person must see: the session failed. Appended last on purpose. */
+    DEXCOM_G6_ALERT(IMPORTANT, CGM);
 
     companion object {
 

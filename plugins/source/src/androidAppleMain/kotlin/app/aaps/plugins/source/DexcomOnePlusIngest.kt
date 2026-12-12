@@ -207,16 +207,7 @@ internal object DexcomOnePlusIngest {
      * A null slope (the sensor's own invalid marker) stays [TrendArrow.NONE] — honest, since no
      * direction was measured.
      */
-    fun trendArrowFor(slopeMgdlPerMin: Double?): TrendArrow = when {
-        slopeMgdlPerMin == null   -> TrendArrow.NONE
-        slopeMgdlPerMin >= 3.0    -> TrendArrow.DOUBLE_UP
-        slopeMgdlPerMin >= 2.0    -> TrendArrow.SINGLE_UP
-        slopeMgdlPerMin >= 1.0    -> TrendArrow.FORTY_FIVE_UP
-        slopeMgdlPerMin > -1.0    -> TrendArrow.FLAT
-        slopeMgdlPerMin > -2.0    -> TrendArrow.FORTY_FIVE_DOWN
-        slopeMgdlPerMin > -3.0    -> TrendArrow.SINGLE_DOWN
-        else                      -> TrendArrow.DOUBLE_DOWN
-    }
+    fun trendArrowFor(slopeMgdlPerMin: Double?): TrendArrow = dexcomTrendArrow(slopeMgdlPerMin)
 
     /**
      * The loop's sensor changed: a pre-soak sensor took over. The new sensor counts its readings

@@ -11,6 +11,10 @@ import kotlinx.coroutines.Job
  * [PluginStore] needs a `Preferences` to build, which makes it awkward to stand up in a test for
  * what is really a question about ordering. This seam keeps [IosAppStartup] testable and states the
  * contract that the two calls are a pair and happen in this order.
+ *
+ * `DexcomG6Plugin` reaches [register] through this list, the same way `DexcomOnePlusPlugin` does.
+ * Both are contributed into the plain plugin map. This type does not name either of them, so
+ * Android and iOS keep one list.
  */
 internal interface PluginRegistry {
 
