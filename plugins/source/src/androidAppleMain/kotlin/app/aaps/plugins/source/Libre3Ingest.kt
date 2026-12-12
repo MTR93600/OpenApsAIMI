@@ -3,13 +3,17 @@ package app.aaps.plugins.source
 import app.aaps.core.data.model.GV
 import app.aaps.core.data.model.SourceSensor
 import app.aaps.core.data.model.TrendArrow
+import app.aaps.core.interfaces.concurrent.AapsLock
+import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.plugins.libre3.Libre3GlucoseSample
 import app.aaps.plugins.libre3.Libre3WarmupState
+import kotlin.concurrent.Volatile
 import kotlin.math.abs
 
 /**
- * Pure gate and mapping helpers for Libre 3 to [GV] ingest. Kept beside `Libre3NativePlugin` so
- * later UI work stays out of the insert path.
+ * Pure gate and mapping helpers for Libre 3 to [GV] ingest. Kept out of the plugin classes so
+ * later UI work stays out of the insert path. Android and iPhone both use this object. The two
+ * plugins are never in the same process, so they do not share its memory.
  *
  * Two gates guard the loop, and they are on purpose in two different places:
  *
@@ -38,7 +42,11 @@ internal object Libre3Ingest {
 
     private const val RECENT_CAP: Int = 64
 
-    private val lock = Any()
+    /**
+     * Same exclusion the old `synchronized` block had. `synchronized` is JVM only, and this object
+     * is compiled for iPhone as well.
+     */
+    private val lock = AapsLock()
     private val recentTimestampsMs = ArrayDeque<Long>()
 
     /**
@@ -70,7 +78,7 @@ internal object Libre3Ingest {
      * @param recentTimestampsMs times of readings that are already in the database.
      */
     fun seed(lastLifeCount: Int, recentTimestampsMs: List<Long>) {
-        synchronized(lock) {
+        lock.withLock {
             lastAcceptedLifeCount = lastLifeCount
             this.recentTimestampsMs.clear()
             recentTimestampsMs.takeLast(RECENT_CAP).forEach { this.recentTimestampsMs.addLast(it) }
@@ -83,7 +91,7 @@ internal object Libre3Ingest {
      */
     fun shouldAccept(sample: Libre3GlucoseSample): Boolean {
         if (sample.mgdl < MIN_MGDL || sample.mgdl > MAX_MGDL) return false
-        synchronized(lock) {
+        lock.withLock {
             if (lastAcceptedLifeCount >= 0 && sample.lifeCount <= lastAcceptedLifeCount) return false
             val ts = sample.timestampMs
             for (previous in recentTimestampsMs) {
@@ -107,11 +115,11 @@ internal object Libre3Ingest {
         )
 
     /** The highest life counter that was accepted so far, or -1 when there is none. */
-    fun lastAcceptedLifeCount(): Int = synchronized(lock) { lastAcceptedLifeCount }
+    fun lastAcceptedLifeCount(): Int = lock.withLock { lastAcceptedLifeCount }
 
     /** Forget everything that was accepted. Used when a new sensor starts its own life counter. */
     fun reset() {
-        synchronized(lock) {
+        lock.withLock {
             recentTimestampsMs.clear()
             lastAcceptedLifeCount = -1
         }

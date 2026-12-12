@@ -318,6 +318,13 @@
     <string name="dexcom_oneplus_staging_none_short">A pre-soak sensor collects readings alongside the one in use. It never feeds the loop until you switch to it here.</string>
     <string name="libre3_native">Libre 3 / Libre 3 Plus / Libre Select</string>
     <string name="description_source_libre3_native">Native Libre 3, Libre 3 Plus and Libre Select Bluetooth in AAPS. Scan the sensor once with NFC, then wait about 60 minutes of warm-up before loop glucose.</string>
+    <string name="libre3_ios_caution">Libre 3 over Bluetooth on iPhone. This source stays off until you switch it on. It has not been proven on a real sensor, so do not use it for dosing until that proof exists. Switching it on is what asks iOS for Bluetooth. NFC scan is not part of this build: a free Apple developer account cannot use CoreNFC, and the iOS simulator has no NFC radio. If the pairing files are missing, Bluetooth is not started.</string>
+    <string name="libre3_ios_nfc_unavailable">NFC scan is not available. A free Apple developer account cannot use CoreNFC, and the iOS simulator has no NFC radio. The scan button stays off until a CoreNFC reader is plugged into this build.</string>
+    <string name="libre3_ios_tables_blocked" comment="%1$s=missing pairing file names. Example: Bluetooth is not started. This build is missing the pairing files: phone_cert.bin">Bluetooth is not started. This build is missing the pairing files: %1$s</string>
+    <string name="libre3_ios_log_note">The last 24 hours of the Libre 3 driver log, kept in memory. Addresses and serials are already hidden. The list is empty after the app stops.</string>
+    <string name="libre3_ios_plugin_stopped">Libre 3 is switched off. Turn it on as the BG source, then try again.</string>
+    <string name="libre3_ios_tab_status">Status</string>
+    <string name="libre3_ios_tab_readings">Readings</string>
     <string name="libre3_plugin_summary">Status, sensor start by NFC, and warm-up</string>
     <string name="libre3_status_title">Libre 3 status</string>
     <string name="libre3_status_summary">Sensor, session phase and connection status</string>
