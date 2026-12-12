@@ -134,6 +134,10 @@ class RawPreferenceStoreScanTest {
             "ONE+ sensor identity, including the pairing key. Live device state, so it needs a migration. The export question IS answered (owner, 2026-10-15): ALL of these keys are exportable, identity and session state alike, because a sensor has to survive a change of phone. 14 keys here and 18 in the Libre 3 store, each composed with the store namespace, so the move needs registered composed keys plus a migration that COPIES from the old file and leaves it in place until the move is confirmed on a real sensor.",
         "plugins/libre3/src/androidMain/kotlin/app/aaps/plugins/libre3/identity/Libre3SensorPrefsAndroid.kt" to
             "Libre 3 sensor identity, same as the ONE+ store above, and exportable for the same reason.",
+        // The Dexcom G6 driver, merged from dev_OAPSAIMI on 2026-12-12. Same shape as the two stores
+        // above: the store is in commonMain and only this small adapter opens the private file.
+        "plugins/dexcom_g6/src/androidMain/kotlin/app/aaps/plugins/dexcomg6/store/G6PrefsAndroid.kt" to
+            "Dexcom G6 transmitter session state (bond, auth token, backfill cursor). Live device state, so it needs a migration like the ONE+ store above.",
         // The Eversense driver, ported from dev_OAPSAIMI as it is. It keeps its own preference file
         // "EversenseCGMManager": transmitter state, the cloud token, and a copy of the sign in that
         // EversensePlugin syncs from the registered keys EversenseStringKey. The settings the user sets

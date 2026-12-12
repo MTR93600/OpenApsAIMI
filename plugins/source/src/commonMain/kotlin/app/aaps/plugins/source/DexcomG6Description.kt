@@ -5,10 +5,10 @@ import app.aaps.core.interfaces.plugin.PluginDescription
 import app.aaps.core.ui.compose.icons.IcPluginByoda
 
 /**
- * Order in the plugin list. BYODA is 440, ONE+ is 446, Libre 3 is 447.
+ * Order in the plugin list. BYODA is 440, Eversense is 445, ONE+ is 446, Libre 3 is 447.
  * This sits with the other Dexcom sources and does not take one of those keys.
  */
-const val DEXCOM_G6_PLUGIN_ORDER: Int = 445
+const val DEXCOM_G6_PLUGIN_ORDER: Int = 441
 
 /**
  * The plugin description shared by Android and iPhone.
