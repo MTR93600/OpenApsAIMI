@@ -100,6 +100,8 @@ pub struct Driver {
     pub effects: Vec<Effect>,
     /// Notifications that the state refused.
     pub refused_notifications: usize,
+    /// Notifications with a basal field of one byte: the transcript has a `refused` line for each.
+    pub refused_shapes: usize,
     pub notifications: usize,
     pub records: Vec<RecordAnswer>,
     /// The joined bytes of the last complete answer.
@@ -132,6 +134,7 @@ impl Driver {
             tz,
             effects: Vec::new(),
             refused_notifications: 0,
+            refused_shapes: 0,
             notifications: 0,
             records: Vec::new(),
             last_answer: Vec::new(),
@@ -220,52 +223,101 @@ impl Driver {
             assert_eq!(alarm.flags(), patch.alarm_flags(), "{what}: the alarm flags");
         }
         if let Some(age) = fields.patch_age() {
-            assert_eq!(age, patch.pump_seconds().saturating_sub(patch.patch_start_seconds()), "{what}: the patch age in seconds");
+            assert_eq!(age, patch.patch_age(), "{what}: the patch age");
+        }
+        if let Some(auto) = fields.unused_auto_status() {
+            assert_eq!(auto, 4096, "{what}: the auto status field");
+        }
+        if let Some(cgm) = fields.unused_cgm_raw() {
+            assert_eq!(cgm, 0, "{what}: the CGM field");
         }
         if let Some(seconds) = fields.suspend_seconds() {
             assert_eq!(Some(seconds), patch.suspend_seconds(), "{what}: the suspend time");
         }
     }
 
+    /// The two notifications with a basal field of ONE byte: the one of a fault (mask 0x1328,
+    /// 19 bytes) and the one of a suspend by the patch (mask 0x4329, 20 bytes). The transcript
+    /// has a `refused` line after each. The value is true for the suspend.
+    fn one_byte_basal_shape(bytes: &[u8]) -> Option<bool> {
+        match bytes {
+            [_, 0x28, 0x13, ..] if bytes.len() == 19 => Some(false),
+            [_, 0x29, 0x43, ..] if bytes.len() == 20 => Some(true),
+            _ => None,
+        }
+    }
+
     /// One notification, when it is the last word of the patch at this moment.
     fn verify_notification(&mut self, bytes: &[u8]) {
         let notification = parse_notification(bytes, self.known_patch()).expect("a notification of the emulator has a state byte that is in the list");
-        assert_eq!(notification.pump_state(), self.emu.patch().pump_state(), "a notification: the state byte");
-        let fields = notification.status().expect("the status of a notification of the emulator is not refused").expect("a notification of the emulator has fields");
-        self.verify_fields(&fields, "a notification");
-        // A notification of a patch that suspended by itself tells when.
-        if fields.alarm().is_some() && fields.basal().is_some() {
-            assert_eq!(fields.suspend_seconds(), self.emu.patch().suspend_seconds(), "a notification of a stop: the suspend time");
+        let patch = self.emu.patch();
+        assert_eq!(notification.pump_state(), patch.pump_state(), "a notification: the state byte");
+        if let Some(suspend) = Self::one_byte_basal_shape(bytes) {
+            // The bytes of this message are looked at here.
+            assert!(notification.status().is_err(), "a notification with a basal field of one byte");
+            let u16_at = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+            let at = if suspend { 7 } else { 3 };
+            if suspend {
+                let seconds = u32::from_le_bytes([bytes[3], bytes[4], bytes[5], bytes[6]]);
+                assert_eq!(Some(seconds), patch.suspend_seconds(), "a suspend notification: the suspend time");
+            }
+            assert_eq!(bytes[at], 0, "the basal field of one byte");
+            assert!(patch.basal().is_none(), "one byte for the basal, and a basal runs");
+            assert_eq!(u16_at(at + 1), patch.reservoir_steps(), "the reservoir");
+            assert_eq!((u16_at(at + 3), Some(u16_at(at + 5))), (patch.sequence(), patch.patch_id()), "the storage field");
+            assert_eq!((u16_at(at + 7), u16_at(at + 9)), (patch.alarm_flags(), 0), "the alarm field");
+            if suspend {
+                assert_eq!(u16_at(at + 11), 4096, "the auto status field");
+            } else {
+                assert_eq!(&bytes[at + 11..], [0; 5], "the CGM field");
+            }
+            self.verified_notifications += 1;
+            return;
         }
+        let fields = notification.status().expect("the status of this notification is not refused").expect("a notification of the emulator has fields");
+        self.verify_fields(&fields, "a notification");
         self.verified_notifications += 1;
     }
 
-    /// The answer of synchronize: every field that must be there, and its value.
+    /// The answer of synchronize: the fields that the state of the patch asks for, and the value
+    /// of each.
     fn verify_sync(&mut self, expected: &Expected<medtrum_core::SynchronizeAnswer>, message: Message<'_>) {
         let Ok(answer) = expected.decode(message, self.known_patch()) else {
             return;
         };
         let patch = self.emu.patch();
-        assert_eq!(answer.pump_state(), patch.pump_state(), "synchronize: the state byte");
+        let state = patch.pump_state();
+        assert_eq!(answer.pump_state(), state, "synchronize: the state byte");
         let fields = answer.status().expect("the status of the answer of synchronize is not refused");
         self.verify_fields(&fields, "synchronize");
-        assert!(fields.reservoir_steps().is_some() && fields.battery().is_some(), "synchronize: reservoir and battery are always there");
-        assert_eq!(fields.prime_progress().is_some(), patch.is_priming(), "synchronize: the prime progress is there while the patch primes");
-        assert_eq!(fields.suspend_seconds(), patch.suspend_seconds(), "synchronize: the suspend time is there while the patch is suspended");
-        if patch.patch_id().is_some() {
-            assert!(fields.normal_bolus().is_some(), "synchronize: the bolus field");
-            assert_eq!(fields.basal().is_some(), patch.basal().is_some(), "synchronize: the basal field");
-            assert!(fields.patch_start_seconds().is_some() && fields.storage().is_some() && fields.patch_age().is_some(), "synchronize: start, storage, age");
-            assert_eq!(fields.magneto_place(), Some(0), "synchronize: the magneto place field");
-            assert_eq!(fields.alarm().is_some(), patch.alarm_flags() != 0, "synchronize: the alarm field is there when a flag is set");
-            // The extended bolus field: the driver core takes it out, as Kotlin does, so its
-            // bytes are looked at here. It follows the suspend time and the bolus field.
-            let bytes = message.as_bytes();
-            let at = 9 + if fields.suspend_seconds().is_some() { 4 } else { 0 } + 3;
-            assert_eq!(bytes[7] & 0x04, 0x04, "synchronize: the extended bolus bit of the mask");
-            assert_eq!(&bytes[at..at + 3], [0x80, 0, 0], "synchronize: the extended bolus field tells done and nothing given");
+        let bytes = message.as_bytes();
+        let mask = u16::from_le_bytes([bytes[7], bytes[8]]);
+        let wanted = if patch.patch_id().is_none() {
+            // Reservoir and battery, and the prime progress while the patch primes.
+            if patch.is_priming() {
+                0x00b0
+            } else {
+                0x00a0
+            }
+        } else if matches!(state, PumpState::Active | PumpState::ActiveAlt) {
+            // Bolus, extended bolus, basal, reservoir, start, battery, storage, age, magneto
+            // place; and the alarm field when a flag is set.
+            0x0dee | if patch.alarm_flags() != 0 { 0x0200 } else { 0 }
         } else {
-            assert!(fields.normal_bolus().is_none() && fields.basal().is_none() && fields.storage().is_none(), "synchronize: a patch that is not activated");
+            // No bolus and no basal: reservoir, start, battery, storage, alarm, age, magneto
+            // place; and the suspend time while the patch is suspended.
+            0x0fe0 | u16::from(patch.suspend_seconds().is_some())
+        };
+        assert_eq!(mask, wanted, "synchronize: the field mask in the state {state:?}");
+        assert_eq!(fields.suspend_seconds(), patch.suspend_seconds(), "synchronize: the suspend time");
+        if mask & 0x0800 != 0 {
+            assert_eq!(fields.magneto_place(), Some(0), "synchronize: the magneto place field");
+        }
+        if mask & 0x0004 != 0 {
+            // The extended bolus field: the driver core takes it out, as Kotlin does, so its
+            // bytes are looked at here. It follows the bolus field.
+            assert_eq!(&bytes[12..15], [0x80, 0, 0], "synchronize: the extended bolus field tells done and nothing given");
+            assert!(fields.basal().is_some(), "synchronize: an active patch runs a basal");
         }
         self.verified_syncs += 1;
     }
@@ -279,6 +331,9 @@ impl Driver {
         assert_eq!(raw[9], 0xff, "a record: byte 9");
         assert_eq!(answer.serial(), patch.config().serial, "a record: the serial number");
         assert_eq!(Some(answer.patch_id()), patch.patch_id(), "a record: the patch id");
+        // The joined answer is 18 bytes up to the record, the record, and one checksum byte.
+        let data_len = raw.len() - 19;
+        assert_eq!(Some(data_len), patch.config().firmware.record_len(answer.record_type()), "a record: the length of its data for this firmware");
         match (answer.record(), truth) {
             (Record::Bolus(read), PatchRecord::Bolus { start_seconds, amount_steps, delivered_steps }) => {
                 assert_eq!(answer.record_type(), 1);
@@ -294,8 +349,7 @@ impl Driver {
                 assert_eq!(read.basal_type().index(), basal_type, "a basal record: the type");
                 assert_eq!(read.rate_steps(), rate_steps, "a basal record: the rate");
                 assert_eq!(read.start_seconds(), start_seconds, "a basal record: the start");
-                // A basal that still runs tells the moment of the read as its end.
-                assert_eq!(read.end_seconds(), end_seconds.unwrap_or(patch.pump_seconds()), "a basal record: the end");
+                assert_eq!(read.end_seconds(), end_seconds, "a basal record: the end");
                 assert_eq!(read.end_reason_raw(), end_reason, "a basal record: the end reason");
                 assert_eq!(read.delivered_steps(), delivered_steps, "a basal record: the steps given");
                 assert_eq!(read.percent(), if basal_type == 6 { rate_steps } else { 0 }, "a basal record: the percent field");
@@ -306,13 +360,19 @@ impl Driver {
                 assert_eq!(read.pump_seconds(), seconds, "a daily total: the time");
                 assert_eq!((read.tdd().to_bits(), read.basal_tdd().to_bits()), (total_units.to_bits(), basal_units.to_bits()), "a daily total: the two amounts");
             }
+            // A record of another kind: the transcript has a `passed` line for it.
+            (Record::NotRead, PatchRecord::Other { kind }) => {
+                assert_eq!(answer.record_type(), kind, "a record of another kind: its type byte");
+                assert_eq!(&raw[18..raw.len() - 1], vec![0; data_len], "a record of another kind: its bytes");
+            }
             (read, truth) => panic!("the record that was read is {read:?}, the patch holds {truth:?}"),
         }
         self.verified_records += 1;
     }
 
     /// The line of the transcript for one record, from what the emulated patch holds. The
-    /// Kotlin test compares it with the record that the Kotlin reader hands on.
+    /// Kotlin test compares it with the record that the Kotlin reader hands on. For a record of
+    /// another kind, it is a `passed` line.
     fn record_line(&self, sequence: u16) -> String {
         let patch = self.emu.patch();
         let millis = pump_seconds_to_unix_millis;
@@ -323,12 +383,13 @@ impl Driver {
             PatchRecord::Basal { basal_type, rate_steps, start_seconds, end_seconds, end_reason, delivered_steps } => format!(
                 "record basal seq={sequence} type={basal_type} rate={rate_steps} start={} end={} reason={end_reason} given={delivered_steps} percent={}",
                 millis(start_seconds),
-                millis(end_seconds.unwrap_or(patch.pump_seconds())),
+                millis(end_seconds),
                 if basal_type == 6 { rate_steps } else { 0 },
             ),
             PatchRecord::Tdd { seconds, total_units, basal_units } => {
                 format!("record tdd time={} total={:08x} basal={:08x}", millis(seconds), total_units.to_bits(), basal_units.to_bits())
             }
+            PatchRecord::Other { kind } => format!("passed seq={sequence} kind={kind}"),
         }
     }
 
@@ -336,11 +397,23 @@ impl Driver {
 
     fn take_notification(&mut self, bytes: &[u8], at_ms: u64, last_word: bool) {
         self.notifications += 1;
-        if last_word && at_ms == self.now_ms() {
+        let one_byte_basal = Self::one_byte_basal_shape(bytes).is_some();
+        // The patch makes a notification with a basal field of one byte after everything else
+        // it did at that moment, so its bytes are compared also when another one follows.
+        if (last_word || one_byte_basal) && at_ms == self.now_ms() {
             self.verify_notification(bytes);
         }
         match self.state.apply_notification(bytes, self.unix_at(at_ms), self.context_at(at_ms)) {
-            Ok(effects) => self.take_effects(effects.iter()),
+            Ok(effects) => {
+                assert!(!one_byte_basal, "the reader took a notification with a basal field of one byte");
+                self.take_effects(effects.iter());
+            }
+            // The transcript gets a `refused` line, and the Kotlin test checks the same for
+            // the Kotlin reader.
+            Err(ApplyError::Status(_)) if one_byte_basal => {
+                self.log.push("refused".into());
+                self.refused_shapes += 1;
+            }
             Err(_) => self.refused_notifications += 1,
         }
     }
@@ -474,7 +547,9 @@ impl Driver {
                 self.drop_link();
                 return Got::NoAnswer;
             }
-            queue.extend(self.emu.advance((deadline - now).min(100)));
+            // In steps of 10 ms: every time of the emulator is a multiple of 10 ms, so the
+            // driver sees an answer at the moment it comes.
+            queue.extend(self.emu.advance((deadline - now).min(10)));
         }
     }
 
@@ -488,9 +563,14 @@ impl Driver {
     pub fn raw_command(&mut self, op_code: u8, parameters: &[u8]) -> Option<u16> {
         let packets = cut_answer(op_code, 0xee, parameters).expect("a short test command");
         let mut data: Option<ReadData> = None;
-        let mut other = Vec::new();
+        let mut events = Vec::new();
         for packet in packets {
-            for event in self.emu.write(&packet) {
+            events.extend(self.emu.write(&packet));
+        }
+        // The answer may come a moment later: up to 5 seconds are given to it.
+        for _ in 0..=500 {
+            let mut other = Vec::new();
+            for event in events.drain(..) {
                 match event.out {
                     Out::Indication(answer) => match data.as_mut() {
                         None => data = ReadData::new(&answer).ok(),
@@ -501,8 +581,12 @@ impl Driver {
                     _ => other.push(event),
                 }
             }
+            self.take_events(other);
+            if data.as_ref().is_some_and(|joined| joined.all_data_received()) {
+                break;
+            }
+            events = self.emu.advance(10);
         }
-        self.take_events(other);
         let message = data.as_ref()?.message().ok()?;
         self.last_answer = message.as_bytes().to_vec();
         Some(u16::from_le_bytes([self.last_answer[4], self.last_answer[5]]))
@@ -525,6 +609,8 @@ impl Driver {
         if !self.emu.connect() {
             return false;
         }
+        // What the patch tells at once on a new link comes before the first command.
+        self.wait(0);
         self.link = Link::new();
         let ok = self.auth_flow();
         if !ok {
@@ -907,9 +993,8 @@ impl Driver {
 
     // ---- the check against the truth of the emulator ----
 
-    /// Compares the named values of the state of the driver with what the emulated patch holds,
-    /// and writes the line that the Kotlin test compares its own state with.
-    pub fn check(&mut self, names: &[&str]) {
+    /// For each name: what the emulated patch holds, and what the state of the driver holds.
+    fn values(&self, names: &[&str]) -> Vec<(i64, i64)> {
         let patch = self.emu.patch();
         let basal = patch.basal();
         let last_bolus_record = patch.records().iter().rev().find_map(|record| match record {
@@ -918,7 +1003,7 @@ impl Driver {
         });
         let version = |[a, b, c]: [u8; 3]| i64::from(a) << 16 | i64::from(b) << 8 | i64::from(c);
         let stopped = patch.pump_state() == PumpState::Stopped;
-        let mut parts = Vec::new();
+        let mut pairs = Vec::new();
         for &name in names {
             let (truth, held): (i64, i64) = match name {
                 "pump" => (patch.pump_state().byte().into(), self.state.pump_state().byte().into()),
@@ -938,7 +1023,7 @@ impl Driver {
                 "battery_a" => (patch.battery_raw().0.into(), self.state.battery_a_raw().into()),
                 "battery_b" => (patch.battery_raw().1.into(), self.state.battery_b_raw().into()),
                 "patch_start" => (pump_seconds_to_unix_millis(patch.patch_start_seconds()), self.state.patch_start_time().get()),
-                "age" => (patch.pump_seconds().saturating_sub(patch.patch_start_seconds()).into(), self.state.patch_age().into()),
+                "age" => (patch.patch_age().into(), self.state.patch_age().into()),
                 "suspend" => (
                     pump_seconds_to_unix_millis(patch.suspend_seconds().expect("'suspend' is compared while the patch is suspended")),
                     self.state.suspend_time().get(),
@@ -957,10 +1042,35 @@ impl Driver {
                 "sw" => (version(patch.config().sw_version), self.state.sw_version().map_or(-1, version)),
                 other => panic!("no value named '{other}'"),
             };
+            pairs.push((truth, held));
+        }
+        pairs
+    }
+
+    /// Compares the named values of the state of the driver with what the emulated patch holds,
+    /// and writes the line that the Kotlin test compares its own state with.
+    pub fn check(&mut self, names: &[&str]) {
+        let mut parts = Vec::new();
+        for (&name, (truth, held)) in names.iter().zip(self.values(names)) {
             assert_eq!(held, truth, "'{name}': the state of the driver holds {held}, the emulated patch holds {truth}\n{}", self.log.join("\n"));
             parts.push(format!("{name}={truth}"));
         }
         self.log.push(format!("state {}", parts.join(",")));
+    }
+
+    /// A `differs` line: for each name, the state of the driver holds the given value and the
+    /// emulated patch holds another one. The line of the transcript is
+    /// `differs name=<patch>/<driver>`, and the Kotlin test checks that the Kotlin state holds the
+    /// driver value too.
+    pub fn differs(&mut self, expected: &[(&str, i64)]) {
+        let names: Vec<&str> = expected.iter().map(|&(name, _)| name).collect();
+        let mut parts = Vec::new();
+        for (&(name, wanted), (truth, held)) in expected.iter().zip(self.values(&names)) {
+            assert_eq!(held, wanted, "'{name}': the state of the driver holds {held}, the test expects {wanted}\n{}", self.log.join("\n"));
+            assert_ne!(held, truth, "'{name}': no difference, both hold {held}: use `check` for it");
+            parts.push(format!("{name}={truth}/{held}"));
+        }
+        self.log.push(format!("differs {}", parts.join(",")));
     }
 
     /// The bolus records that the driver read, as `(asked, given)` steps.

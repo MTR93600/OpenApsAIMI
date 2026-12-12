@@ -76,8 +76,11 @@ pub struct StatusFields {
     pub bolus: Option<(bool, u16)>,
     /// 0x0004: an extended bolus field that tells "done, nothing given".
     pub extended_bolus: bool,
-    /// 0x0008.
+    /// 0x0008: the basal that runs.
     pub basal: Option<BasalNow>,
+    /// 0x0008, when no basal runs: the field is one byte 0 and not 12 bytes. Not used together
+    /// with `basal`.
+    pub no_basal: bool,
     /// 0x0010.
     pub prime_progress: Option<u8>,
     /// 0x0020: steps of 0.05 U.
@@ -123,6 +126,10 @@ impl StatusFields {
             let rate_and_delivery = u32::from(basal.rate_steps & 0xfff) | (u32::from(basal.delivered_steps.min(0xfff)) << 12);
             out = out.u8(basal.basal_type).u16(basal.sequence).u16(basal.patch_id).u32(basal.start_seconds).u24(rate_and_delivery);
         }
+        if self.no_basal && self.basal.is_none() {
+            mask |= 0x0008;
+            out = out.u8(0);
+        }
         if let Some(progress) = self.prime_progress {
             mask |= 0x0010;
             out = out.u8(progress);
@@ -167,11 +174,67 @@ impl StatusFields {
     }
 }
 
+/// Which firmware the emulated pump base has. It changes lengths only: the field logs show three
+/// firmware versions of one device type, and they differ in the lengths below.
+///
+/// FIELD F07: the data of a record is longer on the two newer versions: a basal record has 16
+/// or 20 bytes, a bolus record 28 or 32, an alarm record (kind 3) 16 or 20, a record of kind 12
+/// has 12 or 16, and a record of kind 10 has 24 (seen on one version only) [142 records].
+/// FIELD F21: the answer of authorize has 7 field bytes on the two older versions and 9 on the
+/// newest one [68 links].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Firmware {
+    /// The oldest of the three: the short records.
+    Old,
+    /// The middle one: the long records, and one more record at a fault.
+    Middle,
+    /// The newest one: the long records and the long answer of authorize.
+    New,
+}
+
+impl Firmware {
+    /// All three, for a test that runs over each.
+    pub const ALL: [Firmware; 3] = [Firmware::Old, Firmware::Middle, Firmware::New];
+
+    /// The bytes that a record has more than on the oldest version.
+    fn extra(self) -> usize {
+        if self == Firmware::Old {
+            0
+        } else {
+            4
+        }
+    }
+
+    /// The number of data bytes of a record of this kind. `None` for a kind that the field
+    /// logs do not hold.
+    pub fn record_len(self, kind: u8) -> Option<usize> {
+        match kind {
+            RECORD_TYPE_BOLUS => Some(28 + self.extra()),
+            RECORD_TYPE_BASAL => Some(16 + self.extra()),
+            RECORD_TYPE_ALARM => Some(16 + self.extra()),
+            RECORD_TYPE_TDD => Some(68),
+            10 => Some(24),
+            12 => Some(12 + self.extra()),
+            _ => None,
+        }
+    }
+
+    /// The field bytes of the answer of authorize.
+    pub fn authorize_len(self) -> usize {
+        if self == Firmware::New {
+            9
+        } else {
+            7
+        }
+    }
+}
+
 /// One record of the history of the patch.
 ///
-/// GUESS G46: the history holds only these three kinds of record. The Kotlin reader also knows
-/// the types of an alarm record, a time record and four records of the automatic mode, and
-/// passes over them; the emulator never writes one.
+/// FIELD F23: records of the kinds 1 (bolus), 2 (basal), 3 (alarm), 10 and 12 take sequence
+/// numbers [142 records: 15, 121, 2, 1 and 3]. The Kotlin reader reads kinds 1 and 2 and passes
+/// over the others. What the bytes of the kinds 3, 10 and 12 mean is not known: the emulator
+/// writes bytes 0 of the seen length.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Record {
     /// A bolus that ended.
@@ -183,13 +246,13 @@ pub enum Record {
         /// Steps given.
         delivered_steps: u16,
     },
-    /// A basal. `end_seconds` is `None` while it runs.
+    /// A basal that ended. A basal that runs has no record.
     Basal {
         /// The position in the Kotlin list `BasalType`.
         basal_type: u8,
         rate_steps: u16,
         start_seconds: u32,
-        end_seconds: Option<u32>,
+        end_seconds: u32,
         /// The position in the Kotlin list `BasalEndReason`.
         end_reason: u8,
         delivered_steps: u16,
@@ -201,25 +264,32 @@ pub enum Record {
         total_units: f32,
         basal_units: f32,
     },
+    /// A record of another kind (3, 10 or 12). Its bytes are 0.
+    Other {
+        /// The record type byte.
+        kind: u8,
+    },
 }
 
 /// The record type byte of a bolus record. Kotlin: `BOLUS_RECORD`.
 pub const RECORD_TYPE_BOLUS: u8 = 1;
 /// Kotlin: `BASAL_RECORD`.
 pub const RECORD_TYPE_BASAL: u8 = 2;
+/// Kotlin: `ALARM_RECORD`.
+pub const RECORD_TYPE_ALARM: u8 = 3;
 /// Kotlin: `TDD_RECORD`.
 pub const RECORD_TYPE_TDD: u8 = 9;
 
 impl Record {
     /// The fields of the answer of get record for this record: the head (12 bytes), then the
-    /// record. `now_seconds` is the end that an open basal record tells.
+    /// record, with the data length of `firmware`.
     ///
     /// SEEN S03: the head is `170, length, record type, 255, serial (4), patch id (2), sequence
     /// (2)`, and the length byte is the number of bytes of the record plus 12: 40 for a bolus
     /// record of 28 bytes, 28 for a basal record of 16 bytes, 80 for a daily total of 68 bytes
     /// (the vectors of Kotlin `GetRecordPacketTest`).
-    pub fn answer_fields(&self, serial: u32, patch_id: u16, sequence: u16, now_seconds: u32) -> Vec<u8> {
-        let (record_type, data) = match *self {
+    pub fn answer_fields(&self, serial: u32, patch_id: u16, sequence: u16, firmware: Firmware) -> Vec<u8> {
+        let (record_type, mut data) = match *self {
             // SEEN S04: a bolus record is `type 1, 0, 0, 0, start (4), asked (2), given (2)` and
             // 16 bytes that are 0 for a normal bolus (`GetRecordPacketTest`,
             // `handleResponseGivenBolusRecord...`).
@@ -230,13 +300,12 @@ impl Record {
             // (2), percent (2)`; the percent is the rate for an absolute temporary basal and 0
             // for a standard basal (`GetRecordPacketTest`, `handleResponseGivenBasalRecord...`).
             Record::Basal { basal_type, rate_steps, start_seconds, end_seconds, end_reason, delivered_steps } => {
-                // GUESS G02: the record of a basal that still runs can be read, and it tells the
-                // moment of the read as its end, with end reason 0. No vector shows such a read.
-                let end = end_seconds.unwrap_or(now_seconds);
+                // FIELD F08: in the record of a temporary basal the percent field holds the rate
+                // in steps [60 records].
                 let percent = if basal_type == 6 { rate_steps } else { 0 };
                 (
                     RECORD_TYPE_BASAL,
-                    Bytes::default().u32(start_seconds).u32(end).u8(basal_type).u8(end_reason).u16(rate_steps).u16(delivered_steps).u16(percent).0,
+                    Bytes::default().u32(start_seconds).u32(end_seconds).u8(basal_type).u8(end_reason).u16(rate_steps).u16(delivered_steps).u16(percent).0,
                 )
             }
             // SEEN S06: a daily total is 68 bytes with the time at 0, all insulin at 12 and the
@@ -247,7 +316,12 @@ impl Record {
                 RECORD_TYPE_TDD,
                 Bytes::default().u32(seconds).zeros(8).u32(total_units.to_bits()).u32(basal_units.to_bits()).zeros(48).0,
             ),
+            Record::Other { kind } => (kind, Vec::new()),
         };
+        // The length of the firmware: the bytes after the known ones are 0. GUESS G52: where the
+        // 4 bytes more of the newer versions are, and what they hold. Here they are 4 bytes 0
+        // at the end, which the Kotlin reader does not read.
+        data.resize(firmware.record_len(record_type).unwrap_or(data.len()), 0);
         Bytes::default().u8(170).u8((data.len() + 12) as u8).u8(record_type).u8(0xff).u32(serial).u16(patch_id).u16(sequence).bytes(&data).0
     }
 }
@@ -355,6 +429,39 @@ mod tests {
             ]
         );
         assert_eq!(basal.answer_block(), [9, 0x45, 0x03, 0x22, 0x21, 0x24, 0x23, 0x34, 0x33, 0x32, 0x31]);
+        // No basal runs: the basal bit is set and its field is one byte 0.
+        let status = StatusFields { no_basal: true, reservoir: Some(0x0304), ..Default::default() };
+        assert_eq!(status.encode(), [0x28, 0x00, 0x00, 0x04, 0x03]);
+        // A basal that runs is told in full, whatever `no_basal` says.
+        let status = StatusFields { basal: Some(basal), no_basal: true, ..Default::default() };
+        assert_eq!(status.encode().len(), 2 + 12);
+    }
+
+    #[test]
+    fn a_record_has_the_length_of_its_firmware() {
+        use super::{Firmware, Record};
+        let basal = Record::Basal { basal_type: 6, rate_steps: 0x0102, start_seconds: 0x0a0b_0c0d, end_seconds: 0x1a1b_1c1d, end_reason: 7, delivered_steps: 0x0304 };
+        let old = basal.answer_fields(0x2122_2324, 0x3132, 0x4142, Firmware::Old);
+        assert_eq!(
+            old,
+            [
+                170, 28, 2, 255, // head: 170, the length of the data and 12, the kind, 255
+                0x24, 0x23, 0x22, 0x21, 0x32, 0x31, 0x42, 0x41, // serial, patch id, sequence
+                0x0d, 0x0c, 0x0b, 0x0a, 0x1d, 0x1c, 0x1b, 0x1a, // start, end
+                6, 7, 0x02, 0x01, 0x04, 0x03, 0x02, 0x01, // type, end reason, rate, given, percent
+            ]
+        );
+        for firmware in [Firmware::Middle, Firmware::New] {
+            let long = basal.answer_fields(0x2122_2324, 0x3132, 0x4142, firmware);
+            assert_eq!(long[1], 32);
+            assert_eq!((&long[2..28], &long[28..]), (&old[2..], &[0u8; 4][..]), "the same bytes, and 4 bytes 0 after them");
+        }
+        // A record of another kind: the head and bytes 0.
+        let other = Record::Other { kind: 10 }.answer_fields(1, 2, 3, Firmware::Middle);
+        assert_eq!((other.len(), other[1], other[2]), (12 + 24, 36, 10));
+        assert!(other[12..].iter().all(|byte| *byte == 0));
+        assert_eq!(Record::Other { kind: 12 }.answer_fields(1, 2, 3, Firmware::Old).len(), 12 + 12);
+        assert_eq!(Record::Other { kind: 3 }.answer_fields(1, 2, 3, Firmware::New).len(), 12 + 20);
     }
 
     #[test]

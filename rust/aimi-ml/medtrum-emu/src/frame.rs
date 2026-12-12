@@ -201,9 +201,11 @@ pub const MAX_PAYLOAD_LEN: usize = 250;
 /// four-packet vector of `ReadDataPacketTest`, and the size bytes of the answers of
 /// `GetRecordPacketTest`, `ActivatePacketTest` and `SynchronizePacketTest`).
 ///
-/// GUESS G01: that one byte after the fields of a long answer is a checksum of the whole
-/// answer, made as for a command. The vectors of the Kotlin tests hold values chosen by hand,
-/// so their last byte cannot tell the rule. The Kotlin driver does not use this byte.
+/// FIELD F03: the one byte after the fields of a long answer is a checksum of the whole
+/// answer: the CRC8 of this protocol over the size byte, the op code, the sequence byte, the
+/// packet index TAKEN AS 0, and then all bytes of the answer [209/209]. An answer of one packet
+/// ends with the checksum of its packet and one byte 0 [198]. This is the rule of a command.
+/// The Kotlin driver and the driver core do not check the checksum of the whole answer.
 pub fn cut_answer(op_code: u8, sequence: u8, payload: &[u8]) -> Option<Vec<Vec<u8>>> {
     if payload.len() > MAX_PAYLOAD_LEN {
         return None;
@@ -350,6 +352,12 @@ mod tests {
             let message = data.message().unwrap_or_else(|why| panic!("length {len}: {why:?}"));
             assert_eq!(&message.as_bytes()[4..4 + len], payload, "length {len}");
             assert_eq!(message.as_bytes().len(), len + 5, "length {len}");
+            // The last byte is the checksum of the whole answer by the rule of the field logs:
+            // over the joined bytes before it, with the packet index taken as 0.
+            let mut whole = message.as_bytes().to_vec();
+            let last = whole.pop();
+            whole[3] = 0;
+            assert_eq!(last, Some(medtrum_core::crc8(&whole)), "length {len}: the checksum of the whole answer");
         }
         assert!(cut_answer(1, 0, &[0; 251]).is_none());
     }

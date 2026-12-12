@@ -13,12 +13,15 @@ import app.aaps.pump.medtrum.session.MedtrumClock
 import app.aaps.pump.medtrum.session.MedtrumSession
 import app.aaps.pump.medtrum.session.MedtrumSessionState
 import app.aaps.pump.medtrum.util.MedtrumTimeUtil
+import kotlin.concurrent.Volatile
 import kotlin.math.round
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -38,12 +41,20 @@ import kotlinx.coroutines.withContext
  *   `w` line of the file;
  * - each call must give the result of its `call` line;
  * - each history record that the real `GetRecordPacket` hands on must be the next `record` line,
- *   which the Rust side wrote from what the emulated patch holds;
+ *   which the Rust side wrote from what the emulated patch holds; for a `passed` line (a record
+ *   of a kind that the reader passes over) the session must hand on nothing;
  * - at each `state` line the named values of the session state must be the values that the
- *   emulated patch holds. Only the named values are compared, at these lines and nowhere else.
+ *   emulated patch holds. Only the named values are compared, at these lines and nowhere else;
+ * - at each `differs` line (`name=<patch>/<driver>`) the session state must hold the second
+ *   value, the one that the Rust driver core holds;
+ * - a notification with a `refused` line after it must be refused by the real
+ *   `NotificationPacket` with its message "Incorrect message length", and no other notification
+ *   may be.
  *
  * What the session gets: the `i` lines through the real [ReadDataPacket] as answers, the `n`
- * lines as notifications, an `x` line as a link that dropped.
+ * lines as notifications, an `x` line as a link that dropped. The emulator follows field logs of
+ * real patches where they show a shape. For some of these shapes the file has `refused`, `passed`
+ * and `differs` lines, on which the two sides must agree as on every other line.
  *
  * What is not compared: values that the session state does not hold (what a basal gave so far,
  * the settings of the patch, the answer of get device type), the alarm parameter, the time that
@@ -59,8 +70,14 @@ import kotlinx.coroutines.withContext
  * virtual time. While a call of the session waits, the lines that the file holds for that time are
  * handed over at their moment, in the order of the file, before the time limit of the session can
  * run out. So a notification that came during the wait for an answer that never came reaches the
- * session during that wait, as on the Rust side. The handshake (`connect`) is the one exception:
- * it runs on the scope of the session in real time, and the file holds no wait inside a handshake.
+ * session during that wait, as on the Rust side. An answer comes a moment after its command, and
+ * the answer of get record can come packet by packet with a notification between two packets.
+ *
+ * The handshake (`connect`) is the one exception: it runs on the scope of the session in real
+ * time. What the patch tells at the start of a link is handed over before the session is told
+ * that the link is up, so it comes before the first packet of authorize. After each packet that
+ * the handshake writes, the lines up to its answer are handed over at once, and the clock of the
+ * replay is set from the `t` lines among them.
  *
  * The lengths of the waits are not checked here. The Rust test driver copies them by hand from the
  * session (the three time limits, the 20 seconds without bolus progress, the length of a bolus),
@@ -84,27 +101,37 @@ class MedtrumEmuTranscriptTest {
         val starts = cases.indices.filter { cases[it].startsWith("scenario ") }
         assertEquals(0, starts.firstOrNull(), "the file starts with a scenario")
         var values = 0
+        var differences = 0
         var records = 0
+        var passed = 0
+        var refused = 0
         var inWaits = 0
         for ((number, start) in starts.withIndex()) {
             val end = starts.getOrElse(number + 1) { cases.size }
             val replay = Replay(cases.subList(start, end))
             replay.run()
             values += replay.comparedValues
+            differences += replay.comparedDifferences
             records += replay.comparedRecords
+            passed += replay.passedRecords
+            refused += replay.refusedNotifications
             inWaits += replay.handedOverInWaits
         }
         println(
-            "Medtrum emulator transcript: ${starts.size} scenarios played, $values state values and $records records compared, " +
+            "Medtrum emulator transcript: ${starts.size} scenarios played, $values state values, $differences expected differences " +
+                "and $records records compared, $passed records passed over, $refused notifications refused, " +
                 "$inWaits lines handed over while a call waited"
         )
         assertEquals(EXPECTED_STATE_VALUES, values, "the number of state values that were compared")
+        assertEquals(EXPECTED_DIFFERENCES, differences, "the number of expected differences that were compared")
         assertEquals(counts["record"], records, "every record line was compared")
+        assertEquals(counts["passed"], passed, "every passed line was played")
+        assertEquals(counts["refused"], refused, "every refused line was played")
         assertTrue(inWaits > 0, "no line was handed over while a call waited")
     }
 
     /** A clock that the replay sets. The minute of the day is the one of the Rust test driver. */
-    private class ReplayClock(var now: Long, private val offsetMinutes: Int) : MedtrumClock {
+    private class ReplayClock(@Volatile var now: Long, private val offsetMinutes: Int) : MedtrumClock {
 
         override fun nowMillis(): Long = now
         override fun minuteOfDay(millis: Long): Int = (((millis / 60_000 + offsetMinutes) % 1440 + 1440) % 1440).toInt()
@@ -131,6 +158,20 @@ class MedtrumEmuTranscriptTest {
         }
     }
 
+    /** Counts the messages with which the real `NotificationPacket` refuses a status. */
+    private class RefusalLog : MedtrumLogger {
+
+        @Volatile
+        var refusals = 0
+            private set
+
+        override fun debug(tag: String, message: String) = Unit
+        override fun warn(tag: String, message: String) = Unit
+        override fun error(tag: String, message: String) {
+            if (message.startsWith(REFUSAL_MESSAGE)) refusals++
+        }
+    }
+
     /** One scenario: the lines of the file, and the session that must follow them. */
     private class Replay(private val lines: List<String>) : MedtrumBleTransport {
 
@@ -140,7 +181,8 @@ class MedtrumEmuTranscriptTest {
         private val start = values.getValue("start")
         private val clock = ReplayClock(start, values.getValue("tz").toInt())
         private val records = RecordedRecords()
-        private val state = MedtrumSessionState(MedtrumLogger.NO_OP, clock).apply {
+        private val log = RefusalLog()
+        private val state = MedtrumSessionState(log, clock).apply {
             pumpSN = values.getValue("serial")
             patchSessionToken = values.getValue("token")
         }
@@ -148,20 +190,37 @@ class MedtrumEmuTranscriptTest {
             transport = this,
             state = state,
             recordSync = records,
+            logger = log,
             clock = clock,
             timeUtil = MedtrumTimeUtil(clock::nowMillis),
             timeZoneOffsetMinutes = { values.getValue("tz").toInt() },
             sleeper = { millis -> sleep(millis) },
         )
 
-        /** The next line of the file. */
+        /** The next line of the file. A handshake moves it from the thread of the session. */
+        @Volatile
         private var at = 1
+
+        /** True while a `connect` call runs: the handshake is played in real time. */
+        @Volatile
+        private var connecting = false
+
+        /** Tells the wait of [whileThePatchGoesOn] that the session wrote its next command. */
+        private val written = Channel<Unit>(Channel.CONFLATED)
         private var callback: MedtrumBleCallback? = null
         private var writeSequenceNumber = 0
         private var readPacket: ReadDataPacket? = null
         var comparedValues = 0
             private set
+        var comparedDifferences = 0
+            private set
         var comparedRecords = 0
+            private set
+        var passedRecords = 0
+            private set
+
+        @Volatile
+        var refusedNotifications = 0
             private set
 
         /** Lines that reached the session while one of its calls waited for an answer. */
@@ -180,6 +239,9 @@ class MedtrumEmuTranscriptTest {
             // As the two transports at the start of a connection.
             writeSequenceNumber = 0
             readPacket = null
+            // What the patch tells at the start of the link, before the first command.
+            var more = deliverNext()
+            while (more) more = deliverNext()
             callback?.onConnected()
             return true
         }
@@ -199,8 +261,27 @@ class MedtrumEmuTranscriptTest {
                 assertEquals(line, "w ${hex(packet)}", "${where()}: the packet that the session writes")
                 at++
             }
-            // What the patch sends at once: the answer, and what it tells after it.
-            while (deliverNext()) Unit
+            // What the patch sends at once. In a handshake also what it sends up to the answer:
+            // the handshake runs in real time, so the moments of the file are taken at once.
+            while (true) {
+                if (deliverNext()) continue
+                val line = lines.getOrNull(at) ?: break
+                if (!connecting || !line.startsWith("t ") || !anAnswerStillComes()) break
+                at++
+                if (timeOf(line) > clock.now) clock.now = timeOf(line)
+            }
+            written.trySend(Unit)
+        }
+
+        /** True when a packet of an answer comes before the next line that is not from the patch. */
+        private fun anAnswerStillComes(): Boolean {
+            var index = at
+            while (true) {
+                val line = lines.getOrNull(index) ?: return false
+                if (line.startsWith("i ")) return true
+                if (!line.startsWith("t ") && !line.startsWith("n ") && line != "refused") return false
+                index++
+            }
         }
 
         /** Hands the next line on when it is something that the patch sends. False when it is not. */
@@ -213,8 +294,18 @@ class MedtrumEmuTranscriptTest {
                 }
 
                 line.startsWith("n ") -> {
-                    at++
+                    val expectRefusal = lines.getOrNull(at + 1) == "refused"
+                    val place = where()
+                    at += if (expectRefusal) 2 else 1
+                    val before = log.refusals
                     callback?.onNotification(unhex(line.substring(2)))
+                    val refusals = log.refusals - before
+                    if (expectRefusal) {
+                        assertEquals(1, refusals, "$place: the reader must refuse this notification with '$REFUSAL_MESSAGE'")
+                        refusedNotifications++
+                    } else {
+                        assertEquals(0, refusals, "$place: the reader refused a notification that the Rust reader took")
+                    }
                 }
 
                 line == "x"           -> {
@@ -238,13 +329,26 @@ class MedtrumEmuTranscriptTest {
             }
         }
 
-        /** Compares the records that the session handed on with the `record` lines that come now. */
+        /**
+         * Compares the records that the session handed on with the `record` lines that come now.
+         * For a `passed` line the session must have handed on nothing: a record that it did hand
+         * on would be compared with the next `record` line, or be left over at the end.
+         */
         private fun takeRecordLines() {
-            while (lines.getOrNull(at)?.startsWith("record ") == true) {
-                val got = records.lines.removeFirstOrNull() ?: fail("${where()}: the file holds a record that the session did not hand on")
-                assertEquals(lines[at], got, "${where()}: the record that the session read")
-                at++
-                comparedRecords++
+            while (true) {
+                val line = lines.getOrNull(at) ?: break
+                if (line.startsWith("passed ")) {
+                    assertTrue(records.lines.isEmpty(), "${where()}: the session handed on a record of a kind that the Rust reader passes over")
+                    at++
+                    passedRecords++
+                } else if (line.startsWith("record ")) {
+                    val got = records.lines.removeFirstOrNull() ?: fail("${where()}: the file holds a record that the session did not hand on")
+                    assertEquals(line, got, "${where()}: the record that the session read")
+                    at++
+                    comparedRecords++
+                } else {
+                    break
+                }
             }
         }
 
@@ -279,7 +383,8 @@ class MedtrumEmuTranscriptTest {
          * Runs [block], a call of the session. While the call waits for an answer, the lines of
          * the file are handed over at their moment: a `t` line is a wait in the virtual time of
          * the test, so it comes before a time limit of the session that ends later, and after
-         * one that ends sooner.
+         * one that ends sooner. At a `w` line it waits until the session wrote that packet, so a
+         * call that sends several commands (a record sync) gets the answer of each.
          */
         private suspend fun <T> whileThePatchGoesOn(block: suspend () -> T): T = coroutineScope {
             val patch = launch {
@@ -292,6 +397,11 @@ class MedtrumEmuTranscriptTest {
                         if (at != index) break
                         at++
                         if (timeOf(line) > clock.now) clock.now = timeOf(line)
+                    } else if (line.startsWith("record ") || line.startsWith("passed ")) {
+                        // The session handed the record on while it took the answer.
+                        takeRecordLines()
+                    } else if (line.startsWith("w ")) {
+                        written.receive()
                     } else if (deliverNext()) {
                         handedOverInWaits++
                     } else {
@@ -327,7 +437,12 @@ class MedtrumEmuTranscriptTest {
                         checkState(line)
                     }
 
-                    line.startsWith("record ") -> takeRecordLines()
+                    line.startsWith("differs ") -> {
+                        at++
+                        checkDifferences(line)
+                    }
+
+                    line.startsWith("record ") || line.startsWith("passed ") -> takeRecordLines()
 
                     // Something that the patch sent between two calls.
                     deliverNext()              -> Unit
@@ -345,7 +460,14 @@ class MedtrumEmuTranscriptTest {
             val result: String? = when (words[0]) {
                 // The handshake runs on the scope of the session, in real time. The test waits for
                 // it on a real dispatcher, so that the virtual time of the test cannot run out.
-                "connect"           -> withContext(Dispatchers.Default) { session.connect("emulator transcript") }.toString()
+                "connect"           -> {
+                    connecting = true
+                    try {
+                        withContext(Dispatchers.Default) { session.connect("emulator transcript") }.toString()
+                    } finally {
+                        connecting = false
+                    }
+                }
 
                 "disconnect"        -> {
                     session.disconnect("emulator transcript")
@@ -388,40 +510,57 @@ class MedtrumEmuTranscriptTest {
             return if (parts.size == 3) (parts[0] shl 16) or (parts[1] shl 8) or parts[2] else -1L
         }
 
+        /** What the session state holds for the name of a `state` or `differs` line. */
+        private fun held(key: String): Long = when (key) {
+            "pump"        -> state.pumpState.state.toLong() and 0xFF
+            "patch"       -> state.patchId
+            "seq"         -> state.currentSequenceNumber.toLong()
+            "synced"      -> state.syncedSequenceNumber.toLong()
+            "reservoir"   -> steps(state.reservoir)
+            "basal_type"  -> state.lastBasalType.ordinal.toLong()
+            "basal_rate"  -> steps(state.lastBasalRate)
+            "basal_seq"   -> state.lastBasalSequence.toLong()
+            "basal_start" -> state.lastBasalStartTime
+            "tbr"         -> if (state.tempBasalInProgress) 1L else 0L
+            "bolus_done"  -> if (state.bolusDone) 1L else 0L
+            "delivered"   -> steps(state.bolusAmountDelivered)
+            "last_bolus"  -> state.lastBolusAmount?.let { steps(it) } ?: -1L
+            "tz"          -> state.pumpTimeZoneOffset.toLong()
+            "battery_a"   -> round(state.batteryVoltage_A * 512).toLong()
+            "battery_b"   -> round(state.batteryVoltage_B * 512).toLong()
+            "patch_start" -> state.patchStartTime
+            "age"         -> state.patchAge
+            "suspend"     -> state.suspendTime
+            "prime"       -> state.primeProgress.toLong()
+            "alarms"      -> state.activeAlarms.sumOf { 1L shl it.ordinal }
+            "stop_seq"    -> state.lastStopSequence.toLong()
+            "stop_patch"  -> state.lastStopPatchId
+            "device"      -> state.deviceType.toLong()
+            "sw"          -> version(state.swVersion)
+            else          -> fail("scenario $name: no state value named $key")
+        }
+
         private fun checkState(line: String) {
             for (part in line.removePrefix("state ").split(',')) {
                 val key = part.substringBefore('=')
                 val truth = part.substringAfter('=').toLong()
-                val held: Long = when (key) {
-                    "pump"        -> state.pumpState.state.toLong() and 0xFF
-                    "patch"       -> state.patchId
-                    "seq"         -> state.currentSequenceNumber.toLong()
-                    "synced"      -> state.syncedSequenceNumber.toLong()
-                    "reservoir"   -> steps(state.reservoir)
-                    "basal_type"  -> state.lastBasalType.ordinal.toLong()
-                    "basal_rate"  -> steps(state.lastBasalRate)
-                    "basal_seq"   -> state.lastBasalSequence.toLong()
-                    "basal_start" -> state.lastBasalStartTime
-                    "tbr"         -> if (state.tempBasalInProgress) 1L else 0L
-                    "bolus_done"  -> if (state.bolusDone) 1L else 0L
-                    "delivered"   -> steps(state.bolusAmountDelivered)
-                    "last_bolus"  -> state.lastBolusAmount?.let { steps(it) } ?: -1L
-                    "tz"          -> state.pumpTimeZoneOffset.toLong()
-                    "battery_a"   -> round(state.batteryVoltage_A * 512).toLong()
-                    "battery_b"   -> round(state.batteryVoltage_B * 512).toLong()
-                    "patch_start" -> state.patchStartTime
-                    "age"         -> state.patchAge
-                    "suspend"     -> state.suspendTime
-                    "prime"       -> state.primeProgress.toLong()
-                    "alarms"      -> state.activeAlarms.sumOf { 1L shl it.ordinal }
-                    "stop_seq"    -> state.lastStopSequence.toLong()
-                    "stop_patch"  -> state.lastStopPatchId
-                    "device"      -> state.deviceType.toLong()
-                    "sw"          -> version(state.swVersion)
-                    else          -> fail("scenario $name: no state value named $key")
-                }
-                assertEquals(truth, held, "${where()}: '$key' of the session state against the emulated patch")
+                assertEquals(truth, held(key), "${where()}: '$key' of the session state against the emulated patch")
                 comparedValues++
+            }
+        }
+
+        /**
+         * A `differs` line, `name=<patch>/<driver>`: the session state must hold the second value,
+         * the one that the Rust driver core holds.
+         */
+        private fun checkDifferences(line: String) {
+            for (part in line.removePrefix("differs ").split(',')) {
+                val key = part.substringBefore('=')
+                val truth = part.substringAfter('=').substringBefore('/').toLong()
+                val driver = part.substringAfter('/').toLong()
+                assertNotEquals(truth, driver, "${where()}: '$key' is no difference in the file")
+                assertEquals(driver, held(key), "${where()}: '$key' of the session state against the Rust driver core (the emulated patch holds $truth)")
+                comparedDifferences++
             }
         }
     }
@@ -435,19 +574,28 @@ class MedtrumEmuTranscriptTest {
 
         /** The same numbers are in `rust/aimi-ml/medtrum-emu/tests/transcript.rs`. */
         val EXPECTED_COUNTS = mapOf(
-            "scenario" to 21,
-            "t" to 321,
-            "call" to 114,
-            "w" to 253,
-            "i" to 300,
-            "n" to 315,
-            "record" to 16,
-            "state" to 57,
+            "scenario" to 30,
+            "t" to 1471,
+            "call" to 174,
+            "w" to 393,
+            "i" to 517,
+            "n" to 1075,
+            "refused" to 3,
+            "record" to 35,
+            "passed" to 10,
+            "state" to 91,
+            "differs" to 9,
             "x" to 1,
         )
 
         /** The number of `name=value` pairs in the `state` lines of the file. */
-        const val EXPECTED_STATE_VALUES = 250
+        const val EXPECTED_STATE_VALUES = 371
+
+        /** The number of `name=<patch>/<driver>` pairs in the `differs` lines of the file. */
+        const val EXPECTED_DIFFERENCES = 32
+
+        /** How the real `NotificationPacket` starts its message when it refuses a status. */
+        const val REFUSAL_MESSAGE = "Incorrect message length"
 
         fun unhex(text: String): ByteArray = ByteArray(text.length / 2) { text.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 

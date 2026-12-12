@@ -1,11 +1,13 @@
 // Medtrum patch emulator for tests - MTRDIAB
 //! A Medtrum patch emulator, for tests only.
 //!
-//! **This is not a patch.** It is a state machine that answers the packets of a driver the way
-//! the Kotlin driver of this repo expects a patch to answer. Where the repo holds no evidence,
-//! it guesses, and each guess is marked. A test that passes against this emulator shows that a
-//! driver and this emulator agree. It shows nothing about a real patch. Never dose from a result
-//! of this crate, and never link it into the watch firmware.
+//! **This is not a patch.** It is a state machine that answers the packets of a driver. Its
+//! rules come from the Kotlin driver of this repo and its test vectors, and from shapes seen in
+//! private field logs of real patches; where nothing shows a rule, it guesses, and each guess is
+//! marked. Where the field logs show a shape, the emulator sends it, also when the readers of
+//! the driver do not take it. A test that passes against this emulator shows that a driver and
+//! this emulator agree. It does not show what a real patch does. Never dose from a result of
+//! this crate, and never link it into the watch firmware.
 //!
 //! It is pure and it has no clock: a test gives it the packets that a driver writes
 //! ([`Emulator::write`]) and lets the time go on ([`Emulator::advance`]), and it gives back the
@@ -13,8 +15,8 @@
 //! calls always give the same bytes.
 //!
 //! Every rule in the code has a mark: `SEEN` (a byte vector or a test of the Kotlin driver shows
-//! a patch doing it), `DRIVER` (the Kotlin driver relies on it) or `GUESS` (nothing shows it).
-//! README.md lists them all.
+//! a patch doing it), `DRIVER` (the Kotlin driver relies on it), `FIELD` (seen in private field
+//! logs of real patches, with a count) or `GUESS` (nothing shows it). README.md lists them all.
 //!
 //! From `medtrum-core` come the checksum (`crc8`, `crc8_update`), the key of authorize
 //! (`key_gen`), the lists `OpCode` and `PumpState`, the response code "wait" and the start of the
@@ -33,10 +35,10 @@ mod wire;
 pub use faults::{Faults, Fired};
 pub use frame::{cut_answer, BadPacket, CommandJoiner, JoinStep, Joined};
 pub use patch::{
-    Config, Patch, RunningBolus, Settings, StartState, EMU_ERROR_BAD_PARAMETER, EMU_ERROR_HISTORY_FULL, EMU_ERROR_NOT_AUTHORIZED,
-    EMU_ERROR_UNKNOWN_COMMAND, EMU_ERROR_WRONG_STATE,
+    BolusEnd, Config, Patch, RunningBolus, Settings, StartState, Timing, EMU_ERROR_BAD_PARAMETER, EMU_ERROR_HISTORY_FULL,
+    EMU_ERROR_NOT_AUTHORIZED, EMU_ERROR_UNKNOWN_COMMAND, ERROR_WRONG_STATE,
 };
-pub use wire::{BasalNow, Profile, Record, StatusFields};
+pub use wire::{BasalNow, Firmware, Profile, Record, StatusFields};
 
 use medtrum_core::{OpCode, PumpState, RESPONSE_WAITING};
 use patch::{LinkState, Notes};
@@ -126,12 +128,15 @@ impl Emulator {
         dropped
     }
 
-    /// A driver connects. A new link is not authorized and has no subscription, and what was
-    /// joined or waiting on the old link is gone. False when the patch is out of range, or
-    /// when a test asked for a connect that fails.
+    /// A driver connects. A new link is not authorized, and what was joined or waiting on the
+    /// old link is gone. False when the patch is out of range, or when a test asked for a
+    /// connect that fails. With the timing of the field logs the patch tells its status at
+    /// once on the new link: it comes out of the next [`Emulator::advance`], also `advance(0)`.
     ///
-    /// GUESS G49: a connect to a patch in range works at once and every time. A test can make
-    /// the next ones fail ([`Faults::fail_next_connects`]).
+    /// FIELD F22: a connect to a patch in range always worked [58/58]. It took 2 to 14 seconds;
+    /// the emulator has no time for it.
+    /// GUESS G49: a connect works every time, also in the states that the field logs do not
+    /// hold. A test can make the next ones fail ([`Faults::fail_next_connects`]).
     pub fn connect(&mut self) -> bool {
         self.disconnect();
         if self.out_of_range {
@@ -143,12 +148,19 @@ impl Emulator {
             return false;
         }
         self.link = Some(LinkState::default());
+        let now = self.patch.now_millis();
+        let mut notes = Notes::new();
+        self.patch.link_started(&mut notes);
+        for note in notes {
+            self.pending.push(Pending { due_ms: now, out: Out::Notification(note) });
+        }
         true
     }
 
     /// The link ends. An answer that was not sent yet is lost.
     pub fn disconnect(&mut self) {
         self.link = None;
+        self.patch.link_ended();
         self.joiner.reset();
         self.pending.clear();
     }
@@ -173,8 +185,9 @@ impl Emulator {
         self.writes_without_link
     }
 
-    /// A driver writes one packet. The answer comes back at once, unless a failure switch holds
-    /// it; then it comes out of [`Emulator::advance`].
+    /// A driver writes one packet. With [`Timing::Quiet`] the answer comes back at once, unless
+    /// a failure switch holds it. With [`Timing::Field`] it comes a moment later, out of
+    /// [`Emulator::advance`].
     pub fn write(&mut self, packet: &[u8]) -> Vec<Event> {
         let now = self.patch.now_millis();
         let Some(mut link) = self.link else {
@@ -200,18 +213,33 @@ impl Emulator {
         let reply = self.patch.handle(joined.op_code, &joined.parameters, &mut link, &mut notes);
         self.link = Some(link);
 
-        // GUESS G34: an answer carries the sequence number of its command. The vectors of the
-        // Kotlin tests fit that and do not prove it: see README.md, "The sequence byte".
+        // FIELD F01: an answer carries the op code and the sequence number of its command
+        // [566/566].
+        // FIELD F02: a driver counts its commands from 0 on each link, one up per command [68
+        // links, 500 commands]; a count past 255 is not in the field logs. The emulator sends
+        // back the number that came and does not check it.
         let sequence = if self.patch.config().echo_sequence { joined.sequence } else { 0 };
         let mut payload = reply.code.to_le_bytes().to_vec();
         payload.extend_from_slice(&reply.fields);
         let mut packets = cut_answer(joined.op_code, sequence, &payload).unwrap_or_default();
 
-        // GUESS G45: the patch answers a command at once, answers commands in the order they
-        // came, and sends nothing between two packets of an answer. The failure switches can
-        // make an answer late and put a notification inside an answer.
+        // FIELD F09: the answer of set bolus comes 20 to 100 ms after the write [10]. 62 of 142
+        // answers of get record took more than a second, before the first packet and between
+        // two packets, and a notification came between two packets of one answer in 22 cases.
+        // Answers never came out of order or twice.
+        // GUESS G45: which record answers are slow, and how long an answer of another command
+        // takes. Here every answer comes 50 ms after its command; the answer for a record with
+        // an even number comes after 1200 ms with 300 ms between its packets. A notification
+        // falls between two packets when its time comes there.
         let mut outs: Vec<(u64, Out)> = Vec::new();
-        let mut send_at = now;
+        let field = self.patch.config().timing == Timing::Field;
+        let slow = joined.op_code == OpCode::GetRecord.code() && joined.parameters.first().is_some_and(|low| low % 2 == 0);
+        let (delay, gap) = match (field, slow) {
+            (false, _) => (0, 0),
+            (true, false) => (50, 0),
+            (true, true) => (1_200, 300),
+        };
+        let mut send_at = now.saturating_add(delay);
         let mut link_drops = false;
 
         let bolus_started = joined.op_code == OpCode::SetBolus.code() && reply.code == 0;
@@ -234,9 +262,9 @@ impl Emulator {
                 // code 16384 and reads the next answer of the same command as the real one.
                 // GUESS G35: when a patch sends "wait". Here a test asks for it.
                 let wait = cut_answer(joined.op_code, sequence, &RESPONSE_WAITING.to_le_bytes()).unwrap_or_default();
-                outs.extend(wait.into_iter().map(|packet| (now, Out::Indication(packet))));
+                outs.extend(wait.into_iter().map(|packet| (send_at, Out::Indication(packet))));
                 self.faults.fired.waits_sent += 1;
-                send_at = now.saturating_add(millis);
+                send_at = send_at.saturating_add(millis);
             }
             if let Some(millis) = self.faults.late_answer_millis.take() {
                 self.faults.fired.answers_late += 1;
@@ -262,8 +290,11 @@ impl Emulator {
                 link_drops = true;
             }
         }
-        let inside = packets.len() >= 2 && self.faults.notifications_in_answers > 0 && link.subscribed;
+        let inside = packets.len() >= 2 && self.faults.notifications_in_answers > 0;
         for (number, packet) in packets.into_iter().enumerate() {
+            if number > 0 {
+                send_at = send_at.saturating_add(gap);
+            }
             outs.push((send_at, Out::Indication(packet)));
             if inside && number == 0 {
                 self.faults.notifications_in_answers -= 1;
@@ -325,13 +356,13 @@ impl Emulator {
         events
     }
 
-    /// One notification goes out when a link that subscribed is up.
+    /// One notification goes out when a link is up, with or without a subscription (F10).
     ///
     /// GUESS G38: a notification that no link can carry is lost: the patch does not keep it for
     /// the next link. A driver learns what it missed from the answer of synchronize and from
     /// the records.
     fn push_notification(&mut self, at: u64, note: Vec<u8>, outs: &mut Vec<(u64, Out)>) {
-        if !self.link.is_some_and(|link| link.subscribed) {
+        if self.link.is_none() {
             self.notifications_lost += 1;
             return;
         }
@@ -388,5 +419,11 @@ impl Emulator {
     /// The patch writes its daily total record now. `None` before the patch is activated.
     pub fn close_day(&mut self) -> Option<Vec<Event>> {
         self.hook(|patch, notes| patch.close_day(notes))
+    }
+
+    /// The patch writes a record of the kind 3, 10 or 12 now and tells the new sequence number.
+    /// `None` for another kind, and before the patch is activated.
+    pub fn write_other_record(&mut self, kind: u8) -> Option<Vec<Event>> {
+        self.hook(|patch, notes| patch.write_other_record(kind, notes))
     }
 }

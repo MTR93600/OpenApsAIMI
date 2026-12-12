@@ -417,6 +417,90 @@ ces vecteurs portent des valeurs choisies à la main. L'émulateur renvoie donc 
 G34), avec un réglage pour ne pas le faire, et la vérification de cet octet dans le pilote
 attend une capture sur un vrai patch.
 
+**M4, tranche P6, mise à jour du 12/12/2026 : les traces de terrain.** Les chiffres et
+plusieurs affirmations des paragraphes du 11/12 ci-dessus sont remplacés par ce qui suit.
+Des journaux du pilote Android, pris sur un téléphone, contiennent les octets bruts échangés
+avec de vrais patchs : 21 journaux, 68 liens, 568 commandes, 566 réponses, 327 notifications,
+142 enregistrements. **Ces journaux sont privés et ne sont pas dans le dépôt, et rien n'en
+vient : aucun octet, aucun numéro de série, aucun identifiant de patch, aucune heure, aucune
+dose.** Seules des règles en ont été tirées (un masque de champs, une longueur, un code, un
+ordre, un rythme) avec le nombre de fois où chacune a été vue. Toutes les valeurs du crate, de
+ses tests et du fichier de transcriptions restent inventées.
+
+Nouvelle classe de marque, `FIELD` : vu dans ces journaux, avec le compte entre crochets. Le
+code porte maintenant 18 règles `SEEN`, 20 `DRIVER`, 23 `FIELD` et 49 `GUESS` ; 10 anciens
+numéros sont retirés et ne sont pas réutilisés (4 hypothèses confirmées, 5 contredites, et
+une règle `DRIVER`, le rythme d'un bolus, remplacée par une mesure). Les
+limites d'une règle `FIELD`, écrites dans le README : 3 bases de pompe d'un seul type
+d'appareil, 12 patchs, trois versions d'un même micrologiciel, deux états seulement (« actif »
+et « occlusion »), 9 codes d'opération seulement (ni amorçage, ni activation, ni arrêt du patch,
+ni suspension, ni reprise, ni annulation de bolus, ni profil, ni heure, ni fuseau, ni alarme
+effacée), uniquement le pilote Android en face, aucune commande de plus d'un paquet, aucune
+réponse « attendre », un seul code d'erreur, et plusieurs comptes petits (2 occlusions, 3
+basals temporaires finis seuls, 2 coupures à l'heure pleine). Tout ce que les journaux ne
+contiennent pas reste `GUESS`, et le texte de la règle le dit.
+
+Ce que les journaux confirment : une réponse porte le code d'opération et l'octet de séquence
+de sa commande (566 sur 566), le pilote compte à partir de 0 sur chaque lien ; le dernier octet
+d'une réponse longue est la somme de contrôle de toute la réponse, calculée avec l'octet
+d'index pris à 0 (209 sur 209) ; la progression d'un bolus vient tous les 2 pas ; **un basal
+temporaire de 30 minutes finit seul à l'heure dite et le basal du profil repart (3 cas, un par
+version)**. Trois cas d'une seule durée et d'un seul état ne valent pas pour toutes les durées
+et tous les états : la vérification demandée par la ligne M4 est avancée, pas close.
+
+Ce que les journaux contredisent, et que le modèle suit maintenant : un basal en cours n'a pas
+d'enregistrement, son enregistrement est écrit quand il finit et le basal suivant est annoncé
+avec ce même numéro ; la réponse à un bolus annonce le numéro que son enregistrement aura ;
+l'historique contient aussi des enregistrements de sortes 3 (alarme), 10 et 12 ; les longueurs
+des enregistrements et de la réponse d'autorisation dépendent de la version (réglage
+`Config::firmware`, les tests passent sur les trois) ; les notifications arrivent sans
+abonnement, un statut arrive dès le début d'un lien, parfois avant l'autorisation, puis une
+notification toutes les 8 secondes et une à chaque minute de l'horloge du patch ; une
+notification avec le champ de stockage suit une commande de basal ; une réponse arrive un
+instant après sa commande, certaines réponses d'enregistrement sont lentes et arrivent paquet
+par paquet, et une notification peut tomber entre deux paquets (c'est maintenant le
+comportement normal, `Timing::Field` ; l'ancien comportement « gentil » reste disponible,
+`Timing::Quiet`) ; à une occlusion aucun basal « arrêt » ne démarre, et le défaut est annoncé
+dans une notification dont le champ basal fait UN octet ; le seul code d'erreur vu est 8 ; le
+basal du profil est coupé à l'heure pleine ; l'âge du patch a environ 300 secondes d'avance.
+
+**Trois sortes de lignes nouvelles dans le fichier.** Cette tranche ne change ni
+`medtrum-core` ni le code Kotlin de production. L'émulateur envoie les formes des journaux
+aussi là où les lecteurs du pilote ne les prennent pas, et le fichier porte alors : `differs
+nom=<patch>/<pilote>` (une valeur avec ce que le patch émulé contient et ce que le pilote
+contient), `refused` (une notification que le lecteur a refusée) et `passed` (un
+enregistrement sur lequel le lecteur est passé). Les deux côtés, Rust et Kotlin, doivent
+s'accorder sur ces lignes comme sur les autres. L'émulateur calcule la somme de contrôle de
+toute une réponse selon la règle des journaux, et un test montre que `medtrum-core` lit ces
+réponses.
+
+Preuve mise à jour : le fichier `medtrum_emu_p6.txt` a 3 809 lignes et 30 scénarios. Comparé
+des deux côtés : 393 paquets écrits, le résultat de 174 appels, 35 enregistrements lus champ
+par champ, 10 enregistrements sur lesquels les deux lecteurs passent, 3 notifications que les
+deux lecteurs refusent, 371 valeurs d'état en 91 points (dont 135 sont le même contrôle de 5
+valeurs après l'activation par laquelle 27 scénarios commencent), et 32 différences attendues
+en 9 points. Scénarios nouveaux : occlusion pendant un basal temporaire, avec le code 8 du patch dans
+l'état de défaut ; basal temporaire qui finit seul
+lien ouvert, et lien coupé ; coupure du basal à l'heure pleine ; fin de bolus annoncée sans le
+champ de stockage ; statut avant l'autorisation ; notification régulière entre deux paquets
+d'une réponse, sans interrupteur de panne ; enregistrements de sortes 3, 10 et 12 dans une
+lecture d'historique ; enregistrements de l'ancienne et de la nouvelle version.
+
+Côté Rust le crate a 66 tests : 50 tests de scénarios (21 jouent les 30 scénarios du fichier,
+29 ne sont joués que par Rust), 4 tests sans panique (maintenant avec les trois versions, les
+deux rythmes et les deux fins de bolus tirés au hasard), 2 sur le fichier, 1 sur les marques et
+9 tests unitaires. Règles cassées à la main, une par une, sans le test du fichier (donc chaque
+échec est un échec de sens) : 92, toutes prises, dont 47 nouvelles pour les règles tirées des
+journaux (numérotation de l'historique, réponse du bolus, longueurs par version, rythmes,
+notifications de début de lien et régulières, forme du défaut, code 8, coupure à l'heure
+pleine, avance de l'âge). 76 font d'abord échouer un test de scénario, 16 un test unitaire.
+
+Ce qui reste une hypothèse, et quel journal la lèverait : un changement de patch complet
+(amorçage, activation, arrêt) ; une suspension par le patch et sa reprise ; un bolus annulé ;
+un changement de profil, d'heure ou de fuseau ; une alarme effacée ; un défaut autre que
+l'occlusion (réservoir vide, patch expiré) ; un bolus pendant que le lien est coupé ; un lien
+de plus de 255 commandes ; un journal du pilote iOS ou d'un autre type d'appareil.
+
 Reste ouvert : la session (tranche P7), qui reprendra l'émulateur et ses pannes pour « bolus
 incertain = compté » et « pas de renvoi de bolus avant relecture de l'état » ; la couche de
 sécurité des doses (P8) ; et, sur un vrai patch en lecture seule, chaque règle `GUESS`, d'abord
