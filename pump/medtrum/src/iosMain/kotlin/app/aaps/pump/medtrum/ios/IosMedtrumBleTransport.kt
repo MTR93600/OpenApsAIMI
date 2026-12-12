@@ -132,6 +132,7 @@ class IosMedtrumBleTransport(
         writeSequenceNumber = (writeSequenceNumber + 1) % 256
         val first = writePackets?.getNextPacket()
         if (first != null) {
+            logPacket("writeCharacteristic", first)
             central.write(id, WRITE_UUID, first, withResponse = true)
         } else {
             callback?.onSendMessageError("error in writePacket!", false)
@@ -289,6 +290,7 @@ class IosMedtrumBleTransport(
             writePackets?.let { packets ->
                 val next = packets.getNextPacket()
                 if (next != null) {
+                    logPacket("writeCharacteristic", next)
                     central.write(event.id, WRITE_UUID, next, withResponse = true)
                 }
             }
@@ -300,11 +302,25 @@ class IosMedtrumBleTransport(
     private fun onValue(event: BleCentralEvent.Value) {
         if (event.id != linkId) return
         when {
-            event.characteristicUuid.equals(READ_UUID, ignoreCase = true) ->
+            event.characteristicUuid.equals(READ_UUID, ignoreCase = true) -> {
+                logPacket("onNotification", event.data)
                 callback?.onNotification(event.data)
-            event.characteristicUuid.equals(WRITE_UUID, ignoreCase = true) ->
+            }
+
+            event.characteristicUuid.equals(WRITE_UUID, ignoreCase = true) -> {
+                logPacket("onIndicationPacket", event.data)
                 handleIndication(event.data)
+            }
         }
+    }
+
+    /**
+     * Writes one packet to the log as it is on the link, as a list of signed bytes, the form the
+     * Android transport uses. The log then shows what was sent and what the pump answered, packet
+     * by packet. The packets hold the serial number of the pump, so such a log is private.
+     */
+    private fun logPacket(what: String, packet: ByteArray) {
+        logger.debug(TAG, "$what: ${packet.contentToString()}")
     }
 
     private fun handleIndication(value: ByteArray) {
