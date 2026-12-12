@@ -83,6 +83,7 @@ object RegistryFiles {
      * - Null when the folder or the file cannot be read ([StoreRead.Failed]), or when the file
      *   cannot be decoded or belongs to another host (see [ModelRegistryJson.decode]). Then no model
      *   of the host is served, and the host keeps its fallback.
+     * - The empty registry of the host when the file is obsolete ([ModelRegistryJson.decodeObsolete]).
      */
     fun load(store: ModelFileStore, hostId: String): ModelRegistry? = loadWithHash(store, hostId)?.registry
 
@@ -99,10 +100,13 @@ object RegistryFiles {
             is StoreRead.Failed -> return null
         }
         return when (val read = store.read(path)) {
-            is StoreRead.Found ->
-                ModelRegistryJson.decode(read.value.decodeToString())
-                    ?.takeIf { it.hostId == hostId }
+            is StoreRead.Found -> {
+                val text = read.value.decodeToString()
+                // An obsolete file (written for another head mode, spec 7 D7-18) reads as the empty
+                // registry of the host, with the hash of the old bytes: the next commit replaces it.
+                (ModelRegistryJson.decode(text)?.takeIf { it.hostId == hostId } ?: ModelRegistryJson.decodeObsolete(text, hostId))
                     ?.let { ReadRegistry(it, Sha256.fingerprint(read.value)) }
+            }
             // The folder lists the file but the read says it is not there: the store is not
             // consistent, so the registry is not known.
             StoreRead.Missing -> if (listed) null else ModelRegistry.empty(hostId)?.let { ReadRegistry(it, ABSENT) }

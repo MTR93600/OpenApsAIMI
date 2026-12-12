@@ -3,13 +3,11 @@ package app.aaps.plugins.aimilearning.registry
 
 import app.aaps.plugins.aimilearning.cap.AdjustmentCap
 import app.aaps.plugins.aimilearning.history.GlucoseEntry
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * One tick for the live hypo veto (spec 4 section 1 step 3).
  *
- * - [excessU]: what the model added on this tick, in U (see [HypoVetoRule.valueExcessU]).
+ * - [excessU]: what the model added on this tick, in U (see [HypoVetoRule.residualExcessU]).
  * - [lowestBgNext60MinMgdl]: the lowest CGM reading in `(t ; t + 60 min]`, null when there was none.
  * - [horizonComplete]: true when the 60 minutes after the tick are over. A tick whose horizon is
  *   not over is not counted at all.
@@ -60,20 +58,6 @@ object HypoVetoRule {
 
     /** Spec 4 step 3, empty set rule: 28 days. */
     const val EMPTY_SET_SHADOW_DAYS = 28
-
-    /**
-     * The excess of a VALUE model on one tick: the dose the host would really have used,
-     * `min(value ; maxSMB)` (spec 7 section 2.1 point 3), minus the UAM model output (the baseline
-     * of the AIMI host, spec 7 section 2.1 point 6). Spec 6 section 5.4 says `excess = a(t)` for
-     * the RESIDUAL mode; this is the same idea for the VALUE mode. A null or not finite [maxSmbU]
-     * does not limit the value.
-     *
-     * This reading is not written in spec 7; it is listed as a spec gap.
-     */
-    fun valueExcessU(pluginValueU: Double, maxSmbU: Double?, uamModelValueU: Double): Double {
-        val used = if (maxSmbU != null && maxSmbU.isFinite()) min(pluginValueU, maxSmbU) else pluginValueU
-        return used - uamModelValueU
-    }
 
     /**
      * The excess of a RESIDUAL model on one tick (spec 6 section 5.4): `excess = a(t)`, the raw
@@ -168,8 +152,8 @@ object HypoVetoRule {
  *
  * [storedName] is the text written in `model_registry.json` (the decision detail of a model that
  * goes back to shadow) and in the detail of a refused promotion. It never changes, also when the
- * Kotlin name does: `NOT_BETTER_THAN_TFLITE` is from the time the UAM model was a TensorFlow Lite
- * file.
+ * Kotlin name does. The VALUE block `NOT_BETTER_THAN_TFLITE` is gone with the VALUE head (spec 7
+ * D7-18); an old file that holds that text is an obsolete VALUE registry and is not read as a model list.
  */
 enum class PromotionBlock(val storedName: String) {
 
@@ -182,16 +166,13 @@ enum class PromotionBlock(val storedName: String) {
     /** An error is NaN, infinite or below 0. */
     ERROR_NOT_VALID("ERROR_NOT_VALID"),
 
-    /** The model error is not strictly smaller than the error of the UAM model on the same ticks. */
-    NOT_BETTER_THAN_UAM_MODEL("NOT_BETTER_THAN_TFLITE"),
-
-    /** RESIDUAL only: the error of the training constant is 0, there is nothing to learn ([ResidualPromotionRule]). */
+    /** The error of the training constant is 0, there is nothing to learn ([ResidualPromotionRule]). */
     NOTHING_TO_LEARN("NOTHING_TO_LEARN"),
 
-    /** RESIDUAL only: the MAE ratio is above [ResidualPromotionRule.MAX_ERROR_RATIO]. */
+    /** The MAE ratio is above [ResidualPromotionRule.MAX_ERROR_RATIO]. */
     MAE_RATIO_TOO_HIGH("MAE_RATIO_TOO_HIGH"),
 
-    /** RESIDUAL only: the RMSE ratio is above [ResidualPromotionRule.MAX_ERROR_RATIO]. */
+    /** The RMSE ratio is above [ResidualPromotionRule.MAX_ERROR_RATIO]. */
     RMSE_RATIO_TOO_HIGH("RMSE_RATIO_TOO_HIGH"),
 
     /** At least one live hypo veto event. */
@@ -205,12 +186,10 @@ enum class PromotionBlock(val storedName: String) {
 }
 
 /**
- * The promotion rule of spec 7 section 2.2 (with spec 6 section 5 bis.2): on at least 14 days and
- * 4 000 predictions, the model error on the label D7-3 must be smaller than the error of the UAM
- * model on the same ticks, and the hypo veto of spec 4 must pass. Pure: it only reads the given numbers.
- *
- * Spec 7 says "error" without a metric; the mean absolute error is used, the primary metric of
- * spec 4 step 1. Spec 4 also asks 7 days between two promotions; it is kept.
+ * The numbers of the promotion rule shared by every host (spec 7 section 2.2, with spec 6 section
+ * 5 bis.2 and spec 4 section 2.3). The rule itself is [ResidualPromotionRule]: since spec 7 D7-18
+ * every host takes RESIDUAL models, and the VALUE rule (model error against the error of the UAM model) is
+ * gone with the VALUE head.
  */
 object PromotionRule {
 
@@ -222,33 +201,6 @@ object PromotionRule {
 
     /** Spec 4 section 2.3: at least 7 days between two promotions. */
     const val MIN_DAYS_BETWEEN_PROMOTIONS = 7
-
-    /**
-     * Every reason that blocks the promotion. An empty list means the challenger can become ready.
-     * [lastActivationMs] is the latest activation of any model of the host, null when none.
-     */
-    fun blocks(evidence: ShadowEvidence, lastActivationMs: Long?, nowMs: Long): List<PromotionBlock> {
-        val out = mutableListOf<PromotionBlock>()
-        val span = max(0L, evidence.toMs - evidence.fromMs)
-        if (span < MIN_SHADOW_DAYS * DAY_MS) out += PromotionBlock.SHADOW_TOO_SHORT
-        if (evidence.predictions < MIN_PREDICTIONS) out += PromotionBlock.TOO_FEW_PREDICTIONS
-        val validErrors = evidence.modelMaeU.isFinite() && evidence.uamModelMaeU.isFinite() &&
-            evidence.modelMaeU >= 0.0 && evidence.uamModelMaeU >= 0.0
-        if (!validErrors) {
-            out += PromotionBlock.ERROR_NOT_VALID
-        } else if (evidence.modelMaeU >= evidence.uamModelMaeU) {
-            out += PromotionBlock.NOT_BETTER_THAN_UAM_MODEL
-        }
-        when (HypoVetoRule.verdict(evidence.hypo, span)) {
-            HypoVetoVerdict.VETO -> out += PromotionBlock.HYPO_VETO
-            HypoVetoVerdict.INCONCLUSIVE -> out += PromotionBlock.HYPO_VETO_INCONCLUSIVE
-            HypoVetoVerdict.PASS -> Unit
-        }
-        if (lastActivationMs != null && nowMs - lastActivationMs < MIN_DAYS_BETWEEN_PROMOTIONS * DAY_MS) {
-            out += PromotionBlock.TOO_SOON_AFTER_LAST_ACTIVATION
-        }
-        return out
-    }
 }
 
 /** One day in milliseconds. */

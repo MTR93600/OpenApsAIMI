@@ -10,7 +10,8 @@
 //!   `// GOLDEN_HEX_BEGIN` and `// GOLDEN_HEX_END`; this test reads that Kotlin file and compares,
 //!   so a change on one side alone fails here or there.
 //!
-//! The three rows are the ones the Kotlin test builds from samples with `ValueCorpusBuilder`:
+//! The three rows are the ones of `CorpusGoldenFixtures` in the Kotlin tests (first built by the
+//! VALUE corpus builder, removed by spec 7 D7-18):
 //! 1. a day row, every value present, steps available, label 1.0 U;
 //! 2. a night row with six measured zeros (`stepsAvailable = 1`), no baseline, SMB shadow
 //!    marker, label bounded to maxSMB 1.25 U;

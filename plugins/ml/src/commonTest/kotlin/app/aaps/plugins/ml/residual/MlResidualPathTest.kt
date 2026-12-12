@@ -69,7 +69,7 @@ class MlResidualPathTest {
         override fun contextAt(tickMs: Long, bgMgdl: Double, shortAvgDeltaMgdl5m: Double?, cobG: Double?, localHour: Int): SampleContext? = context
     }
 
-    private class FakeCoverage : MlSmbCoverageFacts {
+    private class FakeCoverage : MlCoverageFacts {
         var level: CoverageLevel? = CoverageLevel.COVERED
         override fun onTick(nowMs: Long) = Unit
         override fun levelAt(context: SampleContext, nowMs: Long): CoverageLevel? = level
@@ -97,6 +97,7 @@ class MlResidualPathTest {
         val binding = MemoryBinding()
         val history = GlucoseHistory()
         val holder = MlResidualModelHolder(
+            host = ResidualHost.OPENAPS_SMB,
             store = { store }, kernel = { kernelOverride ?: kernel }, binding = binding, history = history, scope = backgroundScope,
             now = { clock }, log = {}, logError = {},
         )

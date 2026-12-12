@@ -14,6 +14,7 @@ import app.aaps.plugins.aimilearning.registry.HostModelKind
 import app.aaps.plugins.aimilearning.registry.ModelFileStore
 import app.aaps.plugins.aimilearning.registry.Sha256
 import app.aaps.plugins.aimilearning.registry.StoreRead
+import app.aaps.plugins.aimilearning.schema.AimiUamFeatureSchemaV1
 import app.aaps.plugins.aimilearning.schema.SmbFeatureSchemaV1
 import app.aaps.plugins.aimilearning.training.TrainingOutcome
 import app.aaps.plugins.ml.MlHistorySource
@@ -173,7 +174,7 @@ internal class GlucoseHistory(var glucose: List<GlucoseEntry> = emptyList()) : M
 
 /**
  * A kernel that "trains" synthetic bytes in one status read and reads them back as a RESIDUAL model
- * of the host it is asked for ([headMode] can be changed to test a refusal). [residual] is the raw
+ * of the host it is asked for, with the schema of that host ([headMode] can be changed to test a refusal). [residual] is the raw
  * output of every prediction.
  */
 internal class ResidualKernel(private val available: Boolean = true) : AimiMlKernel {
@@ -208,8 +209,8 @@ internal class ResidualKernel(private val available: Boolean = true) : AimiMlKer
         ModelInfo(
             hostId = hostId,
             headMode = headMode,
-            schemaId = SmbFeatureSchemaV1.SCHEMA_ID,
-            featureCount = SmbFeatureSchemaV1.FEATURE_COUNT,
+            schemaId = if (hostId == HostModelKind.HOST_AIMI) AimiUamFeatureSchemaV1.SCHEMA_ID else SmbFeatureSchemaV1.SCHEMA_ID,
+            featureCount = if (hostId == HostModelKind.HOST_AIMI) AimiUamFeatureSchemaV1.FEATURE_COUNT else SmbFeatureSchemaV1.FEATURE_COUNT,
             modelVersion = if (modelVersion == 0L) 1L else modelVersion,
             formatVersion = 1,
             trainingRunId = runId.hex(),

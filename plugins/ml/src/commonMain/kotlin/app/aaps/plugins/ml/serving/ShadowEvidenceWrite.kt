@@ -2,9 +2,8 @@
 package app.aaps.plugins.ml.serving
 
 /**
- * What [app.aaps.plugins.ml.value.MlValueModelHolder.recordShadowEvidence] (AIMI) or
- * [app.aaps.plugins.ml.residual.MlResidualModelHolder.recordResidualEvidence] (OpenAPS SMB) did with
- * the evidence of a challenger.
+ * What [app.aaps.plugins.ml.residual.MlResidualModelHolder.recordResidualEvidence] (AIMI or
+ * OpenAPS SMB) did with the evidence of a challenger.
  */
 enum class ShadowEvidenceWrite {
 

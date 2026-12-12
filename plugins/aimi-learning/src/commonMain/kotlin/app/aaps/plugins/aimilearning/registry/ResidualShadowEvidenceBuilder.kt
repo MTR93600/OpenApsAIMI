@@ -5,7 +5,7 @@ import app.aaps.plugins.aimilearning.corpus.CorpusPresence
 import app.aaps.plugins.aimilearning.corpus.CorpusProvenance
 import app.aaps.plugins.aimilearning.corpus.CorpusRow
 import app.aaps.plugins.aimilearning.corpus.residual.ResidualCorpusBuilder
-import app.aaps.plugins.aimilearning.corpus.value.SampleDecisionOrigin
+import app.aaps.plugins.aimilearning.corpus.SampleDecisionOrigin
 import app.aaps.plugins.aimilearning.history.GlucoseEntry
 import app.aaps.plugins.aimilearning.label.ResidualLabel
 import app.aaps.plugins.aimilearning.training.TrainRunConstants
@@ -102,8 +102,7 @@ data class ResidualTrainingReference(
 
 /**
  * What the shadow evaluation of one RESIDUAL challenger measured (spec 6 section 5.4). It covers the
- * ticks from [fromMs] to [toMs], and [fromMs] must be the shadow start of the model, like
- * [ShadowEvidence].
+ * ticks from [fromMs] to [toMs], and [fromMs] must be the shadow start of the model.
  *
  * - [predictions]: native ticks where the model answered and the label is known and usable.
  * - [modelMaeU], [modelRmseU]: error of the raw output, `mean |y - r|` and `sqrt(mean (y - r)^2)`.
@@ -112,7 +111,6 @@ data class ResidualTrainingReference(
  * - [hypo]: the live hypo veto over the native ticks.
  *
  * Stored with the model in the registry ([ModelEntry.residualEvidence], [RegistryMachine.recordResidualShadowEvidence]).
- * [ShadowEvidence] holds the VALUE numbers only.
  */
 data class ResidualShadowEvidence(
     val fromMs: Long,
@@ -128,7 +126,7 @@ data class ResidualShadowEvidence(
 
 /**
  * Builds the [ResidualShadowEvidence] of one RESIDUAL challenger from its shadow ticks (spec 6
- * section 5.4, spec 4 step 1 and step 3). Pure, no I/O. Used like [ShadowEvidenceBuilder]: the caller
+ * section 5.4, spec 4 step 1 and step 3). Pure, no I/O. The caller
  * gives the ticks page by page with the CGM readings that cover them ([add]).
  *
  * Only [CorpusProvenance.NATIVE] ticks are read, for both parts. Other ticks are counted in

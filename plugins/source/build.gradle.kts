@@ -83,6 +83,17 @@ kotlin {
                 api(libs.jetbrains.compose.material3)
                 api(libs.jetbrains.lifecycle.viewmodel.compose)
                 api(libs.jetbrains.lifecycle.runtime.compose)
+
+                // The G6 protocol module has a jvm target, so this shared code can depend on it.
+                // The plugin class itself stays on the two phones. Desktop gets the library and
+                // not the plugin.
+                implementation(project(":plugins:dexcom_g6"))
+            }
+        }
+
+        commonTest {
+            dependencies {
+                implementation(kotlin("test"))
             }
         }
 

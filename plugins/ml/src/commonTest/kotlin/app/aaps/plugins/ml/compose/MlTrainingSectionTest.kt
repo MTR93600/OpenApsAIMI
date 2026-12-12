@@ -90,6 +90,26 @@ class MlTrainingSectionTest {
     }
 
     @Test
+    fun a_run_that_did_not_beat_the_average_is_not_shown_as_a_crash() {
+        // The kernel reports NON_CONVERGENCE with the C code NUMERIC_FAILURE; the kernel line says what happened.
+        val detail = "Kernel: NON_CONVERGENCE (validation loss never below the constant predictor) kept=4176 train=2275 val=456 " +
+            "training run ended: NON_CONVERGENCE"
+        val outcome = TrainingOutcome(atMs = t0, kind = TrainingOutcomeKind.KERNEL_FAILED, failureCode = "NUMERIC_FAILURE", corpusRows = 4_260, detail = detail)
+        val last = assertIs<MlLastTraining.Done>(lastTraining(MlTrainingRecord(t0, text(outcome))))
+        assertEquals(MlTrainingResult.NO_BETTER_MODEL, last.result)
+        assertEquals("NON_CONVERGENCE", last.code)
+    }
+
+    @Test
+    fun a_numeric_failure_without_that_kernel_line_stays_a_kernel_failure() {
+        val detail = "Kernel: NAN_ENTRAINEMENT (loss is not a number) kept=4176"
+        val outcome = TrainingOutcome(atMs = t0, kind = TrainingOutcomeKind.KERNEL_FAILED, failureCode = "NUMERIC_FAILURE", corpusRows = 4_260, detail = detail)
+        val last = assertIs<MlLastTraining.Done>(lastTraining(MlTrainingRecord(t0, text(outcome))))
+        assertEquals(MlTrainingResult.KERNEL_FAILED, last.result)
+        assertEquals("NUMERIC_FAILURE", last.code)
+    }
+
+    @Test
     fun a_kernel_failure_keeps_its_raw_code() {
         val outcome = TrainingOutcome(atMs = t0, kind = TrainingOutcomeKind.KERNEL_FAILED, failureCode = "BUDGET_EXCEEDED", corpusRows = 3_000)
         val last = assertIs<MlLastTraining.Done>(lastTraining(MlTrainingRecord(t0, text(outcome))))

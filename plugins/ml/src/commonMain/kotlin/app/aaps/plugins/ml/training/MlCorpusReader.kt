@@ -11,14 +11,14 @@ import app.aaps.plugins.aimilearning.corpus.CorpusMarker
 import app.aaps.plugins.aimilearning.corpus.CorpusProvenance
 import app.aaps.plugins.aimilearning.corpus.CorpusRow
 import app.aaps.plugins.aimilearning.corpus.CorpusSchema
+import app.aaps.plugins.aimilearning.corpus.residual.AimiResidualCorpusBuilder
 import app.aaps.plugins.aimilearning.corpus.residual.ResidualCorpusBuilder
-import app.aaps.plugins.aimilearning.corpus.value.ValueCorpusBuilder
 import app.aaps.plugins.aimilearning.registry.ResidualTrainingReference
 import app.aaps.plugins.ml.HostRegimeIds
 import app.aaps.plugins.ml.MlRegimeEventSource
 import app.aaps.plugins.ml.hostRegimeIds
+import app.aaps.plugins.ml.toAimiResidualCorpusSample
 import app.aaps.plugins.ml.toResidualCorpusSample
-import app.aaps.plugins.ml.toValueCorpusSample
 
 /** Samples read from the store in one go when the corpus is built. About 1.4 days of a 1-minute CGM. */
 internal const val CORPUS_PAGE_ROWS = 2_000
@@ -107,10 +107,13 @@ internal class LeftOut {
 }
 
 /**
- * Reads the samples of [hostId] in [fromMs]..[toMs] and builds the encoded VALUE corpus (AIMI host)
- * with [readCorpusPages]. Pending rows are left out ([isPending]).
+ * Reads the samples of [hostId] in [fromMs]..[toMs] and builds the encoded AIMI RESIDUAL corpus
+ * (spec 7 D7-18: schema `aimi-uam-v1`, head RESIDUAL) with [readCorpusPages] and
+ * [AimiResidualCorpusBuilder]. Pending rows are left out ([isPending]). Like the OpenAPS SMB reader
+ * it keeps the label of each row that counts for the training reference
+ * ([ResidualTrainingReference.countsRow]).
  */
-internal suspend fun readValueCorpus(
+internal suspend fun readAimiResidualCorpus(
     samples: MlSampleStore,
     regimeEvents: MlRegimeEventSource,
     hostId: String,
@@ -118,19 +121,22 @@ internal suspend fun readValueCorpus(
     toMs: Long,
     pageRows: Int = CORPUS_PAGE_ROWS,
 ): EncodedCorpus {
+    val labels = LabelList()
     val leftOut = LeftOut()
     val rowTimes = RowTimes()
     // The AIMI host has no imported rows (live loop only), so the first native row is not needed here.
     val pages = readCorpusPages(samples, regimeEvents, hostId, fromMs, toMs, pageRows) { page, regimes, _ ->
-        val corpusSamples = page.mapNotNull { row -> row.corpusSampleOrNull(regimes, leftOut) { regime -> row.toValueCorpusSample(regime, regimes.isIncoherent(regime)) } }
-        val built = ValueCorpusBuilder.build(corpusSamples)
+        val corpusSamples = page.mapNotNull { row -> row.corpusSampleOrNull(regimes, leftOut) { regime -> row.toAimiResidualCorpusSample(regime, regimes.isIncoherent(regime)) } }
+        val built = AimiResidualCorpusBuilder.build(corpusSamples)
         leftOut.addAll(built.excluded)
         rowTimes.add(built.rows)
+        built.rows.forEach { if (ResidualTrainingReference.countsRow(it)) labels.add(it.label) }
         PagePart(labelledRows = built.rows.size, bytes = CorpusEncoder.encodeRows(CorpusSchema.AIMI_UAM_V1, built.rows))
     }
     return EncodedCorpus(
         labelledRows = pages.labelledRows,
-        bytes = CorpusEncoder.assemble(CorpusSchema.AIMI_UAM_V1, CorpusHeadMode.VALUE, hostId, pages.rowsInTable, pages.parts),
+        bytes = CorpusEncoder.assemble(CorpusSchema.AIMI_UAM_V1, CorpusHeadMode.RESIDUAL, hostId, pages.rowsInTable, pages.parts),
+        residualReference = ResidualTrainingReference.fromLabels(labels.values, labels.size),
         leftOut = leftOut,
         rowTimesMs = rowTimes.times(),
         rowNative = rowTimes.native(),
@@ -279,7 +285,7 @@ internal class CorpusPages(val labelledRows: Int, val rowsInTable: Int, val part
  *
  * Expected peak for 130 000 rows of a 1-minute CGM (90 days): step 1 about 20 to 40 MB for a short
  * moment (the small rows, their regime inputs and the timeline), then about 2 MB of regime ids, one
- * page of about 5 MB, and the encoded rows (152 bytes each for the VALUE schema, about 20 MB at
+ * page of about 5 MB, and the encoded rows (152 bytes each for the `aimi-uam-v1` schema, about 20 MB at
  * most). The last step holds the parts and the joined buffer together, about 40 MB. Before this, the
  * whole window of every host was held as full objects several times over: several hundred MB.
  *

@@ -91,7 +91,7 @@ data class MlHostCard(
     /** Always the six contexts, in the order C1 to C6. A context with no sample is [CoverageLevel.ABSENT]. */
     val coverage: List<MlCoverageRow>,
     /**
-     * True for a host whose model learns from the live loop only (AIMI, VALUE mode, spec 7 section 7).
+     * True for a host whose model learns from the live loop only (AIMI, spec 7 section 7).
      * Its rows never enter the residual corpus, so [progress] and [coverage], which count residual
      * rows, would stay at zero for ever: the card shows the plain counts instead.
      */

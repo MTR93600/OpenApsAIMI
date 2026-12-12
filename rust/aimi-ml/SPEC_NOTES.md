@@ -324,7 +324,7 @@ this buffer exactly as given, so the Kotlin side must write the rows in a stable
 `timestamp`, then `rowId`) for a re-run to give the same hash.
 
 **Kotlin writer and golden test.** The Kotlin writer is `CorpusEncoder` in `plugins/aimi-learning`
-(package `corpus`); the VALUE rows are built by `corpus.value.ValueCorpusBuilder`. The test
+(package `corpus`); the AIMI rows are built by `corpus.residual.AimiResidualCorpusBuilder` (spec 7 D7-18). The test
 `aimi-ml-train/tests/corpus_golden.rs` encodes three SYNTHETIC VALUE rows, compares them with
 `tests/data/value_corpus_golden.bin` (written only with `AIMI_ML_UPDATE_GOLDEN=1`; a missing file fails) and with the hex
 held between the `GOLDEN_HEX_BEGIN` / `GOLDEN_HEX_END` lines of the Kotlin `CorpusGoldenTest`,

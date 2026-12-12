@@ -54,7 +54,7 @@ internal class NativeAimiMlKernel(private val native: AimiMlNative) : AimiMlKern
             ?: return KernelResult.Failed(KernelFailure.INVALID_ARGUMENT, "model file fields not found")
         val schemaId = ModelFileHeader.schemaIdOf(fields.featureCount)
             ?: return KernelResult.Failed(KernelFailure.INVALID_ARGUMENT, "unknown feature count ${fields.featureCount}")
-        if (schemaId != HostModelKind.schemaIdOf(mode)) {
+        if (schemaId != HostModelKind.schemaIdOf(hostId)) {
             return KernelResult.Failed(KernelFailure.INVALID_ARGUMENT, "schema $schemaId is not the schema of host $hostId")
         }
         val headMode = ModelFileHeader.headModeOf(fields.headModeCode)

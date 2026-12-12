@@ -3,12 +3,12 @@ package app.aaps.plugins.ml.compose
 
 import app.aaps.plugins.aimilearning.registry.ModelEntry
 import app.aaps.plugins.aimilearning.registry.ModelState
+import app.aaps.plugins.ml.aimi.MlAimiPath
 import app.aaps.plugins.ml.residual.MlResidualPath
 import app.aaps.plugins.ml.serving.MlModelLocation
 import app.aaps.plugins.ml.serving.MlServingStatus
 import app.aaps.plugins.ml.serving.ModelSnapshot
 import app.aaps.plugins.ml.serving.RegistryStatus
-import app.aaps.plugins.ml.value.MlValuePath
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -40,15 +40,16 @@ class MlModelSectionTest {
     @Test
     fun every_known_outcome_constant_has_its_own_kind() {
         val known = mapOf(
-            MlValuePath.OUTCOME_ACTIVE to MlOutcomeKind.ANSWERED_ACTIVE,
-            MlValuePath.OUTCOME_SHADOW to MlOutcomeKind.ANSWERED_SHADOW,
-            MlValuePath.OUTCOME_SWITCH_OFF to MlOutcomeKind.SWITCH_OFF,
-            MlValuePath.OUTCOME_NOT_VALUE_HOST to MlOutcomeKind.NOT_VALUE_HOST,
-            MlValuePath.OUTCOME_PLAN_NOT_VALID to MlOutcomeKind.PLAN_NOT_VALID,
-            MlValuePath.OUTCOME_NON_FINITE to MlOutcomeKind.NON_FINITE,
-            MlValuePath.OUTCOME_MAX_SMB_UNKNOWN to MlOutcomeKind.MAX_SMB_UNKNOWN,
-            MlValuePath.OUTCOME_ACTIVE_BLOCKED + ModelSnapshot.BLOCK_NOT_BOUND to MlOutcomeKind.ACTIVE_NOT_BOUND,
-            MlValuePath.OUTCOME_ACTIVE_BLOCKED + ModelSnapshot.BLOCK_STALE to MlOutcomeKind.ACTIVE_STALE,
+            MlAimiPath.OUTCOME_ACTIVE to MlOutcomeKind.ANSWERED_ACTIVE,
+            MlAimiPath.OUTCOME_SHADOW to MlOutcomeKind.ANSWERED_SHADOW,
+            MlAimiPath.OUTCOME_SWITCH_OFF to MlOutcomeKind.SWITCH_OFF,
+            MlAimiPath.OUTCOME_NOT_VALUE_HOST to MlOutcomeKind.NOT_VALUE_HOST,
+            MlAimiPath.OUTCOME_BASELINE_ZERO to MlOutcomeKind.NO_HOST_SMB,
+            MlAimiPath.OUTCOME_CONTEXT_UNKNOWN to MlOutcomeKind.CONTEXT_OFF,
+            MlAimiPath.OUTCOME_NON_FINITE to MlOutcomeKind.NON_FINITE,
+            MlAimiPath.OUTCOME_MAX_SMB_UNKNOWN to MlOutcomeKind.MAX_SMB_UNKNOWN,
+            MlAimiPath.OUTCOME_ACTIVE_BLOCKED + ModelSnapshot.BLOCK_NOT_BOUND to MlOutcomeKind.ACTIVE_NOT_BOUND,
+            MlAimiPath.OUTCOME_ACTIVE_BLOCKED + ModelSnapshot.BLOCK_STALE to MlOutcomeKind.ACTIVE_STALE,
         )
         known.forEach { (code, kind) -> assertEquals(kind, outcomeKind(code), code) }
         // One kind per constant: no two constants share a label.
@@ -100,7 +101,7 @@ class MlModelSectionTest {
     @Test
     fun prefixed_outcomes_go_to_their_group() {
         assertEquals(MlOutcomeKind.NO_MODEL, outcomeKind("no_model:NO_MODEL"))
-        assertEquals(MlOutcomeKind.NO_MODEL, outcomeKind(MlValuePath.OUTCOME_NO_MODEL + "NOT_LOADED"))
+        assertEquals(MlOutcomeKind.NO_MODEL, outcomeKind(MlAimiPath.OUTCOME_NO_MODEL + "NOT_LOADED"))
         assertEquals(MlOutcomeKind.MISSING_INPUT, outcomeKind("fallback:REQUIRED_FEATURE_MISSING:10"))
         assertEquals(MlOutcomeKind.KERNEL_FAILED, outcomeKind("kernel:INTERNAL"))
     }
@@ -108,7 +109,7 @@ class MlModelSectionTest {
     @Test
     fun errors_and_unknown_codes_are_other() {
         assertEquals(MlOutcomeKind.OTHER, outcomeKind("error:IllegalStateException"))
-        assertEquals(MlOutcomeKind.OTHER, outcomeKind(MlValuePath.OUTCOME_ERROR + "X"))
+        assertEquals(MlOutcomeKind.OTHER, outcomeKind(MlAimiPath.OUTCOME_ERROR + "X"))
         assertEquals(MlOutcomeKind.OTHER, outcomeKind("active_blocked:something_new"))
         assertEquals(MlOutcomeKind.OTHER, outcomeKind("a_code_from_a_later_version"))
         assertEquals(MlOutcomeKind.OTHER, outcomeKind(""))
@@ -119,12 +120,12 @@ class MlModelSectionTest {
         val rows = outcomeRows(
             mapOf(
                 "error:B" to 1L,
-                MlValuePath.OUTCOME_SWITCH_OFF to 40L,
+                MlAimiPath.OUTCOME_SWITCH_OFF to 40L,
                 "no_model:NO_MODEL" to 5L,
                 "no_model:NO_REGISTRY" to 7L,
                 "error:A" to 1L,
                 "made_up" to 3L,
-                MlValuePath.OUTCOME_SHADOW to 0L,
+                MlAimiPath.OUTCOME_SHADOW to 0L,
             )
         )
         assertEquals(listOf(MlOutcomeKind.SWITCH_OFF, MlOutcomeKind.NO_MODEL, MlOutcomeKind.OTHER), rows.map { it.kind })

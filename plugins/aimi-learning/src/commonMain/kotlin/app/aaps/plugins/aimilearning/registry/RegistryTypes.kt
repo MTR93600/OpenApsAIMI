@@ -125,13 +125,14 @@ enum class DecisionCode {
 }
 
 /**
- * Which head mode and which feature schema each host takes (spec 7 section 2 and 4).
+ * Which head mode and which feature schema each host takes (spec 6, spec 7 section 4 and D7-18).
  *
- * - `AIMI` takes [HeadMode.VALUE] models of `aimi-uam-v1`.
+ * - `AIMI` takes [HeadMode.RESIDUAL] models of `aimi-uam-v1` (D7-18: before, VALUE models).
  * - `OPENAPS_SMB` takes [HeadMode.RESIDUAL] models of `aimi-smb-core-v1`.
  *
- * Any other host, mode or schema is unknown, and the registry refuses it. So a VALUE model can
- * never serve a RESIDUAL host, and the other way round.
+ * Any other host, mode or schema is unknown, and the registry refuses it. A VALUE model serves no
+ * host any more: an AIMI registry written for VALUE models is obsolete
+ * ([ModelRegistryJson.decodeObsolete]).
  */
 object HostModelKind {
 
@@ -143,14 +144,15 @@ object HostModelKind {
 
     /** The head mode of [hostId], or null when the host is not a V1 host. */
     fun headModeOf(hostId: String): HeadMode? = when (hostId) {
-        HOST_AIMI -> HeadMode.VALUE
+        HOST_AIMI -> HeadMode.RESIDUAL
         HOST_OPENAPS_SMB -> HeadMode.RESIDUAL
         else -> null
     }
 
-    /** The only feature schema id a model of [mode] may have. */
-    fun schemaIdOf(mode: HeadMode): String = when (mode) {
-        HeadMode.VALUE -> AimiUamFeatureSchemaV1.SCHEMA_ID
-        HeadMode.RESIDUAL -> SmbFeatureSchemaV1.SCHEMA_ID
+    /** The only feature schema id a model of [hostId] may have, or null when the host is not a V1 host. */
+    fun schemaIdOf(hostId: String): String? = when (hostId) {
+        HOST_AIMI -> AimiUamFeatureSchemaV1.SCHEMA_ID
+        HOST_OPENAPS_SMB -> SmbFeatureSchemaV1.SCHEMA_ID
+        else -> null
     }
 }

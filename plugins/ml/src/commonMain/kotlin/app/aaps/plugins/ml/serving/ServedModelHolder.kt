@@ -103,8 +103,8 @@ sealed interface RegistryStatus {
 
 /**
  * Keeps the models of one host in memory (spec 7 section 3) and does every file and registry action
- * of its serving path, off the tick. Shared by the AIMI VALUE path ([app.aaps.plugins.ml.value.MlValueModelHolder]) and the
- * OpenAPS SMB RESIDUAL path (`MlResidualModelHolder`): each host has its own registry file, its own
+ * of its serving path, off the tick. Used by `MlResidualModelHolder`, one instance per host (AIMI
+ * and OpenAPS SMB, both RESIDUAL since spec 7 D7-18): each host has its own registry file, its own
  * private record ([ActiveModelBinding]) and its own instance. The shadow evidence writer is shared
  * ([writeShadowEvidence]); a subclass gives what its head mode stores ([EvidenceKind]) and checks
  * the facts of a model file ([factsProblem]).
