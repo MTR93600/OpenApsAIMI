@@ -1,5 +1,6 @@
 package app.aaps.plugins.source.logs
 
+import app.aaps.plugins.dexcomg6.G6LogMarkers
 import app.aaps.plugins.dexcomoneplus.OnePlusLogMarkers
 import app.aaps.plugins.libre3.Libre3LogMarkers
 import java.io.File
@@ -8,14 +9,17 @@ import java.io.RandomAccessFile
 /** Which driver the log screen is showing. */
 enum class DriverLogFilter(val loggerNames: Set<String>) {
 
-    /** Both native sensor drivers at once. */
-    ALL(setOf(Libre3LogMarkers.TAG, OnePlusLogMarkers.TAG)),
+    /** Every native sensor driver at once. */
+    ALL(setOf(Libre3LogMarkers.TAG, OnePlusLogMarkers.TAG, G6LogMarkers.TAG)),
 
     /** The native Libre 3 / Libre 3 Plus driver. */
     LIBRE3(setOf(Libre3LogMarkers.TAG)),
 
     /** The native Dexcom ONE+ / G7 driver. */
     DEXCOM_ONE_PLUS(setOf(OnePlusLogMarkers.TAG)),
+
+    /** The native Dexcom G6 / ONE / Anubis driver. The logger name is [G6LogMarkers.TAG]. */
+    DEXCOM_G6(setOf(G6LogMarkers.TAG)),
 }
 
 /**
@@ -44,8 +48,6 @@ object DriverLogReader {
 
     /** How many lines to keep, newest last. */
     const val MAX_LINES = 1000
-
-    private val LINE_START = Regex("""^\d{2}:\d{2}:\d{2}\.\d{3} \[[^]]*] [A-Z]/([^:]+): """)
 
     /**
      * @param directory the folder `logback.xml` writes to, from `LoggerUtils.logDirectory`.
@@ -84,18 +86,6 @@ object DriverLogReader {
      * @param loggerNames the logger names to keep, for example `LIBRE3`.
      * @param maxLines how many lines to hand back at most, counted from the end.
      */
-    fun keep(lines: List<String>, loggerNames: Set<String>, maxLines: Int): List<String> {
-        val kept = ArrayList<String>()
-        var carrying = false
-        for (line in lines) {
-            val match = LINE_START.find(line)
-            if (match != null) {
-                carrying = match.groupValues[1] in loggerNames
-                if (carrying) kept.add(line)
-            } else if (carrying && line.isNotBlank()) {
-                kept.add(line)
-            }
-        }
-        return if (kept.size > maxLines) kept.subList(kept.size - maxLines, kept.size).toList() else kept
-    }
+    fun keep(lines: List<String>, loggerNames: Set<String>, maxLines: Int): List<String> =
+        CgmLogLines.keep(lines, loggerNames, maxLines)
 }
