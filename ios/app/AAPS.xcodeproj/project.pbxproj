@@ -577,7 +577,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "$(AAPS_MARKETING_VERSION:default=4.0.0)";
+				MARKETING_VERSION = "$(AAPS_MARKETING_VERSION:default=4.0.2)";
 				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
 					"$(inherited)",
 					"-ObjC",
@@ -651,7 +651,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "$(AAPS_MARKETING_VERSION:default=4.0.0)";
+				MARKETING_VERSION = "$(AAPS_MARKETING_VERSION:default=4.0.2)";
 				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
 					"$(inherited)",
 					"-ObjC",
@@ -747,7 +747,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "$(AAPS_MARKETING_VERSION:default=4.0.0)";
+				MARKETING_VERSION = "$(AAPS_MARKETING_VERSION:default=4.0.2)";
 				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
 					"$(inherited)",
 					"-ObjC",
@@ -821,7 +821,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = "$(AAPS_MARKETING_VERSION:default=4.0.0)";
+				MARKETING_VERSION = "$(AAPS_MARKETING_VERSION:default=4.0.2)";
 				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
 					"$(inherited)",
 					"-ObjC",
@@ -866,7 +866,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = "$(AAPS_MARKETING_VERSION:default=4.0.0)";
+				MARKETING_VERSION = "$(AAPS_MARKETING_VERSION:default=4.0.2)";
 				PRODUCT_BUNDLE_IDENTIFIER = "$(AAPS_BUNDLE_ID).LiveActivity";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -892,7 +892,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = "$(AAPS_MARKETING_VERSION:default=4.0.0)";
+				MARKETING_VERSION = "$(AAPS_MARKETING_VERSION:default=4.0.2)";
 				PRODUCT_BUNDLE_IDENTIFIER = "$(AAPS_BUNDLE_ID).LiveActivity";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -918,7 +918,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = "$(AAPS_MARKETING_VERSION:default=4.0.0)";
+				MARKETING_VERSION = "$(AAPS_MARKETING_VERSION:default=4.0.2)";
 				PRODUCT_BUNDLE_IDENTIFIER = "$(AAPS_BUNDLE_ID)2.LiveActivity";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -944,7 +944,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = "$(AAPS_MARKETING_VERSION:default=4.0.0)";
+				MARKETING_VERSION = "$(AAPS_MARKETING_VERSION:default=4.0.2)";
 				PRODUCT_BUNDLE_IDENTIFIER = "$(AAPS_BUNDLE_ID)2.LiveActivity";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
