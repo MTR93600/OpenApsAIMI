@@ -198,7 +198,7 @@ fun SceneListScreen(
                     verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
                 ) {
                     items(scenes, key = { it.id }) { scene ->
-                        val isActive = activeState?.scene?.id == scene.id
+                        val isActive = isSceneRunning(activeState, scene.id)
                         val isInvalid = scene.id in invalidSceneIds
                         val subtitle = viewModel.summary(scene)
                         val chainTargetId = (scene.endAction as? SceneEndAction.ChainScene)?.sceneId

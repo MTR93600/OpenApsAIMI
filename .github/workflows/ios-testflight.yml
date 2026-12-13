@@ -73,8 +73,11 @@ jobs:
     # of this file). A fork without the secrets stops at the first step with a clear message. Only a
     # button press or a tag starts this, never a pull request, so no outside code reaches the secrets.
     runs-on: macos-latest
-    # The first run of a fork has no Gradle or Kotlin/Native cache and takes about two hours.
-    timeout-minutes: 150
+    # The first run of a fork has no cache: about 45 min of iOS tests, then more than 95 min of
+    # release archive (all Kotlin/Native code and the Rust kernel for the device). 150 minutes cut
+    # the archive. The caches are only saved by a job that ends, so a run cut by the limit leaves
+    # nothing for the next one and would be cut again. GitHub allows up to 6 hours per job.
+    timeout-minutes: 300
 
     strategy:
       # Both apps, because a tester running the master and the follower needs both updated together -
@@ -87,10 +90,11 @@ jobs:
       # one, which is fine - a build number only has to increase *within one app*, and these are two
       # bundle ids. The `concurrency` group above is about two runs of the same app racing.
       fail-fast: false
+      #
+      # A repository that has no follower app in App Store Connect sets the repository variable
+      # AAPS_BUILD_FOLLOWER to `false`: then only AAPS is built. Without the variable both are built.
       matrix:
-        include:
-          - scheme: AAPS
-          - scheme: AAPS2
+        scheme: ${{ fromJSON(vars.AAPS_BUILD_FOLLOWER == 'false' && '["AAPS"]' || '["AAPS","AAPS2"]') }}
 
     # On nightscout/AndroidAPS this holds the four secrets. Give it required reviewers and restrict
     # it to the `ios` branch: in a public repository that approval is the thing standing between a
@@ -148,6 +152,41 @@ jobs:
             exit 1
           fi
           echo "All four signing secrets are present."
+
+      # This fork still links the UAM model through TensorFlow Lite C 2.4.0, built from source for
+      # the simulator (the iOS tests below) and for the device (the archive). The libraries are not
+      # in git: without these steps the first link fails and the job stops at "Test the iOS shell".
+      # Same steps, scripts and cache keys as ios-ci.yml, so the two workflows build the same bits.
+      - name: Cache TFLite 2.4.0 iossimulator-arm64
+        uses: actions/cache@v4
+        with:
+          path: |
+            plugins/aps/build/tflite-24-sim-arm64/libtensorflow-lite.a
+            plugins/aps/build/tflite-24-sim-arm64/flags.txt
+            plugins/aps/build/tflite-24-sim-arm64/compile-line.txt
+            plugins/aps/build/tflite-24-sim-arm64/clang-version.txt
+            plugins/aps/build/tflite-24-sim-arm64/archive.sha256
+          key: tflite-2.4.0-iossim-arm64-v3-${{ hashFiles('plugins/aps/src/tfliteParity/build-uam24-sim-arm64.sh', 'plugins/aps/src/tfliteParity/uam24-common.sh') }}
+
+      - name: Build TFLite C 2.4.0 for iossimulator-arm64
+        run: plugins/aps/src/tfliteParity/build-uam24-sim-arm64.sh
+
+      - name: Cache TFLite 2.4.0 iphoneos-arm64
+        uses: actions/cache@v4
+        with:
+          path: |
+            plugins/aps/build/tflite-24-device-arm64/libtensorflow-lite.a
+            plugins/aps/build/tflite-24-device-arm64/flags.txt
+            plugins/aps/build/tflite-24-device-arm64/compile-line.txt
+            plugins/aps/build/tflite-24-device-arm64/clang-version.txt
+            plugins/aps/build/tflite-24-device-arm64/archive.sha256
+          key: tflite-2.4.0-iphoneos-arm64-v2-${{ hashFiles('plugins/aps/src/tfliteParity/build-uam24-device-arm64.sh', 'plugins/aps/src/tfliteParity/uam24-common.sh') }}
+
+      - name: Build TFLite C 2.4.0 for iphoneos-arm64
+        run: plugins/aps/src/tfliteParity/build-uam24-device-arm64.sh
+
+      - name: Assert simulator and device TFLite builds use the same flags
+        run: plugins/aps/src/tfliteParity/check-uam24-flags.sh
 
       - name: Load jdk version
         run: |
