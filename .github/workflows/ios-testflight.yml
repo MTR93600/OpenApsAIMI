@@ -172,6 +172,8 @@ jobs:
 
       - name: Build TFLite C 2.4.0 for iossimulator-arm64
         if: hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
+        # About 7 and 3 minutes when it works. A stuck download or runner fails here, not at the job limit.
+        timeout-minutes: 20
         run: plugins/aps/src/tfliteParity/build-uam24-sim-arm64.sh
 
       - name: Cache TFLite 2.4.0 iphoneos-arm64
@@ -188,6 +190,8 @@ jobs:
 
       - name: Build TFLite C 2.4.0 for iphoneos-arm64
         if: hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
+        # About 7 and 3 minutes when it works. A stuck download or runner fails here, not at the job limit.
+        timeout-minutes: 20
         run: plugins/aps/src/tfliteParity/build-uam24-device-arm64.sh
 
       - name: Assert simulator and device TFLite builds use the same flags
