@@ -8,6 +8,7 @@ import app.aaps.core.data.model.RM
 import app.aaps.core.data.model.Scene
 import app.aaps.core.data.model.SceneAction
 import app.aaps.core.data.model.SceneEndAction
+import app.aaps.core.data.model.SceneLifecycle
 import app.aaps.core.interfaces.clientcontrol.ActionProgress
 import app.aaps.core.interfaces.clientcontrol.isNotDeliveryError
 import app.aaps.core.interfaces.configuration.Config
@@ -109,7 +110,7 @@ class SceneListViewModel(
             else null
             val activeReason = rh.gs(CoreUiStrings.scene_lock_reason_scene_active)
             sceneList.associate { scene ->
-                scene.id to (masterReason ?: if (scene.id == active?.scene?.id) activeReason else null)
+                scene.id to (masterReason ?: if (isSceneRunning(active, scene.id)) activeReason else null)
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
@@ -351,3 +352,11 @@ class SceneListViewModel(
         return conflicts
     }
 }
+
+/**
+ * True when [sceneId] is the scene that is running now. A scene that ran out stays in the state as
+ * [SceneLifecycle.EXPIRED] until it is closed (the banner shows Close); it is not running any more, so
+ * the scene list does not show it as running and does not lock its editing.
+ */
+internal fun isSceneRunning(state: ActiveSceneState?, sceneId: String): Boolean =
+    state != null && state.scene.id == sceneId && state.lifecycle != SceneLifecycle.EXPIRED

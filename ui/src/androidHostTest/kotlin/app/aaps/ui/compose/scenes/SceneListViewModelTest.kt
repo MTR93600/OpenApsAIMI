@@ -2,6 +2,7 @@ package app.aaps.ui.compose.scenes
 
 import app.aaps.core.data.model.ActiveSceneState
 import app.aaps.core.data.model.Scene
+import app.aaps.core.data.model.SceneLifecycle
 import app.aaps.core.interfaces.configuration.Config
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.profile.ProfileRepository
@@ -108,5 +109,17 @@ internal class SceneListViewModelTest {
         sut.toggleEnabled("s1")
 
         verify(sceneRepository).saveScene(scene.copy(isEnabled = false))
+    }
+
+    @Test
+    fun `a scene that ran out is not shown as running`() {
+        val scene = Scene(id = "fcl", name = "FCL")
+        val running = ActiveSceneState(scene = scene, activatedAt = 0L, durationMs = 3_600_000L)
+        val ended = running.copy(lifecycle = SceneLifecycle.EXPIRED)
+
+        assertThat(isSceneRunning(running, "fcl")).isTrue()
+        assertThat(isSceneRunning(ended, "fcl")).isFalse()
+        assertThat(isSceneRunning(running, "other")).isFalse()
+        assertThat(isSceneRunning(null, "fcl")).isFalse()
     }
 }

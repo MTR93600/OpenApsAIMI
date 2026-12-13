@@ -86,6 +86,7 @@ import app.aaps.ui.compose.overview.statusLights.StatusViewModel
 import app.aaps.ui.compose.quickLaunch.QuickLaunchAction
 import app.aaps.ui.compose.quickLaunch.QuickLaunchToolbar
 import app.aaps.ui.compose.quickLaunch.ResolvedQuickLaunchItem
+import app.aaps.ui.compose.scenes.ActiveSceneBanner
 import app.aaps.ui.compose.scenesSheet.ScenesBottomSheet
 import app.aaps.ui.compose.scenesSheet.ScenesViewModel
 import app.aaps.ui.compose.treatmentsSheet.TreatmentBottomSheet
@@ -364,6 +365,21 @@ fun MainScreen(
                             // The "time to eat" bar is shown on every home, not only on the Overview: on an
                             // iPhone the in-app bar is the only place with Stop and +5 min.
                             Column(modifier = Modifier.fillMaxSize()) {
+                                // A scene that ran out stays in the EXPIRED state until it is closed, so its
+                                // banner offers Close. The dashboard homes had no banner, so an ended scene could
+                                // never be closed there and the scene list kept showing it as running. Only the
+                                // ended scene is shown here: the homes show a running scene in their own way.
+                                if (sceneExpired) {
+                                    ActiveSceneBanner(
+                                        activeState = activeSceneState,
+                                        expired = true,
+                                        chainTargetName = activeSceneChainTargetName,
+                                        onEndClick = { mainViewModel.requestSceneDeactivation() },
+                                        onDismiss = { mainViewModel.dismissExpiredScene() },
+                                        endEnabled = masterReachable,
+                                        formatDuration = mainViewModel::formatDuration
+                                    )
+                                }
                                 EatReminderBanner(
                                     state = eatReminderState,
                                     onStop = mainViewModel::stopEatReminder,
