@@ -87,10 +87,11 @@ jobs:
       # one, which is fine - a build number only has to increase *within one app*, and these are two
       # bundle ids. The `concurrency` group above is about two runs of the same app racing.
       fail-fast: false
+      #
+      # A repository that has no follower app in App Store Connect sets the repository variable
+      # AAPS_BUILD_FOLLOWER to `false`: then only AAPS is built. Without the variable both are built.
       matrix:
-        include:
-          - scheme: AAPS
-          - scheme: AAPS2
+        scheme: ${{ fromJSON(vars.AAPS_BUILD_FOLLOWER == 'false' && '["AAPS"]' || '["AAPS","AAPS2"]') }}
 
     # On nightscout/AndroidAPS this holds the four secrets. Give it required reviewers and restrict
     # it to the `ios` branch: in a public repository that approval is the thing standing between a
