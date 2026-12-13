@@ -73,8 +73,11 @@ jobs:
     # of this file). A fork without the secrets stops at the first step with a clear message. Only a
     # button press or a tag starts this, never a pull request, so no outside code reaches the secrets.
     runs-on: macos-latest
-    # The first run of a fork has no Gradle or Kotlin/Native cache and takes about two hours.
-    timeout-minutes: 150
+    # The first run of a fork has no cache: about 45 min of iOS tests, then more than 95 min of
+    # release archive (all Kotlin/Native code and the Rust kernel for the device). 150 minutes cut
+    # the archive. The caches are only saved by a job that ends, so a run cut by the limit leaves
+    # nothing for the next one and would be cut again. GitHub allows up to 6 hours per job.
+    timeout-minutes: 300
 
     strategy:
       # Both apps, because a tester running the master and the follower needs both updated together -
