@@ -149,6 +149,41 @@ jobs:
           fi
           echo "All four signing secrets are present."
 
+      # This fork still links the UAM model through TensorFlow Lite C 2.4.0, built from source for
+      # the simulator (the iOS tests below) and for the device (the archive). The libraries are not
+      # in git: without these steps the first link fails and the job stops at "Test the iOS shell".
+      # Same steps, scripts and cache keys as ios-ci.yml, so the two workflows build the same bits.
+      - name: Cache TFLite 2.4.0 iossimulator-arm64
+        uses: actions/cache@v4
+        with:
+          path: |
+            plugins/aps/build/tflite-24-sim-arm64/libtensorflow-lite.a
+            plugins/aps/build/tflite-24-sim-arm64/flags.txt
+            plugins/aps/build/tflite-24-sim-arm64/compile-line.txt
+            plugins/aps/build/tflite-24-sim-arm64/clang-version.txt
+            plugins/aps/build/tflite-24-sim-arm64/archive.sha256
+          key: tflite-2.4.0-iossim-arm64-v3-${{ hashFiles('plugins/aps/src/tfliteParity/build-uam24-sim-arm64.sh', 'plugins/aps/src/tfliteParity/uam24-common.sh') }}
+
+      - name: Build TFLite C 2.4.0 for iossimulator-arm64
+        run: plugins/aps/src/tfliteParity/build-uam24-sim-arm64.sh
+
+      - name: Cache TFLite 2.4.0 iphoneos-arm64
+        uses: actions/cache@v4
+        with:
+          path: |
+            plugins/aps/build/tflite-24-device-arm64/libtensorflow-lite.a
+            plugins/aps/build/tflite-24-device-arm64/flags.txt
+            plugins/aps/build/tflite-24-device-arm64/compile-line.txt
+            plugins/aps/build/tflite-24-device-arm64/clang-version.txt
+            plugins/aps/build/tflite-24-device-arm64/archive.sha256
+          key: tflite-2.4.0-iphoneos-arm64-v2-${{ hashFiles('plugins/aps/src/tfliteParity/build-uam24-device-arm64.sh', 'plugins/aps/src/tfliteParity/uam24-common.sh') }}
+
+      - name: Build TFLite C 2.4.0 for iphoneos-arm64
+        run: plugins/aps/src/tfliteParity/build-uam24-device-arm64.sh
+
+      - name: Assert simulator and device TFLite builds use the same flags
+        run: plugins/aps/src/tfliteParity/check-uam24-flags.sh
+
       - name: Load jdk version
         run: |
           JAVA_VERSION=$(jq -r '.default' .github/jdk-map.json)
