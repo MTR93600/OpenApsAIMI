@@ -157,7 +157,9 @@ jobs:
       # the simulator (the iOS tests below) and for the device (the archive). The libraries are not
       # in git: without these steps the first link fails and the job stops at "Test the iOS shell".
       # Same steps, scripts and cache keys as ios-ci.yml, so the two workflows build the same bits.
+      # A branch that no longer links TFLite has no tfliteParity scripts: then these steps are skipped.
       - name: Cache TFLite 2.4.0 iossimulator-arm64
+        if: hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
         uses: actions/cache@v4
         with:
           path: |
@@ -169,9 +171,11 @@ jobs:
           key: tflite-2.4.0-iossim-arm64-v3-${{ hashFiles('plugins/aps/src/tfliteParity/build-uam24-sim-arm64.sh', 'plugins/aps/src/tfliteParity/uam24-common.sh') }}
 
       - name: Build TFLite C 2.4.0 for iossimulator-arm64
+        if: hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
         run: plugins/aps/src/tfliteParity/build-uam24-sim-arm64.sh
 
       - name: Cache TFLite 2.4.0 iphoneos-arm64
+        if: hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
         uses: actions/cache@v4
         with:
           path: |
@@ -183,9 +187,11 @@ jobs:
           key: tflite-2.4.0-iphoneos-arm64-v2-${{ hashFiles('plugins/aps/src/tfliteParity/build-uam24-device-arm64.sh', 'plugins/aps/src/tfliteParity/uam24-common.sh') }}
 
       - name: Build TFLite C 2.4.0 for iphoneos-arm64
+        if: hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
         run: plugins/aps/src/tfliteParity/build-uam24-device-arm64.sh
 
       - name: Assert simulator and device TFLite builds use the same flags
+        if: hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
         run: plugins/aps/src/tfliteParity/check-uam24-flags.sh
 
       - name: Load jdk version
