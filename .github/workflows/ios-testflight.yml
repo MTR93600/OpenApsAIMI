@@ -153,13 +153,45 @@ jobs:
           fi
           echo "All four signing secrets are present."
 
+      # The Release link of the Kotlin framework needs more than 6 GB of Java heap (measured), and a
+      # free GitHub macOS runner has about 7 GB in all: it swaps for hours and is then stopped. So the
+      # project builds the heavy parts once per version on a bigger Mac and publishes them as a GitHub
+      # release (ios/scripts/package-prebuilt-ios.sh). This step takes the newest package whose
+      # commit is in this history and from which nothing that goes into it changed, checks its
+      # SHA-256 and unpacks it. The app itself is still built, signed and uploaded here, with the
+      # user's own Apple account. Forks do not copy releases, so they are read from the project.
+      #
+      # No fitting package: the job stops and says what to do. A repository with a big enough runner
+      # can set the variable AAPS_BUILD_KOTLIN_FROM_SOURCE to `true` to build everything from source.
+      - name: Get the prebuilt Kotlin framework
+        id: prebuilt
+        if: github.repository != 'nightscout/AndroidAPS'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREBUILT_REPO: ${{ vars.AAPS_PREBUILT_REPO || 'MTR93600/OpenApsAIMI' }}
+          FROM_SOURCE: ${{ vars.AAPS_BUILD_KOTLIN_FROM_SOURCE }}
+        run: |
+          set +e
+          bash ios/scripts/find-prebuilt-ios.sh
+          rc=$?
+          set -e
+          if [ "$rc" = 0 ]; then exit 0; fi
+          if [ "$rc" = 3 ] && [ "$FROM_SOURCE" = true ]; then
+            echo "::warning::No prebuilt package fits this commit: building the Kotlin framework from source (AAPS_BUILD_KOTLIN_FROM_SOURCE=true)."
+            exit 0
+          fi
+          if [ "$rc" = 3 ]; then
+            echo "::error::No prebuilt iOS engine fits this commit yet. Open your fork on GitHub and press 'Sync fork', then run again. If it still fails, the project has not published the engine for its newest version yet: try again later."
+          fi
+          exit 1
+
       # This fork still links the UAM model through TensorFlow Lite C 2.4.0, built from source for
       # the simulator (the iOS tests below) and for the device (the archive). The libraries are not
       # in git: without these steps the first link fails and the job stops at "Test the iOS shell".
       # Same steps, scripts and cache keys as ios-ci.yml, so the two workflows build the same bits.
       # A branch that no longer links TFLite has no tfliteParity scripts: then these steps are skipped.
       - name: Cache TFLite 2.4.0 iossimulator-arm64
-        if: hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
+        if: steps.prebuilt.outputs.found != 'true' && hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
         uses: actions/cache@v4
         with:
           path: |
@@ -171,13 +203,13 @@ jobs:
           key: tflite-2.4.0-iossim-arm64-v3-${{ hashFiles('plugins/aps/src/tfliteParity/build-uam24-sim-arm64.sh', 'plugins/aps/src/tfliteParity/uam24-common.sh') }}
 
       - name: Build TFLite C 2.4.0 for iossimulator-arm64
-        if: hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
+        if: steps.prebuilt.outputs.found != 'true' && hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
         # About 7 and 3 minutes when it works. A stuck download or runner fails here, not at the job limit.
         timeout-minutes: 20
         run: plugins/aps/src/tfliteParity/build-uam24-sim-arm64.sh
 
       - name: Cache TFLite 2.4.0 iphoneos-arm64
-        if: hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
+        if: steps.prebuilt.outputs.found != 'true' && hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
         uses: actions/cache@v4
         with:
           path: |
@@ -189,13 +221,13 @@ jobs:
           key: tflite-2.4.0-iphoneos-arm64-v2-${{ hashFiles('plugins/aps/src/tfliteParity/build-uam24-device-arm64.sh', 'plugins/aps/src/tfliteParity/uam24-common.sh') }}
 
       - name: Build TFLite C 2.4.0 for iphoneos-arm64
-        if: hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
+        if: steps.prebuilt.outputs.found != 'true' && hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
         # About 7 and 3 minutes when it works. A stuck download or runner fails here, not at the job limit.
         timeout-minutes: 20
         run: plugins/aps/src/tfliteParity/build-uam24-device-arm64.sh
 
       - name: Assert simulator and device TFLite builds use the same flags
-        if: hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
+        if: steps.prebuilt.outputs.found != 'true' && hashFiles('plugins/aps/src/tfliteParity/uam24-common.sh') != ''
         run: plugins/aps/src/tfliteParity/check-uam24-flags.sh
 
       - name: Load jdk version
@@ -254,6 +286,8 @@ jobs:
       # `GuardedByTest` is what keeps a protected action from running without a prompt, and shipping
       # that untested to testers is worse than shipping it untested to a simulator.
       - name: Test the iOS shell
+        # With the prebuilt package these tests already ran where the package was made.
+        if: steps.prebuilt.outputs.found != 'true'
         run: |
           set -o pipefail
           ./gradlew --console=plain --no-daemon \
@@ -262,6 +296,8 @@ jobs:
       # The task reports SKIPPED off macOS and the build still succeeds, so a green run proves
       # nothing on its own. Fail loudly if these ever stop executing here.
       - name: Assert the iOS tests really ran
+        # With the prebuilt package these tests already ran where the package was made.
+        if: steps.prebuilt.outputs.found != 'true'
         run: |
           if grep -qE '^> Task :ios:shell:iosSimulatorArm64Test (SKIPPED|NO-SOURCE)' ios-test.log; then
             echo "::error::iOS shell tests were skipped - this job is not testing anything."
