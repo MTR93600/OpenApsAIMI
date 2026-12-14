@@ -35,8 +35,18 @@ object AimiTrialRules {
     /** Fewer readings than this over the 14 days (about a third of 14 days of 5-minute readings): no trial. */
     const val MIN_BASELINE_READINGS = 1300
 
-    /** (b) and (c) are judged only with at least this many readings (about 6 hours of 5-minute readings). */
-    const val MIN_WINDOW_READINGS = 72
+    /**
+     * (b) and (c) judge only the time since the trial started, and only once that time is at least this
+     * long. A share of a day is not a fair verdict on one hour, and the hours before the trial say nothing
+     * about the model (a bad morning before "Use now" must not stop it).
+     */
+    const val MIN_JUDGED_MS = 4 * 60 * 60_000L
+
+    /** At least this share of the judged time must be covered by readings (a sensor gap is not judged). */
+    const val MIN_COVERAGE = 0.6
+
+    /** A gap between two readings longer than this is a hole, not covered time. Works for 1- and 5-minute sensors. */
+    const val MAX_GAP_MS = 15 * 60_000L
 
     /** The 14-day means taken when the trial starts. */
     data class Baseline(val timeInRangePct: Double, val timeBelowPct: Double, val readings: Int) {
@@ -111,20 +121,38 @@ object AimiTrialRules {
     }
 
     /**
-     * (b) then (c), off the tick. [last24h] are the readings of the last 24 hours, [today] those since
-     * the local midnight. A window with fewer than [MIN_WINDOW_READINGS] readings is not judged.
+     * (b) then (c), off the tick. [readings] are those of the last 24 hours. Only the readings since
+     * [trialStartMs] count: (b) looks from max(start, 24 h ago), (c) from max(start, [midnightMs]).
+     * A window shorter than [MIN_JUDGED_MS] or covered less than [MIN_COVERAGE] is not judged.
      */
-    fun outcomeStop(baseline: Baseline, last24h: List<GlucoseEntry>, today: List<GlucoseEntry>): Stop? {
-        val day = last24h.map { it.valueMgdl }.filter { it.isFinite() && it > 0.0 }
-        if (day.size >= MIN_WINDOW_READINGS) {
-            val below = timeBelowPct(day)
+    fun outcomeStop(baseline: Baseline, readings: List<GlucoseEntry>, trialStartMs: Long, midnightMs: Long, nowMs: Long): Stop? {
+        judged(readings, maxOf(trialStartMs, nowMs - DAY_MS), nowMs)?.let { values ->
+            val below = timeBelowPct(values)
             if (below > baseline.timeBelowPct + BELOW_MARGIN_POINTS) return Stop.Below(below, baseline.timeBelowPct)
         }
-        val now = today.map { it.valueMgdl }.filter { it.isFinite() && it > 0.0 }
-        if (now.size >= MIN_WINDOW_READINGS) {
-            val inRange = timeInRangePct(now)
+        judged(readings, maxOf(trialStartMs, midnightMs), nowMs)?.let { values ->
+            val inRange = timeInRangePct(values)
             if (inRange < baseline.timeInRangePct - RANGE_MARGIN_POINTS) return Stop.Range(inRange, baseline.timeInRangePct)
         }
         return null
     }
+
+    /** The values in [fromMs]..[nowMs], or null when that window is too short or not covered enough. */
+    internal fun judged(readings: List<GlucoseEntry>, fromMs: Long, nowMs: Long): List<Double>? {
+        val spanMs = nowMs - fromMs
+        if (spanMs < MIN_JUDGED_MS) return null
+        val inWindow = readings
+            .filter { it.timestamp in fromMs..nowMs && it.valueMgdl.isFinite() && it.valueMgdl > 0.0 }
+            .sortedBy { it.timestamp }
+        if (inWindow.size < 2) return null
+        var coveredMs = 0L
+        for (i in 1 until inWindow.size) {
+            val gap = inWindow[i].timestamp - inWindow[i - 1].timestamp
+            if (gap in 1..MAX_GAP_MS) coveredMs += gap
+        }
+        if (coveredMs < MIN_COVERAGE * spanMs) return null
+        return inWindow.map { it.valueMgdl }
+    }
+
+    private const val DAY_MS = 24 * 60 * 60_000L
 }
