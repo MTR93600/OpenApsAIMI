@@ -10,6 +10,7 @@ import app.aaps.plugins.aimilearning.inference.AimiUamFeatureVector
 import app.aaps.plugins.aimilearning.inference.AimiUamInput
 import app.aaps.plugins.aimilearning.inference.SmbFeatureVector
 import app.aaps.plugins.aimilearning.inference.SmbInput
+import app.aaps.plugins.aimilearning.registry.DailyResidualError
 import app.aaps.plugins.aimilearning.registry.ResidualShadowEvidence
 import app.aaps.plugins.aimilearning.registry.ResidualShadowEvidenceBuilder
 import app.aaps.plugins.aimilearning.registry.ResidualShadowTick
@@ -30,6 +31,9 @@ import app.aaps.plugins.ml.toSmbTickValues
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 /** The result of [MlResidualShadowEvaluator.evaluateNow]. */
 sealed interface MlResidualShadowCheck {
@@ -73,6 +77,12 @@ class MlResidualShadowEvaluator(
     private val now: () -> Long,
     private val log: (String) -> Unit,
     private val logError: (String) -> Unit,
+    /** Spec 7 D7-19: true while the user allows the direct trial (AIMI only). */
+    private val directTrial: () -> Boolean = { false },
+    /** The time zone of the per-day errors (spec 7 D7-19). */
+    private val timeZone: () -> TimeZone = { TimeZone.UTC },
+    /** Spec 7 D7-19: receives the per-day errors of each check, for the status screen. */
+    private val onDailyErrors: (modelId: String, List<DailyResidualError>) -> Unit = { _, _ -> },
 ) {
 
     private val gate = ShadowCheckGate(ShadowSchedule.CHECK_EVERY_MS)
@@ -116,7 +126,15 @@ class MlResidualShadowEvaluator(
         }
         if (!holder.kernelAvailable()) return MlResidualShadowCheck.Skipped(MlShadowSkip.KERNEL_MISSING)
         val model = holder.loadModel(challenger) ?: return MlResidualShadowCheck.Skipped(MlShadowSkip.MODEL_NOT_READABLE)
-        val builder = ResidualShadowEvidenceBuilder(fromMs = range.fromMs, toMs = range.toMs, glucoseKnownUntilMs = nowMs, reference = reference)
+        val zone = timeZone()
+        val builder = ResidualShadowEvidenceBuilder(
+            fromMs = range.fromMs,
+            toMs = range.toMs,
+            glucoseKnownUntilMs = nowMs,
+            reference = reference,
+            directTrial = host == ResidualHost.AIMI && directTrial(),
+            dayOf = { ms -> Instant.fromEpochMilliseconds(ms).toLocalDateTime(zone).date.toEpochDays().toLong() },
+        )
         try {
             val complete = readShadowPages<ResidualShadowTick>(
                 samples = samples,
@@ -144,6 +162,7 @@ class MlResidualShadowEvaluator(
             "$logTag shadow evaluation of ${challenger.modelId}: ${builder.answeredTicks} answers, ${evidence.predictions} predictions, " +
                 "MAE model ${evidence.modelMaeU} U, constant ${evidence.constantMaeU} U, hypo set ${evidence.hypo.hypoSetTicks}, veto events ${evidence.hypo.vetoEvents}",
         )
+        onDailyErrors(challenger.modelId, builder.dailyErrors())
         val write = holder.recordResidualEvidence(challenger.modelId, evidence)
         return MlResidualShadowCheck.Evaluated(challenger.modelId, evidence, write)
     }
@@ -212,5 +231,9 @@ internal fun MlSample.toAimiResidualShadowTick(predict: (List<Double>) -> Double
         exclusionFlags = exclusionFlags,
         decisionOrigin = origin,
         appliedAdjustmentU = AimiResidualCorpusBuilder.appliedAdjustmentU(origin, pluginValueU, baselineSmbU, maxSmbU),
+        // D7-19: on an AIMI row `labelSmbU` holds the reference (TFLite refined by neuralnetwork5) once
+        // the host reports it; older rows hold the TFLite value there.
+        referenceSmbU = labelSmbU,
+        maxSmbU = maxSmbU,
     )
 }

@@ -14,6 +14,7 @@ import app.aaps.plugins.ml.MlBootstrap
 import app.aaps.plugins.ml.MlCapture
 import app.aaps.plugins.ml.MlPlugin
 import app.aaps.plugins.ml.MlSmbAdjusterImpl
+import app.aaps.plugins.ml.aimi.MlAimiTrial
 import app.aaps.plugins.ml.serving.ModelGestureResult
 import app.aaps.plugins.ml.training.MlTrainingLogEntry
 import dev.zacsweers.metro.AppScope
@@ -144,8 +145,10 @@ class MlStatusViewModel(
         _uiState.update { it.copy(modelDialog = null, gestureRunning = true, gestureNotice = null) }
         viewModelScope.launch {
             val notice = when (dialog) {
-                is MlModelDialog.TurnOn  -> MlGestureNotice(MlModelAction.TURN_ON, runGesture { turnOn(dialog.host, dialog.modelId) }, dialog.host)
-                is MlModelDialog.TurnOff -> MlGestureNotice(MlModelAction.TURN_OFF, runGesture { turnOff(dialog.host) }, dialog.host)
+                is MlModelDialog.TurnOn    -> MlGestureNotice(MlModelAction.TURN_ON, runGesture { turnOn(dialog.host, dialog.modelId) }, dialog.host)
+                is MlModelDialog.TurnOff   -> MlGestureNotice(MlModelAction.TURN_OFF, runGesture { turnOff(dialog.host) }, dialog.host)
+                is MlModelDialog.UseNow    -> MlGestureNotice(MlModelAction.USE_NOW, startTrial(dialog.modelId), dialog.host)
+                is MlModelDialog.StopTrial -> MlGestureNotice(MlModelAction.STOP_TRIAL, runGesture { adjuster.stopTrial(); ModelGestureResult.DONE }, dialog.host)
             }
             _uiState.update { it.copy(gestureRunning = false, gestureNotice = notice) }
             refresh()
@@ -184,6 +187,21 @@ class MlStatusViewModel(
         } catch (e: Exception) {
             aapsLogger.error(LTag.APS, "AIMI_ML training log read failed: ${e.message}")
             emptyList()
+        }
+
+    /** Spec 7 D7-19: "Use now". Reads 14 days of glucose in the plugin scope; never throws. */
+    private suspend fun startTrial(modelId: String): ModelGestureResult =
+        try {
+            when (adjuster.startTrial(modelId)) {
+                MlAimiTrial.StartResult.STARTED          -> ModelGestureResult.DONE
+                MlAimiTrial.StartResult.NOT_ALLOWED      -> ModelGestureResult.CHECKS_NOT_PASSED
+                MlAimiTrial.StartResult.BASELINE_MISSING -> ModelGestureResult.BASELINE_MISSING
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            aapsLogger.error(LTag.APS, "AIMI_ML trial start failed: ${e.message}")
+            ModelGestureResult.NOT_SAVED
         }
 
     /** The turn on gesture, sent to the holder of [host]. */
@@ -230,7 +248,8 @@ class MlStatusViewModel(
         try {
             val now = dateUtil.now()
             val (status, record) = withContext(aapsIoDispatcher) { adjuster.readServingStatus(MlModelHost.AIMI) to adjuster.readTrainingRecord() }
-            AimiRead(model = status.toModelSection(), training = status.toTrainingSection(record, now))
+            val trial = adjuster.readTrialStatus().toTrialView(status.registry)
+            AimiRead(model = status.toModelSection().copy(trial = trial), training = status.toTrainingSection(record, now))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

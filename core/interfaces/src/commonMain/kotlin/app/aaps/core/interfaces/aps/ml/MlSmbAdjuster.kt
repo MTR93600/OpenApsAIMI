@@ -37,6 +37,13 @@ interface MlSmbAdjuster {
      * End of tick: the final SMB after all host caps. 0.0 when no SMB was given, null when unknown.
      */
     fun reportFinal(hostId: String, timestamp: Long, finalSmbU: Double?)
+
+    /**
+     * Spec 7 D7-19. Middle of the tick: the SMB the host would propose WITHOUT any plugin model, in U,
+     * before its own guards (AIMI: the TFLite value refined by `neuralnetwork5`). It is the reference of
+     * every comparison of the direct trial. null when unknown. The default does nothing.
+     */
+    fun reportReference(hostId: String, timestamp: Long, referenceSmbU: Double?) {}
 }
 
 /** The prediction curve that gave eventualBG on this tick (spec 6, section 4.2). */
@@ -170,4 +177,10 @@ data class MlSmbValue(
     val valueU: Double,
     val modelId: String,
     val state: MlValueState,
+    /**
+     * Spec 7 D7-19: true when the value comes from the direct trial the user turned on. The host then
+     * uses it in place of its own model AND of its own refinement step (AIMI: `neuralnetwork5`); every
+     * guard after that stays. False for every other answer.
+     */
+    val direct: Boolean = false,
 )

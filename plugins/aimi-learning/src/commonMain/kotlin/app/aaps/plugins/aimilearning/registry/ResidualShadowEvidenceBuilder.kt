@@ -46,7 +46,22 @@ data class ResidualShadowTick(
     val exclusionFlags: Int,
     val decisionOrigin: SampleDecisionOrigin,
     val appliedAdjustmentU: Double?,
+    /**
+     * Spec 7 D7-19: the SMB the host would propose without any plugin model, before its guards (AIMI:
+     * TFLite refined by `neuralnetwork5`). null = unknown. Only read for the direct trial.
+     */
+    val referenceSmbU: Double? = null,
+    /** maxSMB of the tick, in U. null = unknown. Only read for the direct trial. */
+    val maxSmbU: Double? = null,
 )
+
+/**
+ * Spec 7 D7-19: the errors of one day (in the time zone of the caller) for the direct trial screen.
+ * [modelMaeU] is `mean |y - r|`, [referenceMaeU] is `mean |y - (reference - B)|`: how far the model's
+ * correction and the correction the usual value makes over the TFLite value were from the label `y`.
+ * Ticks where a model gave the dose are counted too: this is a view for the user, not evidence.
+ */
+data class DailyResidualError(val day: Long, val ticks: Int, val modelMaeU: Double, val referenceMaeU: Double)
 
 /**
  * The two constants of the training labels that the reference errors use (spec 4 step 1, changed
@@ -164,7 +179,17 @@ class ResidualShadowEvidenceBuilder(
     val toMs: Long,
     private val glucoseKnownUntilMs: Long,
     private val reference: ResidualTrainingReference,
+    /**
+     * Spec 7 D7-19: true while the direct trial is allowed. The hypo veto excess is then the trial
+     * dose minus the reference ([HypoVetoRule.directExcessU]) when both are known.
+     */
+    private val directTrial: Boolean = false,
+    /** The day of a tick, for [dailyErrors]. Default: the UTC day. */
+    private val dayOf: (Long) -> Long = { it / DAY_MS },
 ) {
+
+    /** Per day: ticks, sum of the model errors, sum of the reference errors. */
+    private val daily = mutableMapOf<Long, DoubleArray>()
 
     private var predictions = 0
     private var modelAbsSumU = 0.0
@@ -196,9 +221,11 @@ class ResidualShadowEvidenceBuilder(
             if (!tick.residualU.isFinite()) continue
             answeredTicks++
             addError(tick)
+            addDaily(tick)
+            val directExcess = if (directTrial) HypoVetoRule.directExcessU(tick.residualU, tick.baselineSmbU, tick.referenceSmbU, tick.maxSmbU) else null
             val veto = VetoTick(
                 tickMs = tick.tickMs,
-                excessU = HypoVetoRule.residualExcessU(tick.residualU, tick.baselineSmbU),
+                excessU = directExcess ?: HypoVetoRule.residualExcessU(tick.residualU, tick.baselineSmbU),
                 lowestBgNext60MinMgdl = HypoVetoRule.lowestReadingAfter(readings, tick.tickMs),
                 horizonComplete = tick.tickMs + HypoVetoRule.HORIZON_MS <= glucoseKnownUntilMs,
             )
@@ -220,6 +247,23 @@ class ResidualShadowEvidenceBuilder(
     )
 
     private fun mean(sum: Double): Double = if (predictions == 0) 0.0 else sum / predictions
+
+    /** Spec 7 D7-19: the errors per day, oldest first. */
+    fun dailyErrors(): List<DailyResidualError> = daily.entries.sortedBy { it.key }.map { (day, v) ->
+        DailyResidualError(day = day, ticks = v[0].toInt(), modelMaeU = v[1] / v[0], referenceMaeU = v[2] / v[0])
+    }
+
+    private fun addDaily(tick: ResidualShadowTick) {
+        val label = ResidualLabel.compute(tick.outcomeBg30Mgdl, tick.predBg30Mgdl, tick.sensUsedMgdlPerU) ?: return
+        if (abs(label) > LABEL_OUTLIER_U) return
+        if (tick.exclusionFlags != 0) return
+        val baseline = tick.baselineSmbU?.takeIf { it.isFinite() }
+        val referenceCorrection = tick.referenceSmbU?.takeIf { it.isFinite() }?.let { ref -> baseline?.let { ref - it } } ?: 0.0
+        val v = daily.getOrPut(dayOf(tick.tickMs)) { DoubleArray(3) }
+        v[0] += 1.0
+        v[1] += abs(label - tick.residualU)
+        v[2] += abs(label - referenceCorrection)
+    }
 
     private fun addError(tick: ResidualShadowTick) {
         val label = ResidualLabel.compute(tick.outcomeBg30Mgdl, tick.predBg30Mgdl, tick.sensUsedMgdlPerU) ?: return

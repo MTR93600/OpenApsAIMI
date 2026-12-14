@@ -74,6 +74,10 @@ class MlAimiPath(
     private val isInferenceOn: () -> Boolean,
     private val timeZone: () -> TimeZone,
     private val log: (String) -> Unit,
+    /** Spec 7 D7-19: the model of the direct trial the user turned on, or null. Memory only. */
+    private val trialModelId: () -> String? = { null },
+    /** Spec 7 D7-19: called with the tick time and the dose when the direct trial answered. */
+    private val onDirect: (tickMs: Long, valueU: Double) -> Unit = { _, _ -> },
 ) {
 
     /** The answer for the host, and what goes into the sample. */
@@ -107,6 +111,11 @@ class MlAimiPath(
         facts.onTick(nowMs)
         coverage.onTick(nowMs)
         val snapshot = holder.snapshot()
+        trialModelId()?.let { id ->
+            val model = snapshot.models[id]
+            if (model != null) return direct(request, model)
+            outcome(OUTCOME_TRIAL_NOT_LOADED)
+        }
         val models = TickModelSelector.choose(snapshot.registry, HOST, HeadMode.RESIDUAL, snapshot.loadedFingerprints)
         if (models.answer == TickAnswer.NONE) return none("$OUTCOME_NO_MODEL${models.noModelReason}")
         val answering = models.answering?.let { snapshot.models[it.modelId] } ?: return none("${OUTCOME_NO_MODEL}NOT_LOADED")
@@ -171,6 +180,36 @@ class MlAimiPath(
                 withCap.copy(pluginValueU = valueU, predictedShadowU = valueU, shadowModelId = answering.modelId),
             )
         }
+    }
+
+    /**
+     * Spec 7 D7-19, the direct trial: `value = clamp(TFLite + r ; 0 ; maxSMB)`, with no stage 0 cap and
+     * no context factor. The host uses it in place of the TFLite value AND of its refinement
+     * ([MlSmbValue.direct]); every AIMI guard still applies after it. Unknown maxSMB, a fall back of
+     * the features or a kernel failure give no answer: the host keeps its usual value for that tick.
+     */
+    private fun direct(request: MlSmbRequest, model: LoadedModel): Answer {
+        val noAnswer = MlTickDecision(phase = MlSample.Phase.ACTIVE, decisionOrigin = MlSample.DecisionOrigin.BASELINE)
+        val maxSmb = request.maxSmbU?.takeIf { it.isFinite() && it >= 0.0 } ?: return keep(noAnswer, OUTCOME_MAX_SMB_UNKNOWN)
+        val tfliteU = request.baselineSmbU.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+        val local = Instant.fromEpochMilliseconds(request.timestamp).toLocalDateTime(timeZone())
+        val residualU = when (val run = run(model, tickValues(request, local))) {
+            is Run.Skipped   -> return keep(noAnswer, run.reason)
+            is Run.NonFinite -> return keep(noAnswer, OUTCOME_NON_FINITE)
+            is Run.Value     -> run.residualU
+        }
+        val valueU = composeDirect(tfliteU, residualU, maxSmb)
+        onDirect(request.timestamp, valueU)
+        outcome(OUTCOME_TRIAL)
+        return Answer(
+            MlSmbValue(valueU, model.modelId, MlValueState.ACTIVE, direct = true),
+            noAnswer.copy(
+                decisionOrigin = MlSample.DecisionOrigin.ML,
+                pluginValueU = valueU,
+                predictedActiveU = valueU,
+                activeModelId = model.modelId,
+            ),
+        )
     }
 
     private sealed interface Run {
@@ -253,6 +292,16 @@ class MlAimiPath(
         /** `clamp(B + clamp(r ; -cap ; cap) ; 0 ; maxSMB)`: the dose AIMI receives. */
         fun compose(baselineU: Double, residualU: Double, capU: Double, maxSmbU: Double): Double =
             (baselineU + residualU.coerceIn(-capU, capU)).coerceIn(0.0, maxSmbU)
+
+        /** Spec 7 D7-19: `clamp(TFLite + r ; 0 ; maxSMB)`, the dose of the direct trial (no stage 0 cap). */
+        fun composeDirect(tfliteU: Double, residualU: Double, maxSmbU: Double): Double =
+            (tfliteU.coerceAtLeast(0.0) + residualU).coerceIn(0.0, maxSmbU)
+
+        /** Spec 7 D7-19: the direct trial gave the dose. */
+        const val OUTCOME_TRIAL = "answered_trial"
+
+        /** Spec 7 D7-19: a trial runs but its model is not loaded (yet); the usual path answers. */
+        const val OUTCOME_TRIAL_NOT_LOADED = "trial_not_loaded"
 
         const val OUTCOME_SWITCH_OFF = "switch_off"
         const val OUTCOME_NOT_VALUE_HOST = "not_value_host"

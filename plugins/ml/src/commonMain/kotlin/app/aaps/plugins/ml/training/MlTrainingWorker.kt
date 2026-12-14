@@ -55,6 +55,12 @@ enum class MlTrainingSkip {
 
     /** A run is already going on. */
     ALREADY_RUNNING,
+
+    /**
+     * Spec 7 D7-19: an AIMI direct trial runs. A new model would replace the trial model (an older
+     * challenger is rejected and its file deleted), so the training waits until the trial ends.
+     */
+    TRIAL_RUNNING,
 }
 
 /** The result of [MlTrainingWorker.runIfDue]. */
@@ -129,6 +135,8 @@ class MlTrainingWorker(
     private val host: MlTrainingHost = MlTrainingHost.AIMI,
     /** The training log of the status screen ([MlTrainingLog]). */
     private val events: MlTrainingEvents = MlTrainingEvents { _, _ -> },
+    /** Spec 7 D7-19: true while a direct trial runs on this host; no run starts then, also not by hand. */
+    private val trialRunning: () -> Boolean = { false },
 ) {
 
     /** Made on the worker at the first run: on Android the folder choice may touch the disk. */
@@ -229,6 +237,7 @@ class MlTrainingWorker(
 
     private suspend fun check(manual: Boolean): MlTrainingCheck {
         if (!isPluginEnabled()) return MlTrainingCheck.Skipped(MlTrainingSkip.PLUGIN_OFF)
+        if (trialRunning()) return MlTrainingCheck.Skipped(MlTrainingSkip.TRIAL_RUNNING)
         val startMs = now()
         if (!manual && !TrainingRules.isDue(startMs, state.lastStartMs())) return MlTrainingCheck.Skipped(MlTrainingSkip.NOT_DUE)
         // A clock that went back ends the hold early: the registry is then read again.

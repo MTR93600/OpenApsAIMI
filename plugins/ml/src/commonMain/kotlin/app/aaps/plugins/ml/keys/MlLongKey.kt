@@ -25,4 +25,13 @@ enum class MlLongKey(
      * Not exportable, for the same reason.
      */
     SmbTrainLastStartMs("aimi_ml_smb_train_last_start_ms", 0L),
+
+    /**
+     * Spec 7 D7-19: when the user turned the current AIMI direct trial on (epoch ms); 0 when no trial
+     * runs. Not exportable: a trial belongs to this phone.
+     */
+    AimiTrialStartMs("aimi_ml_aimi_trial_start_ms", 0L),
+
+    /** Spec 7 D7-19: how many times an automatic stop ended a direct trial on this phone. Display only. */
+    AimiTrialStops("aimi_ml_aimi_trial_stops", 0L),
 }

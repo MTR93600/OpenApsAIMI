@@ -287,6 +287,7 @@ class DetermineBasalAimiStringsTest {
             ApsStrings.reason_meal_aggression_boost to 3,
             ApsStrings.reason_meal_high_iob_relaxed to 3,
             ApsStrings.reason_microbolus to 1,
+            ApsStrings.reason_ml_direct_trial to 2,
             ApsStrings.reason_ml_training to 0,
             ApsStrings.reason_mpc_pi to 4,
             ApsStrings.reason_prebolus_bfast1 to 1,

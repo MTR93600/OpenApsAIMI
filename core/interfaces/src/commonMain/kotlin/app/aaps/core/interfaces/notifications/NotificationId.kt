@@ -369,7 +369,13 @@ enum class NotificationId(
     DEXCOM_G6_WARMUP(NORMAL, CGM),
 
     /** A Dexcom G6 problem the person must see: the session failed. Appended last on purpose. */
-    DEXCOM_G6_ALERT(IMPORTANT, CGM);
+    DEXCOM_G6_ALERT(IMPORTANT, CGM),
+
+    /**
+     * Spec 7 D7-19: the AIMI ML direct trial stopped by itself (low, time below 70 or time in range);
+     * AIMI is back to its usual value. Appended last on purpose.
+     */
+    AIMI_ML_TRIAL_STOPPED(IMPORTANT, LOOP);
 
     companion object {
 

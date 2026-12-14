@@ -196,6 +196,7 @@
     <string name="ml_train_now_skipped_no_engine">No training started: the model engine is not in this app build.</string>
     <string name="ml_train_now_skipped_held">No training started: a model in silent evaluation keeps its place.</string>
     <string name="ml_train_now_skipped_running">No training started: a training already runs.</string>
+    <string name="ml_train_now_skipped_trial">No training started: a direct trial runs. A new model would replace the trial model. Stop the trial first.</string>
     <string name="ml_training_log_title">Training log</string>
     <string name="ml_training_log_info">The last training events of this phone, newest first. Touch and hold the text to select and copy it. The codes are for support and are not translated.</string>
     <string name="ml_training_log_empty">No training event yet.</string>
@@ -290,4 +291,25 @@
     <string name="aimi_ml_smb_adjustment_title">Let the OpenAPS SMB model adjust the SMB</string>
     <string name="aimi_ml_smb_adjustment_summary">Lets the OpenAPS SMB model that you turned on yourself add or remove a small amount of insulin to each SMB of OpenAPS SMB: at most 0.05 U, and at most a quarter of that SMB. It never gives an SMB when OpenAPS SMB gives none, and every OpenAPS SMB limit still applies after it. Off: no model is used.</string>
     <string name="aimi_ml_aimi_inference_summary">Lets a model of this plugin answer on each AIMI loop run. A model in silent evaluation is only recorded and never changes a dose. Only a model that you turned on yourself can change the SMB, always within every AIMI limit. Off: no model is used.</string>
+    <string name="aimi_ml_aimi_direct_trial_title">Use an AIMI model directly (trial, for experts)</string>
+    <string name="aimi_ml_aimi_direct_trial_summary">Lets you turn on a new AIMI model as soon as it exists, without the 14 days of silent evaluation. While the trial runs, the model\'s value replaces the usual AIMI value and its refinement; every AIMI limit and safety step still applies. The trial stops by itself after a low under 54 mg/dL when the model gave more insulin, or when your time below 70 or your time in range gets worse than your 14-day average. With this on, a model is never deleted by the hypo check of the silent evaluation. Off by default.</string>
+    <string name="ml_trial_use_now">Use now</string>
+    <string name="ml_trial_turn_off">Stop the trial</string>
+    <string name="ml_trial_warning_title">Use this model directly?</string>
+    <string name="ml_trial_warning_text">This model has not finished its silent evaluation. From the next loop run, its value replaces the usual AIMI value and its refinement. Every AIMI limit and safety step still applies. The trial stops by itself after a low under 54 mg/dL when the model gave more insulin, or when your time below 70 or your time in range gets worse than your average of the last 14 days. This is an experiment on your own treatment and not medical advice. Watch your glucose closely, and talk to your diabetes team if you are not sure.</string>
+    <string name="ml_trial_confirm">Start the trial</string>
+    <string name="ml_trial_running" comment="%1$s = short model id, %2$s = date and time the trial started. Example: Direct trial: aimi-v1-0d5d… since 14/12/2026 18:02">Direct trial: %1$s since %2$s</string>
+    <string name="ml_trial_none">No direct trial runs.</string>
+    <string name="ml_trial_stops" comment="%1$d = how many automatic stops there were on this phone">Automatic stops so far: %1$d</string>
+    <string name="ml_trial_last_stop" comment="%1$s = date and time, %2$s = the reason in plain words">Last automatic stop: %1$s, %2$s</string>
+    <string name="ml_trial_stop_low" comment="%1$s = the lowest glucose in mg/dL. Example: low of 52 mg/dL after the model gave more insulin">low of %1$s mg/dL after the model gave more insulin</string>
+    <string name="ml_trial_stop_below" comment="%1$s = time below 70 over the last 24 h in %, %2$s = the 14-day average in %">time below 70 was %1$s %% over 24 h (average %2$s %%)</string>
+    <string name="ml_trial_stop_range" comment="%1$s = time in range today in %, %2$s = the 14-day average in %">time in range today was %1$s %% (average %2$s %%)</string>
+    <string name="ml_trial_stopped_notification" comment="%1$s = the reason in plain words, from ml_trial_stop_low, ml_trial_stop_below or ml_trial_stop_range">The AIMI model trial stopped by itself: %1$s. AIMI uses its usual value again. The model is kept and you can turn it on again in the AIMI ML screen.</string>
+    <string name="ml_trial_day_error" comment="%1$s = day, %2$s = mean error of the model in U, %3$s = mean error of the usual AIMI value in U, %4$d = ticks">%1$s: model error %2$s U, usual value %3$s U (%4$d runs)</string>
+    <string name="ml_trial_veto_events" comment="%1$d = number of times the model asked for more insulin in the hour before a low, in the silent evaluation">Times the model asked for more insulin than the usual value before a low: %1$d</string>
+    <string name="ml_trial_stop_text">AIMI goes back to its usual value from the next loop run. The model is kept, and you can use it again later.</string>
+    <string name="ml_trial_notice_started">The direct trial is on. The model is used from the next AIMI loop run.</string>
+    <string name="ml_trial_notice_stopped">The direct trial is off. AIMI uses its usual value again.</string>
+    <string name="ml_trial_baseline_missing">Not enough glucose data of the last 14 days to start a trial safely.</string>
 </resources>

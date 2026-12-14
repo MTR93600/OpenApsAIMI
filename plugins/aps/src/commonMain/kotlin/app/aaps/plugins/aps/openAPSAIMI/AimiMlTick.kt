@@ -157,6 +157,15 @@ class AimiMlTick(
     private var tickCapFailed = false
     private var finished = false
 
+    /**
+     * Spec 7 D7-19: the TFLite value of the tick when the dose came from the direct trial, else null.
+     * Set by [modelValue] only when the direct answer was really used.
+     */
+    private var directTfliteU: Float? = null
+
+    /** The reference reported on this tick, so it is sent once only. */
+    private var referenceReported = false
+
     /** Start of the tick: the inputs the request needs on every path. */
     internal fun begin(
         timestamp: Long,
@@ -221,6 +230,8 @@ class AimiMlTick(
         if (tickCapFailed) return tfliteU
         val capU = tickCapU
         val chosen = chooseValue(tfliteU, answer, capU)
+        // The direct trial gave the dose (the same test as [chooseValue]): the host must not refine it (D7-19).
+        directTfliteU = if (answer.direct && answer.state == MlValueState.ACTIVE && usable(answer.valueU) && capU != null && usable(capU)) tfliteU else null
         if (firstCall) {
             val model = answer.modelId
             when {
@@ -231,6 +242,26 @@ class AimiMlTick(
             }
         }
         return chosen
+    }
+
+    /**
+     * Spec 7 D7-19: the TFLite value of the tick when the direct trial gave the dose (the host then skips
+     * `neuralnetwork5` for the dose and runs it on this value only to build the reference), else null.
+     */
+    internal fun directTrialTfliteU(): Float? = directTfliteU
+
+    /**
+     * Spec 7 D7-19: reports the SMB AIMI would propose without any plugin model (TFLite refined by
+     * `neuralnetwork5`), before the guards. Once per tick; a failure only logs.
+     */
+    internal fun reportReference(rT: RT, referenceU: Float, log: (String) -> Unit) {
+        if (referenceReported) return
+        referenceReported = true
+        try {
+            adjuster.reportReference(HOST_ID, timestamp(rT), referenceU.toDouble().takeIf { it.isFinite() })
+        } catch (e: Exception) {
+            log("ML: reportReference failed: ${e.message}")
+        }
     }
 
     /**

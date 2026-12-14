@@ -91,6 +91,12 @@ object SmbInstructionExecutor {
         val minBgLookbackMgdl: Double = Double.MAX_VALUE,
         /** A lookback minimum under this is a recent low for the blend. Lower in pregnancy (see `PostHypoThreshold`). */
         val postHypoLowMgdl: Double = SmbMpcPiBlend.POST_HYPO_BG_THRESHOLD_MGDL,
+        /**
+         * Spec 7 D7-19: the TFLite value of the tick when the ML direct trial gave [predictedSmb], else
+         * null. Not null: the refinement (`neuralnetwork5`) does not change the dose; it runs on this
+         * value only to build the reference.
+         */
+        val mlTrialTfliteU: Float? = null,
     )
 
     data class Hooks(
@@ -106,7 +112,9 @@ object SmbInstructionExecutor {
         val logDataMl: (Float) -> Unit,
         val logData: (Float, Float) -> Unit,
         val roundBasal: (Double) -> Double,
-        val roundDouble: (Double, Int) -> Double
+        val roundDouble: (Double, Int) -> Double,
+        /** Spec 7 D7-19: the SMB AIMI proposes without any plugin model, before its guards (the reference). */
+        val reportReference: (Float) -> Unit = {},
     )
 
     data class Result(
@@ -117,30 +125,49 @@ object SmbInstructionExecutor {
         val newSmbInterval: Int?
     )
 
+    /** The result of the `neuralnetwork5` step: the dose that goes on, the reference of D7-19, the raw refined value. */
+    internal data class MlRefineStep(val doseU: Float, val referenceU: Float, val refinedU: Float)
+
+    /**
+     * Spec 7 D7-19. Without a trial ([trialTfliteU] null) [refine] runs on [predictedSmb] and its value
+     * is the dose, as before. With a trial [refine] runs on the TFLite value only to build the
+     * reference, and the dose stays [predictedSmb] (the trial value). The reference is the refined
+     * value, or the value it was given when the refinement is not a finite number.
+     */
+    internal fun mlRefineStep(predictedSmb: Float, trialTfliteU: Float?, refine: (Float) -> Float): MlRefineStep {
+        val input = trialTfliteU ?: predictedSmb
+        val refined = refine(input)
+        val reference = refined.takeIf { it.isFinite() } ?: input
+        return MlRefineStep(doseU = if (trialTfliteU == null) refined else predictedSmb, referenceU = reference, refinedU = refined)
+    }
+
     fun execute(input: Input, hooks: Hooks): Result {
         var predictedSmb = input.predictedSmb
         var basal = input.initialBasal
 
         val trainingEnabled = input.preferences.get(BooleanKey.OApsAIMIMLtraining)
+        val trialTflite = input.mlTrialTfliteU
         if (trainingEnabled) {
             // 🧠 ML Refinement (O(1) — no disk IO, model is pre-loaded in memory)
             // AimiSmbTrainer returns predictedSmb unchanged if model is null/circuit open/throws.
-            val refined = hooks.refineSmb(
-                input.combinedDelta.toFloat(),
-                input.shortAvgDelta,
-                input.longAvgDelta,
-                predictedSmb,
-                input.profile
-            )
-            val isModelActive = refined != predictedSmb
-            input.rT.reason.appendLine(
-                input.rh.gs(
-                    ApsStrings.reason_ai_file,
-                    if (isModelActive) "✔" else "⏳",
-                    aimiFmt2(refined.takeIf { it.isFinite() } ?: predictedSmb)
+            // D7-19: with the direct trial the refinement runs on the TFLite value, for the reference only.
+            val step = mlRefineStep(predictedSmb, trialTflite) { value ->
+                hooks.refineSmb(input.combinedDelta.toFloat(), input.shortAvgDelta, input.longAvgDelta, value, input.profile)
+            }
+            hooks.reportReference(step.referenceU)
+            if (trialTflite == null) {
+                val isModelActive = step.refinedU != predictedSmb
+                input.rT.reason.appendLine(
+                    input.rh.gs(
+                        ApsStrings.reason_ai_file,
+                        if (isModelActive) "✔" else "⏳",
+                        aimiFmt2(step.refinedU.takeIf { it.isFinite() } ?: predictedSmb)
+                    )
                 )
-            )
-            predictedSmb = refined
+            } else {
+                input.rT.reason.appendLine(input.rh.gs(ApsStrings.reason_ml_direct_trial, aimiFmt2(predictedSmb), aimiFmt2(step.referenceU)))
+            }
+            predictedSmb = step.doseU
 
             val maxIobPref = input.preferences.get(DoubleKey.ApsSmbMaxIob)
             if (input.bg > 170 && input.delta > 4 && input.iob < maxIobPref) {
@@ -169,6 +196,7 @@ object SmbInstructionExecutor {
             }
             basal = hooks.roundBasal(basal)
         } else {
+            hooks.reportReference(trialTflite ?: predictedSmb)
             input.rT.reason.appendLine(input.rh.gs(ApsStrings.reason_ml_training))
         }
 

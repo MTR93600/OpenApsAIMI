@@ -10,9 +10,16 @@ import app.aaps.core.interfaces.aps.ml.MlSmbValue
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
+import app.aaps.core.interfaces.notifications.NotificationId
+import app.aaps.core.interfaces.notifications.NotificationManager
+import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.plugins.ml.aimi.AimiTrialStatus
+import app.aaps.plugins.ml.aimi.AimiTrialTexts
 import app.aaps.plugins.ml.aimi.MlAimiPath
+import app.aaps.plugins.ml.aimi.MlAimiTrial
+import app.aaps.plugins.ml.aimi.PreferenceAimiTrialStore
 import app.aaps.plugins.ml.compose.MlModelHost
 import app.aaps.plugins.ml.kernel.platformAimiMlKernel
 import app.aaps.plugins.ml.keys.MlBooleanKey
@@ -68,9 +75,35 @@ class MlSmbAdjusterImpl(
     private val preferences: Preferences,
     private val modelFolder: MlModelFolder,
     regimeEventSource: MlRegimeEventSource,
+    private val notificationManager: NotificationManager,
+    private val rh: TextResolver,
 ) : MlSmbAdjuster {
 
     private val scope = CoroutineScope(SupervisorJob() + aapsIoDispatcher)
+
+    /** Spec 7 D7-19: the user lets an AIMI model be used directly (expert switch, with the AIMI switch on). */
+    private fun isTrialAllowed(): Boolean = plugin.isAimiInferenceOn() && preferences.get(MlBooleanKey.AimiDirectTrial)
+
+    /**
+     * Spec 7 D7-19: the AIMI direct trial and its automatic stops. A stop posts a notification with the
+     * reason; the model is kept.
+     */
+    private val trial = MlAimiTrial(
+        store = PreferenceAimiTrialStore(preferences),
+        history = historySource,
+        scope = scope,
+        now = { dateUtil.now() },
+        timeZone = { TimeZone.currentSystemDefault() },
+        isAllowed = { isTrialAllowed() },
+        notify = { stop ->
+            notificationManager.post(
+                NotificationId.AIMI_ML_TRIAL_STOPPED,
+                rh.gs(MlStrings.ml_trial_stopped_notification, rh.gs(AimiTrialTexts.reason(stop))),
+            )
+        },
+        log = { aapsLogger.debug(LTag.APS, it) },
+        logError = { aapsLogger.error(LTag.APS, it) },
+    )
 
     private val capture = MlCapture(
         store = store,
@@ -99,6 +132,7 @@ class MlSmbAdjusterImpl(
         now = { dateUtil.now() },
         log = { aapsLogger.debug(LTag.APS, it) },
         logError = { aapsLogger.error(LTag.APS, it) },
+        keepUnderVeto = { isTrialAllowed() },
     )
 
     /** The training events of both hosts, for the status screen ([readTrainingLog]). */
@@ -127,6 +161,7 @@ class MlSmbAdjusterImpl(
         log = { aapsLogger.debug(LTag.APS, it) },
         logError = { aapsLogger.error(LTag.APS, it) },
         events = trainingLog,
+        trialRunning = { trial.modelId() != null },
     )
 
     /**
@@ -145,6 +180,9 @@ class MlSmbAdjusterImpl(
         now = { dateUtil.now() },
         log = { aapsLogger.debug(LTag.APS, it) },
         logError = { aapsLogger.error(LTag.APS, it) },
+        directTrial = { isTrialAllowed() },
+        timeZone = { TimeZone.currentSystemDefault() },
+        onDailyErrors = { modelId, errors -> trial.setDailyErrors(modelId, errors) },
     )
 
     /**
@@ -225,6 +263,8 @@ class MlSmbAdjusterImpl(
         isInferenceOn = { plugin.isAimiInferenceOn() },
         timeZone = { TimeZone.currentSystemDefault() },
         log = { aapsLogger.debug(LTag.APS, it) },
+        trialModelId = { trial.modelId() },
+        onDirect = { tickMs, valueU -> trial.recordDirect(tickMs, valueU) },
     )
 
     /** The OpenAPS SMB serving path (spec 6, RESIDUAL mode). */
@@ -259,6 +299,7 @@ class MlSmbAdjusterImpl(
     override fun predictValue(request: MlSmbRequest): MlSmbValue? {
         val answer = runCatching { valuePath.answer(request, dateUtil.now()) }.getOrNull()
         capture.record(request, answer?.decision ?: MlTickDecision.BASELINE)
+        runCatching { trial.onTick(request.bgMgdl, dateUtil.now()) }.onFailure { logTickFailure("direct trial", it) }
         runCatching { trainer.onTick(dateUtil.now()) }.onFailure { logTickFailure("training", it) }
         runCatching { shadowEvaluator.onTick(dateUtil.now()) }.onFailure { logTickFailure("silent evaluation", it) }
         return answer?.value
@@ -355,4 +396,22 @@ class MlSmbAdjusterImpl(
 
     override fun reportFinal(hostId: String, timestamp: Long, finalSmbU: Double?) =
         capture.recordFinal(hostId, timestamp, finalSmbU)
+
+    /** Spec 7 D7-19: the reference of the tick, stored with the sample and paired with a direct answer. Never throws. */
+    override fun reportReference(hostId: String, timestamp: Long, referenceSmbU: Double?) {
+        capture.recordReference(hostId, timestamp, referenceSmbU)
+        if (hostId == ResidualHost.AIMI.hostId) runCatching { trial.recordReference(timestamp, referenceSmbU) }
+    }
+
+    /**
+     * Spec 7 D7-19: the user turns [modelId] on for a direct trial ("Use now"). Reads 14 days of
+     * glucose: call it off the main thread, never from the tick.
+     */
+    internal suspend fun startTrial(modelId: String): MlAimiTrial.StartResult = scope.async { trial.start(modelId) }.await()
+
+    /** Spec 7 D7-19: the user ends the direct trial. The model is kept. */
+    internal fun stopTrial() = trial.stopByUser()
+
+    /** Spec 7 D7-19: the direct trial for the status screen. Memory and settings only. */
+    internal fun readTrialStatus(): AimiTrialStatus = trial.status()
 }

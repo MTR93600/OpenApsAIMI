@@ -40,8 +40,10 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.TimeZone
+import kotlin.math.round
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -86,7 +88,11 @@ class MlAimiPathTest {
         val history: GlucoseHistory,
     )
 
-    private fun TestScope.setup(switchOn: () -> Boolean = { true }): Setup {
+    private fun TestScope.setup(
+        switchOn: () -> Boolean = { true },
+        trialId: () -> String? = { null },
+        onDirect: (Long, Double) -> Unit = { _, _ -> },
+    ): Setup {
         val kernel = ResidualKernel()
         val store = MemoryFileStore()
         val facts = FakeFacts()
@@ -97,7 +103,10 @@ class MlAimiPathTest {
             host = ResidualHost.AIMI, store = { store }, kernel = { kernel }, binding = binding, history = history,
             scope = backgroundScope, now = { clock }, log = {}, logError = {},
         )
-        val path = MlAimiPath(holder, facts, coverage, isInferenceOn = switchOn, timeZone = { TimeZone.UTC }, log = {})
+        val path = MlAimiPath(
+            holder, facts, coverage, isInferenceOn = switchOn, timeZone = { TimeZone.UTC }, log = {},
+            trialModelId = trialId, onDirect = onDirect,
+        )
         return Setup(path, holder, kernel, store, facts, coverage, binding, history)
     }
 
@@ -176,6 +185,51 @@ class MlAimiPathTest {
         assertNull(s.path.answer(request(clock - 5 * minute), clock - 5 * minute).value)
         runCurrent()
         return s.path.answer(request, clock)
+    }
+
+    // ---- direct trial (spec 7 D7-19) ----------------------------------------------------------
+
+    @Test
+    fun the_direct_formula_has_no_stage_0_cap() {
+        assertEquals(1.4, MlAimiPath.composeDirect(0.6, 0.8, 2.0), 1e-12)
+        assertEquals(0.1, MlAimiPath.composeDirect(0.6, -0.5, 2.0), 1e-12)
+        assertEquals(0.0, MlAimiPath.composeDirect(0.6, -1.0, 2.0), 1e-12)
+        assertEquals(1.0, MlAimiPath.composeDirect(0.6, 0.8, 1.0), 1e-12)
+        assertEquals(0.3, MlAimiPath.composeDirect(-0.2, 0.3, 1.0), 1e-12)
+    }
+
+    @Test
+    fun the_trial_model_answers_directly_without_the_cap_even_in_shadow() = runTest {
+        val direct = mutableListOf<Pair<Long, Double>>()
+        val s = setup(trialId = { "s1" }, onDirect = { ms, u -> direct += ms to u })
+        shadowOnly(s)
+        s.kernel.residual = { KernelResult.Ok(0.3f) }
+        // The first tick posts the load and the trial model is not loaded yet: the usual path answers.
+        assertNull(s.path.answer(request(clock - 5 * minute), clock - 5 * minute).value)
+        runCurrent()
+        val answer = s.path.answer(request(clock), clock)
+        val value = assertNotNull(answer.value)
+        assertEquals(0.9, value.valueU, 1e-6) // 0.6 + 0.3, no 0.05 U cap
+        assertEquals(MlValueState.ACTIVE, value.state)
+        assertTrue(value.direct)
+        assertEquals("s1", value.modelId)
+        assertEquals(MlSample.DecisionOrigin.ML, answer.decision.decisionOrigin)
+        assertEquals("s1", answer.decision.activeModelId)
+        assertNull(answer.decision.adjustmentCapU)
+        assertEquals(MlAimiPath.OUTCOME_TRIAL, s.path.lastOutcome())
+        assertEquals(listOf(clock to 0.9), direct.map { it.first to (round(it.second * 1e6) / 1e6) })
+    }
+
+    @Test
+    fun without_a_trial_the_shadow_model_is_only_recorded() = runTest {
+        val s = setup()
+        shadowOnly(s)
+        s.kernel.residual = { KernelResult.Ok(0.3f) }
+        val answer = loadThenAnswer(s)
+        val value = assertNotNull(answer.value)
+        assertEquals(MlValueState.SHADOW, value.state)
+        assertFalse(value.direct)
+        assertEquals(0.65, value.valueU, 1e-6) // capped as before
     }
 
     // ---- composition --------------------------------------------------------------------------

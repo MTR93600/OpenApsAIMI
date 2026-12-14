@@ -35,6 +35,8 @@ class ResidualShadowEvidenceBuilderTest {
         origin: SampleDecisionOrigin = SampleDecisionOrigin.BASELINE,
         applied: Double? = null,
         provenance: CorpusProvenance = CorpusProvenance.NATIVE,
+        referenceSmb: Double? = null,
+        maxSmb: Double? = null,
     ) = ResidualShadowTick(
         tickMs = at,
         provenance = provenance,
@@ -46,6 +48,8 @@ class ResidualShadowEvidenceBuilderTest {
         exclusionFlags = flags,
         decisionOrigin = origin,
         appliedAdjustmentU = applied,
+        referenceSmbU = referenceSmb,
+        maxSmbU = maxSmb,
     )
 
     private fun flat(from: Long, to: Long, mgdl: Double = 120.0) =
@@ -293,5 +297,51 @@ class ResidualShadowEvidenceBuilderTest {
         // Unknown baseline: the largest stage 0 cap, the reading that rejects more.
         assertEquals(0.05, HypoVetoRule.residualExcessU(0.5, null), eps)
         assertEquals(0.05, HypoVetoRule.residualExcessU(0.5, Double.NaN), eps)
+    }
+
+    // ---- direct trial (spec 7 D7-19) ----------------------------------------------------------
+
+    @Test
+    fun direct_excess_is_the_trial_dose_minus_the_reference() {
+        assertEquals(0.3, HypoVetoRule.directExcessU(0.5, 1.0, 1.2, 2.0)!!, eps)
+        assertEquals(-0.7, HypoVetoRule.directExcessU(-0.5, 1.0, 1.2, 2.0)!!, eps)
+        // maxSMB bounds the trial dose: min(1.5, 1.2) - 1.0.
+        assertEquals(0.2, HypoVetoRule.directExcessU(0.5, 1.0, 1.0, 1.2)!!, eps)
+        assertNull(HypoVetoRule.directExcessU(0.5, null, 1.0, 2.0))
+        assertNull(HypoVetoRule.directExcessU(0.5, 1.0, null, 2.0))
+    }
+
+    @Test
+    fun in_the_trial_the_veto_uses_the_excess_over_the_reference() {
+        val t = start + day
+        val glucose = flat(t, t + 60 * minute) + GlucoseEntry(t + 30 * minute, 65.0)
+        // r = 0.01 would not be a veto event with the stage 0 cap, but the trial dose 1.01 is 0.31 U over the reference 0.7.
+        val trial = ResidualShadowEvidenceBuilder(start, end, end + day, reference, directTrial = true)
+        trial.add(listOf(tick(t, residual = 0.01, referenceSmb = 0.7, maxSmb = 2.0)), glucose)
+        val e = trial.build(end)
+        assertEquals(1, e.hypo.vetoEvents)
+        assertEquals(0.31, e.hypo.maxExcessU!!, eps)
+
+        val usual = builder()
+        usual.add(listOf(tick(t, residual = 0.01, referenceSmb = 0.7, maxSmb = 2.0)), glucose)
+        assertEquals(0, usual.build(end).hypo.vetoEvents)
+    }
+
+    @Test
+    fun daily_errors_compare_the_model_with_the_reference() {
+        val b = builder()
+        val t1 = start + day
+        val t2 = start + 2 * day
+        // label 0.6. t1: model 0.5 (error 0.1); reference 1.2 on a baseline 1.0 = correction 0.2 (error 0.4).
+        b.add(listOf(tick(t1, residual = 0.5, referenceSmb = 1.2)), flat(t1, t1 + 60 * minute))
+        // An ML-influenced tick still counts for the screen.
+        b.add(listOf(tick(t2, residual = 0.6, referenceSmb = 1.0, origin = SampleDecisionOrigin.ML, applied = 0.05)), flat(t2, t2 + 60 * minute))
+        val days = b.dailyErrors()
+        assertEquals(listOf(t1 / day, t2 / day), days.map { it.day })
+        assertEquals(1, days[0].ticks)
+        assertEquals(0.1, days[0].modelMaeU, eps)
+        assertEquals(0.4, days[0].referenceMaeU, eps)
+        assertEquals(0.0, days[1].modelMaeU, eps)
+        assertEquals(0.6, days[1].referenceMaeU, eps)
     }
 }

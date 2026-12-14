@@ -55,6 +55,9 @@ enum class ModelGestureResult {
      * the list of models could not be written, so it still names the model as active.
      */
     OFF_LIST_NOT_SAVED,
+
+    /** Spec 7 D7-19, "Use now": fewer than about 14 days of glucose readings, so the trial cannot be judged. Nothing changed. */
+    BASELINE_MISSING,
 }
 
 /** The result for a refused turn on. Pure. */

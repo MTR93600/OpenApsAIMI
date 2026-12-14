@@ -16,6 +16,12 @@ enum class MlModelAction {
 
     /** On the ACTIVE row: turn the model off. The host then uses its usual value. */
     TURN_OFF,
+
+    /** Spec 7 D7-19: on a SHADOW or READY AIMI row, with the expert switch on and no trial running: start the direct trial. */
+    USE_NOW,
+
+    /** Spec 7 D7-19: on the row of the running trial: stop the trial. The model is kept. */
+    STOP_TRIAL,
 }
 
 /** The button of a model row, or null when the row has none. */
@@ -26,6 +32,20 @@ internal fun modelAction(state: ModelState): MlModelAction? = when (state) {
 }
 
 /**
+ * Spec 7 D7-19: the button of [row] in [section]. With the direct trial allowed, the row of the running
+ * trial gets [MlModelAction.STOP_TRIAL] and, when no trial runs, a SHADOW or READY row gets
+ * [MlModelAction.USE_NOW]. Otherwise the usual button of its state ([modelAction]).
+ */
+internal fun rowAction(row: MlModelRow, section: MlModelSection): MlModelAction? {
+    val trial = section.trial
+    if (trial != null && trial.allowed) {
+        if (trial.modelId != null && row.modelId == trial.modelId) return MlModelAction.STOP_TRIAL
+        if (trial.modelId == null && (row.state == ModelState.SHADOW || row.state == ModelState.READY)) return MlModelAction.USE_NOW
+    }
+    return modelAction(row.state)
+}
+
+/**
  * True when the button [action] can be pressed. Nothing can be pressed while a gesture runs
  * ([working]). A model can be turned on only where the model engine works ([kernelAvailable]):
  * otherwise it would be active and never answer. Turning off is always possible.
@@ -33,6 +53,7 @@ internal fun modelAction(state: ModelState): MlModelAction? = when (state) {
 internal fun actionEnabled(action: MlModelAction, kernelAvailable: Boolean, working: Boolean): Boolean = when {
     working                         -> false
     action == MlModelAction.TURN_ON -> kernelAvailable
+    action == MlModelAction.USE_NOW -> kernelAvailable
     else                            -> true
 }
 
@@ -121,17 +142,25 @@ sealed interface MlModelDialog {
 
     /** Turn off the active model [shortId]. */
     data class TurnOff(val shortId: String, override val host: MlModelHost) : MlModelDialog
+
+    /** Spec 7 D7-19: start the direct trial of [modelId] (shown as [shortId]). */
+    data class UseNow(val modelId: String, val shortId: String, override val host: MlModelHost) : MlModelDialog
+
+    /** Spec 7 D7-19: stop the direct trial of [shortId]. */
+    data class StopTrial(val shortId: String, override val host: MlModelHost) : MlModelDialog
 }
 
 /** The dialog for [action] on [row], or null when the row has no such gesture. */
 internal fun dialogFor(action: MlModelAction, row: MlModelRow, model: MlModelSection): MlModelDialog? {
-    if (modelAction(row.state) != action) return null
+    if (rowAction(row, model) != action) return null
     return when (action) {
-        MlModelAction.TURN_ON  -> {
+        MlModelAction.TURN_ON    -> {
             val active = (model.registry as? MlRegistryView.Models)?.activeModelId
             MlModelDialog.TurnOn(row.modelId, row.shortId, active, turnOnDialogLines(model.switch, active, model.host), model.host)
         }
-        MlModelAction.TURN_OFF -> MlModelDialog.TurnOff(row.shortId, model.host)
+        MlModelAction.TURN_OFF   -> MlModelDialog.TurnOff(row.shortId, model.host)
+        MlModelAction.USE_NOW    -> MlModelDialog.UseNow(row.modelId, row.shortId, model.host)
+        MlModelAction.STOP_TRIAL -> MlModelDialog.StopTrial(row.shortId, model.host)
     }
 }
 

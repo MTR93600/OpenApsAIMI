@@ -1970,6 +1970,7 @@
 <string name="reason_activity_ratio">  • Activity ratio: %1$.2f ➝ factor %2$.2f\n</string>
 <string name="reason_additional_carbs">%d add\'l carbs req w/in %dmin;</string>
 <string name="reason_ai_file">🧠 A.I. file: %1$s Prediction : %2$s U</string>
+<string name="reason_ml_direct_trial" comment="%1$s = SMB of the ML direct trial in U, %2$s = SMB AIMI would propose without the model (reference) in U. Example: ML direct trial: 0.40 U (reference 0.35 U)">🧪 ML direct trial: %1$s U (reference %2$s U)</string>
 <string name="reason_autodrive_v3_authoritative_blender_skipped">🛡️ Autodrive V3 authoritative: legacy MPC/PI blender skipped</string>
 <string name="reason_bg_data_old">If current system time %1$d is correct, then BG data is too old. The last BG data was read %2$.0f minutes ago at %3$d</string>
 <string name="reason_bg_dropping">, BG is dropping (delta %1$.0f), setting basal to 0.</string>
