@@ -75,13 +75,22 @@ Apple does not let a workflow do this part, so you do it once by hand (Trio is t
    `org.nightscout.<TEAMID>.aaps`. SKU: any text.
 3. Do it again for the follower app with `org.nightscout.<TEAMID>.aaps2`.
 
-If you only want the main app, you can skip the second one. The build of AAPS2 then fails, but
-the AAPS build still goes to TestFlight.
+If you only want the main app, you can skip the second one. Then add a **repository variable**
+(not a secret) `AAPS_BUILD_FOLLOWER` with the value `false` under Settings > Secrets and variables >
+Actions > **Variables**, so only AAPS is built.
 
 ## Step 5 - Run "iOS 2. Build and upload to TestFlight"
 
 In the **Actions** tab, choose **iOS 2. Build and upload to TestFlight** and press **Run workflow**.
-The first build takes about **two hours**. Later builds are faster.
+A build takes about **30 to 60 minutes**.
+
+### Why the build is quick: the engine comes prebuilt
+
+The app has a large engine written in Kotlin (the algorithm, the pumps, the sensors). Building it
+needs more memory than GitHub's free Mac machines have. So the project builds this engine once for
+each version and publishes it. Your build downloads the engine that matches your code, checks that
+the file is exactly the published one (by its SHA-256 fingerprint), and then builds, signs and
+uploads the app **with your own Apple account**, as before. You do not have to do anything for this.
 
 When it is green, Apple processes the build for a few minutes. Then:
 
@@ -105,8 +114,30 @@ When it is green, Apple processes the build for a few minutes. Then:
 - **A signing error about an App Group**: at developer.apple.com > **Identifiers > App Groups**,
   add `group.org.nightscout.<TEAMID>.aaps`. Then run step 5 again.
 - **The app has no crash reports**: this is expected for a build from a fork. The app works the same.
+- **"No prebuilt iOS engine fits this commit yet"**: your fork has code for which the project has not
+  published an engine. On your fork's main page press **Sync fork**, then run step 5 again. If it
+  still fails, the newest version of the project has no engine yet: try again later.
+- **A setting does not seem to be used** (`AAPS_BUNDLE_ID`, `AAPS_BUILD_FOLLOWER`): these are
+  **variables**, not secrets. Check that they are on the **Variables** tab.
 
 ## For an advanced user: another bundle id
 
 To use your own bundle id, add a **repository variable** (not a secret) called `AAPS_BUNDLE_ID`
 under Settings > Secrets and variables > Actions > Variables. Then run step 3 again.
+
+## For the maintainer: publish the engine for a version
+
+Each version that people should be able to build needs a published engine. On a Mac with at least
+16 GB of memory, Xcode, JDK 21 and Rust (with the iOS targets):
+
+1. Commit and push the version (the engine is named after the commit).
+2. Run `ios/scripts/package-prebuilt-ios.sh`. It builds the Release Kotlin framework (about 50
+   minutes), the Rust AIMI ML kernel and TensorFlow Lite, and writes
+   `build/prebuilt-ios/aaps-ios-prebuilt-<commit>.zip` with its `.sha256` file.
+3. Run it again with `--publish` (needs `gh auth login` once), or run the `gh release create`
+   command it prints. This makes a pre-release `ios-prebuilt-<commit>` on the project.
+
+An engine stays valid for later commits that only change the Swift app (`ios/app`), the
+workflows, the scripts in `ios/scripts` or the docs. Any change to Kotlin, Rust or the Gradle build
+needs a new engine. A repository with a Mac runner that has enough memory can skip all this with the
+repository variable `AAPS_BUILD_KOTLIN_FROM_SOURCE` set to `true`.

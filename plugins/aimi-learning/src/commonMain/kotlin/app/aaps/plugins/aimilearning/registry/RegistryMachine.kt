@@ -221,15 +221,24 @@ object RegistryMachine {
      *   `SHADOW_STARTED` is used, with the blocks in the detail (a spec gap).
      * - Otherwise the evidence is stored and the state does not change. Only [promoteToReady] makes
      *   a model READY.
+     * - Spec 7 D7-19: with [keepUnderVeto] (the user allows the direct trial) a veto event does NOT
+     *   reject nor delete the model: the count is stored ([ModelEntry.liveVetoEvents]) and shown, the
+     *   evaluation goes on, and the promotion rule still refuses READY while the count is above 0.
      */
-    fun recordResidualShadowEvidence(registry: ModelRegistry, modelId: String, evidence: ResidualShadowEvidence, nowMs: Long): RegistryOutcome {
+    fun recordResidualShadowEvidence(
+        registry: ModelRegistry,
+        modelId: String,
+        evidence: ResidualShadowEvidence,
+        nowMs: Long,
+        keepUnderVeto: Boolean = false,
+    ): RegistryOutcome {
         validOrRefused(registry)?.let { return it }
         if (registry.headMode != HeadMode.RESIDUAL) return refused(RefusalReason.WRONG_KIND, "host ${registry.hostId} takes ${registry.headMode} models")
         val m = registry.byId(modelId) ?: return refused(RefusalReason.UNKNOWN_MODEL, modelId)
         if (m.role != ModelRole.CHALLENGER) return refused(RefusalReason.WRONG_STATE, "${m.state} is not a challenger")
         residualEvidenceProblem(m, evidence, nowMs)?.let { return refused(RefusalReason.BAD_EVIDENCE, it) }
         val vetoCount = maxOf(m.liveVetoEvents, evidence.hypo.vetoEvents)
-        if (vetoCount > 0) {
+        if (vetoCount > 0 && !keepUnderVeto) {
             val rejected = m.copy(
                 state = ModelState.REJECTED,
                 decisionCode = DecisionCode.HYPO_VETO_LIVE,

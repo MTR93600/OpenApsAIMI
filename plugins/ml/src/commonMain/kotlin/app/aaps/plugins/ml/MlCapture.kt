@@ -91,6 +91,9 @@ class MlCapture(
     /** Time of the last tick taken per host, so a tick gives one sample even when it is recorded twice. */
     private val lastTickByHost = mutableMapOf<String, Long>()
 
+    /** The last tick recorded for each host, so a reference reported later in the tick finds it (D7-19). Under `lock`. */
+    private val lastCapturedByHost = mutableMapOf<String, CapturedTick>()
+
     /** Ticks taken and not given to the writer yet as pending rows, oldest first. */
     private val toInsert = ArrayDeque<CapturedTick>()
 
@@ -206,6 +209,7 @@ class MlCapture(
                 // a run can reuse a reading a few minutes old.
                 buffer.offerReading(request.bgTimestamp, request.bgMgdl)
                 buffer.add(request.timestamp, tick)
+                lastCapturedByHost[request.hostId] = tick
                 toInsert.addLast(tick)
                 // A tick cut here gets no pending row: it is written whole once it is resolved, and
                 // it is lost if memory must drop it before that (or has dropped it already).
@@ -226,6 +230,20 @@ class MlCapture(
             logError("AIMI_ML capture failed: ${it.message}")
             false
         }
+
+    /**
+     * Spec 7 D7-19: the SMB the host would propose without any plugin model, before its guards (AIMI:
+     * TFLite refined by `neuralnetwork5`). Set on the tick of [timestamp] (the last one recorded for the
+     * host); on an AIMI row it is stored as `labelSmbU`, the reference of the direct trial.
+     */
+    fun recordReference(hostId: String, timestamp: Long, referenceSmbU: Double?) {
+        runCatching {
+            if (!acceptsCapture(hostId)) return
+            lock.withLock {
+                lastCapturedByHost[hostId]?.takeIf { it.request.timestamp == timestamp }?.referenceSmbU = referenceSmbU.finiteOrNull()
+            }
+        }.onFailure { logError("AIMI_ML capture failed: ${it.message}") }
+    }
 
     fun recordFinal(hostId: String, timestamp: Long, finalSmbU: Double?) {
         runCatching {
@@ -594,6 +612,10 @@ class MlCapture(
             // ACTIVE VALUE model, the value it gave replaced the baseline (spec 7 section 2.1). With an
             // ACTIVE RESIDUAL model, a(t) was added to the baseline (spec 6).
             labelSmbU = when {
+                // D7-19: on an AIMI row the reference of the direct trial (TFLite refined by
+                // neuralnetwork5), when the host reported it. It is also the pre-cap value of every tick
+                // where no plugin model gave the dose.
+                r.hostId == HOST_AIMI && referenceSmbU != null -> referenceSmbU
                 d.decisionOrigin != MlSample.DecisionOrigin.ML -> baseline
                 r.headMode == MlHeadMode.RESIDUAL              -> d.predictedActiveU?.let { a -> baseline?.plus(a) }
                 else                                           -> d.predictedActiveU
@@ -633,6 +655,9 @@ class MlCapture(
 
         var rowId: Long? = null
         var finalSmbU: Double? = null
+
+        /** Spec 7 D7-19: the reference the host reported for this tick, or null. */
+        var referenceSmbU: Double? = null
         var insertDone = false
         var droppedFromMemory = false
     }
@@ -675,6 +700,8 @@ class MlCapture(
 
         /** Hosts accepted in V1 (spec 6, section 2.3). */
         val ACCEPTED_HOSTS = setOf("AIMI", "OPENAPS_SMB")
+
+        private const val HOST_AIMI = "AIMI"
 
         /** Resolved ticks kept in memory at most, held and queued together. Also the bound of the ticks waiting for their insert. */
         const val MAX_SAMPLES_IN_MEMORY = 256

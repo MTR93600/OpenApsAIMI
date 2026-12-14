@@ -55,4 +55,19 @@ enum class MlStringKey(
      * Kept for the status screen, so a missing model can be explained. Never used for a decision.
      */
     TrainingLog("aimi_ml_training_log", ""),
+
+    /**
+     * Spec 7 D7-19: the AIMI model the user turned on for the direct trial, `<model id>`; empty when no
+     * trial runs. Not exportable: a settings file from another phone must not start a trial here.
+     */
+    AimiTrialModel("aimi_ml_aimi_trial_model", ""),
+
+    /**
+     * Spec 7 D7-19: the 14-day means taken when the trial was turned on, `<time in range %>;<time below
+     * 70 %>;<readings>`, for the automatic stops. Empty when no trial runs.
+     */
+    AimiTrialBaseline("aimi_ml_aimi_trial_baseline", ""),
+
+    /** Spec 7 D7-19: the last automatic stop of a trial, `<epoch ms>|<code>|<detail>`; empty for none. Display only. */
+    AimiTrialLastStop("aimi_ml_aimi_trial_last_stop", ""),
 }

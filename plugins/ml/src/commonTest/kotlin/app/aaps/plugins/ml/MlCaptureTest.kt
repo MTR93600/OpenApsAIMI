@@ -472,6 +472,35 @@ class MlCaptureTest {
     }
 
     @Test
+    fun the_aimi_reference_is_the_label_of_the_aimi_row() = runTest {
+        val store = FakeSampleTable()
+        val capture = capture(store)
+
+        capture.record(request(t0, 100.0, host = "AIMI"))
+        capture.recordReference("AIMI", t0 - 1, 9.9) // another tick: ignored
+        capture.recordReference("AIMI", t0, 0.7)
+        settle()
+        assertEquals(0.7, store.pending.single().labelSmbU)
+        assertEquals(MlSample.LabelKind.PRE_CAP, store.pending.single().labelKind)
+
+        // Without a reported reference the label stays the baseline.
+        clock = t0 + 5 * minute
+        capture.record(request(clock, 101.0, host = "AIMI"))
+        settle()
+        assertEquals(0.4, store.pending.single { it.timestamp == clock }.labelSmbU)
+    }
+
+    @Test
+    fun the_reference_of_another_host_is_not_used_as_label() = runTest {
+        val store = FakeSampleTable()
+        val capture = capture(store)
+        capture.record(request(t0, 100.0))
+        capture.recordReference("OPENAPS_SMB", t0, 0.7)
+        settle()
+        assertEquals(0.4, store.pending.single().labelSmbU)
+    }
+
+    @Test
     fun nothing_is_recorded_when_the_plugin_is_off() = runTest {
         val store = FakeSampleTable()
         val capture = capture(store, enabled = { false })

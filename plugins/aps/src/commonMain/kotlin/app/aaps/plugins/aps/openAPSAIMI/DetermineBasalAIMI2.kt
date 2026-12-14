@@ -12709,8 +12709,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val recentDeltas = getRecentDeltas()
         val predicted = predictedDelta(recentDeltas)
 
-        // 🛡️ Fallback baseline (always available, no IO)
-        val finalRefinedSMB: Float = calculateSMBFromModel()
+        // 🛡️ Fallback baseline (always available, no IO). With the ML direct trial (D7-19) the
+        // refinement runs on the TFLite value: it only builds the reference, never the dose.
+        val finalRefinedSMB: Float = work.mlTick?.directTrialUamModelU() ?: calculateSMBFromModel()
 
         // 🧠 Feature vector (10 physio + 1 trendIndicator)
         val trendIndicator = calculateTrendIndicator(
@@ -13368,6 +13369,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 isConfirmedHighRise = isConfirmedHighRise,
                 minBgLookbackMgdl = minBgLookbackMgdl,
                 postHypoLowMgdl = PostHypoThreshold.mgdl(SmbMpcPiBlend.POST_HYPO_BG_THRESHOLD_MGDL, work.pregnancyApplied),
+                mlTrialUamModelU = work.mlTick?.directTrialUamModelU(),
             ),
             SmbInstructionExecutor.Hooks(
                 refineSmb = { combined, short, long, predicted, profileInput ->
@@ -13399,7 +13401,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 logData = { predicted, given -> logDataToCsv(predicted, given) },
                 logPkpd = { row -> work.effects += AimiTickRecords.pkpdRow(PkPdCsvLogger.line(row)) },
                 roundBasal = { value -> roundBasal(value) },
-                roundDouble = { value, digits -> round(value, digits) }
+                roundDouble = { value, digits -> round(value, digits) },
+                reportReference = { reference -> work.mlTick?.reportReference(rT, reference) { work.consoleLog.add(it) } },
             )
         )
     }

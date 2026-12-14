@@ -13,6 +13,7 @@ import app.aaps.plugins.aimilearning.training.TrainingRules
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -224,6 +225,16 @@ class ResidualRegistryTest {
         assertEquals(DecisionCode.HYPO_VETO_LIVE, entry.decisionCode)
         assertEquals(1, entry.liveVetoEvents)
         assertEquals(listOf("s1.aimi"), outcome.filesToDelete)
+    }
+
+    @Test
+    fun in_the_direct_trial_a_veto_event_is_counted_and_the_model_is_kept() {
+        val r = smbWithChallenger()
+        val outcome = applied(RegistryMachine.recordResidualShadowEvidence(r, "s1", residualEvidence(T0, vetoEvents = 2), T0 + 15 * DAY, keepUnderVeto = true))
+        val entry = assertNotNull(outcome.registry.byId("s1"))
+        assertNotEquals(ModelState.REJECTED, entry.state)
+        assertEquals(2, entry.liveVetoEvents)
+        assertTrue(outcome.filesToDelete.isEmpty())
     }
 
     @Test

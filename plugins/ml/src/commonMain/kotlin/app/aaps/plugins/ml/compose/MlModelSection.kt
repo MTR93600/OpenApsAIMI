@@ -2,8 +2,11 @@
 package app.aaps.plugins.ml.compose
 
 import androidx.compose.runtime.Immutable
+import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.plugins.aimilearning.registry.ModelEntry
 import app.aaps.plugins.aimilearning.registry.ModelState
+import app.aaps.plugins.ml.aimi.AimiTrialStatus
+import app.aaps.plugins.ml.aimi.AimiTrialTexts
 import app.aaps.plugins.ml.aimi.MlAimiPath
 import app.aaps.plugins.ml.residual.MlResidualPath
 import app.aaps.plugins.ml.serving.MlServingStatus
@@ -37,7 +40,34 @@ data class MlModelSection(
     val folderPath: String?,
     val folderIsFallback: Boolean,
     val host: MlModelHost,
+    /** Spec 7 D7-19: the direct trial of the AIMI host; null for OpenAPS SMB or when not read. */
+    val trial: MlTrialView? = null,
 )
+
+/**
+ * Spec 7 D7-19: the direct trial as the screen shows it. [allowed] is the expert switch (with the AIMI
+ * switch); [modelId] the model of the running trial, or null. [lastStopReason] is the reason of the last
+ * automatic stop in words, or null. [daily] are the per-day errors of the last silent evaluation of
+ * [dailyShortId]; [vetoEvents] how often that model asked for more insulin than the usual value before
+ * a low.
+ */
+@Immutable
+data class MlTrialView(
+    val allowed: Boolean,
+    val modelId: String?,
+    val shortId: String?,
+    val startMs: Long?,
+    val stops: Long,
+    val lastStopMs: Long?,
+    val lastStopReason: TextRef?,
+    val dailyShortId: String?,
+    val daily: List<MlTrialDay>,
+    val vetoEvents: Int?,
+)
+
+/** One day of the trial screen: [day] in epoch days of the phone's time zone, errors in U. */
+@Immutable
+data class MlTrialDay(val day: Long, val ticks: Int, val modelMaeU: Double, val referenceMaeU: Double)
 
 /** The switch of the host (`aimi_ml_aimi_inference` or `aimi_ml_smb_adjustment`) as the model sees it. */
 enum class MlSwitchState {
@@ -231,5 +261,25 @@ internal fun MlServingStatus.toModelSection(): MlModelSection {
         folderPath = folder.shownPath,
         folderIsFallback = folder.shownPath != null && folder.isFallback,
         host = host,
+    )
+}
+
+/**
+ * Spec 7 D7-19: the direct trial for the screen. Pure. [registry] gives the veto count of the model the
+ * per-day errors are about.
+ */
+internal fun AimiTrialStatus.toTrialView(registry: RegistryStatus): MlTrialView {
+    val vetoEvents = (registry as? RegistryStatus.Known)?.registry?.models?.firstOrNull { it.modelId == dailyModelId }?.liveVetoEvents
+    return MlTrialView(
+        allowed = allowed,
+        modelId = modelId,
+        shortId = modelId?.let { shortModelId(it) },
+        startMs = startMs,
+        stops = stops,
+        lastStopMs = lastStopMs,
+        lastStopReason = if (lastStopCode != null && lastStopDetail != null) AimiTrialTexts.reason(lastStopCode, lastStopDetail) else null,
+        dailyShortId = dailyModelId?.let { shortModelId(it) },
+        daily = daily.map { MlTrialDay(it.day, it.ticks, it.modelMaeU, it.referenceMaeU) },
+        vetoEvents = vetoEvents,
     )
 }

@@ -69,6 +69,19 @@ object HypoVetoRule {
      * ([AdjustmentCap.STAGE0_MAX_U]) is used, the reading that gives the larger excess, so the one
      * that rejects more. The host always sends a baseline (spec 6 rule A5), so this should not happen.
      */
+    /**
+     * Spec 7 D7-19, direct trial: the dose the trial would give, `clamp(B + r ; 0 ; maxSMB)`, minus the
+     * [referenceSmbU] the host would propose without the model (AIMI: TFLite refined by
+     * `neuralnetwork5`). Positive = the model asks for more insulin than the usual value. null when the
+     * baseline or the reference is not known (the caller then uses [residualExcessU]).
+     */
+    fun directExcessU(residualU: Double, baselineSmbU: Double?, referenceSmbU: Double?, maxSmbU: Double?): Double? {
+        val baseline = baselineSmbU?.takeIf { it.isFinite() } ?: return null
+        val reference = referenceSmbU?.takeIf { it.isFinite() } ?: return null
+        val top = maxSmbU?.takeIf { it.isFinite() && it >= 0.0 } ?: Double.MAX_VALUE
+        return (baseline.coerceAtLeast(0.0) + residualU).coerceIn(0.0, top) - reference
+    }
+
     fun residualExcessU(residualU: Double, baselineSmbU: Double?): Double {
         val baseline = baselineSmbU?.takeIf { it.isFinite() }
         val cap = if (baseline == null) AdjustmentCap.STAGE0_MAX_U else AdjustmentCap.stage0(baseline)

@@ -160,4 +160,41 @@ class MlModelActionsTest {
         // Off, but the list could not be saved: the user must see it.
         assertTrue(MlGestureNotice(MlModelAction.TURN_OFF, ModelGestureResult.OFF_LIST_NOT_SAVED, MlModelHost.AIMI).isError)
     }
+
+    // ---- direct trial (spec 7 D7-19) ----------------------------------------------------------
+
+    private val shadowRow = MlModelRow(shortId = "shadow-1", state = ModelState.SHADOW, modelId = "shadow-1")
+
+    private fun trial(allowed: Boolean = true, modelId: String? = null) = MlTrialView(
+        allowed = allowed, modelId = modelId, shortId = modelId, startMs = null, stops = 0L, lastStopMs = null,
+        lastStopReason = null, dailyShortId = null, daily = emptyList(), vetoEvents = null,
+    )
+
+    @Test
+    fun with_the_trial_allowed_a_shadow_row_offers_use_now_right_after_training() {
+        val model = section(rows = listOf(shadowRow, readyRow)).copy(trial = trial())
+        assertEquals(MlModelAction.USE_NOW, rowAction(shadowRow, model))
+        assertEquals(MlModelAction.USE_NOW, rowAction(readyRow, model))
+        assertEquals(MlModelDialog.UseNow("shadow-1", "shadow-1", MlModelHost.AIMI), dialogFor(MlModelAction.USE_NOW, shadowRow, model))
+        assertTrue(actionEnabled(MlModelAction.USE_NOW, kernelAvailable = true, working = false))
+        assertFalse(actionEnabled(MlModelAction.USE_NOW, kernelAvailable = false, working = false))
+    }
+
+    @Test
+    fun the_running_trial_row_offers_stop_and_the_other_rows_have_their_usual_button() {
+        val model = section(rows = listOf(shadowRow, readyRow)).copy(trial = trial(modelId = "shadow-1"))
+        assertEquals(MlModelAction.STOP_TRIAL, rowAction(shadowRow, model))
+        assertEquals(MlModelDialog.StopTrial("shadow-1", MlModelHost.AIMI), dialogFor(MlModelAction.STOP_TRIAL, shadowRow, model))
+        assertEquals(MlModelAction.TURN_ON, rowAction(readyRow, model))
+        assertNull(dialogFor(MlModelAction.USE_NOW, readyRow, model))
+    }
+
+    @Test
+    fun without_the_trial_setting_the_buttons_are_the_usual_ones() {
+        for (t in listOf(null, trial(allowed = false))) {
+            val model = section(rows = listOf(shadowRow, readyRow)).copy(trial = t)
+            assertNull(rowAction(shadowRow, model))
+            assertEquals(MlModelAction.TURN_ON, rowAction(readyRow, model))
+        }
+    }
 }
