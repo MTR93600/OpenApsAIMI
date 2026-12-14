@@ -45,9 +45,10 @@
 # still missing, and the App Group itself, through `-allowProvisioningUpdates`. If that ever fails
 # for the App Group, the guide says how to add it by hand.
 #
-# The API key needs the **App Manager** role. A Developer role key uploads but may not create
-# signing certificates, which is what `-allowProvisioningUpdates` asks it to do, and the failure
-# reads as a signing error rather than a permissions one.
+# The API key needs the **Admin** role. The export signs with an Apple cloud-managed distribution
+# certificate, and an API key may use one only with the Admin role. With App Manager the archive
+# passes and the export fails with "Cloud signing permission error" and "No profiles for ... were
+# found" (seen on 2026-12-14): it reads as a signing error rather than a permissions one.
 
 name: "iOS 2. Build and upload to TestFlight"
 

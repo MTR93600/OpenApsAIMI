@@ -47,8 +47,9 @@ In your fork open **Settings > Secrets and variables > Actions > New repository 
 | `FASTLANE_KEY` | The whole content of the `.p8` file, including the `-----BEGIN PRIVATE KEY-----` and `-----END PRIVATE KEY-----` lines. |
 
 **If you do not have an API key yet:** open App Store Connect > **Users and Access > Integrations >
-App Store Connect API > Team Keys**, press **+**, give it a name, and choose the role **App Manager**
-(Admin also works). Download the `.p8` file. Apple lets you download it **only once**, so keep it
+App Store Connect API > Team Keys**, press **+**, give it a name, and choose the role **Admin**.
+App Manager is not enough: Apple then refuses to sign the app for TestFlight ("Cloud signing
+permission error"). Download the `.p8` file. Apple lets you download it **only once**, so keep it
 in a safe place.
 
 ## Step 3 - Run "iOS 1. Validate secrets and add identifiers"
@@ -108,7 +109,9 @@ When it is green, Apple processes the build for a few minutes. Then:
 - **"Missing secrets"** or **"TEAMID must be..."**: check the names and values in step 2. The names
   must be exactly as in the table.
 - **"Apple refused the API key (401)"**: the Key ID, Issuer ID or `.p8` content is wrong.
-- **"(403)"**: the API key needs the App Manager or Admin role. Make a new key.
+- **"(403)"**: the API key needs the Admin role. Make a new key.
+- **"Cloud signing permission error"** or **"No profiles for ... were found"** at the export: the API
+  key is not Admin. Make a new key with the Admin role and update `FASTLANE_KEY_ID` and `FASTLANE_KEY`.
 - **Upload fails with "No suitable application records were found"**: step 4 is missing for that
   bundle id.
 - **A signing error about an App Group**: at developer.apple.com > **Identifiers > App Groups**,

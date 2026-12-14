@@ -127,7 +127,7 @@ def main():
     if status == 401:
         fail("Apple refused the API key (401). Check FASTLANE_KEY_ID, FASTLANE_ISSUER_ID and FASTLANE_KEY.")
     if status == 403:
-        fail("The API key has no access to identifiers (403). Create the key with the App Manager or Admin role.")
+        fail("The API key has no access to identifiers (403). Create the key with the Admin role (needed for cloud signing).")
     if status != 200:
         fail(f"Unexpected answer from Apple (HTTP {status}): {detail(payload)}")
     print("The API key works.")
