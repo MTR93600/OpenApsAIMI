@@ -183,8 +183,8 @@ class MlAimiTrial(
         val nowMs = now()
         val last24h = history.loadGlucose(nowMs - DAY_MS, nowMs)
         val midnight = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(timeZone()).date.atStartOfDayIn(timeZone()).toEpochMilliseconds()
-        val today = last24h.filter { it.timestamp >= midnight }
-        val stop = AimiTrialRules.outcomeStop(baseline, last24h, today) ?: return null
+        val startMs = store.startMs.takeIf { it > 0L } ?: return null
+        val stop = AimiTrialRules.outcomeStop(baseline, last24h, trialStartMs = startMs, midnightMs = midnight, nowMs = nowMs) ?: return null
         stop(stop, nowMs)
         return stop
     }
