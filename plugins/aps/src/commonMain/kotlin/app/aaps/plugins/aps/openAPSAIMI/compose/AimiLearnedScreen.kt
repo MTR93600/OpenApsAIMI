@@ -51,6 +51,8 @@ import app.aaps.core.ui.compose.stringResource
 import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.openAPSAIMI.aimiFmt1
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
+import app.aaps.plugins.aps.openAPSAIMI.learning.BasalMlDashboardSnapshot
+import app.aaps.plugins.aps.openAPSAIMI.learning.BasalMlTrainingCoordinator
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkpdProfileInsulinMemory
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.ProfileInsulin
 import app.aaps.plugins.aps.openAPSAIMI.tpo.TpoActiveSessionUi
@@ -220,6 +222,34 @@ private fun ModelsSection(live: AimiLearnedLive) {
     SectionTitle(ApsStrings.aimi_learned_models_title)
     BodyText(stringResource(ApsStrings.aimi_learned_model_smb, stringResource(AimiLearned.smbModelState(live.smbModel).label())))
     BodyText(stringResource(ApsStrings.aimi_learned_model_basal, stringResource(AimiLearned.basalModelState(live.basalModel).label())))
+    BasalAttemptLine(live.basalModel)
+}
+
+/**
+ * Why the last basal training attempt ended. Without it a model that stopped changing weeks ago
+ * looks broken, and the page cannot say which step stops it.
+ */
+@Composable
+private fun BasalAttemptLine(snapshot: BasalMlDashboardSnapshot?) {
+    when (snapshot?.lastAttemptReason) {
+        null,
+        BasalMlTrainingCoordinator.AttemptReason.NONE         -> Unit
+
+        BasalMlTrainingCoordinator.AttemptReason.PUBLISHED    ->
+            BodyText(stringResource(ApsStrings.aimi_learned_model_attempt_published))
+
+        BasalMlTrainingCoordinator.AttemptReason.NOT_BETTER   ->
+            BodyText(stringResource(ApsStrings.aimi_learned_model_attempt_not_better, snapshot.lastAttemptRows))
+
+        BasalMlTrainingCoordinator.AttemptReason.TOO_FEW_ROWS ->
+            BodyText(stringResource(ApsStrings.aimi_learned_model_attempt_too_few_rows, snapshot.lastAttemptRows, snapshot.minRowsNeeded))
+
+        BasalMlTrainingCoordinator.AttemptReason.NO_LABEL_ROW ->
+            BodyText(stringResource(ApsStrings.aimi_learned_model_attempt_no_rows))
+
+        BasalMlTrainingCoordinator.AttemptReason.FAILED       ->
+            BodyText(stringResource(ApsStrings.aimi_learned_model_attempt_failed))
+    }
 }
 
 private fun AimiModelState.label(): TextRef = when (this) {

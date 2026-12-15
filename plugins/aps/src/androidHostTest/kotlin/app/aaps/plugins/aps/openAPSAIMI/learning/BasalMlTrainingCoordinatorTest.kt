@@ -2,6 +2,8 @@ package app.aaps.plugins.aps.openAPSAIMI.learning
 
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
+import app.aaps.core.interfaces.profile.EffectiveProfile
+import app.aaps.core.interfaces.profile.ProfileFunction
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.aps.openAPSAIMI.aimiWallClockMs
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
@@ -13,10 +15,14 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.stub
 import org.mockito.kotlin.whenever
 import java.io.File
 import kotlin.math.exp
+import kotlin.math.sin
 
 /**
  * STALE_TRAINING_MS / force-after-inactivity gate on [BasalMlTrainingCoordinator].
@@ -38,6 +44,7 @@ class BasalMlTrainingCoordinatorTest : TestBase() {
     private lateinit var csvFile: File
     private lateinit var storage: AimiStorage
     private lateinit var learner: BasalNeuralLearner
+    private lateinit var preferences: Preferences
 
     @BeforeEach
     fun setupCoordinatorHarness() {
@@ -51,7 +58,7 @@ class BasalMlTrainingCoordinatorTest : TestBase() {
         whenever(helper.getAimiFile("basal_ml_training_state.json")).thenReturn(File(tempDir, "basal_ml_training_state.json"))
 
         storage = AndroidAimiStorage(helper)
-        val preferences = mock<Preferences>()
+        preferences = mock<Preferences>()
         learner = BasalNeuralLearner(preferences, storage, aapsLogger)
     }
 
@@ -71,7 +78,7 @@ class BasalMlTrainingCoordinatorTest : TestBase() {
         stateFile.writeText("""{"lastTrainMs":$twoHoursAgo,"rowsAtLastTrain":110}""")
 
         val log = CapturingLogger()
-        val freshCoordinator = BasalMlTrainingCoordinator(storage, learner, log)
+        val freshCoordinator = BasalMlTrainingCoordinator(storage, learner, log, mock<ProfileFunction>())
         val outcome = freshCoordinator.runScheduledTraining()
         assertThat(outcome).isEqualTo(BasalMlTrainingCoordinator.TrainingOutcome.SKIPPED)
         assertThat(log.debugMessages.any { it.contains("new rows (need") }).isTrue()
@@ -89,7 +96,7 @@ class BasalMlTrainingCoordinatorTest : TestBase() {
         stateFile.writeText("""{"lastTrainMs":$fiveHoursAgo,"rowsAtLastTrain":110}""")
 
         val log = CapturingLogger()
-        val freshCoordinator = BasalMlTrainingCoordinator(storage, learner, log)
+        val freshCoordinator = BasalMlTrainingCoordinator(storage, learner, log, mock<ProfileFunction>())
         freshCoordinator.runScheduledTraining()
 
         assertThat(log.debugMessages.any { it.contains("label set") }).isTrue()
@@ -106,7 +113,7 @@ class BasalMlTrainingCoordinatorTest : TestBase() {
         stateFile.writeText("""{"lastTrainMs":$threeDaysAhead,"rowsAtLastTrain":110}""")
 
         val log = CapturingLogger()
-        val freshCoordinator = BasalMlTrainingCoordinator(storage, learner, log)
+        val freshCoordinator = BasalMlTrainingCoordinator(storage, learner, log, mock<ProfileFunction>())
         freshCoordinator.runScheduledTraining()
 
         assertThat(log.debugMessages.any { it.contains("rate limit") }).isFalse()
@@ -126,10 +133,35 @@ class BasalMlTrainingCoordinatorTest : TestBase() {
         val stateFile = File(tempDir, "basal_ml_training_state.json")
         stateFile.writeText("""{"lastTrainMs":0,"rowsAtLastTrain":100000}""")
 
-        val freshCoordinator = BasalMlTrainingCoordinator(storage, learner, log)
+        val freshCoordinator = BasalMlTrainingCoordinator(storage, learner, log, mock<ProfileFunction>())
         freshCoordinator.runScheduledTraining()
 
         assertThat(log.debugMessages.any { it.contains("new rows (need") }).isFalse()
+    }
+
+    @Test
+    fun smbInEveryWindowStillReachesTraining() = runBlocking {
+        // A user with an SMB in every label window has no row in the response label at all. The attempt
+        // used to stop as "parse failed" before training, forever. The outcome label judges the result
+        // instead, so the attempt must now run to the end (lastTrainedAtMs is set even when nothing is
+        // published; only an attempt stopped early leaves it at 0).
+        val bgs = List(200) { i -> 140.0 + 30.0 * sin(i / 9.0) }
+        val lines = buildList {
+            add("timestamp,bg,eventualBg,basal,target,accel,duraMin,duraAvg,iob,t3cAgg,basalScale,bolusU,cobG")
+            bgs.forEachIndexed { i, bg -> add("${1_700_000_000_000L + i * 300_000L},$bg,39.0,1.0,100.0,0.1,30,45,0.5,1.0,1.0,0.3,0.0") }
+        }
+        csvFile.writeText(lines.joinToString("\n"))
+        val profile = mock<EffectiveProfile> {
+            on { getBasal(any()) } doReturn 1.0
+            on { getIsfMgdlTimeFromMidnight(any()) } doReturn 100.0
+        }
+        val profileFunction = mock<ProfileFunction>()
+        profileFunction.stub { onBlocking { getProfile() } doReturn profile }
+
+        val freshCoordinator = BasalMlTrainingCoordinator(storage, learner, CapturingLogger(), profileFunction)
+        freshCoordinator.runScheduledTraining()
+
+        assertThat(freshCoordinator.lastTrainedAtMs()).isGreaterThan(0L)
     }
 
     @Test
@@ -139,7 +171,7 @@ class BasalMlTrainingCoordinatorTest : TestBase() {
         File(tempDir, "basal_ml_training_state.json").writeText(
             """{"lastTrainMs":1700000000000,"rowsAtLastTrain":31}""",
         )
-        val freshCoordinator = BasalMlTrainingCoordinator(storage, learner, CapturingLogger())
+        val freshCoordinator = BasalMlTrainingCoordinator(storage, learner, CapturingLogger(), mock<ProfileFunction>())
 
         val snapshot = freshCoordinator.dashboardSnapshot()
 
