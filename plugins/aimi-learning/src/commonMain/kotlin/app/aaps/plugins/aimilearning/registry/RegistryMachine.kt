@@ -276,6 +276,8 @@ object RegistryMachine {
         validOrRefused(registry)?.let { return it }
         val m = registry.byId(modelId) ?: return refused(RefusalReason.UNKNOWN_MODEL, modelId)
         if (m.state != ModelState.SHADOW) return refused(RefusalReason.WRONG_STATE, "${m.state} cannot be promoted")
+        // Spec 7 D7-19: a model with a counted hypo veto stays in SHADOW for the direct trial only.
+        if (m.liveVetoEvents > 0) return refused(RefusalReason.WRONG_STATE, "model ${m.modelId} had ${m.liveVetoEvents} live hypo veto events")
         promotionRefusal(registry, m, nowMs)?.let { return it }
         val ready = m.copy(
             state = ModelState.READY,

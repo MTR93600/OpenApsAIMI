@@ -78,65 +78,66 @@ class AimiTrialRulesTest {
         return values.flatMap { (bg, n) -> List(n) { GlucoseEntry(fromMs + t++ * 5 * minute, bg) } }
     }
 
-    // The trial started 10 h ago; the day started 12 h ago.
-    private val start = now - 10 * hour
-    private val midnight = now - 12 * hour
+    // The trial started 30 h ago, so a full 24 h window exists.
+    private val start = now - 30 * hour
+    private val dayAgo = now - 24 * hour
 
     private fun stop(readings: List<GlucoseEntry>, trialStart: Long = start) =
-        AimiTrialRules.outcomeStop(base, readings, trialStartMs = trialStart, midnightMs = midnight, nowMs = now)
+        AimiTrialRules.outcomeStop(base, readings, trialStartMs = trialStart, nowMs = now)
 
     @Test
-    fun b_time_below_more_than_2_points_above_the_mean_stops() {
-        // 120 readings over 10 h since the start, 8 below 70 = 6.7 % > 3 + 2.
-        val result = assertIs<AimiTrialRules.Stop.Below>(stop(from(start, 60.0 to 8, 120.0 to 112)))
+    fun b_time_below_more_than_5_points_above_the_mean_stops() {
+        // 288 readings over the last 24 h, 24 below 70 = 8.3 % > 3 + 5.
+        val result = assertIs<AimiTrialRules.Stop.Below>(stop(from(dayAgo, 60.0 to 24, 120.0 to 264)))
         assertEquals(3.0, result.baselinePct, 1e-9)
     }
 
     @Test
-    fun b_exactly_2_points_above_does_not_stop() {
-        // 6 of 120 = 5 % = 3 + 2.
-        assertNull(stop(from(start, 60.0 to 6, 120.0 to 114)))
+    fun b_a_small_rise_of_time_below_does_not_stop() {
+        // 16 of 288 = 5.6 %, only 2.6 points above the mean.
+        assertNull(stop(from(dayAgo, 60.0 to 16, 120.0 to 272)))
     }
 
     @Test
-    fun c_time_in_range_more_than_5_points_under_the_mean_stops() {
-        // 74 % in range since the start, under 80 - 5.
-        val result = assertIs<AimiTrialRules.Stop.Range>(stop(from(start, 120.0 to 74, 250.0 to 26)))
-        assertEquals(74.0, result.pct, 1e-9)
+    fun c_time_in_range_more_than_15_points_under_the_mean_stops() {
+        // 60 % in range < 80 - 15.
+        val result = assertIs<AimiTrialRules.Stop.Range>(stop(from(dayAgo, 120.0 to 173, 250.0 to 115)))
+        assertEquals(60.0, result.pct, 0.1)
     }
 
     @Test
-    fun c_exactly_5_points_under_does_not_stop() {
-        assertNull(stop(from(start, 120.0 to 75, 250.0 to 25)))
+    fun c_a_bad_day_of_10_points_does_not_stop() {
+        // 70 % in range, 10 points under the mean: travel or fatigue, not a stop.
+        assertNull(stop(from(dayAgo, 120.0 to 202, 250.0 to 86)))
     }
 
     @Test
     fun hours_before_the_trial_are_not_judged() {
-        // A bad morning before "Use now" (2 h at 250 and 50), then a good trial: no stop.
-        val before = from(midnight, 250.0 to 12, 50.0 to 12)
-        val during = from(start, 120.0 to 120)
-        assertNull(stop(before + during))
+        // The trial started 25 h ago: only the last 24 h count, a bad hour before the start is left out.
+        val s25 = now - 25 * hour
+        val before = from(now - 27 * hour, 50.0 to 24)
+        val during = from(dayAgo, 120.0 to 288)
+        assertNull(stop(before + during, trialStart = s25))
     }
 
     @Test
-    fun less_than_4_hours_since_the_start_is_not_judged() {
-        // Started 3 h ago, everything high: not judged yet.
-        val recent = now - 3 * hour
-        assertNull(stop(from(recent, 250.0 to 36), trialStart = recent))
+    fun less_than_24_hours_since_the_start_is_not_judged() {
+        // Started 12 h ago, everything high: not judged yet.
+        val recent = now - 12 * hour
+        assertNull(stop(from(recent, 250.0 to 144), trialStart = recent))
     }
 
     @Test
     fun a_window_with_a_long_sensor_gap_is_not_judged() {
-        // 10 h since the start but readings only in the first 3 h: coverage 30 % < 60 %.
-        assertNull(stop(from(start, 250.0 to 36)))
+        // 24 h window but readings only in the first 9 h: coverage under 60 %.
+        assertNull(stop(from(dayAgo, 250.0 to 108)))
     }
 
     @Test
     fun one_minute_readings_are_judged_by_time_not_by_count() {
-        // 5 h of 1-minute readings since a start 5 h ago, 70 % in range: judged and stopped.
-        val s5 = now - 5 * hour
+        // 24 h of 1-minute readings, 50 % in range: judged and stopped.
         var t = 0L
-        val oneMinute = List(300) { i -> GlucoseEntry(s5 + t++ * minute, if (i < 210) 120.0 else 250.0) }
-        assertIs<AimiTrialRules.Stop.Range>(stop(oneMinute, trialStart = s5))
+        val oneMinute = List(1440) { i -> GlucoseEntry(dayAgo + t++ * minute, if (i % 2 == 0) 120.0 else 250.0) }
+        assertIs<AimiTrialRules.Stop.Range>(stop(oneMinute))
     }
 }

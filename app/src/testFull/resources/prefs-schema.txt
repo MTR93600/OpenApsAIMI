@@ -153,6 +153,7 @@ aimi_ml_aimi_train_master_seed|MlStringKey|false
 aimi_ml_aimi_trial_baseline|MlStringKey|false
 aimi_ml_aimi_trial_last_stop|MlStringKey|false
 aimi_ml_aimi_trial_model|MlStringKey|false
+aimi_ml_aimi_trial_outcome_stops|MlBooleanKey|false
 aimi_ml_aimi_trial_start_ms|MlLongKey|false
 aimi_ml_aimi_trial_stops|MlLongKey|false
 aimi_ml_smb_active_model|MlStringKey|false

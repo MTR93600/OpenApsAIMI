@@ -11,12 +11,8 @@ import app.aaps.plugins.ml.keys.MlStringKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.toLocalDateTime
 import kotlin.math.abs
 import kotlin.math.round
-import kotlin.time.Instant
 
 /** Where the direct trial keeps its state. [PreferenceAimiTrialStore] in the app, a fake in the tests. */
 interface AimiTrialStore {
@@ -80,8 +76,8 @@ class MlAimiTrial(
     private val history: MlHistorySource,
     private val scope: CoroutineScope,
     private val now: () -> Long,
-    private val timeZone: () -> TimeZone,
     private val isAllowed: () -> Boolean,
+    private val outcomeStopsOn: () -> Boolean = { false },
     private val notify: (AimiTrialRules.Stop) -> Unit,
     private val log: (String) -> Unit,
     private val logError: (String) -> Unit,
@@ -179,12 +175,12 @@ class MlAimiTrial(
     /** Stops (b) and (c). Off the tick. Returns the stop, if one happened. */
     suspend fun checkOutcomes(): AimiTrialRules.Stop? {
         if (modelId() == null) return null
+        if (!outcomeStopsOn()) return null
         val baseline = AimiTrialRules.Baseline.decode(store.baseline) ?: return null
         val nowMs = now()
         val last24h = history.loadGlucose(nowMs - DAY_MS, nowMs)
-        val midnight = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(timeZone()).date.atStartOfDayIn(timeZone()).toEpochMilliseconds()
         val startMs = store.startMs.takeIf { it > 0L } ?: return null
-        val stop = AimiTrialRules.outcomeStop(baseline, last24h, trialStartMs = startMs, midnightMs = midnight, nowMs = nowMs) ?: return null
+        val stop = AimiTrialRules.outcomeStop(baseline, last24h, trialStartMs = startMs, nowMs = nowMs) ?: return null
         stop(stop, nowMs)
         return stop
     }
