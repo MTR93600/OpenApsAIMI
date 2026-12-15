@@ -75,4 +75,18 @@ enum class MlBooleanKey(
         summary = MlStrings.aimi_ml_aimi_direct_trial_summary,
         dependency = AimiInference,
     ),
+
+    /**
+     * Spec 7 D7-19: the stops of the direct trial on time in range and time below 70. Off by default
+     * (the owner wants to test a model for a long time; travel or fatigue move these numbers without
+     * the model). When on, they judge a full rolling 24 h after the start and are wide (see
+     * `AimiTrialRules`). The stop after a low under 54 mg/dL when the model added insulin is always on.
+     */
+    AimiTrialOutcomeStops(
+        key = "aimi_ml_aimi_trial_outcome_stops",
+        defaultValue = false,
+        title = MlStrings.aimi_ml_aimi_trial_outcome_stops_title,
+        summary = MlStrings.aimi_ml_aimi_trial_outcome_stops_summary,
+        dependency = AimiDirectTrial,
+    ),
 }

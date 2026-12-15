@@ -93,8 +93,8 @@ class MlSmbAdjusterImpl(
         history = historySource,
         scope = scope,
         now = { dateUtil.now() },
-        timeZone = { TimeZone.currentSystemDefault() },
         isAllowed = { isTrialAllowed() },
+        outcomeStopsOn = { preferences.get(MlBooleanKey.AimiTrialOutcomeStops) },
         notify = { stop ->
             notificationManager.post(
                 NotificationId.AIMI_ML_TRIAL_STOPPED,

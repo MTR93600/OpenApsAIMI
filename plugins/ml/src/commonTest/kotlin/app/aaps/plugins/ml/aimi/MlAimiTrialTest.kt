@@ -7,7 +7,6 @@ import app.aaps.plugins.aimilearning.history.TreatmentHistory
 import app.aaps.plugins.ml.MlHistorySource
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -43,12 +42,12 @@ class MlAimiTrialTest {
 
     private class Setup(val trial: MlAimiTrial, val store: FakeStore, val history: FakeHistory, val stops: MutableList<AimiTrialRules.Stop>)
 
-    private fun TestScope.setup(allowed: () -> Boolean = { true }): Setup {
+    private fun TestScope.setup(allowed: () -> Boolean = { true }, outcomeStops: Boolean = true): Setup {
         val store = FakeStore()
         val history = FakeHistory()
         val stops = mutableListOf<AimiTrialRules.Stop>()
         val trial = MlAimiTrial(
-            store, history, this, now = { clock }, timeZone = { TimeZone.UTC }, isAllowed = allowed,
+            store, history, this, now = { clock }, isAllowed = allowed, outcomeStopsOn = { outcomeStops },
             notify = { stops += it }, log = {}, logError = {},
         )
         return Setup(trial, store, history, stops)
@@ -82,7 +81,7 @@ class MlAimiTrialTest {
     @Test
     fun not_allowed_means_no_trial() = runTest {
         var allowed = false
-        val s = setup { allowed }
+        val s = setup(allowed = { allowed })
         s.history.glucose = twoWeeks()
         assertEquals(MlAimiTrial.StartResult.NOT_ALLOWED, s.trial.start("m1"))
         allowed = true
@@ -160,16 +159,37 @@ class MlAimiTrialTest {
     }
 
     @Test
-    fun c_less_time_in_range_today_stops() = runTest {
+    fun c_much_less_time_in_range_over_24_hours_stops() = runTest {
         val s = setup()
         s.history.glucose = twoWeeks(inRange = 9)
         s.trial.start("m1")
-        // Today, from the UTC midnight: 8 hours with half of the readings at 250 (50 % < 90 - 5).
-        val midnight = (clock / day + 1) * day
-        clock = midnight + 8 * 60 * minute
-        s.history.glucose = List(96) { i -> GlucoseEntry(clock - i * 5 * minute, if (i % 2 == 0) 120.0 else 250.0) }
+        // A full 24 h after the start with half of the readings at 250: 50 % < 90 - 15.
+        clock += day
+        s.history.glucose = List(288) { i -> GlucoseEntry(clock - i * 5 * minute, if (i % 2 == 0) 120.0 else 250.0) }
         assertIs<AimiTrialRules.Stop.Range>(s.trial.checkOutcomes())
         assertNull(s.trial.modelId())
+    }
+
+    @Test
+    fun with_the_setting_off_time_in_range_never_stops_the_trial() = runTest {
+        val s = setup(outcomeStops = false)
+        s.history.glucose = twoWeeks(inRange = 9)
+        s.trial.start("m1")
+        clock += day
+        s.history.glucose = List(288) { i -> GlucoseEntry(clock - i * 5 * minute, if (i % 2 == 0) 60.0 else 250.0) }
+        assertNull(s.trial.checkOutcomes())
+        assertEquals("m1", s.trial.modelId())
+    }
+
+    @Test
+    fun less_than_24_hours_after_the_start_is_not_judged() = runTest {
+        val s = setup()
+        s.history.glucose = twoWeeks(inRange = 9)
+        s.trial.start("m1")
+        clock += 12 * 60 * minute
+        s.history.glucose = List(144) { i -> GlucoseEntry(clock - i * 5 * minute, 250.0) }
+        assertNull(s.trial.checkOutcomes())
+        assertEquals("m1", s.trial.modelId())
     }
 
     @Test

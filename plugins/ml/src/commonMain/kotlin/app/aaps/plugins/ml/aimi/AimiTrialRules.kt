@@ -19,11 +19,11 @@ object AimiTrialRules {
     /** (a) A difference above this, in U, is "the model added insulin" (rounding noise is not). */
     const val ADDED_MIN_U = 0.01
 
-    /** (b) Time below 70 over the last 24 h may be at most this many points above the 14-day mean. */
-    const val BELOW_MARGIN_POINTS = 2.0
+    /** (b) Time below 70 over a full 24 h after the start may be at most this many points above the 14-day mean. */
+    const val BELOW_MARGIN_POINTS = 5.0
 
-    /** (c) Time in range of the current day may be at most this many points under the 14-day mean. */
-    const val RANGE_MARGIN_POINTS = 5.0
+    /** (c) Time in range over a full 24 h after the start may be at most this many points under the 14-day mean. */
+    const val RANGE_MARGIN_POINTS = 15.0
 
     /** The range of "time in range" and "time below", the usual 70-180 mg/dL. */
     const val RANGE_LOW_MGDL = 70.0
@@ -40,7 +40,7 @@ object AimiTrialRules {
      * long. A share of a day is not a fair verdict on one hour, and the hours before the trial say nothing
      * about the model (a bad morning before "Use now" must not stop it).
      */
-    const val MIN_JUDGED_MS = 4 * 60 * 60_000L
+    const val MIN_JUDGED_MS = 24 * 60 * 60_000L
 
     /** At least this share of the judged time must be covered by readings (a sensor gap is not judged). */
     const val MIN_COVERAGE = 0.6
@@ -121,19 +121,17 @@ object AimiTrialRules {
     }
 
     /**
-     * (b) then (c), off the tick. [readings] are those of the last 24 hours. Only the readings since
-     * [trialStartMs] count: (b) looks from max(start, 24 h ago), (c) from max(start, [midnightMs]).
-     * A window shorter than [MIN_JUDGED_MS] or covered less than [MIN_COVERAGE] is not judged.
+     * (b) then (c), off the tick, only when the owner turned them on (`AimiTrialOutcomeStops`).
+     * [readings] are those of the last 24 hours. Both rules look at max([trialStartMs], 24 h ago)..now,
+     * so nothing before the trial counts, and the window must be a full [MIN_JUDGED_MS] covered at
+     * least [MIN_COVERAGE].
      */
-    fun outcomeStop(baseline: Baseline, readings: List<GlucoseEntry>, trialStartMs: Long, midnightMs: Long, nowMs: Long): Stop? {
-        judged(readings, maxOf(trialStartMs, nowMs - DAY_MS), nowMs)?.let { values ->
-            val below = timeBelowPct(values)
-            if (below > baseline.timeBelowPct + BELOW_MARGIN_POINTS) return Stop.Below(below, baseline.timeBelowPct)
-        }
-        judged(readings, maxOf(trialStartMs, midnightMs), nowMs)?.let { values ->
-            val inRange = timeInRangePct(values)
-            if (inRange < baseline.timeInRangePct - RANGE_MARGIN_POINTS) return Stop.Range(inRange, baseline.timeInRangePct)
-        }
+    fun outcomeStop(baseline: Baseline, readings: List<GlucoseEntry>, trialStartMs: Long, nowMs: Long): Stop? {
+        val values = judged(readings, maxOf(trialStartMs, nowMs - DAY_MS), nowMs) ?: return null
+        val below = timeBelowPct(values)
+        if (below > baseline.timeBelowPct + BELOW_MARGIN_POINTS) return Stop.Below(below, baseline.timeBelowPct)
+        val inRange = timeInRangePct(values)
+        if (inRange < baseline.timeInRangePct - RANGE_MARGIN_POINTS) return Stop.Range(inRange, baseline.timeInRangePct)
         return null
     }
 

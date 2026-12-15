@@ -65,6 +65,6 @@ class MlPlugin(
     override fun getPreferenceScreenContent() = PreferenceSubScreenDef(
         key = "aimi_ml_settings",
         title = MlStrings.ml_settings_title,
-        items = listOf(MlBooleanKey.AimiInference, MlBooleanKey.AimiDirectTrial, MlBooleanKey.SmbAdjustment),
+        items = listOf(MlBooleanKey.AimiInference, MlBooleanKey.AimiDirectTrial, MlBooleanKey.AimiTrialOutcomeStops, MlBooleanKey.SmbAdjustment),
     )
 }
