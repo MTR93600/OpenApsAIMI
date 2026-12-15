@@ -203,7 +203,9 @@ object RegistryRules {
             if (m.inRing && m.activatedAtMs == null) out += "model ${m.modelId} is in the ring but was never active"
             out += activeOrRetiredProblems(m)
             if (m.liveVetoEvents < 0) out += "model ${m.modelId} has a negative veto count"
-            if (m.liveVetoEvents > 0 && m.state != ModelState.REJECTED && m.state != ModelState.QUARANTINED) {
+            // Spec 7 D7-19: a counted hypo veto no longer rejects a SHADOW model (the user may still try
+            // it directly). It must never reach the normal path: READY and ACTIVE stay forbidden.
+            if (m.liveVetoEvents > 0 && (m.state == ModelState.READY || m.state == ModelState.ACTIVE)) {
                 out += "model ${m.modelId} had a live hypo veto but is ${m.state}"
             }
         }

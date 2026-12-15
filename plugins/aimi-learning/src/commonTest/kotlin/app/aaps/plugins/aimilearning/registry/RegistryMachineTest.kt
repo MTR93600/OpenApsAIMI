@@ -241,8 +241,12 @@ class RegistryMachineTest {
 
     @Test
     fun served_entry_with_a_live_veto_breaks_the_rules() {
+        // Spec 7 D7-19: a SHADOW model may carry a counted veto (kept for the direct trial)...
         val shadow = ModelEntryBuilder.entry("s", ModelState.SHADOW).copy(liveVetoEvents = 1)
-        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(shadow)).problems().isNotEmpty())
+        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(shadow)).problems().isEmpty())
+        // ...but a READY one may not: the normal path never serves a vetoed model.
+        val ready = ModelEntryBuilder.entry("s", ModelState.READY).copy(liveVetoEvents = 1)
+        assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(ready)).problems().isNotEmpty())
         val negative = ModelEntryBuilder.entry("s", ModelState.SHADOW).copy(liveVetoEvents = -1)
         assertTrue(ModelRegistry(HostModelKind.HOST_AIMI, HeadMode.RESIDUAL, listOf(negative)).problems().isNotEmpty())
         val rejected = ModelEntryBuilder.entry("s", ModelState.REJECTED).copy(liveVetoEvents = 1)

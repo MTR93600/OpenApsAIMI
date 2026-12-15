@@ -238,6 +238,26 @@ class ResidualRegistryTest {
     }
 
     @Test
+    fun a_shadow_model_kept_under_veto_leaves_a_valid_registry_but_is_never_promoted() {
+        // On 2026-12-15 a SHADOW model kept under veto made the whole registry unreadable.
+        val r = smbWithChallenger()
+        val kept = applied(RegistryMachine.recordResidualShadowEvidence(r, "s1", residualEvidence(T0, vetoEvents = 1), T0 + 15 * DAY, keepUnderVeto = true)).registry
+        assertTrue(kept.problems().isEmpty(), kept.problems().joinToString())
+        assertEquals(ModelState.SHADOW, assertNotNull(kept.byId("s1")).state)
+        // Still usable: new evidence is accepted, but the normal promotion is refused.
+        applied(RegistryMachine.recordResidualShadowEvidence(kept, "s1", residualEvidence(T0, days = 16, vetoEvents = 1), T0 + 16 * DAY, keepUnderVeto = true))
+        assertEquals(RefusalReason.WRONG_STATE, refused(RegistryMachine.promoteToReady(kept, "s1", T0 + 16 * DAY)).reason)
+    }
+
+    @Test
+    fun a_ready_model_with_a_veto_count_is_still_an_invalid_registry() {
+        val ready = readyRegistry()
+        val id = ready.models.first { it.state == ModelState.READY }.modelId
+        val bad = ready.copy(models = ready.models.map { if (it.modelId == id) it.copy(liveVetoEvents = 1) else it })
+        assertTrue(bad.problems().any { "live hypo veto" in it })
+    }
+
+    @Test
     fun residual_evidence_is_refused_with_a_wrong_start_or_an_older_end() {
         val r = smbWithChallenger()
         assertEquals(RefusalReason.BAD_EVIDENCE, refused(RegistryMachine.recordResidualShadowEvidence(r, "s1", residualEvidence(T0 + 1), T0 + 15 * DAY)).reason)
