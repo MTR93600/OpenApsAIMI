@@ -13,4 +13,10 @@ data class BasalMlDashboardSnapshot(
     val modelFileExists: Boolean,
     val modelFileModifiedAtMs: Long?,
     val modelFileSizeBytes: Long? = null,
+    /** How the last training attempt ended. */
+    val lastAttemptReason: BasalMlTrainingCoordinator.AttemptReason = BasalMlTrainingCoordinator.AttemptReason.NONE,
+    /** Rows the last attempt kept from the CSV. */
+    val lastAttemptRows: Int = 0,
+    /** Kept rows a training run needs. */
+    val minRowsNeeded: Int = 0,
 )
