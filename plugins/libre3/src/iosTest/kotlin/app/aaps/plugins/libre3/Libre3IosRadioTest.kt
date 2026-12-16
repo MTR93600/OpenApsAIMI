@@ -62,7 +62,7 @@ class Libre3IosRadioTest {
     @Test
     fun theRadioDeliversANotifyToTheConnectedClient() {
         val central = FakeLibre3Central()
-        val radio = Libre3IosRadio(central)
+        val radio = Libre3IosRadio()
         lateinit var gatt: Libre3GattClientIos
         gatt = client(central) { radio.attachGatt(gatt) }
         radio.attachGatt(gatt)
@@ -84,7 +84,7 @@ class Libre3IosRadioTest {
     @Test
     fun aRestoredPeripheralIsKept() {
         val central = FakeLibre3Central()
-        val radio = Libre3IosRadio(central)
+        val radio = Libre3IosRadio()
         val gatt = client(central)
         radio.attachGatt(gatt)
         script(central, radio)
@@ -100,7 +100,7 @@ class Libre3IosRadioTest {
     @Test
     fun aRestoreBeforeAnyClientReleasesNothing() {
         val central = FakeLibre3Central()
-        val radio = Libre3IosRadio(central)
+        val radio = Libre3IosRadio()
 
         radio.onEvent(BleCentralEvent.Restored(listOf(peripheralId)))
 
@@ -111,7 +111,7 @@ class Libre3IosRadioTest {
     @Test
     fun anEmptyRestoreReleasesNothing() {
         val central = FakeLibre3Central()
-        val radio = Libre3IosRadio(central)
+        val radio = Libre3IosRadio()
 
         radio.onEvent(BleCentralEvent.Restored(emptyList()))
 

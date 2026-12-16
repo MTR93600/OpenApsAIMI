@@ -33,7 +33,7 @@ class Libre3IosPlatform : Libre3Platform {
 
     private val central = CoreBluetoothCentral(BleRestoreIdentifier.LIBRE_3)
 
-    private val radio = Libre3IosRadio(central)
+    private val radio = Libre3IosRadio()
 
     init {
         central.events = radio::onEvent
