@@ -28,6 +28,7 @@ import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.time.Clock
+import kotlin.time.TimeSource
 
 /**
  * The real driver: one Bluetooth session, one worker, one sensor.
@@ -420,6 +421,19 @@ class Libre3CgmDriverReal(
     }
 
     /**
+     * True while the NFC start time still falls inside the warm-up length.
+     *
+     * A start time of 0 is not this window. The scan leaves 0 when the sensor did not
+     * say when it began, and that sensor may already be in normal use.
+     */
+    private fun inStoredWarmupWindow(identity: Libre3SensorIdentity): Boolean {
+        val started = identity.activatedAtMs
+        if (started <= 0L) return false
+        val now = Clock.System.now().toEpochMilliseconds()
+        return now < started + identity.warmupMinutes * 60_000L
+    }
+
+    /**
      * Reads whatever the sensor sends, for as long as the link holds.
      *
      * Every glucose message is put together from its two pieces, read, checked against the sensor
@@ -435,10 +449,10 @@ class Libre3CgmDriverReal(
         val crypto = openSession.dataPlaneCrypto() ?: return
         val identity = sensorStore.loadIdentity() ?: return
         // ⚠️ ASYNC IMPACT: this object is used only on [bleExecutor], inside this loop.
-        // Pairing and the handshake are already finished. A warm-up health packet counts
-        // as data, so the check does not treat a quiet glucose channel as a dead link.
-        val staleLink = Libre3StaleLink(Clock.System)
-        staleLink.startStreaming()
+        // The wait is monotonic. It stays off during warm-up: a health packet is not
+        // promised every five minutes, and glucose is absent for that whole hour.
+        val staleLink = Libre3StaleLink(TimeSource.Monotonic)
+        var staleArmed = false
         while (sessionUp) {
             // One stream for all seven channels. Glucose and sensor health arrive mixed, and the
             // health channel is the only thing that speaks during the hour of warm-up, so waiting
@@ -446,9 +460,15 @@ class Libre3CgmDriverReal(
             val event = client.awaitDataPlaneNotify(DATA_WAIT_MS)
             // A stop from another thread drops the link, which is what wakes this wait.
             if (!sessionUp) break
+            if (warmup.phase == Libre3WarmupState.Phase.WARMING || inStoredWarmupWindow(identity)) {
+                staleArmed = false
+            } else if (!staleArmed) {
+                staleArmed = true
+                staleLink.startStreaming()
+            }
             if (event == null) {
                 if (!client.isConnected()) break
-                if (staleLink.shouldDrop(connected = true)) {
+                if (staleArmed && staleLink.shouldDrop()) {
                     Libre3Log.w(
                         "[$slotName] ${Libre3LogMarkers.RECONNECT}: no data for " +
                             "${Libre3StaleLink.LIMIT_MS / 60_000} min, dropping the link",
@@ -459,7 +479,7 @@ class Libre3CgmDriverReal(
             }
             val (channel, piece) = event
             if (piece.isEmpty()) break
-            staleLink.onPacket()
+            if (staleArmed) staleLink.onPacket()
             val isGlucose = channel == Libre3BluetoothUuids.GLUCOSE_DATA
             val isPatchStatus = channel == Libre3BluetoothUuids.PATCH_STATUS
             // Only two channels are read in this version. The others are armed because the sensor
