@@ -7,6 +7,7 @@ import app.aaps.plugins.libre3.nfc.Libre3NfcFailure
 import app.aaps.plugins.source.Libre3NfcAvailability
 import app.aaps.plugins.source.Libre3NfcScanHook
 import app.aaps.plugins.source.Libre3NfcScanOutcome
+import app.aaps.plugins.source.Libre3ScanAside
 import app.aaps.plugins.source.SourceStrings
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -172,6 +173,15 @@ class Libre3IosStatusStateTest {
         assertEquals("***2ABC", notice.maskedSerial)
         assertEquals(SourceStrings.libre3_family_plus, notice.family)
         assertFalse(notice.maskedSerial.contains("0D00012ABC"))
+
+        val unavailable = Libre3IosStatusState.noticeFor(Libre3NfcScanOutcome.Unavailable)
+        assertEquals(SourceStrings.libre3_ios_nfc_unavailable, (unavailable as Libre3ScanNotice.Failed).text)
+        val saved = Libre3IosStatusState.noticeForAside(Libre3ScanAside.SENSOR_SAVED)
+        assertEquals(SourceStrings.libre3_plugin_stopped_sensor_saved, (saved as Libre3ScanNotice.Failed).text)
+        val presoak = Libre3IosStatusState.noticeForAside(Libre3ScanAside.PLUGIN_STOPPED)
+        assertEquals(SourceStrings.libre3_plugin_stopped, (presoak as Libre3ScanNotice.Failed).text)
+        val loop = Libre3IosStatusState.noticeForAside(Libre3ScanAside.STAGING_IS_PRODUCTION)
+        assertEquals(SourceStrings.libre3_staging_is_production, (loop as Libre3ScanNotice.Failed).text)
     }
 
     @Test

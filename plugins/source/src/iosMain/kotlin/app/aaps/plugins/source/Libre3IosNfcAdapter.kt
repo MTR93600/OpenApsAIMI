@@ -5,7 +5,6 @@ import app.aaps.plugins.libre3.Libre3CgmDrivers
 import app.aaps.plugins.libre3.libre3IosIdentityStore
 import app.aaps.plugins.libre3.libre3IosLoadIdentity
 import app.aaps.plugins.libre3.nfc.Libre3NfcFailure
-import app.aaps.plugins.libre3.nfc.libre3IosNfcReadingAvailable
 import app.aaps.plugins.libre3.nfc.Libre3NfcReaderIos
 import app.aaps.plugins.libre3.nfc.Libre3NfcSession
 
@@ -36,13 +35,7 @@ class Libre3IosNfcAdapter(
 
     private val reader = Libre3NfcReaderIos(session)
 
-    override fun availability(): Libre3NfcAvailability {
-        if (libre3IosNfcReadingAvailable()) return Libre3NfcAvailability(available = true)
-        return Libre3NfcAvailability(
-            available = false,
-            reason = SourceStrings.libre3_ios_nfc_unavailable,
-        )
-    }
+    override fun availability(): Libre3NfcAvailability = Libre3NfcAvailability(available = true)
 
     override fun startScan(onFinished: (Libre3NfcScanOutcome) -> Unit) {
         val started = reader.start(
@@ -55,8 +48,8 @@ class Libre3IosNfcAdapter(
                 onFinished(outcome)
             },
             onError = { failure -> onFinished(Libre3NfcScanOutcome.Failed(failure)) },
-            onUnavailable = { },
+            onUnavailable = { onFinished(Libre3NfcScanOutcome.Unavailable) },
         )
-        if (!started) return
+        if (!started) onFinished(Libre3NfcScanOutcome.Unavailable)
     }
 }

@@ -457,9 +457,6 @@ private class ScanClosed : Exception("the NFC sheet was closed")
 /** The build cannot use NFC. The screen is told through [Libre3NfcReaderIos.start]'s unavailable callback. */
 private class NfcUnavailable(message: String) : Exception(message)
 
-/** True when this iPhone can open an NFC sheet. A simulator is false. */
-fun libre3IosNfcReadingAvailable(): Boolean = NFCReaderSession.readingAvailable
-
 /**
  * One queue key for every reader. Each reader still has its own delegate queue. The key only
  * answers "is this thread that queue?", so one [StableRef] is enough for the life of the process.

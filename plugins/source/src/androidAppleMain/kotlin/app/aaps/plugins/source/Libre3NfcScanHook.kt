@@ -23,6 +23,9 @@ sealed class Libre3NfcScanOutcome {
     data class Stored(val serial: String, val generation: Int) : Libre3NfcScanOutcome()
 
     data class Failed(val failure: Libre3NfcFailure) : Libre3NfcScanOutcome()
+
+    /** The sheet could not open. [Libre3NfcReaderIos.start] returned false, or the entitlement is missing. */
+    data object Unavailable : Libre3NfcScanOutcome()
 }
 
 /**
