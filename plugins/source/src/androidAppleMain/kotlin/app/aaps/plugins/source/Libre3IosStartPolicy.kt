@@ -1,11 +1,13 @@
 package app.aaps.plugins.source
 
+import app.aaps.core.interfaces.source.SensorSlot
+
 /**
  * What to do after one NFC scan.
  *
- * A stored sensor while the plugin is already on must drop the old ingest marks and connect now.
- * Waiting for the next plugin start would keep refusing the new sensor's life counter. A scan
- * while the plugin is off only stores the sensor. The next start connects it.
+ * A stored current sensor resets ingest even while the plugin is off, and connects only while
+ * it is on. A pre-soak scan does not reset that ingest. One call, so a later epoch guard is
+ * not run twice.
  */
 object Libre3IosScanFollowUp {
 
@@ -31,12 +33,46 @@ object Libre3IosScanFollowUp {
     fun onStoredStaging(
         pluginStarted: Boolean,
         outcome: Libre3NfcScanOutcome,
+        sameAsProduction: Boolean,
         reconnectStaging: () -> Unit,
     ) {
-        if (!pluginStarted || outcome !is Libre3NfcScanOutcome.Stored) return
+        if (!pluginStarted || sameAsProduction || outcome !is Libre3NfcScanOutcome.Stored) return
         reconnectStaging()
     }
 }
+
+/** What the screen says instead of a plain success. Null means the usual stored or failed line. */
+enum class Libre3ScanAside {
+    /** Production scan, plugin off. The sensor is saved. */
+    SENSOR_SAVED,
+
+    /** Pre-soak scan, plugin off. */
+    PLUGIN_STOPPED,
+
+    /** Pre-soak scan of the sensor that already feeds the loop. */
+    STAGING_IS_PRODUCTION,
+}
+
+/**
+ * Android shows a sentence when the scan is stored but the sensor is not started, and when a
+ * pre-soak is the sensor that already feeds the loop. A stopped plugin is checked first.
+ */
+fun libre3ScanAside(
+    slot: SensorSlot,
+    pluginStarted: Boolean,
+    stored: Boolean,
+    sameAsProduction: Boolean,
+): Libre3ScanAside? {
+    if (!stored) return null
+    if (slot == SensorSlot.STAGING && !pluginStarted) return Libre3ScanAside.PLUGIN_STOPPED
+    if (slot == SensorSlot.STAGING && sameAsProduction) return Libre3ScanAside.STAGING_IS_PRODUCTION
+    if (slot == SensorSlot.PRODUCTION && !pluginStarted) return Libre3ScanAside.SENSOR_SAVED
+    return null
+}
+
+/** Serial or Bluetooth address, the same pair Android uses after the scan. */
+fun libre3SameSensor(storedSerial: String?, storedMac: String?, serial: String?, mac: String?): Boolean =
+    sameText(storedSerial, serial) || sameText(storedMac, mac)
 
 /**
  * True when [serial] is the sensor already stored in the other slot.
@@ -44,10 +80,12 @@ object Libre3IosScanFollowUp {
  * Compared the same way as Android: the text must be present on both sides, and case does not
  * matter. An empty other slot does not block the scan.
  */
-fun libre3HeldByOtherSlot(serial: String, otherSerial: String?): Boolean {
-    val left = serial.trim()
-    val right = otherSerial?.trim()?.takeIf { it.isNotEmpty() } ?: return false
-    if (left.isEmpty()) return false
+fun libre3HeldByOtherSlot(serial: String, otherSerial: String?): Boolean =
+    libre3SameSensor(otherSerial, null, serial, null)
+
+private fun sameText(stored: String?, other: String?): Boolean {
+    val left = stored?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+    val right = other?.trim()?.takeIf { it.isNotEmpty() } ?: return false
     return left.equals(right, ignoreCase = true)
 }
 

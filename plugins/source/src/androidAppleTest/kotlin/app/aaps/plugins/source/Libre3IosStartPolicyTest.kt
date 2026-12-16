@@ -1,5 +1,6 @@
 package app.aaps.plugins.source
 
+import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.plugins.libre3.nfc.Libre3NfcFailure
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -88,6 +89,7 @@ class Libre3IosStartPolicyTest {
         Libre3IosScanFollowUp.onStoredStaging(
             pluginStarted = true,
             outcome = stored,
+            sameAsProduction = false,
             reconnectStaging = { staging += 1 },
         )
         assertEquals(1, staging)
@@ -95,14 +97,59 @@ class Libre3IosStartPolicyTest {
         Libre3IosScanFollowUp.onStoredStaging(
             pluginStarted = false,
             outcome = stored,
+            sameAsProduction = false,
+            reconnectStaging = { staging += 1 },
+        )
+        Libre3IosScanFollowUp.onStoredStaging(
+            pluginStarted = true,
+            outcome = stored,
+            sameAsProduction = true,
             reconnectStaging = { staging += 1 },
         )
         Libre3IosScanFollowUp.onStoredStaging(
             pluginStarted = true,
             outcome = Libre3NfcScanOutcome.Failed(Libre3NfcFailure.SAME_SENSOR_OTHER_SLOT),
+            sameAsProduction = false,
             reconnectStaging = { staging += 1 },
         )
         assertEquals(0, staging)
+    }
+
+    @Test
+    fun aStoppedPluginShowsSavedAndAPreSoakOfTheCurrentSensorIsRefused() {
+        val saved = libre3ScanAside(
+            slot = SensorSlot.PRODUCTION,
+            pluginStarted = false,
+            stored = true,
+            sameAsProduction = false,
+        )
+        assertEquals(Libre3ScanAside.SENSOR_SAVED, saved)
+        val stopped = libre3ScanAside(
+            slot = SensorSlot.STAGING,
+            pluginStarted = false,
+            stored = true,
+            sameAsProduction = true,
+        )
+        assertEquals(Libre3ScanAside.PLUGIN_STOPPED, stopped)
+        val same = libre3ScanAside(
+            slot = SensorSlot.STAGING,
+            pluginStarted = true,
+            stored = true,
+            sameAsProduction = true,
+        )
+        assertEquals(Libre3ScanAside.STAGING_IS_PRODUCTION, same)
+        assertEquals(
+            null,
+            libre3ScanAside(SensorSlot.PRODUCTION, pluginStarted = true, stored = true, sameAsProduction = false),
+        )
+    }
+
+    @Test
+    fun theSameSensorMatchesSerialOrAddress() {
+        assertTrue(libre3SameSensor("ABC", "aa:bb", "abc", "00:11"))
+        assertTrue(libre3SameSensor("ABC", "AA:BB", "zzz", "aa:bb"))
+        assertFalse(libre3SameSensor("ABC", "AA:BB", "zzz", "00:11"))
+        assertFalse(libre3HeldByOtherSlot("abc", null))
     }
 
     @Test
