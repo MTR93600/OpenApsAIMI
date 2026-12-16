@@ -58,6 +58,24 @@ internal class Libre3SensorPrefsIos(suiteName: String) : Libre3SensorPrefs {
         apply(block)
     }
 
+    /**
+     * Every string in this suite.
+     *
+     * The peripheral-id store uses this to see an identifier another sensor address already holds.
+     * A value that is not a string is skipped. `dictionaryRepresentation` can also list registration
+     * defaults, so the caller has to compare the value it cares about and not treat every key as one
+     * of ours.
+     */
+    internal fun stringEntries(): Map<String, String> {
+        val out = linkedMapOf<String, String>()
+        defaults.dictionaryRepresentation().keys.forEach { key ->
+            val name = key as? String ?: return@forEach
+            val value = defaults.stringForKey(name) ?: return@forEach
+            out[name] = value
+        }
+        return out
+    }
+
     private fun apply(block: Libre3SensorPrefs.Editor.() -> Unit) {
         val editor = IosEditor()
         editor.block()

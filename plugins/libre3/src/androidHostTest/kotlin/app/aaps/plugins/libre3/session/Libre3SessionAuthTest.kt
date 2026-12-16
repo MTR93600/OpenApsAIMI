@@ -130,9 +130,12 @@ class Libre3SessionAuthTest {
             .answerCommand(Libre3SessionAuth.CHALLENGE_LOAD_DONE)
             .answerChallenge(phase6Wire(echoedR2 = ByteArray(16) { 0x55 }))
 
-        assertThrows<Libre3HandshakeException> {
+        val error = assertThrows<Libre3HandshakeException> {
             Libre3SessionAuth(sensor).runCachedReconnect(blePin, phase5Block, phoneR2)
         }
+
+        assertThat(error).isNotInstanceOf(Libre3Phase5RefusedException::class.java)
+        assertThat(error.refused).isTrue()
     }
 
     @Test

@@ -29,13 +29,16 @@ import kotlin.time.Clock
  *
  * What CoreBluetooth cannot do, and what this does instead of pretending:
  * - **The Bluetooth address.** The session passes the address the NFC step stored. iOS will not
- *   connect by it. The first connect scans with the filter
- *   [Libre3BluetoothUuids.SERVICE] and accepts the first advertiser of that service. That match is
- *   a hardware-spike heuristic and is logged as one. The peripheral id is then stored, and the
- *   next connect uses `retrievePeripheralsWithIdentifiers` and does not scan. That is the same
- *   pending connect ONE+ asks for with `holdsPendingConnect`: iOS holds `connectPeripheral` while
- *   the app sleeps. This client still gives up after [CONNECT_TIMEOUT_MS], because the driver's
- *   one executor has to return and schedule a retry. A wait with no end would block that retry.
+ *   connect by it. The first connect scans with the filter [Libre3BluetoothUuids.SERVICE] and
+ *   accepts the advertiser whose local name is that address as twelve hex digits with no
+ *   separators. An advertiser with no name is left alone. The peripheral id is stored after
+ *   authentication. Only a wrong answer from the sensor forgets an id already stored. The
+ *   next connect then uses `retrievePeripheralsWithIdentifiers` and does not scan. That is the
+ *   same pending connect ONE+ asks for with `holdsPendingConnect`: iOS holds `connectPeripheral`
+ *   while the app sleeps. This client still gives up after [CONNECT_TIMEOUT_MS], because the
+ *   driver's one executor has to return and schedule a retry. A wait with no end would block
+ *   that retry. An identifier the other sensor slot already holds is never stored under this
+ *   address.
  * - **Connection interval.** There is no equivalent of `requestConnectionPriority`, so
  *   [setLowPower] records that the request was dropped rather than reporting a change nobody made.
  * - **Notify off.** [BleCentral.enableNotify] only turns a channel on. [setNotify] with `false`
@@ -105,6 +108,14 @@ class Libre3GattClientIos internal constructor(
     @Volatile
     private var targetMac: String = ""
 
+    /** The address of the link that is up, remembered until authentication says whether to keep it. */
+    @Volatile
+    private var matchedMac: String? = null
+
+    /** The peripheral of [matchedMac]. Not written to the store until authentication succeeds. */
+    @Volatile
+    private var matchedPeripheralId: String? = null
+
     @Volatile
     private var scanGate: CompletableDeferred<String>? = null
 
@@ -148,13 +159,24 @@ class Libre3GattClientIos internal constructor(
         }
         val mac = address.uppercase()
         val stored = peripheralIds.load(mac)
-        if (stored != null) {
+        if (stored != null && peripheralIds.isBoundToOther(mac, stored)) {
+            Libre3Log.w(
+                "${Libre3LogMarkers.SCAN}: stored peripheral id ${Libre3LogMask.mac(stored)} " +
+                    "for ${Libre3LogMask.mac(mac)} is held by the other sensor slot. " +
+                    "Forgetting it and scanning.",
+            )
+            peripheralIds.forget(mac)
+        } else if (stored != null) {
             Libre3Log.i(
                 "${Libre3LogMarkers.SESSION}: pending connect, no scan, retrievePeripherals id=" +
                     "${Libre3LogMask.mac(stored)} for ${Libre3LogMask.mac(mac)}",
             )
             when (connectPeripheral(stored, pending = true)) {
-                ConnectEnd.READY   -> return
+                ConnectEnd.READY   -> {
+                    matchedMac = mac
+                    matchedPeripheralId = stored
+                    return
+                }
                 ConnectEnd.FAILED  -> return
                 ConnectEnd.REFUSED -> {
                     Libre3Log.w(
@@ -168,14 +190,48 @@ class Libre3GattClientIos internal constructor(
         if (cancelled) return
         val found = scanForPeripheral(mac) ?: return
         if (cancelled) return
-        // Store the id only after the link is up. A scan can see a neighbour that advertises the
-        // same service. Saving that id before the connect finishes would keep the wrong peripheral
-        // for every later attempt.
         if (connectPeripheral(found, pending = false) != ConnectEnd.READY) return
-        val written = peripheralIds.saveAndWait(mac, found)
+        matchedMac = mac
+        matchedPeripheralId = found
+    }
+
+    override fun onAuthenticationFinished(succeeded: Boolean, refused: Boolean) {
+        val mac = matchedMac
+        val id = matchedPeripheralId
+        if (mac.isNullOrBlank() || id.isNullOrBlank()) {
+            Libre3Log.i(
+                "${Libre3LogMarkers.SESSION}: authentication finished succeeded=$succeeded " +
+                    "with no peripheral to remember",
+            )
+            return
+        }
+        if (!succeeded) {
+            if (!refused) {
+                Libre3Log.i(
+                    "${Libre3LogMarkers.SESSION}: authentication failed without a refusal, " +
+                        "keeping peripheral id ${Libre3LogMask.mac(id)}",
+                )
+                return
+            }
+            peripheralIds.forget(mac)
+            matchedPeripheralId = null
+            Libre3Log.w(
+                "${Libre3LogMarkers.SESSION}: the sensor refused this phone, forgot peripheral id " +
+                    "${Libre3LogMask.mac(id)} for ${Libre3LogMask.mac(mac)}",
+            )
+            return
+        }
+        if (peripheralIds.isBoundToOther(mac, id)) {
+            Libre3Log.w(
+                "${Libre3LogMarkers.SESSION}: not storing peripheral id ${Libre3LogMask.mac(id)} " +
+                    "for ${Libre3LogMask.mac(mac)}. The other sensor slot already holds it.",
+            )
+            return
+        }
+        val written = peripheralIds.saveAndWait(mac, id)
         Libre3Log.i(
-            "${Libre3LogMarkers.SESSION}: stored peripheral id ${Libre3LogMask.mac(found)} " +
-                "for ${Libre3LogMask.mac(mac)} written=$written",
+            "${Libre3LogMarkers.SESSION}: stored peripheral id ${Libre3LogMask.mac(id)} " +
+                "for ${Libre3LogMask.mac(mac)} after authentication, written=$written",
         )
     }
 
@@ -322,13 +378,7 @@ class Libre3GattClientIos internal constructor(
         return ConnectEnd.READY
     }
 
-    /**
-     * Looks for the first advertiser of [Libre3BluetoothUuids.SERVICE].
-     *
-     * The scan is filtered by that service, which is the only scan iOS still delivers while the
-     * app is in the background. The match itself is [Libre3AdvertisementMatch], and the log says
-     * it is a hardware-spike heuristic.
-     */
+    /** Looks for the advertiser of [Libre3BluetoothUuids.SERVICE] whose local name is [mac]. */
     private fun scanForPeripheral(mac: String): String? {
         if (cancelled) return null
         val gate = CompletableDeferred<String>()
@@ -336,9 +386,8 @@ class Libre3GattClientIos internal constructor(
         scanning = true
         targetMac = mac
         Libre3Log.i(
-            "${Libre3LogMarkers.SCAN}: looking for service ${Libre3BluetoothUuids.SERVICE} " +
-                "for ${Libre3LogMask.mac(mac)}. Hardware spike heuristic: the first advertiser of " +
-                "this service is accepted. This match is not proven on a real sensor.",
+            "${Libre3LogMarkers.SCAN}: looking for ${Libre3LogMask.mac(mac)} by name " +
+                "on service ${Libre3BluetoothUuids.SERVICE}",
         )
         try {
             central.startScan(listOf(Libre3BluetoothUuids.SERVICE))
@@ -370,20 +419,24 @@ class Libre3GattClientIos internal constructor(
             return
         }
         val mac = targetMac
-        if (Libre3AdvertisementMatch.mentionsStoredAddress(event.advertisementBytes, mac)) {
+        if (!Libre3AdvertisementMatch.nameIsStoredAddress(event.name, mac)) {
             Libre3Log.i(
-                "${Libre3LogMarkers.SCAN}: hardware spike heuristic: advertisement bytes contain " +
-                    "stored address ${Libre3LogMask.mac(mac)} for peripheral ${Libre3LogMask.mac(event.id)}. " +
-                    "This match is not proven on a real sensor.",
+                "${Libre3LogMarkers.SCAN}: ignoring ${Libre3LogMask.mac(event.id)}, " +
+                    "name ${Libre3LogMask.mac(event.name)} is not ${Libre3LogMask.mac(mac)}",
             )
-        } else {
-            Libre3Log.i(
-                "${Libre3LogMarkers.SCAN}: hardware spike heuristic: accepting peripheral " +
-                    "${Libre3LogMask.mac(event.id)} because it advertised ${Libre3BluetoothUuids.SERVICE}. " +
-                    "Stored address ${Libre3LogMask.mac(mac)} was not found in the advertisement bytes. " +
-                    "The first such advertiser wins. This match is not proven on a real sensor.",
-            )
+            return
         }
+        if (peripheralIds.isBoundToOther(mac, event.id)) {
+            Libre3Log.w(
+                "${Libre3LogMarkers.SCAN}: ignoring ${Libre3LogMask.mac(event.id)} - " +
+                    "that peripheral id is held by the other sensor slot",
+            )
+            return
+        }
+        Libre3Log.i(
+            "${Libre3LogMarkers.SCAN}: advertised name matches stored address " +
+                "${Libre3LogMask.mac(mac)} for peripheral ${Libre3LogMask.mac(event.id)}",
+        )
         gate.complete(event.id)
     }
 
@@ -544,6 +597,8 @@ class Libre3GattClientIos internal constructor(
     }
 
     private fun disconnectInternal(poisonQueues: Boolean, retire: Boolean) {
+        matchedMac = null
+        matchedPeripheralId = null
         connected = false
         stateLock.withLock { servicesLeft.clear() }
         pendingOp?.complete(GATT_FAILURE)
