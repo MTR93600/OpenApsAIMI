@@ -1,6 +1,7 @@
 package app.aaps.plugins.source
 
 import app.aaps.core.interfaces.logging.AAPSLogger
+import app.aaps.core.ui.ios.IosShareSheet
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.plugins.libre3.Libre3CgmDriver
@@ -222,7 +223,7 @@ class Libre3IosHost(
         }
         if (text.isEmpty()) return
         withContext(Dispatchers.Main) {
-            val shown = Libre3IosLogShare.present(text)
+            val shown = IosShareSheet.presentText(text)
             if (!shown) {
                 aapsLogger.error(LTag.BGSOURCE, "${Libre3LogMarkers.ERROR}: no screen to share the Libre 3 log from")
             }

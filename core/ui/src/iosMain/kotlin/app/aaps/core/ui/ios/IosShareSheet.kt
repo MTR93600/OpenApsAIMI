@@ -1,4 +1,4 @@
-package app.aaps.plugins.source
+package app.aaps.core.ui.ios
 
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -12,24 +12,26 @@ import platform.UIKit.UIViewController
 import platform.UIKit.popoverPresentationController
 
 /**
- * Shows the Libre 3 log text in the iOS share sheet.
+ * The iOS share sheet. Send logs and the Libre 3 log screen both use this.
  *
- * This is the same sheet **Maintenance, Send logs** uses (`UIActivityViewController`): Mail,
- * Messages, AirDrop, Save to Files. Android shares the driver lines with `ACTION_SEND`. There is
- * no second export path here.
- *
- * Call this from the button. That click is already on the main thread. A sheet with no anchor
- * crashes on iPad, so the popover is anchored to the middle of the screen in front.
+ * A sheet with no anchor crashes on iPad, so the popover is anchored to the middle of the screen.
  */
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
-internal object Libre3IosLogShare {
+object IosShareSheet {
 
-    /** True when the sheet was presented. False when there is no screen to put it on. */
-    fun present(text: String): Boolean {
+    /** Shares [text]. A Kotlin string is not an Obj-C object, so it is wrapped first. */
+    fun presentText(text: String): Boolean = present(listOf(NSString.create(string = text)))
+
+    /**
+     * Shows [items]. [onComplete] runs when the user finishes, and only if the sheet was shown.
+     * Returns false when there is no screen.
+     */
+    fun present(items: List<*>, onComplete: ((Boolean) -> Unit)? = null): Boolean {
         val host = topViewController() ?: return false
-        // A Kotlin String is not an Obj-C object. The sheet needs an NSString or it can crash.
-        val item = NSString.create(string = text)
-        val sheet = UIActivityViewController(activityItems = listOf(item), applicationActivities = null)
+        val sheet = UIActivityViewController(activityItems = items, applicationActivities = null)
+        if (onComplete != null) {
+            sheet.completionWithItemsHandler = { _, completed, _, _ -> onComplete(completed) }
+        }
         sheet.popoverPresentationController?.let { popover ->
             val anchor = host.view
             popover.sourceView = anchor
@@ -43,7 +45,7 @@ internal object Libre3IosLogShare {
     }
 
     /** The screen in front. Presenting on a controller that is itself covered does nothing. */
-    private fun topViewController(): UIViewController? {
+    fun topViewController(): UIViewController? {
         var controller = UIApplication.sharedApplication.keyWindow?.rootViewController ?: return null
         while (true) {
             controller = controller.presentedViewController ?: return controller
