@@ -12,6 +12,13 @@ import app.aaps.plugins.libre3.identity.Libre3SessionKeys
 import app.aaps.plugins.libre3.identity.Libre3SessionStore
 import app.aaps.plugins.libre3.identity.MemoryPeripheralIdStore
 import app.aaps.plugins.libre3.session.Libre3BleSession
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import platform.Foundation.NSThread
+import kotlin.concurrent.Volatile
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -118,6 +125,7 @@ class Libre3GattClientIosTest {
 
         assertTrue(gatt.isConnected())
         assertEquals(0, central.scanStarts)
+        assertEquals(0, central.connectedPeripheralQueries)
         assertEquals(listOf(peripheralId), central.connects)
         assertEquals(listOf(0), central.startDelays)
         assertEquals(
@@ -379,6 +387,239 @@ class Libre3GattClientIosTest {
     }
 
     @Test
+    fun aKnownPeripheralStaysPendingPastTheConnectTimeout() {
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, peripheralId) }
+        val central = FakeLibre3Central()
+        val gatt = client(central, store)
+        scriptDiscovery(central, gatt)
+        val finished = Flag()
+        inBackground {
+            gatt.connect(mac)
+            finished.value = true
+        }
+        try {
+            waitUntil { central.connects.isNotEmpty() }
+            NSThread.sleepForTimeInterval(0.2)
+
+            assertEquals(listOf(peripheralId), central.connects)
+            assertTrue(central.cancels.isEmpty())
+            assertFalse(finished.value)
+            assertEquals(peripheralId, store.load(mac))
+            assertEquals(0, central.scanStarts)
+
+            gatt.onEvent(BleCentralEvent.Link(peripheralId, connected = true, status = 0))
+            waitUntil { finished.value }
+            assertTrue(finished.value)
+            assertTrue(gatt.isConnected())
+            assertTrue(central.cancels.isEmpty())
+        } finally {
+            gatt.disconnect()
+        }
+    }
+
+    @Test
+    fun bluetoothTurningOnAsksAgainForThePendingConnection() {
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, peripheralId) }
+        val central = FakeLibre3Central()
+        val gatt = client(central, store)
+        scriptDiscovery(central, gatt)
+        central.onConnect = { id ->
+            if (central.connects.size == 1) {
+                central.adapter = BleAdapterState.PoweredOff
+                gatt.onEvent(BleCentralEvent.AdapterState(BleAdapterState.PoweredOff))
+                central.adapter = BleAdapterState.PoweredOn
+                gatt.onEvent(BleCentralEvent.AdapterState(BleAdapterState.PoweredOn))
+            } else {
+                gatt.onEvent(BleCentralEvent.Link(id, connected = true, status = 0))
+            }
+        }
+
+        gatt.connect(mac)
+
+        assertEquals(listOf(peripheralId, peripheralId), central.connects)
+        assertTrue(gatt.isConnected())
+        assertEquals(peripheralId, store.load(mac))
+        assertEquals(0, central.scanStarts)
+        assertTrue(central.cancels.isEmpty())
+    }
+
+    @Test
+    fun aKnownPeripheralWaitsUntilBluetoothIsOn() {
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, peripheralId) }
+        val central = FakeLibre3Central()
+        central.adapter = BleAdapterState.PoweredOff
+        val gatt = client(central, store)
+        scriptSensor(central, gatt)
+        inBackground {
+            delay(50)
+            central.adapter = BleAdapterState.PoweredOn
+            gatt.onEvent(BleCentralEvent.AdapterState(BleAdapterState.PoweredOn))
+        }
+
+        gatt.connect(mac)
+
+        assertTrue(gatt.isConnected())
+        assertEquals(listOf(peripheralId), central.connects)
+        assertEquals(0, central.scanStarts)
+        assertEquals(peripheralId, store.load(mac))
+    }
+
+    @Test
+    fun anAlreadyConnectedPeripheralIsDiscoveredWithoutDidConnect() {
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, peripheralId) }
+        val central = FakeLibre3Central()
+        central.alreadyConnected += peripheralId
+        val gatt = client(central, store)
+        scriptDiscovery(central, gatt)
+
+        gatt.connect(mac)
+
+        assertTrue(gatt.isConnected())
+        assertEquals(listOf(peripheralId), central.discoveredServices)
+        assertTrue(central.cancels.isEmpty())
+        assertEquals(peripheralId, store.load(mac))
+        assertEquals(0, central.scanStarts)
+    }
+
+    @Test
+    fun didConnectAndAnAlreadyConnectedPeripheralDiscoverOnce() {
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, peripheralId) }
+        val central = FakeLibre3Central()
+        central.alreadyConnected += peripheralId
+        val gatt = client(central, store)
+        scriptDiscovery(central, gatt)
+        central.onConnect = { id ->
+            gatt.onEvent(BleCentralEvent.Link(id, connected = true, status = 0))
+        }
+
+        gatt.connect(mac)
+
+        assertTrue(gatt.isConnected())
+        assertEquals(listOf(peripheralId), central.discoveredServices)
+    }
+
+    @Test
+    fun aConnectedPeripheralIsDiscoveredWithoutDidConnect() {
+        val dead = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, dead) }
+        val central = FakeLibre3Central()
+        central.refused += dead
+        central.connectedByService[Libre3BluetoothUuids.SERVICE] = listOf(peripheralId)
+        central.names[peripheralId] = advertisedName
+        central.alreadyConnected += peripheralId
+        val gatt = client(central, store)
+        scriptDiscovery(central, gatt)
+
+        gatt.connect(mac)
+
+        assertTrue(gatt.isConnected())
+        assertEquals(0, central.scanStarts)
+        assertEquals(listOf(peripheralId), central.discoveredServices)
+        assertEquals(listOf(peripheralId), central.connects)
+    }
+
+    @Test
+    fun discoveryOfAKnownPeripheralGivesUpAfterTheConnectTimeout() {
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, peripheralId) }
+        val central = FakeLibre3Central()
+        val gatt = client(central, store)
+        central.onConnect = { id ->
+            gatt.onEvent(BleCentralEvent.Link(id, connected = true, status = 0))
+        }
+
+        gatt.connect(mac)
+
+        assertFalse(gatt.isConnected())
+        assertEquals(listOf(peripheralId), central.cancels)
+        assertEquals(peripheralId, store.load(mac))
+        assertEquals(0, central.scanStarts)
+    }
+
+    @Test
+    fun aStoredIdAlreadyConnectedIsUsedWithoutAScan() {
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, peripheralId) }
+        val central = FakeLibre3Central()
+        central.refused += peripheralId
+        central.connectedByService[Libre3BluetoothUuids.SERVICE] = listOf(peripheralId)
+        val gatt = client(central, store)
+        scriptSensor(central, gatt)
+
+        gatt.connect(mac)
+
+        assertEquals(0, central.scanStarts)
+        assertEquals(listOf(peripheralId, peripheralId), central.connectAttempts)
+        assertEquals(listOf(peripheralId), central.connects)
+        assertEquals(peripheralId, store.load(mac))
+        assertTrue(gatt.isConnected())
+    }
+
+    @Test
+    fun aConnectedPeripheralWhoseNameMatchesIsUsedWithoutAScan() {
+        val dead = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, dead) }
+        val central = FakeLibre3Central()
+        central.refused += dead
+        central.connectedByService[Libre3BluetoothUuids.SERVICE] = listOf(otherId, peripheralId)
+        central.names[otherId] = "112233445566"
+        central.names[peripheralId] = advertisedName
+        val gatt = client(central, store)
+        scriptSensor(central, gatt)
+
+        gatt.connect(mac)
+
+        assertEquals(0, central.scanStarts)
+        assertEquals(listOf(peripheralId), central.connects)
+        assertEquals(dead, store.load(mac))
+        gatt.onAuthenticationFinished(true)
+        assertEquals(peripheralId, store.load(mac))
+        assertTrue(gatt.isConnected())
+    }
+
+    @Test
+    fun aConnectedNeighbourDoesNotReplaceAScan() {
+        val dead = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, dead) }
+        val central = FakeLibre3Central()
+        central.refused += dead
+        central.connectedByService[Libre3BluetoothUuids.SERVICE] = listOf(otherId)
+        central.names[otherId] = "112233445566"
+        val gatt = client(central, store)
+        scriptSensor(central, gatt)
+        central.onStartScan = { gatt.onEvent(advertisement(peripheralId)) }
+
+        gatt.connect(mac)
+
+        assertEquals(1, central.scanStarts)
+        assertEquals(listOf(peripheralId), central.connects)
+        assertFalse(central.connects.contains(otherId))
+        assertNull(store.load(mac))
+        gatt.onAuthenticationFinished(true)
+        assertEquals(peripheralId, store.load(mac))
+    }
+
+    @Test
+    fun aConnectedPeripheralHeldByTheOtherSlotIsNotUsed() {
+        val dead = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"
+        val store = MemoryPeripheralIdStore().also {
+            it.saveAndWait(mac, dead)
+            it.saveAndWait(otherMac, otherId)
+        }
+        val central = FakeLibre3Central()
+        central.refused += dead
+        central.connectedByService[Libre3BluetoothUuids.SERVICE] = listOf(otherId)
+        central.names[otherId] = advertisedName
+        val gatt = client(central, store)
+        scriptSensor(central, gatt)
+        central.onStartScan = { gatt.onEvent(advertisement(peripheralId)) }
+
+        gatt.connect(mac)
+
+        assertEquals(1, central.scanStarts)
+        assertEquals(listOf(peripheralId), central.connects)
+        assertEquals(otherId, store.load(otherMac))
+    }
+
+    @Test
     fun aStoredIdIosDoesNotKnowFallsBackToAScan() {
         val dead = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"
         val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, dead) }
@@ -527,15 +768,19 @@ class Libre3GattClientIosTest {
     }
 
     @Test
-    fun aRestoredLinkIsDroppedAndAnotherPeripheralIsNot() {
+    fun aRestoredLinkIsKeptAndQueuedFramesAreDropped() {
         val (central, gatt) = connected()
 
         gatt.onEvent(BleCentralEvent.Restored(listOf(otherId)))
         assertTrue(gatt.isConnected())
 
+        gatt.onEvent(value(Libre3BluetoothUuids.GLUCOSE_DATA, byteArrayOf(1)))
         gatt.onEvent(BleCentralEvent.Restored(listOf(peripheralId)))
-        assertFalse(gatt.isConnected())
-        assertEquals(listOf(peripheralId), central.cancels)
+
+        assertTrue(gatt.isConnected())
+        assertTrue(central.cancels.isEmpty())
+        assertTrue(central.releases.isEmpty())
+        assertNull(gatt.awaitDataPlaneNotify(30L))
     }
 
     @Test
@@ -569,6 +814,47 @@ class Libre3GattClientIosTest {
         override fun clearPhase5RawKeyAndWait() = true
 
         override fun saveSessionKeys(kEnc: ByteArray, ivEnc: ByteArray) = Unit
+    }
+
+    /** Discovery only. The test sends the link-up event itself. */
+    private fun scriptDiscovery(central: FakeLibre3Central, gatt: Libre3GattClientIos) {
+        central.onDiscoverServices = { id ->
+            gatt.onEvent(
+                BleCentralEvent.Services(
+                    id,
+                    listOf(
+                        BleGattService(Libre3BluetoothUuids.SERVICE.lowercase(), emptyList()),
+                        BleGattService(Libre3BluetoothUuids.SECURITY_SERVICE.lowercase(), emptyList()),
+                    ),
+                    status = 0,
+                ),
+            )
+        }
+        central.onDiscoverCharacteristics = { id, serviceUuid ->
+            val found = if (serviceUuid.equals(Libre3BluetoothUuids.SERVICE, ignoreCase = true)) {
+                dataCharacteristics()
+            } else {
+                handshakeCharacteristics()
+            }
+            gatt.onEvent(BleCentralEvent.Characteristics(id, serviceUuid, found, status = 0))
+        }
+    }
+
+    @OptIn(DelicateCoroutinesApi::class)
+    private fun inBackground(block: suspend () -> Unit) {
+        GlobalScope.launch(Dispatchers.Default) { block() }
+    }
+
+    private class Flag {
+        @Volatile
+        var value: Boolean = false
+    }
+
+    private fun waitUntil(ready: () -> Boolean) {
+        repeat(50) {
+            if (ready()) return
+            NSThread.sleepForTimeInterval(0.02)
+        }
     }
 
     private fun value(characteristic: String, bytes: ByteArray) =

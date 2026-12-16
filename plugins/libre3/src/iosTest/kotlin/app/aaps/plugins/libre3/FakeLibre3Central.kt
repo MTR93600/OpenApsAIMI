@@ -20,6 +20,20 @@ class FakeLibre3Central : BleCentral {
     /** Ids [connect] refuses, as if `retrievePeripherals` did not know them. */
     val refused = mutableSetOf<String>()
 
+    /**
+     * Ids [connectedPeripherals] returns for a service. Once returned, [connect] accepts the id
+     * even if it is in [refused]: the system peripheral is now in the map.
+     */
+    val connectedByService = mutableMapOf<String, List<String>>()
+
+    /** GAP name [cachedName] returns. A missing entry is no name. */
+    val names = mutableMapOf<String, String?>()
+
+    /** Ids [isPeripheralConnected] reports. CoreBluetooth already has the link up. */
+    val alreadyConnected = mutableSetOf<String>()
+
+    private val knownConnected = mutableSetOf<String>()
+
     var scanning: Boolean = false
         private set
 
@@ -28,6 +42,12 @@ class FakeLibre3Central : BleCentral {
 
     /** The service filter of the last scan. Empty when the scan had no filter. */
     var lastScanFilter: List<String> = emptyList()
+
+    var connectedPeripheralQueries: Int = 0
+        private set
+
+    /** Every id [connect] was asked for, including ones [refused] turned away. */
+    val connectAttempts = mutableListOf<String>()
 
     val connects = mutableListOf<String>()
     val startDelays = mutableListOf<Int>()
@@ -78,10 +98,20 @@ class FakeLibre3Central : BleCentral {
     }
 
     override fun connect(id: String): Boolean {
-        if (!connectAccepted || id in refused) return false
+        connectAttempts += id
+        if (!connectAccepted || (id in refused && id !in knownConnected)) return false
         connects += id
         onConnect?.invoke(id)
         return true
+    }
+
+    override fun isPeripheralConnected(id: String): Boolean = id in alreadyConnected
+
+    override fun connectedPeripherals(serviceUuids: List<String>): List<String> {
+        connectedPeripheralQueries++
+        val ids = serviceUuids.flatMap { connectedByService[it].orEmpty() }.distinct()
+        knownConnected += ids
+        return ids
     }
 
     override fun cancel(id: String) {
@@ -118,5 +148,5 @@ class FakeLibre3Central : BleCentral {
         return true
     }
 
-    override fun cachedName(id: String): String? = null
+    override fun cachedName(id: String): String? = names[id]
 }

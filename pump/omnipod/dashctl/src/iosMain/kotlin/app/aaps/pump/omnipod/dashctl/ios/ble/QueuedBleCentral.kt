@@ -29,6 +29,9 @@ class QueuedBleCentral(private val central: CoreBluetoothCentral) : BleCentral {
     override fun stopScan() = onRadio { central.stopScan() }
     override fun connect(id: String): Boolean = onRadio { central.connect(id) }
     override fun connect(id: String, startDelaySeconds: Int): Boolean = onRadio { central.connect(id, startDelaySeconds) }
+    override fun connectedPeripherals(serviceUuids: List<String>): List<String> =
+        onRadio { central.connectedPeripherals(serviceUuids) }
+    override fun isPeripheralConnected(id: String): Boolean = onRadio { central.isPeripheralConnected(id) }
     override fun cancel(id: String) = onRadio { central.cancel(id) }
     override fun release(id: String) = onRadio { central.release(id) }
     override fun discoverServices(id: String) = onRadio { central.discoverServices(id) }

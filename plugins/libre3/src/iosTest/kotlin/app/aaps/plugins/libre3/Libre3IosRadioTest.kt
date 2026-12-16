@@ -10,11 +10,10 @@ import app.aaps.plugins.libre3.identity.MemoryPeripheralIdStore
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * One central's events reach every GATT client, and a restored peripheral is released.
+ * One central's events reach every GATT client, and a restored peripheral is kept.
  */
 class Libre3IosRadioTest {
 
@@ -63,7 +62,7 @@ class Libre3IosRadioTest {
     @Test
     fun theRadioDeliversANotifyToTheConnectedClient() {
         val central = FakeLibre3Central()
-        val radio = Libre3IosRadio(central)
+        val radio = Libre3IosRadio()
         lateinit var gatt: Libre3GattClientIos
         gatt = client(central) { radio.attachGatt(gatt) }
         radio.attachGatt(gatt)
@@ -83,9 +82,9 @@ class Libre3IosRadioTest {
     }
 
     @Test
-    fun aRestoredPeripheralIsReleasedAndNotAdopted() {
+    fun aRestoredPeripheralIsKept() {
         val central = FakeLibre3Central()
-        val radio = Libre3IosRadio(central)
+        val radio = Libre3IosRadio()
         val gatt = client(central)
         radio.attachGatt(gatt)
         script(central, radio)
@@ -93,15 +92,26 @@ class Libre3IosRadioTest {
 
         radio.onEvent(BleCentralEvent.Restored(listOf(peripheralId, "OTHER")))
 
-        assertFalse(gatt.isConnected())
-        assertEquals(listOf(peripheralId), central.cancels)
-        assertEquals(listOf(peripheralId, "OTHER"), central.releases)
+        assertTrue(gatt.isConnected())
+        assertTrue(central.cancels.isEmpty())
+        assertTrue(central.releases.isEmpty())
+    }
+
+    @Test
+    fun aRestoreBeforeAnyClientReleasesNothing() {
+        val central = FakeLibre3Central()
+        val radio = Libre3IosRadio()
+
+        radio.onEvent(BleCentralEvent.Restored(listOf(peripheralId)))
+
+        assertTrue(central.releases.isEmpty())
+        assertTrue(central.cancels.isEmpty())
     }
 
     @Test
     fun anEmptyRestoreReleasesNothing() {
         val central = FakeLibre3Central()
-        val radio = Libre3IosRadio(central)
+        val radio = Libre3IosRadio()
 
         radio.onEvent(BleCentralEvent.Restored(emptyList()))
 

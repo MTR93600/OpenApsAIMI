@@ -121,7 +121,7 @@ class AndroidBleCentral(
     }
 
     /** True when the link to [id] is up (connected, and its MTU asked when [requestedMtu] is set). */
-    fun isPeripheralConnected(id: String): Boolean = onRadio { links[id]?.up == true }
+    override fun isPeripheralConnected(id: String): Boolean = onRadio { links[id]?.up == true }
 
     override fun adapterState(): BleAdapterState = onRadio { currentAdapterState() }
 

@@ -2,7 +2,6 @@ package app.aaps.plugins.libre3
 
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
-import app.aaps.core.interfaces.pump.ble.session.BleCentral
 import app.aaps.core.interfaces.pump.ble.session.BleCentralEvent
 import app.aaps.core.interfaces.pump.ble.session.BleRestoreIdentifier
 import app.aaps.plugins.libre3.gatt.Libre3GattClientIos
@@ -20,20 +19,17 @@ import app.aaps.plugins.libre3.gatt.Libre3GattClientIos
  * each GATT client. [attachGatt] keeps every client that still has a link, and drops clients that
  * have already disconnected.
  *
- * ## A restored link is never taken over
+ * ## A restored peripheral is kept
  *
- * iOS can start the app again for a Bluetooth event and hand back the peripherals it kept. This
- * driver releases every one of them and starts again from its own connect. The handshake is per
- * link, the session object did not survive the relaunch, and a data-plane frame from before the
- * app ended would be read as a current glucose value.
- *
- * The restore identifier is still what makes iOS start the app again. Whether the app shell starts
- * this plugin on that launch is not decided here, and nothing here has met a real sensor.
+ * iOS hands back peripherals that were connected or still trying to connect. This driver does not
+ * release them: that would cancel a pending connection. The client drops frames already queued.
+ * The next connect uses the stored id. Whether the app shell starts this plugin on that launch
+ * is not decided here.
  *
  * ⚠️ ASYNC IMPACT: [onEvent] runs on the central's serial queue. Listeners only record what they
  * heard and wake whoever is waiting. The client list is copied under [lock] and walked outside it.
  */
-class Libre3IosRadio(private val central: BleCentral) {
+class Libre3IosRadio {
 
     private val lock = AapsLock()
     private val gatts = mutableListOf<Libre3GattClientIos>()
@@ -54,28 +50,11 @@ class Libre3IosRadio(private val central: BleCentral) {
     fun onEvent(event: BleCentralEvent) {
         val targets = lock.withLock { gatts.toList() }
         targets.forEach { it.onEvent(event) }
-        // After the clients, so a client that recognised one of these ids as its own link has
-        // already given it up before the peripheral goes away.
-        if (event is BleCentralEvent.Restored) releaseRestored(event.ids)
-    }
-
-    /**
-     * Hangs up on everything iOS handed back.
-     *
-     * An empty list is normal and is still logged: it means the relaunch happened. A released
-     * peripheral is gone from the central's map, so the next connect goes through
-     * `retrievePeripheralsWithIdentifiers` or, the first time, through a scan.
-     */
-    private fun releaseRestored(ids: List<String>) {
-        Libre3Log.i(
-            "${Libre3LogMarkers.SESSION}: iOS started the app again and handed back ${ids.size} " +
-                "peripheral(s). The Libre 3 driver takes none of them over.",
-        )
-        ids.forEach { id ->
+        if (event is BleCentralEvent.Restored) {
             Libre3Log.i(
-                "${Libre3LogMarkers.SESSION}: releasing restored peripheral ${Libre3LogMask.mac(id)}",
+                "${Libre3LogMarkers.SESSION}: iOS started the app again and handed back ${event.ids.size} " +
+                    "peripheral(s). The Libre 3 driver keeps them.",
             )
-            central.release(id)
         }
     }
 }
