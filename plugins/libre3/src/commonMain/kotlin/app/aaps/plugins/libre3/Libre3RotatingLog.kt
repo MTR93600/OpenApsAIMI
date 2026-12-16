@@ -4,11 +4,12 @@ import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
 import kotlin.time.Clock
 
+/** One read of the end of a file. [cut] is true when the start of the text is mid-line. */
+internal class Libre3LogTail(val text: String, val cut: Boolean)
+
 /**
  * Bytes of one log file. The rotator does not know if they live on disk or in a test.
- *
- * Every call is made while [Libre3RotatingLog] holds its lock. An implementation does not need
- * its own lock.
+ * [append] runs under the rotator lock. [readTail] must not use that same handle.
  */
 internal interface Libre3LogFiles {
 
@@ -19,6 +20,9 @@ internal interface Libre3LogFiles {
 
     /** The file text, or empty when it is not there. */
     fun read(name: String): String
+
+    /** The last [maxBytes] of [name]. Does not move the write handle. */
+    fun readTail(name: String, maxBytes: Long): Libre3LogTail
 
     /** Adds [text] at the end. Creates the file when it is missing. */
     fun append(name: String, text: String)

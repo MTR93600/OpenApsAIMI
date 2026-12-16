@@ -114,6 +114,16 @@ private class MemoryLogFiles : Libre3LogFiles {
 
     override fun read(name: String): String = body[name]?.decodeToString() ?: ""
 
+    override fun readTail(name: String, maxBytes: Long): Libre3LogTail {
+        val bytes = body[name] ?: return Libre3LogTail("", false)
+        if (bytes.size.toLong() <= maxBytes) return Libre3LogTail(bytes.decodeToString(), false)
+        val from = (bytes.size - maxBytes).toInt()
+        return Libre3LogTail(
+            bytes.decodeToString(startIndex = from, endIndex = bytes.size, throwOnInvalidSequence = false),
+            true,
+        )
+    }
+
     override fun append(name: String, text: String) {
         val next = text.encodeToByteArray()
         val prev = body[name]
