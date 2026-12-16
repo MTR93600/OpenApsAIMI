@@ -28,6 +28,7 @@ import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.time.Clock
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /**
@@ -421,19 +422,6 @@ class Libre3CgmDriverReal(
     }
 
     /**
-     * True while the NFC start time still falls inside the warm-up length.
-     *
-     * A start time of 0 is not this window. The scan leaves 0 when the sensor did not
-     * say when it began, and that sensor may already be in normal use.
-     */
-    private fun inStoredWarmupWindow(identity: Libre3SensorIdentity): Boolean {
-        val started = identity.activatedAtMs
-        if (started <= 0L) return false
-        val now = Clock.System.now().toEpochMilliseconds()
-        return now < started + identity.warmupMinutes * 60_000L
-    }
-
-    /**
      * Reads whatever the sensor sends, for as long as the link holds.
      *
      * Every glucose message is put together from its two pieces, read, checked against the sensor
@@ -449,10 +437,13 @@ class Libre3CgmDriverReal(
         val crypto = openSession.dataPlaneCrypto() ?: return
         val identity = sensorStore.loadIdentity() ?: return
         // ⚠️ ASYNC IMPACT: this object is used only on [bleExecutor], inside this loop.
-        // The wait is monotonic. It stays off during warm-up: a health packet is not
-        // promised every five minutes, and glucose is absent for that whole hour.
-        val staleLink = Libre3StaleLink(TimeSource.Monotonic)
+        // The wait is monotonic. It stays off only while warm-up time is still left.
+        // The phase is not used: it stays on warm-up until a later reading arrives.
+        val time = TimeSource.Monotonic
+        val staleLink = Libre3StaleLink(time)
         var staleArmed = false
+        var lastLifeCount: Int? = null
+        var lifeCountAt: TimeMark? = null
         while (sessionUp) {
             // One stream for all seven channels. Glucose and sensor health arrive mixed, and the
             // health channel is the only thing that speaks during the hour of warm-up, so waiting
@@ -460,7 +451,15 @@ class Libre3CgmDriverReal(
             val event = client.awaitDataPlaneNotify(DATA_WAIT_MS)
             // A stop from another thread drops the link, which is what wakes this wait.
             if (!sessionUp) break
-            if (warmup.phase == Libre3WarmupState.Phase.WARMING || inStoredWarmupWindow(identity)) {
+            val lifeCountAgeMs = lifeCountAt?.elapsedNow()?.inWholeMilliseconds ?: 0L
+            val arm = Libre3StaleLink.shouldArm(
+                startTimeMs = identity.activatedAtMs,
+                nowMs = Clock.System.now().toEpochMilliseconds(),
+                warmupMinutes = identity.warmupMinutes,
+                lastLifeCount = lastLifeCount,
+                lifeCountAgeMs = lifeCountAgeMs,
+            )
+            if (!arm) {
                 staleArmed = false
             } else if (!staleArmed) {
                 staleArmed = true
@@ -493,7 +492,11 @@ class Libre3CgmDriverReal(
                 // after that would fail its own check.
                 val frame = Libre3DataFrame.parse(whole)
                 val plaintext = crypto.decryptTryingAllKinds(frame.encrypted, frame.sequenceNumber).plaintext
-                handlePlaintext(plaintext, isGlucose, identity, sensorStore)
+                val lifeCount = handlePlaintext(plaintext, isGlucose, identity, sensorStore)
+                if (lifeCount != null) {
+                    lastLifeCount = lifeCount
+                    lifeCountAt = time.markNow()
+                }
             } catch (e: Libre3ParseException) {
                 Libre3Log.w("[$slotName] ${Libre3LogMarkers.BG}: unreadable message dropped, ${e.message}")
             } catch (e: Exception) {
@@ -519,15 +522,16 @@ class Libre3CgmDriverReal(
      * @param fromGlucoseChannel which channel the message came from. The kind of record is decided
      *   by that and never by how long the plain text happens to be: another channel could one day
      *   send a record of the same length, and it would then be published as a glucose value.
+     * @return the sensor life count in that message, or null when the bytes were not a reading.
      */
     private fun handlePlaintext(
         plaintext: ByteArray,
         fromGlucoseChannel: Boolean,
         identity: Libre3SensorIdentity,
         sensorStore: Libre3SensorStore,
-    ) {
+    ): Int? {
         if (!fromGlucoseChannel) {
-            if (plaintext.size != Libre3PatchStatusParser.PLAINTEXT_SIZE) return
+            if (plaintext.size != Libre3PatchStatusParser.PLAINTEXT_SIZE) return null
             val status = Libre3PatchStatusParser.parse(plaintext)
             // Every health message goes to the watchers, for the sensor alarms. Before this they only
             // heard an error text, so a fault or an end the sensor reports by itself raised no alarm.
@@ -535,9 +539,9 @@ class Libre3CgmDriverReal(
             if (status.hasSensorError()) {
                 watchersSnapshot().forEach { it.onError("the sensor reports a problem: ${status.sensorError}", false) }
             }
-            return
+            return status.lifeCount
         }
-        if (plaintext.size != Libre3GlucoseParser.PLAINTEXT_SIZE) return
+        if (plaintext.size != Libre3GlucoseParser.PLAINTEXT_SIZE) return null
 
         val reading = Libre3GlucoseParser.parse(plaintext)
         // A sensor that is still sending good readings is alive, whatever the stored end says. One
@@ -554,7 +558,7 @@ class Libre3CgmDriverReal(
         )
         if (clock.isWarmingUp) {
             publishWarmup(Libre3WarmupState.Phase.WARMING, remainingMs = clock.remainingWarmupMs)
-            return
+            return reading.lifeCount
         }
 
         // The one and only way a reading becomes something the loop may dose on.
@@ -562,7 +566,7 @@ class Libre3CgmDriverReal(
             activatedAtMs = identity.activatedAtMs,
             wearMinutes = wearMinutes.takeIf { it > 0 },
             warmupMinutes = identity.warmupMinutes,
-        ) ?: return
+        ) ?: return reading.lifeCount
         // Ready is said only once a reading has really passed every check, so the screen never
         // shows a working sensor while its readings are being refused.
         publishWarmup(Libre3WarmupState.Phase.READY)
@@ -570,6 +574,7 @@ class Libre3CgmDriverReal(
         // Writing it here would raise it for a reading that was then dropped, and that reading
         // could never be offered again.
         watchersSnapshot().forEach { it.onGlucose(sample) }
+        return reading.lifeCount
     }
 
     private fun publishWarmup(

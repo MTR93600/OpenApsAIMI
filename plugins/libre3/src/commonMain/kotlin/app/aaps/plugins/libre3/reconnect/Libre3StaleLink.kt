@@ -9,8 +9,8 @@ import kotlin.time.TimeSource
  *
  * Only the read loop starts this, and only after pairing and the handshake.
  * The wait is a monotonic mark, so a jump of the phone clock cannot drop a
- * link that is still sending. The driver does not start this during warm-up:
- * nothing promises a packet every five minutes while the sensor is warming up.
+ * link that is still sending. The driver does not start this while warm-up time
+ * is still left. See [shouldArm].
  *
  * Five minutes is five missed Libre 3 readings (about one a minute) and the
  * same length as the Android plugin reconnect watchdog. That watchdog runs only
@@ -19,7 +19,7 @@ import kotlin.time.TimeSource
  * than Android already treats as time to ask again.
  */
 class Libre3StaleLink(
-    private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val timeSource: TimeSource,
 ) {
 
     private var streaming = false
@@ -47,5 +47,32 @@ class Libre3StaleLink(
 
         /** How long a connected link may send nothing before it is dropped. */
         const val LIMIT_MS = 5L * 60L * 1000L
+
+        /**
+         * True when the silent-link check may run.
+         *
+         * The driver phase is not an input. It stays on warm-up until a later reading,
+         * so a sensor that goes quiet would never leave it.
+         *
+         * A start time above 0 is the NFC activation time plus [warmupMinutes]. A start
+         * time of 0 means the sensor was taken over and did not report when it began
+         * (`Libre3NfcSession`, the branch that stores no activation time). Then the last
+         * life count is the clock: the warm-up minutes still left at that packet, measured
+         * by [lifeCountAgeMs]. If there is no life count either, the check runs.
+         */
+        fun shouldArm(
+            startTimeMs: Long,
+            nowMs: Long,
+            warmupMinutes: Int,
+            lastLifeCount: Int?,
+            lifeCountAgeMs: Long,
+        ): Boolean {
+            if (startTimeMs > 0L) {
+                return nowMs >= startTimeMs + warmupMinutes * 60_000L
+            }
+            val lifeCount = lastLifeCount ?: return true
+            val remainingMs = (warmupMinutes - lifeCount).coerceAtLeast(0) * 60_000L
+            return lifeCountAgeMs >= remainingMs
+        }
     }
 }

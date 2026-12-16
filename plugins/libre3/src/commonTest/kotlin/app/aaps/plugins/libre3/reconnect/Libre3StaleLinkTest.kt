@@ -57,6 +57,69 @@ class Libre3StaleLinkTest {
     }
 
     @Test
+    fun anEndedWindowArmsEvenIfThePhaseWouldStillSayWarming() {
+        val start = 1_700_000_000_000L
+        val warmupMinutes = 60
+        val armed = Libre3StaleLink.shouldArm(
+            startTimeMs = start,
+            nowMs = start + warmupMinutes * 60_000L,
+            warmupMinutes = warmupMinutes,
+            lastLifeCount = 10,
+            lifeCountAgeMs = 0L,
+        )
+        assertTrue(armed)
+    }
+
+    @Test
+    fun aMissingStartAndALifeCountStillInWarmupStaysOff() {
+        val armed = Libre3StaleLink.shouldArm(
+            startTimeMs = 0L,
+            nowMs = 5_000L,
+            warmupMinutes = 60,
+            lastLifeCount = 10,
+            lifeCountAgeMs = 20 * 60_000L,
+        )
+        assertFalse(armed)
+    }
+
+    @Test
+    fun aMissingStartAndNoLifeCountArms() {
+        val armed = Libre3StaleLink.shouldArm(
+            startTimeMs = 0L,
+            nowMs = 5_000L,
+            warmupMinutes = 60,
+            lastLifeCount = null,
+            lifeCountAgeMs = 0L,
+        )
+        assertTrue(armed)
+    }
+
+    @Test
+    fun aLifeCountWindowEndsOnItsMonotonicAge() {
+        val warmupMinutes = 60
+        val lifeCount = 10
+        val remainingMs = (warmupMinutes - lifeCount) * 60_000L
+        assertFalse(
+            Libre3StaleLink.shouldArm(
+                startTimeMs = 0L,
+                nowMs = 0L,
+                warmupMinutes = warmupMinutes,
+                lastLifeCount = lifeCount,
+                lifeCountAgeMs = remainingMs - 1L,
+            ),
+        )
+        assertTrue(
+            Libre3StaleLink.shouldArm(
+                startTimeMs = 0L,
+                nowMs = 0L,
+                warmupMinutes = warmupMinutes,
+                lastLifeCount = lifeCount,
+                lifeCountAgeMs = remainingMs,
+            ),
+        )
+    }
+
+    @Test
     fun aPacketResetsTheWait() {
         val time = FakeTime()
         val link = Libre3StaleLink(time)
