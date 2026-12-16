@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.PrimaryTabRow
@@ -138,7 +139,10 @@ internal class Libre3IosComposeContent(
         }
         val backLabel = stringResource(CoreUiStrings.back)
         val logTitle = stringResource(SourceStrings.cgm_driver_log_title)
-        LaunchedEffect(logTitle, backLabel) {
+        val shareLabel = stringResource(SourceStrings.cgm_driver_log_share)
+        val canShare = lines.isNotEmpty()
+        // Only when the title or the share state changes. A new line must not rebuild the toolbar.
+        LaunchedEffect(logTitle, backLabel, shareLabel, canShare) {
             setToolbarConfig(
                 ToolbarConfig(
                     title = logTitle,
@@ -147,7 +151,16 @@ internal class Libre3IosComposeContent(
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = backLabel)
                         }
                     },
-                    actions = {},
+                    actions = {
+                        IconButton(
+                            enabled = canShare,
+                            onClick = {
+                                host.shareDriverLog(Clock.System.now().toEpochMilliseconds())
+                            },
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = shareLabel)
+                        }
+                    },
                 ),
             )
         }

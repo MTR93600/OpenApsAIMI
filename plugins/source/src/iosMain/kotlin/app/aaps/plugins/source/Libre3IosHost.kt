@@ -6,6 +6,7 @@ import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.plugins.libre3.Libre3CgmDriver
 import app.aaps.plugins.libre3.Libre3CgmDrivers
 import app.aaps.plugins.libre3.Libre3CommLog
+import app.aaps.plugins.libre3.Libre3FileLog
 import app.aaps.plugins.libre3.Libre3IosPlatform
 import app.aaps.plugins.libre3.Libre3LogMarkers
 import app.aaps.plugins.libre3.Libre3Platform
@@ -198,9 +199,37 @@ class Libre3IosHost(
         )
     }
 
-    /** The driver log, oldest first, already scrubbed, already limited to 24 hours. */
-    fun readLogLines(nowMs: Long): List<String> =
-        Libre3CommLog.shared.lines(nowMs).map(Libre3IosStatusState::formatLogLine)
+    /**
+     * The driver log, oldest first, already scrubbed.
+     *
+     * The rotating file is preferred. It is still there after the app stops. The memory buffer is
+     * the fallback for a phone that could not open the file.
+     */
+    fun readLogLines(nowMs: Long): List<String> {
+        val stored = Libre3FileLog.lines()
+        if (stored.isNotEmpty()) return stored
+        return Libre3CommLog.shared.lines(nowMs).map(Libre3IosStatusState::formatLogLine)
+    }
+
+    /**
+     * Opens the share sheet with the file log, or with the memory lines when the file is empty.
+     *
+     * Call this from the log screen button. That click is on the main thread, which is what the
+     * sheet needs. The text is already scrubbed and already capped.
+     */
+    fun shareDriverLog(nowMs: Long) {
+        val stored = Libre3FileLog.exportText()
+        val text = stored.ifEmpty {
+            Libre3CommLog.shared.lines(nowMs)
+                .joinToString("\n", transform = Libre3IosStatusState::formatLogLine)
+                .takeLast(Libre3FileLog.MAX_SHARED_CHARACTERS)
+        }
+        if (text.isEmpty()) return
+        val shown = Libre3IosLogShare.present(text)
+        if (!shown) {
+            aapsLogger.error(LTag.BGSOURCE, "${Libre3LogMarkers.ERROR}: no screen to share the Libre 3 log from")
+        }
+    }
 
     /** Gives [driver] this phone. Builds the platform on first use. */
     fun attach(driver: Libre3CgmDriver) {

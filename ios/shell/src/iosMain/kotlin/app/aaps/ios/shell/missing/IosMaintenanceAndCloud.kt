@@ -5,6 +5,7 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.maintenance.ExportResult
 import app.aaps.core.interfaces.maintenance.Maintenance
 import app.aaps.implementation.logging.IosLogFiles
+import app.aaps.plugins.libre3.Libre3FileLog
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -50,6 +51,9 @@ import kotlin.coroutines.resume
  * The result is "sent" only when the user really sent it from the sheet; closing the sheet is
  * "not sent". The files are also always reachable by hand in
  * **Files > On My iPhone > AAPS > AAPS > logs** (`IosAapsDirectories.logs`).
+ *
+ * The Libre 3 driver writes `libre3.log` in that same folder. Those files are sent with the app
+ * log. Delete logs does not remove them: that log rotates on its own and stays small.
  */
 @OptIn(ExperimentalForeignApi::class)
 @SingleIn(AppScope::class)
@@ -63,7 +67,9 @@ class IosMaintenance(
 
     override suspend fun executeSendLogs(): ExportResult {
         val directory = logDirectory
-        val files = directory?.let { IosLogFiles.allNewestFirst(it) }.orEmpty()
+        val files = directory?.let { dir ->
+            IosLogFiles.allNewestFirst(dir) + IosLogFiles.allNewestFirst(dir, Libre3FileLog.FILE_NAME)
+        }.orEmpty()
         if (directory == null || files.isEmpty()) {
             aapsLogger.error(LTag.CORE, "There are no log files to send")
             return ExportResult(localSuccess = false)
