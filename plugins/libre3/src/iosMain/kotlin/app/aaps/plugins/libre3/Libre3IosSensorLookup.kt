@@ -14,7 +14,17 @@ import app.aaps.plugins.libre3.identity.Libre3SensorStore
  * @param namespace null for the sensor that feeds the loop. [Libre3CgmDrivers.STAGING_NAMESPACE]
  *   for the pre-soak slot.
  */
-fun libre3IosLoadIdentity(namespace: String?): Libre3SensorIdentity? {
+fun libre3IosLoadIdentity(namespace: String?): Libre3SensorIdentity? =
+    libre3IosSensorStore(namespace).loadIdentity()
+
+/**
+ * The store of one slot, without opening Bluetooth.
+ *
+ * Same files as [libre3IosLoadIdentity]. The plugin writes the life-counter mark and the sensor
+ * change serial here. Building [Libre3IosPlatform] would ask for Bluetooth, and these writes do
+ * not need a radio.
+ */
+fun libre3IosSensorStore(namespace: String?): Libre3SensorStore {
     val fileName = Libre3SensorStore.prefsFileName(namespace)
     val slotPrefs = Libre3SensorPrefsIos(fileName)
     val identityPrefs = if (namespace.isNullOrBlank()) {
@@ -26,5 +36,5 @@ fun libre3IosLoadIdentity(namespace: String?): Libre3SensorIdentity? {
         prefs = slotPrefs,
         identityPrefs = identityPrefs,
         prefsName = fileName,
-    ).loadIdentity()
+    )
 }
