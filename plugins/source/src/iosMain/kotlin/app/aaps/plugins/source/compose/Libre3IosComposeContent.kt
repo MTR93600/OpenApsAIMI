@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -27,6 +28,7 @@ import app.aaps.plugins.source.Libre3IosHost
 import app.aaps.plugins.source.SourceStrings
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** How often the status screen reads the driver again while it is open. */
 private const val STATUS_REFRESH_MILLIS = 2_000L
@@ -131,6 +133,7 @@ internal class Libre3IosComposeContent(
         onBack: () -> Unit,
     ) {
         var lines by remember { mutableStateOf<List<String>>(emptyList()) }
+        val scope = rememberCoroutineScope()
         LaunchedEffect(Unit) {
             while (true) {
                 lines = host.readLogLines(Clock.System.now().toEpochMilliseconds())
@@ -155,7 +158,9 @@ internal class Libre3IosComposeContent(
                         IconButton(
                             enabled = canShare,
                             onClick = {
-                                host.shareDriverLog(Clock.System.now().toEpochMilliseconds())
+                                scope.launch {
+                                    host.shareDriverLog(Clock.System.now().toEpochMilliseconds())
+                                }
                             },
                         ) {
                             Icon(Icons.Filled.Share, contentDescription = shareLabel)

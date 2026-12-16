@@ -32,9 +32,31 @@ class Libre3RotatingLogTest {
             store.read("${Libre3FileLog.FILE_NAME}.1") +
             store.read("${Libre3FileLog.FILE_NAME}.2")
         assertThat(kept).doesNotContain("lineA")
-        assertThat(log.recentLines(10).map { it.substringAfterLast(' ') })
-            .containsExactly("lineB", "lineC", "lineD")
-            .inOrder()
+        assertThat(log.recentLines(10).map { it.substringAfterLast(' ') }).containsExactly("lineD")
+    }
+
+    @Test
+    fun `the screen reads the tail of the live file and drops the cut line`() {
+        val store = MemoryLogFiles()
+        val probe = Libre3RotatingLog(store, maxBytes = Long.MAX_VALUE, maxFiles = 3, nowMs = { 0L })
+        probe.append("INFO", "lineA")
+        val one = store.size(Libre3FileLog.FILE_NAME)
+        store.clear()
+
+        val log = Libre3RotatingLog(
+            store,
+            maxBytes = Long.MAX_VALUE,
+            maxFiles = 3,
+            nowMs = { 0L },
+            tailBytes = one + 8,
+        )
+        log.append("INFO", "lineA")
+        log.append("INFO", "lineB")
+        log.append("INFO", "lineC")
+
+        val shown = log.recentLines(10).joinToString("\n")
+        assertThat(shown).contains("lineC")
+        assertThat(shown).doesNotContain("lineA")
     }
 
     @Test

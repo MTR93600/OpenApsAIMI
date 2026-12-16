@@ -74,6 +74,7 @@ internal class Libre3RotatingLog(
     private val maxBytes: Long = Libre3FileLog.MAX_BYTES,
     private val maxFiles: Int = Libre3FileLog.MAX_FILES,
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val tailBytes: Long = Libre3FileLog.TAIL_BYTES,
 ) {
 
     private val lock = AapsLock()
@@ -88,12 +89,19 @@ internal class Libre3RotatingLog(
         }
     }
 
-    /** Up to [maxLines] lines, oldest first. Older files are skipped once that many are in hand. */
-    fun recentLines(maxLines: Int): List<String> = lock.withLock { recentUnlocked(maxLines) }
+    /**
+     * Up to [maxLines] lines from the end of the live file. Not taken under the write lock:
+     * the read uses its own handle, so a line on the Bluetooth queue is not stuck behind it.
+     */
+    fun recentLines(maxLines: Int): List<String> {
+        val tail = files.readTail(Libre3FileLog.FILE_NAME, tailBytes)
+        val lines = nonBlank(tail.text).let { if (tail.cut) it.drop(1) else it }
+        return if (lines.size <= maxLines) lines else lines.takeLast(maxLines)
+    }
 
-    /** Every kept line, oldest first, cut to the last [maxCharacters]. */
+    /** The lines [recentLines] would show, cut to the last [maxCharacters]. */
     fun exportText(maxCharacters: Int): String {
-        val all = lock.withLock { readAllUnlocked() }.joinToString("\n")
+        val all = recentLines(Int.MAX_VALUE).joinToString("\n")
         return if (all.length <= maxCharacters) all else all.takeLast(maxCharacters)
     }
 
@@ -111,31 +119,6 @@ internal class Libre3RotatingLog(
         }
         if (files.exists(Libre3FileLog.FILE_NAME)) files.move(Libre3FileLog.FILE_NAME, rotated(1))
     }
-
-    private fun recentUnlocked(maxLines: Int): List<String> {
-        val parts = ArrayDeque<List<String>>()
-        var count = 0
-        for (name in namesNewestFirst()) {
-            if (!files.exists(name)) continue
-            val chunk = nonBlank(files.read(name))
-            parts.addFirst(chunk)
-            count += chunk.size
-            if (count >= maxLines) break
-        }
-        val all = parts.flatten()
-        return if (all.size <= maxLines) all else all.takeLast(maxLines)
-    }
-
-    private fun readAllUnlocked(): List<String> =
-        namesOldestFirst().flatMap { name ->
-            if (files.exists(name)) nonBlank(files.read(name)) else emptyList()
-        }
-
-    private fun namesNewestFirst(): List<String> =
-        listOf(Libre3FileLog.FILE_NAME) + (1 until maxFiles).map { rotated(it) }
-
-    private fun namesOldestFirst(): List<String> =
-        (maxFiles - 1 downTo 1).map { rotated(it) } + Libre3FileLog.FILE_NAME
 
     private fun rotated(index: Int): String = "${Libre3FileLog.FILE_NAME}.$index"
 

@@ -28,6 +28,9 @@ object Libre3FileLog {
     /** How many files to keep, the live one included. Three files, about 3 MB at most. */
     const val MAX_FILES: Int = 3
 
+    /** How much of the live file the screen reads. Same bound as Android's driver log. */
+    const val TAIL_BYTES: Long = 512L * 1024L
+
     /**
      * How many lines the screen asks for. The Android driver-log screen keeps this many.
      */

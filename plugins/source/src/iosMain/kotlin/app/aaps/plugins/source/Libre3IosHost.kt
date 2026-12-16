@@ -25,7 +25,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -202,33 +204,35 @@ class Libre3IosHost(
     /**
      * The driver log, oldest first, already scrubbed.
      *
-     * The rotating file is preferred. It is still there after the app stops. The memory buffer is
-     * the fallback for a phone that could not open the file.
+     * Reads the tail of the live file on [Dispatchers.Default]. The memory buffer is the fallback
+     * when that file is empty. Both use [Libre3IosStatusState.formatLogLine]'s clock shape.
      */
-    fun readLogLines(nowMs: Long): List<String> {
-        val stored = Libre3FileLog.lines()
-        if (stored.isNotEmpty()) return stored
-        return Libre3CommLog.shared.lines(nowMs).map(Libre3IosStatusState::formatLogLine)
+    suspend fun readLogLines(nowMs: Long): List<String> = withContext(Dispatchers.Default) {
+        collectLogLines(nowMs)
     }
 
     /**
-     * Opens the share sheet with the file log, or with the memory lines when the file is empty.
+     * Opens the share sheet with the same lines the screen shows.
      *
-     * Call this from the log screen button. That click is on the main thread, which is what the
-     * sheet needs. The text is already scrubbed and already capped.
+     * The read runs on [Dispatchers.Default]. The sheet itself is shown on the main thread.
      */
-    fun shareDriverLog(nowMs: Long) {
-        val stored = Libre3FileLog.exportText()
-        val text = stored.ifEmpty {
-            Libre3CommLog.shared.lines(nowMs)
-                .joinToString("\n", transform = Libre3IosStatusState::formatLogLine)
-                .takeLast(Libre3FileLog.MAX_SHARED_CHARACTERS)
+    suspend fun shareDriverLog(nowMs: Long) {
+        val text = withContext(Dispatchers.Default) {
+            collectLogLines(nowMs).joinToString("\n").takeLast(Libre3FileLog.MAX_SHARED_CHARACTERS)
         }
         if (text.isEmpty()) return
-        val shown = Libre3IosLogShare.present(text)
-        if (!shown) {
-            aapsLogger.error(LTag.BGSOURCE, "${Libre3LogMarkers.ERROR}: no screen to share the Libre 3 log from")
+        withContext(Dispatchers.Main) {
+            val shown = Libre3IosLogShare.present(text)
+            if (!shown) {
+                aapsLogger.error(LTag.BGSOURCE, "${Libre3LogMarkers.ERROR}: no screen to share the Libre 3 log from")
+            }
         }
+    }
+
+    private fun collectLogLines(nowMs: Long): List<String> {
+        val stored = Libre3FileLog.lines()
+        if (stored.isNotEmpty()) return stored
+        return Libre3CommLog.shared.lines(nowMs).map(Libre3IosStatusState::formatLogLine)
     }
 
     /** Gives [driver] this phone. Builds the platform on first use. */
