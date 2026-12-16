@@ -85,7 +85,7 @@ class Libre3IosHostTest {
     }
 
     @Test
-    fun aStoredScanResetsAndReconnectsOnlyWhileThePluginIsOn() {
+    fun aStoredScanStartsANewEpochEvenWhileThePluginIsOffAndReconnectsOnlyWhenOn() {
         var resets = 0
         var reconnects = 0
         host.onResetIngest = { resets += 1 }
@@ -97,11 +97,11 @@ class Libre3IosHostTest {
             }
         }
         host.startNfcScan()
-        assertEquals(0, resets)
+        assertEquals(1, resets)
         assertEquals(0, reconnects)
         host.markStarted()
         host.startNfcScan()
-        assertEquals(1, resets)
+        assertEquals(2, resets)
         assertEquals(1, reconnects)
         assertFalse(host.platformBuilt)
     }
