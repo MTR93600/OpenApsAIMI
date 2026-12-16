@@ -8,9 +8,9 @@ package app.aaps.plugins.libre3.identity
  * finds that peripheral again with `retrievePeripheralsWithIdentifiers`. This store keeps the
  * identifier, keyed by the stored address, so the next connect does not scan.
  *
- * The suite is its own `NSUserDefaults` file, not the sensor slot file. The GATT client is built
- * without the slot, and the address is already unique per sensor. The identifier is not a secret.
- * It only has a meaning on this phone.
+ * The account is its own Keychain item, not the sensor slot. The GATT client is built without the
+ * slot, and the address is already unique per sensor. The identifier is not a pairing secret. It
+ * only has a meaning on this phone, so it is kept on this phone too.
  */
 internal interface Libre3PeripheralIdStore {
 

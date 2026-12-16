@@ -1,109 +1,105 @@
 package app.aaps.plugins.libre3.identity
 
+import platform.Foundation.NSUserDefaults
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The iPhone side of a sensor slot's own store, on a real `NSUserDefaults` suite.
+ * The iPhone slot store against a real `NSUserDefaults` suite and the real Keychain query.
  *
- * A missing key must not read as zero. `NSUserDefaults` answers `0` and `false` for a key that was
- * never written, and a missing wear time would then look like a finished sensor.
- *
- * The PIN and the session keys are stored as they are written. `IosSecureEncrypt` lives in
- * `:implementation`, which this driver does not depend on, so this suite does not cipher them.
- * A value read back equal to the value written is that fact, not an accident.
+ * A test host has no Keychain of its own, so a round trip comes back "not available" and the value
+ * must stay unread. A signed app on a device is what can store and read the item. What this host
+ * can prove is that the old suite is deleted rather than copied, and that SecItem does not reject
+ * the query as malformed (`errSecParam`, -50).
  *
  * No test name contains a comma.
  */
 class Libre3SensorPrefsIosTest {
 
-    private val prefs = Libre3SensorPrefsIos(SUITE)
-
     @BeforeTest
     fun clean() {
-        prefs.editAndWait { clear() }
+        Libre3SensorPrefsIos(SUITE)
+        Libre3SensorPrefsIos(OTHER_SUITE)
     }
 
     @AfterTest
     fun cleanAfter() {
-        prefs.editAndWait { clear() }
+        Libre3SensorPrefsIos(SUITE)
+        Libre3SensorPrefsIos(OTHER_SUITE)
     }
 
     @Test
-    fun anAbsentKeyAnswersTheDefaultAndNotZero() {
-        assertNull(prefs.getString("missing"))
-        assertEquals(-1L, prefs.getLong("missing", -1L))
-        assertEquals(7, prefs.getInt("missing", 7))
-        assertTrue(prefs.getBoolean("missing", true))
-    }
+    fun aSuiteLeftBehindIsRemovedAndNotRead() {
+        val defaults = NSUserDefaults(suiteName = SUITE)
+        defaults.setObject(PIN, forKey = "ble_pin")
+        defaults.setObject("AA:BB:CC:DD:EE:FF", forKey = "ble_mac")
 
-    @Test
-    fun aValueWrittenIsTheValueReadBack() {
-        val waited = prefs.editAndWait {
-            putString("ble_pin", "pin-bytes")
-            putString("phase5_raw_key", "phase5-bytes")
-            putString("k_enc", "k-bytes")
-            putString("iv_enc", "iv-bytes")
-            putLong("activated_at", 1_700_000_000_000L)
-            putInt("wear_minutes", 20160)
-            putBoolean("slot_present", true)
-        }
+        val prefs = Libre3SensorPrefsIos(SUITE)
 
-        assertTrue(waited)
-        assertEquals("pin-bytes", prefs.getString("ble_pin"))
-        assertEquals("phase5-bytes", prefs.getString("phase5_raw_key"))
-        assertEquals("k-bytes", prefs.getString("k_enc"))
-        assertEquals("iv-bytes", prefs.getString("iv_enc"))
-        assertEquals(1_700_000_000_000L, prefs.getLong("activated_at", -1L))
-        assertEquals(20160, prefs.getInt("wear_minutes", -1))
-        assertTrue(prefs.getBoolean("slot_present", false))
-    }
-
-    @Test
-    fun aStoredZeroIsToldApartFromAnAbsentKey() {
-        assertTrue(prefs.editAndWait { putLong("activated_at", 0L) })
-        assertEquals(0L, prefs.getLong("activated_at", -1L))
-    }
-
-    @Test
-    fun writingANullStringRemovesTheKey() {
-        prefs.editAndWait { putString("serial", "ABC") }
-        assertEquals("ABC", prefs.getString("serial"))
-        prefs.editAndWait { putString("serial", null) }
-        assertNull(prefs.getString("serial"))
-    }
-
-    @Test
-    fun clearEmptiesTheSlot() {
-        prefs.editAndWait {
-            putString("ble_pin", "pin-bytes")
-            putLong("activated_at", 5L)
-        }
-        assertTrue(prefs.editAndWait { clear() })
+        assertNull(defaults.stringForKey("ble_pin"))
+        assertNull(defaults.stringForKey("ble_mac"))
         assertNull(prefs.getString("ble_pin"))
-        assertEquals(-1L, prefs.getLong("activated_at", -1L))
+        assertNull(prefs.getString("ble_mac"))
     }
 
     @Test
-    fun twoSlotsDoNotSeeEachOther() {
-        val other = Libre3SensorPrefsIos(OTHER_SUITE)
-        other.editAndWait { clear() }
-        prefs.editAndWait { putString("ble_pin", "1111") }
-        other.editAndWait { putString("ble_pin", "2222") }
-        assertEquals("1111", prefs.getString("ble_pin"))
-        assertEquals("2222", other.getString("ble_pin"))
-        assertFalse(prefs.getString("ble_pin") == other.getString("ble_pin"))
-        other.editAndWait { clear() }
+    fun discardingOneSuiteLeavesTheOther() {
+        val kept = NSUserDefaults(suiteName = OTHER_SUITE)
+        val dropped = NSUserDefaults(suiteName = SUITE)
+        kept.setObject(PIN, forKey = "ble_pin")
+        dropped.setObject("other-pin", forKey = "ble_pin")
+
+        Libre3SensorPrefsIos(SUITE)
+
+        assertEquals(PIN, kept.stringForKey("ble_pin"))
+        assertNull(dropped.stringForKey("ble_pin"))
     }
 
-    companion object {
+    @Test
+    fun aWriteIsVisibleOnlyWhenTheKeychainAcceptsIt() {
+        val defaults = NSUserDefaults(suiteName = SUITE)
+        val prefs = Libre3SensorPrefsIos(SUITE)
 
-        private const val SUITE = "libre3_sensor_prefs_ios_test"
-        private const val OTHER_SUITE = "libre3_sensor_prefs_ios_test_other"
+        val wrote = prefs.editAndWait {
+            putString("ble_pin", PIN)
+            putLong("activated_at", 0L)
+        }
+
+        assertNull(defaults.stringForKey("ble_pin"))
+        if (wrote) {
+            assertEquals(PIN, prefs.getString("ble_pin"))
+            assertEquals(0L, prefs.getLong("activated_at", -1L))
+            assertTrue(prefs.editAndWait { clear() })
+            assertNull(prefs.getString("ble_pin"))
+        } else {
+            assertNull(prefs.getString("ble_pin"))
+            assertEquals(-1L, prefs.getLong("activated_at", -1L))
+        }
+    }
+
+    @Test
+    fun theKeychainQueryIsNotRejectedAsMalformed() {
+        val status = Libre3KeychainVault(SUITE).probeStatus()
+
+        assertNotEquals(
+            ERR_SEC_PARAM,
+            status,
+            "SecItem rejected the query as malformed (errSecParam). The kSec constants have to reach " +
+                "SecItem as CFStrings, so the query must be a real CFDictionary.",
+        )
+    }
+
+    private companion object {
+        const val SUITE = "libre3_sensor_prefs_ios_test"
+        const val OTHER_SUITE = "libre3_sensor_prefs_ios_test_other"
+        const val PIN = "pin-bytes"
+
+        /** `errSecParam` — SecItem's answer when it cannot parse the query at all. */
+        const val ERR_SEC_PARAM = -50
     }
 }
