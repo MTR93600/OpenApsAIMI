@@ -10,6 +10,14 @@ enum class LongNonKey(
 
     LocalProfileLastChange("local_profile_last_change", 0L),
 
+    /**
+     * When the user completed every objective at once, declaring they had run AAPS before.
+     * 0 means it never happened. Kept for good: it is a fact about this setup that whoever reads a
+     * settings export or helps the user later has to be able to see, so it is exported like the
+     * objectives themselves and it survives a reset of the objectives.
+     */
+    ObjectivesCompletedManuallyOn("objectives_completed_manually_on", 0L),
+
     BtWatchdogLastBark("bt_watchdog_last", 0L),
     /**
      * When this phone registered its current pump. NOT exportable, and it is the third of the trio

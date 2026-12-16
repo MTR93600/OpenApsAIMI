@@ -113,6 +113,7 @@ class ObjectivesScreenTest {
                     onShowLearned = {},
                     onOpenExam = onOpenExam,
                     onInvokeUITask = onInvokeUITask,
+                    onRequestCompleteAll = {},
                     scrollToIndex = -1,
                     onScrollHandled = {}
                 )

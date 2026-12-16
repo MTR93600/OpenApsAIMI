@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -38,6 +39,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -79,6 +81,7 @@ fun ObjectivesScreen(
     onShowLearned: (Int) -> Unit,
     onOpenExam: (objectiveIndex: Int, taskIndex: Int) -> Unit,
     onInvokeUITask: (objectiveIndex: Int, taskIndex: Int) -> Unit,
+    onRequestCompleteAll: () -> Unit,
     scrollToIndex: Int,
     onScrollHandled: () -> Unit
 ) {
@@ -125,9 +128,97 @@ fun ObjectivesScreen(
                     onInvokeUITask = { taskIndex -> onInvokeUITask(objective.index, taskIndex) }
                 )
             }
+            state.completedManuallyOn?.let { date ->
+                item { CompletedManuallyNote(date = date) }
+            }
+            if (state.canCompleteAll) {
+                item { CompleteAllCard(onRequestCompleteAll = onRequestCompleteAll) }
+            }
             item { Spacer(modifier = Modifier.height(16.dp)) }
         }
     }
+}
+
+/**
+ * Asks the user to copy a sentence before every objective is completed at once.
+ *
+ * A plain OK button is too easy for what this does, and there is no exam left behind it to catch a
+ * user who is only guessing: copying the sentence is the one step that cannot happen by accident.
+ * The sentence is translated, and what the user types is compared without case or outer spaces.
+ */
+@Composable
+fun CompleteAllObjectivesDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val phrase = stringResource(ConstraintsStrings.objectives_complete_all_type_phrase)
+    var typed by rememberSaveable { mutableStateOf("") }
+    val matches = typed.trim().equals(phrase.trim(), ignoreCase = true)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(ConstraintsStrings.objectives_complete_all_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(ConstraintsStrings.objectives_complete_all_warning),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = stringResource(ConstraintsStrings.objectives_complete_all_type_label, phrase),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { typed = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = matches) {
+                Text(stringResource(ConstraintsStrings.objectives_complete_all_button))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(CoreUiStrings.cancel)) }
+        }
+    )
+}
+
+/**
+ * The way out for someone who has run AAPS before and does not want to wait out the minimum durations
+ * again. It is here, under the objectives, and not in a settings screen: this is where a user who
+ * wonders why the loop is still open comes looking, and hiding it elsewhere would make the app harder
+ * to understand, not safer.
+ */
+@Composable
+private fun CompleteAllCard(onRequestCompleteAll: () -> Unit) {
+    AapsCard(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = stringResource(ConstraintsStrings.objectives_complete_all_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = stringResource(ConstraintsStrings.objectives_complete_all_explain),
+                style = MaterialTheme.typography.bodyMedium
+            )
+            TextButton(onClick = onRequestCompleteAll, modifier = Modifier.align(Alignment.End)) {
+                Text(stringResource(ConstraintsStrings.objectives_complete_all_button))
+            }
+        }
+    }
+}
+
+/** Says that the objectives were completed at once. Stays for good, a reset does not clear it. */
+@Composable
+private fun CompletedManuallyNote(date: String) {
+    Text(
+        text = date,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+    )
 }
 
 @Composable

@@ -10,7 +10,13 @@ data class ObjectivesUiState(
     val ntpVerification: NtpVerificationState? = null,
     val examSheet: ExamSheetState? = null,
     val learnedSheet: LearnedSheetState? = null,
-    val confirmUnstartDialog: Int? = null
+    val confirmUnstartDialog: Int? = null,
+    /** True while the "I have used AAPS before" dialog is open. */
+    val confirmCompleteAllDialog: Boolean = false,
+    /** True while at least one objective is left to do, so the shortcut is worth offering. */
+    val canCompleteAll: Boolean = false,
+    /** When all objectives were completed at once, already written as a date, or null. */
+    val completedManuallyOn: String? = null
 )
 
 @Immutable

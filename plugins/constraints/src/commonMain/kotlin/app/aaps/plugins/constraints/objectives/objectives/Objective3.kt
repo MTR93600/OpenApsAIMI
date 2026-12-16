@@ -45,6 +45,6 @@ class Objective3(
 
     companion object {
 
-        private const val MANUAL_ENACTS_NEEDED = 20
+        internal const val MANUAL_ENACTS_NEEDED = 20
     }
 }

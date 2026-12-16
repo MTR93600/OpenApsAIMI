@@ -110,4 +110,41 @@ class ObjectivesPluginTest : TestBaseWithProfile() {
         assertThat(c.getReasons()).contains("Objective 9 not started")
         assertThat(c.value()).isFalse()
     }
+
+    @Test fun completeAllOpensEveryGate() = runTest {
+        objectivesPlugin.completeAll(dateUtil.now())
+
+        assertThat(objectivesPlugin.isLoopInvocationAllowed(ConstraintObject(true, aapsLogger)).value()).isTrue()
+        assertThat(objectivesPlugin.isClosedLoopAllowed(ConstraintObject(true, aapsLogger)).value()).isTrue()
+        assertThat(objectivesPlugin.isLgsForced(ConstraintObject(false, aapsLogger)).value()).isFalse()
+        assertThat(objectivesPlugin.isAutosensModeEnabled(ConstraintObject(true, aapsLogger)).value()).isTrue()
+        assertThat(objectivesPlugin.isSMBModeEnabled(ConstraintObject(true, aapsLogger)).value()).isTrue()
+        assertThat(objectivesPlugin.isAutomationEnabled(ConstraintObject(true, aapsLogger)).value()).isTrue()
+        assertThat(objectivesPlugin.isConcentrationEnabled(ConstraintObject(true, aapsLogger)).value()).isTrue()
+        assertThat(objectivesPlugin.accomplishedCount).isEqualTo(objectivesPlugin.size)
+    }
+
+    /**
+     * The one that matters. Objective2 re-reads its 34 exam answers whenever it is built, which is
+     * every app start, and clears its own accomplished date when one of them is false. Writing only
+     * the date would look right until the next start and then fall back to locked.
+     */
+    @Test fun completeAllSurvivesARestart() {
+        objectivesPlugin.completeAll(dateUtil.now())
+
+        val afterRestart = Objective2(emulatedPreferences, text, PlainDurationText(), dateUtil)
+
+        assertThat(afterRestart.isAccomplished).isTrue()
+    }
+
+    @Test fun completeAllIsRecordedAndAResetDoesNotHideIt() {
+        assertThat(objectivesPlugin.completedManuallyOn()).isNull()
+
+        objectivesPlugin.completeAll(dateUtil.now())
+        assertThat(objectivesPlugin.completedManuallyOn()).isEqualTo(dateUtil.now())
+
+        objectivesPlugin.reset()
+        assertThat(objectivesPlugin.accomplishedCount).isEqualTo(0)
+        assertThat(objectivesPlugin.completedManuallyOn()).isEqualTo(dateUtil.now())
+    }
 }

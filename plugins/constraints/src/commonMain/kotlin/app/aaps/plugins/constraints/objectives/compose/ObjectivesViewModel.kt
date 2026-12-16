@@ -158,7 +158,16 @@ class ObjectivesViewModel(
             )
         }
 
-        _uiState.update { it.copy(objectives = objectives) }
+        val completedManuallyOn = objectivesPlugin.completedManuallyOn()
+        _uiState.update {
+            it.copy(
+                objectives = objectives,
+                canCompleteAll = objectives.any { item -> item.state != ObjectiveState.ACCOMPLISHED },
+                completedManuallyOn = completedManuallyOn?.let { ms ->
+                    rh.gs(ConstraintsStrings.objectives_completed_manually_on, dateUtil.dateAndTimeString(ms))
+                }
+            )
+        }
     }
 
     fun onDismissNtpDialog() {
@@ -280,6 +289,29 @@ class ObjectivesViewModel(
         )
         objective.startedOn = 0
         _uiState.value = _uiState.value.copy(confirmUnstartDialog = null)
+        scope.launch {
+            updateState()
+            scrollToCurrentObjective()
+            rxBus.send(EventSWUpdate(false))
+        }
+    }
+
+    fun onRequestCompleteAll() {
+        _uiState.value = _uiState.value.copy(confirmCompleteAllDialog = true)
+    }
+
+    fun onDismissCompleteAllDialog() {
+        _uiState.value = _uiState.value.copy(confirmCompleteAllDialog = false)
+    }
+
+    /**
+     * Completes every objective at once. The screen asks the user to copy a sentence before this runs,
+     * and the entry written here is what tells anyone reading the log later that it happened.
+     */
+    fun onConfirmCompleteAll() {
+        uel.log(action = Action.OBJECTIVES_SKIPPED, source = Sources.Objectives)
+        objectivesPlugin.completeAll(dateUtil.now())
+        _uiState.value = _uiState.value.copy(confirmCompleteAllDialog = false)
         scope.launch {
             updateState()
             scrollToCurrentObjective()
