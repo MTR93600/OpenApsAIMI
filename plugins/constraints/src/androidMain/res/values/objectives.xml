@@ -35,6 +35,13 @@
     <string name="objectives_pumpstatusavailableinns">Pump status available in NS or Tidepool</string>
     <string name="objectives_manualenacts">Manual enacts</string>
     <string name="accomplished">Accomplished: %1$s</string>
+    <string name="objectives_complete_all_title">I have used AAPS before</string>
+    <string name="objectives_complete_all_button">Complete all objectives</string>
+    <string name="objectives_complete_all_explain">The objectives take more than 76 days of waiting in all. If you have already run AAPS and know how it works, you can complete all of them now.</string>
+    <string name="objectives_complete_all_warning">This opens everything at once: looping, closed loop, SMB, autosens, automations and the insulin concentration setting. It also ends the forced low-glucose-suspend mode and the lower maximum IOB that comes with it. Nothing will check what you know.</string>
+    <string name="objectives_complete_all_type_phrase" comment="The phrase the user has to copy to confirm. Translate it; it is compared with what the user types, ignoring case and spaces around it.">I have used AAPS before</string>
+    <string name="objectives_complete_all_type_label" comment="%1$s=the phrase to copy, from objectives_complete_all_type_phrase">To confirm, type: %1$s</string>
+    <string name="objectives_completed_manually_on" comment="%1$s=date and time. Example: All objectives were completed at once on 16/12/2026 08:30">All objectives were completed at once on %1$s.</string>
     <string name="objectives_usage_objective">Learn how to control AAPS</string>
     <string name="objectives_usage_gate">Perform different actions in AAPS</string>
     <string name="objectives_usage_learned">You learned the basics of AAPS. Most controls are on the Overview screen. More actions are in the Treatments and Manage menus at the bottom of the screen, and in the side menu.</string>

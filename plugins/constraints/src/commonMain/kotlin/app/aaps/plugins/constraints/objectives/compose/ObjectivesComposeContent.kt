@@ -47,6 +47,7 @@ class ObjectivesComposeContent : ComposablePluginContent {
             onShowLearned = viewModel::onShowLearned,
             onOpenExam = viewModel::onOpenExam,
             onInvokeUITask = viewModel::onInvokeUITask,
+            onRequestCompleteAll = viewModel::onRequestCompleteAll,
             scrollToIndex = scrollToIndex,
             onScrollHandled = viewModel::onScrollHandled
         )
@@ -63,6 +64,14 @@ class ObjectivesComposeContent : ComposablePluginContent {
                 message = stringResource(ConstraintsStrings.doyouwantresetstart),
                 onConfirm = { viewModel.onConfirmUnstart(objectiveIndex) },
                 onDismiss = viewModel::onDismissUnstartDialog
+            )
+        }
+
+        // "I have used AAPS before": completes every objective at once
+        if (state.confirmCompleteAllDialog) {
+            CompleteAllObjectivesDialog(
+                onConfirm = viewModel::onConfirmCompleteAll,
+                onDismiss = viewModel::onDismissCompleteAllDialog
             )
         }
 

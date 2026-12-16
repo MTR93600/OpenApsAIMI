@@ -22,6 +22,7 @@ import app.aaps.core.interfaces.plugin.PluginDescription
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.keys.BooleanNonKey
 import app.aaps.core.keys.IntNonKey
+import app.aaps.core.keys.LongNonKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.icons.IcPluginObjectives
@@ -30,6 +31,7 @@ import app.aaps.plugins.constraints.objectives.compose.ObjectivesComposeContent
 import app.aaps.plugins.constraints.objectives.keys.ObjectivesBooleanComposedKey
 import app.aaps.plugins.constraints.objectives.keys.ObjectivesLongComposedKey
 import app.aaps.plugins.constraints.objectives.objectives.Objective
+import app.aaps.plugins.constraints.objectives.objectives.Objective3
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -81,6 +83,51 @@ class ObjectivesPlugin(
         preferences.put(BooleanNonKey.ObjectivesLoopUsed, false)
         preferences.put(BooleanNonKey.ObjectivesScaleUsed, false)
     }
+
+    /**
+     * Marks every objective as started and accomplished, for a user who declares they have run AAPS
+     * before and does not want to wait out the minimum durations again (more than 76 days in all).
+     *
+     * This opens all of it at once: looping, closed loop, SMB, autosens, automation, the insulin
+     * concentration setting, and it releases the forced low-glucose-suspend mode and its maxIOB clamp.
+     * The caller is responsible for asking the user first and for writing the audit entry.
+     *
+     * Three details decide whether the result survives:
+     * - every stored answer is marked, because [app.aaps.plugins.constraints.objectives.objectives.Objective2]
+     *   re-reads its 34 exam answers on every app start and clears its own accomplished date when one of
+     *   them is false. Writing the date alone would hold until the next start and then fall back.
+     * - the milestone flags are set too, so the screen does not show a finished objective made of
+     *   unfinished tasks.
+     * - the date written is [nowMs] minus a second, because `isAccomplished` wants a date strictly in
+     *   the past, and a date more than three hours in the future clears itself.
+     */
+    fun completeAll(nowMs: Long) {
+        for (objective in objectives)
+            for (task in objective.tasks)
+                when (task) {
+                    is Objective.ExamTask -> task.answered = true
+                    is Objective.UITask   -> task.answered = true
+                    else                  -> Unit
+                }
+        preferences.put(BooleanNonKey.ObjectivesBgIsAvailableInNs, true)
+        preferences.put(BooleanNonKey.ObjectivesPumpStatusIsAvailableInNS, true)
+        preferences.put(IntNonKey.ObjectivesManualEnacts, Objective3.MANUAL_ENACTS_NEEDED)
+        preferences.put(BooleanNonKey.ObjectivesProfileSwitchUsed, true)
+        preferences.put(BooleanNonKey.ObjectivesDisconnectUsed, true)
+        preferences.put(BooleanNonKey.ObjectivesReconnectUsed, true)
+        preferences.put(BooleanNonKey.ObjectivesTempTargetUsed, true)
+        preferences.put(BooleanNonKey.ObjectivesLoopUsed, true)
+        preferences.put(BooleanNonKey.ObjectivesScaleUsed, true)
+        val stamp = nowMs - 1000
+        for (objective in objectives) {
+            objective.startedOn = stamp
+            objective.accomplishedOn = stamp
+        }
+        preferences.put(LongNonKey.ObjectivesCompletedManuallyOn, nowMs)
+    }
+
+    /** When [completeAll] was used, or null. A [reset] does not clear it: it says what happened, not what is. */
+    fun completedManuallyOn(): Long? = preferences.get(LongNonKey.ObjectivesCompletedManuallyOn).takeIf { it != 0L }
 
     fun allPriorAccomplished(position: Int): Boolean {
         var accomplished = true
