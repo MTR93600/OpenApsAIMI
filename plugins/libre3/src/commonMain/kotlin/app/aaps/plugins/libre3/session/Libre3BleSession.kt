@@ -56,6 +56,8 @@ class Libre3BleSession(
      * otherwise. LibreCRKit `PairingFlow` takes the same list for the same reason.
      */
     private val sensorCertSigningKeys: List<ByteArray> = Libre3SensorCert.KNOWN_SIGNING_KEYS,
+    /** How long each handshake answer is waited for. Tests pass a short one. */
+    private val handshakeTimeoutMs: Long = Libre3GattHandshakeTransport.DEFAULT_TIMEOUT_MS,
 ) {
 
     /** Joins the two pieces of every glucose message. Cleared whenever a link ends. */
@@ -156,7 +158,7 @@ class Libre3BleSession(
         }
         trace.mark("pairing channels open")
 
-        val auth = Libre3SessionAuth(Libre3GattHandshakeTransport(gatt), trace)
+        val auth = Libre3SessionAuth(Libre3GattHandshakeTransport(gatt, handshakeTimeoutMs), trace)
         val phoneR2 = ByteArray(16).also { random.nextBytes(it) }
 
         val material = try {
@@ -194,6 +196,7 @@ class Libre3BleSession(
             return failed(e.message ?: "the pairing failed", handshakeReached = true)
         } catch (e: Libre3CryptoException) {
             Libre3Log.e("${Libre3LogMarkers.ERROR}: pairing message could not be read, ${e.message}")
+            // A bad sensor certificate lands here, and so does a missing table. The id stays.
             gatt.onAuthenticationFinished(succeeded = false)
             return failed(e.message ?: "the pairing failed", handshakeReached = true)
         }

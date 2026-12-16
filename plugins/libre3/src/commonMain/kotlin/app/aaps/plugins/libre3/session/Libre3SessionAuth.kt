@@ -213,7 +213,11 @@ class Libre3SessionAuth(
         return try {
             phase6.decrypt(phase5Block, expectedPhoneR2 = phoneR2, expectedSensorR1 = sensorR1)
         } catch (e: Libre3CryptoException) {
-            throw Libre3HandshakeException("the last pairing step failed, ${e.message}")
+            // The Phase 6 bytes arrived. A bad tag or a mismatched echo is the sensor's answer.
+            throw Libre3HandshakeException(
+                "the last pairing step failed, ${e.message}",
+                refused = true,
+            )
         }
     }
 

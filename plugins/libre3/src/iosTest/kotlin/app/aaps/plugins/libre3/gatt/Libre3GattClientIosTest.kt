@@ -6,7 +6,12 @@ import app.aaps.core.interfaces.pump.ble.session.BleCharProperty
 import app.aaps.core.interfaces.pump.ble.session.BleGattCharacteristic
 import app.aaps.core.interfaces.pump.ble.session.BleGattService
 import app.aaps.plugins.libre3.FakeLibre3Central
+import app.aaps.plugins.libre3.crypto.Libre3AesCcm
+import app.aaps.plugins.libre3.identity.Libre3SensorIdentity
+import app.aaps.plugins.libre3.identity.Libre3SessionKeys
+import app.aaps.plugins.libre3.identity.Libre3SessionStore
 import app.aaps.plugins.libre3.identity.MemoryPeripheralIdStore
+import app.aaps.plugins.libre3.session.Libre3BleSession
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -317,15 +322,22 @@ class Libre3GattClientIosTest {
     }
 
     @Test
-    fun aStoredReconnectThatTimesOutKeepsThePeripheral() {
+    fun anAuthenticationTimeoutOnReconnectKeepsTheStoredPeripheral() {
         val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, peripheralId) }
         val central = FakeLibre3Central()
         val gatt = client(central, store)
+        scriptSensor(central, gatt)
+        val session = Libre3BleSession(
+            gatt = gatt,
+            store = sensorWithKey(),
+            pairingBlocks = { key -> Libre3AesCcm.standardAes(key) },
+            handshakeTimeoutMs = 20L,
+        )
 
-        gatt.connect(mac)
+        val result = session.open(firstPairAvailable = false)
 
-        assertEquals(listOf(peripheralId), central.connects)
-        assertFalse(gatt.isConnected())
+        assertTrue(result is Libre3BleSession.Result.Failed)
+        assertTrue((result as Libre3BleSession.Result.Failed).reason.contains("did not answer"))
         assertEquals(peripheralId, store.load(mac))
     }
 
@@ -535,6 +547,28 @@ class Libre3GattClientIosTest {
 
         assertEquals(writesBefore, central.writes.size)
         assertTrue(gatt.isConnected())
+    }
+
+    /** A sensor that already has a pairing key, so the session takes the short reconnect. */
+    private fun sensorWithKey(): Libre3SessionStore = object : Libre3SessionStore {
+        override fun loadIdentity() = Libre3SensorIdentity(
+            serialNumber = "1M00A1B2C",
+            bleAddress = mac,
+            blePin = byteArrayOf(1, 2, 3, 4),
+            receiverId = 1,
+            generation = 0,
+            warmupMinutes = 60,
+            wearDurationMinutes = 20160,
+            activatedAtMs = 0L,
+        )
+
+        override fun loadSessionKeys() = Libre3SessionKeys(ByteArray(16), null, null)
+
+        override fun savePhase5RawKeyAndWait(phase5RawKey: ByteArray) = true
+
+        override fun clearPhase5RawKeyAndWait() = true
+
+        override fun saveSessionKeys(kEnc: ByteArray, ivEnc: ByteArray) = Unit
     }
 
     private fun value(characteristic: String, bytes: ByteArray) =
