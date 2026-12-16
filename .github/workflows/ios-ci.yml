@@ -65,7 +65,8 @@ concurrency:
 
 jobs:
   ios:
-    runs-on: macos-latest
+    # Same Xcode as the TestFlight build, see the comment there. `IOS_RUNNER` overrides it.
+    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
     # A run with no Kotlin/Native cache spends about 37 minutes linking the iOS test binaries, and needs
     # 57 minutes or more in all. With 60 such runs were cut off before the end, so they never saved the
     # cache, and the next run started cold again. A fork PR into a branch other than dev always starts

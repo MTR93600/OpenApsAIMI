@@ -73,7 +73,14 @@ jobs:
     # Any repository may run this: a fork signs with its own team and its own bundle ids (see the top
     # of this file). A fork without the secrets stops at the first step with a clear message. Only a
     # button press or a tag starts this, never a pull request, so no outside code reaches the secrets.
-    runs-on: macos-latest
+    # Xcode 27, so the app is built with the iOS 27 SDK (Apple refuses an older SDK from April 2027)
+    # and with the same Xcode that built the prebuilt Kotlin framework on the maintainer's Mac.
+    # GitHub names this image after Xcode, not after macOS: the label is `xcode-27`, there is no
+    # `macos-27`. It is Apple Silicon only, which is what this build needs anyway. `macos-latest`
+    # still points at macOS 26 / Xcode 26, which is where the ITMS-90725 warning came from.
+    # A fork whose runs wait too long for this image can set the repository variable IOS_RUNNER to
+    # another label, for example `macos-latest`.
+    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
     # The first run of a fork has no cache: about 45 min of iOS tests, then more than 95 min of
     # release archive (all Kotlin/Native code and the Rust kernel for the device). 150 minutes cut
     # the archive. The caches are only saved by a job that ends, so a run cut by the limit leaves
