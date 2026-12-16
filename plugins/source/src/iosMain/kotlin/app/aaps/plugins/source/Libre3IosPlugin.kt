@@ -84,17 +84,6 @@ import kotlinx.coroutines.launch
  * `Libre3NfcScanResult` is assigned. The status screen says so. A scan that stores a sensor while
  * this plugin is on starts a new epoch and connects immediately.
  *
- * ## Same sensor facts as Android
- *
- * Warm-up and the sensor's life are published for the dashboard, and the status screen reads the
- * same life. [sensorAlertState] is the state Android gives the central alarm check. A new sensor
- * writes one `SENSOR_CHANGE` therapy event. A reading or a session that belongs to the sensor
- * that was just replaced is dropped. A link that dies on its own is asked again after five minutes.
- *
- * This lot does not switch a pre-soak sensor onto the loop. The status screen still shows that
- * slot. [promoteStagingToProduction] refuses, and [stagingState] stays absent, so the dashboard
- * does not offer a switch.
- *
  * ⚠️ ASYNC IMPACT: [Libre3GlucoseWatcher] is called from the driver's BLE executor. [onGlucose]
  * only decides and then inserts on [ioScope]. It does not block the executor.
  */
@@ -136,13 +125,8 @@ class Libre3IosPlugin(
 
     private var radioJob: Job? = null
 
-    /** The last resort that asks again after the link dies. One at a time. */
     private var reconnectWatchdog: Job? = null
 
-    /**
-     * Ties a reading to the sensor that was in use when the driver delivered it.
-     * See [Libre3IngestEpoch].
-     */
     private val epoch = Libre3IngestEpoch()
 
     private val sensorAlerts = Libre3SensorAlerts()
@@ -154,7 +138,6 @@ class Libre3IosPlugin(
     private val _lifecycle = MutableStateFlow<CgmSensorLifecycle?>(null)
     override val lifecycle: StateFlow<CgmSensorLifecycle?> = _lifecycle.asStateFlow()
 
-    /** No pre-soak is offered on the dashboard. The Libre 3 screen draws that slot itself. */
     private val _stagingWarmup = MutableStateFlow<CgmWarmupStatus?>(null)
     override val stagingWarmupStatus: StateFlow<CgmWarmupStatus?> = _stagingWarmup.asStateFlow()
 
@@ -167,13 +150,9 @@ class Libre3IosPlugin(
     private val _stagingEvidence = MutableStateFlow<CgmStagingEvidence?>(null)
     override val stagingEvidence: StateFlow<CgmStagingEvidence?> = _stagingEvidence.asStateFlow()
 
-    /** A Libre 3 pre-soak has no settle countdown. Same as the Android plugin. */
     override val stagingSettleRemainingMs: StateFlow<Long?> = MutableStateFlow<Long?>(null).asStateFlow()
 
-    /**
-     * The watcher of one production sensor. A new object is made each time the sensor changes,
-     * and that object is what a late reading carries.
-     */
+    /** A new object each sensor. A late reading still carries the old one. */
     private inner class ProductionWatcher : Libre3GlucoseWatcher {
         override fun onWarmup(state: Libre3WarmupState) {
             if (!epoch.stillCurrent(this)) return
@@ -207,9 +186,7 @@ class Libre3IosPlugin(
         host.onReconnect = { onStoredSensorWhileRunning() }
     }
 
-    /**
-     * The pre-soak slot. Readings are logged and never inserted. A pre-soak must not feed the loop.
-     */
+    /** Readings are logged and never inserted. A pre-soak must not feed the loop. */
     private val stagingWatcher = object : Libre3GlucoseWatcher {
         override fun onWarmup(state: Libre3WarmupState) = Unit
 
@@ -285,17 +262,10 @@ class Libre3IosPlugin(
 
     override suspend fun onAapsResume() = onStart()
 
-    /**
-     * There is no pre-soak switch on iPhone in this lot. The dashboard only shows the button when
-     * [stagingState] is ready, and it stays absent.
-     */
+    /** [stagingState] stays absent, so the dashboard does not offer a switch. */
     override suspend fun promoteStagingToProduction(allowEarly: Boolean): PromotionResult =
         PromotionResult.Rejected(PromotionRejectReason.STAGING_ABSENT)
 
-    /**
-     * The sensor state for the central alarm check. Same inputs as the Android plugin.
-     * Cheap, and it changes nothing the loop reads.
-     */
     override fun sensorAlertState(nowMs: Long, expiringLeadMs: Long): CgmSensorAlertState {
         val identity = runCatching { libre3IosLoadIdentity(null) }.getOrNull()
         val expiresAtMs = identity?.let { Libre3Staging.endOfLifeMs(it.activatedAtMs, it.wearDurationMinutes) }
@@ -402,8 +372,6 @@ class Libre3IosPlugin(
     }
 
     /**
-     * Asks for a connection again when the session has been down for [Libre3LostLinkWatch.WAIT_MS].
-     *
      * One watch at a time. It does nothing when the driver has already brought the session back.
      *
      * ⚠️ ASYNC IMPACT: the wait runs on [ioScope]. [connectIfAllowed] only queues work on the driver.
@@ -428,12 +396,7 @@ class Libre3IosPlugin(
         reconnectWatchdog = null
     }
 
-    /**
-     * Writes the `SENSOR_CHANGE` therapy event of the running sensor, once per sensor.
-     *
-     * [Libre3SensorChange] keeps it unique per serial. The setting is checked first, so turning it
-     * on later still writes the event. The database also refuses a second event at the same moment.
-     */
+    /** The setting is checked first, so turning it on later still writes the event. */
     private fun logSensorChangeOnce(activatedAtMs: Long, owner: Libre3GlucoseWatcher = productionWatcher) {
         if (activatedAtMs <= 0L) return
         if (!preferences.get(BooleanKey.BgSourceCreateSensorChange)) return
@@ -479,12 +442,8 @@ class Libre3IosPlugin(
     }
 
     /**
-     * Says a different sensor now feeds the loop.
-     *
-     * The repeat guard, the disk mark and the watcher are swapped together. A reading already on
-     * its way from the old sensor is refused. Does not open Bluetooth.
-     *
      * ⚠️ ASYNC IMPACT: [Libre3IngestEpoch.rotate] holds its lock across the disk write.
+     * The write does not open Bluetooth.
      */
     private fun beginNewSensorEpoch() {
         val next = ProductionWatcher()
@@ -515,7 +474,6 @@ class Libre3IosPlugin(
         }
     }
 
-    /** The age and the end of the sensor that feeds the loop. */
     private fun refreshProductionLifecycle() {
         val identity = runCatching { libre3IosLoadIdentity(null) }.getOrNull()
         _lifecycle.value = Libre3Staging.computeLifecycle(
@@ -558,13 +516,7 @@ class Libre3IosPlugin(
         connectIfAllowed(staging, address)
     }
 
-    /**
-     * A scan stored a sensor while this plugin is on.
-     *
-     * The epoch has already dropped the old marks. Register the new watcher, write the sensor
-     * change, then connect. When the pairing files are missing there is no driver, and this does
-     * not build the platform.
-     */
+    /** The epoch already ran. A missing driver means the pairing files are absent, so this does not build the platform. */
     private fun onStoredSensorWhileRunning() {
         Libre3CgmDrivers.productionOrNull()?.addWatcher(productionWatcher)
         val activatedAtMs = runCatching { libre3IosLoadIdentity(null)?.activatedAtMs }.getOrNull() ?: 0L

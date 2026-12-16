@@ -32,9 +32,9 @@ data class Libre3SlotInput(
     val message: String?,
     val remainingMs: Long?,
     val endsAtEpochMs: Long?,
-    /** When this sensor was started, in phone time. Zero when it is not known. */
+    /** Zero when the start is not known. */
     val activatedAtMs: Long = 0L,
-    /** Whole sensor life from the NFC scan, in minutes. Null when the scan did not say. */
+    /** Minutes from the NFC scan. Null when the scan did not say. */
     val wearDurationMinutes: Int? = null,
 )
 
@@ -63,11 +63,8 @@ data class Libre3SlotCard(
     val message: String?,
     /** `mm:ss` while the sensor is warming up, else null. */
     val countdown: String?,
-    /** Time left in the sensor's life, or null when the start is not known or the life is over. */
     val lifeLeft: TextRef? = null,
-    /** Ended, near the end, or the first 12 hours. Null when there is nothing extra to say. */
     val lifeNote: TextRef? = null,
-    /** True when [lifeNote] is a warning (ended, or near the end). */
     val lifeNoteWarning: Boolean = false,
 )
 
@@ -178,10 +175,7 @@ object Libre3IosStatusState {
         )
     }
 
-    /**
-     * Warm-up time left is a separate line. This one is the sensor's own life: how long until it
-     * ends, and whether that end is close or already past. Same end as [Libre3Staging.computeLifecycle].
-     */
+    /** Same end as [Libre3Staging.computeLifecycle]. Warm-up time left is a separate line. */
     private fun lifeOf(slot: Libre3SlotInput, nowMs: Long): LifeLines {
         val sensorSlot = when (slot.kind) {
             Libre3SlotKind.PRODUCTION -> SensorSlot.PRODUCTION
