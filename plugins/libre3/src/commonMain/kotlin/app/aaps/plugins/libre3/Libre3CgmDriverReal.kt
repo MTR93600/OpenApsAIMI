@@ -16,6 +16,7 @@ import app.aaps.plugins.libre3.parse.toSampleOrNull
 import app.aaps.plugins.libre3.reconnect.Libre3ReconnectPolicy
 import app.aaps.plugins.libre3.reconnect.Libre3RecoveryAction
 import app.aaps.plugins.libre3.reconnect.Libre3ScanBudget
+import app.aaps.plugins.libre3.reconnect.Libre3StaleLink
 import app.aaps.plugins.libre3.session.Libre3BleSession
 import app.aaps.plugins.libre3.session.Libre3DisconnectPolicy
 import app.aaps.plugins.libre3.session.Libre3MacArbiter
@@ -433,6 +434,11 @@ class Libre3CgmDriverReal(
     ) {
         val crypto = openSession.dataPlaneCrypto() ?: return
         val identity = sensorStore.loadIdentity() ?: return
+        // ⚠️ ASYNC IMPACT: this object is used only on [bleExecutor], inside this loop.
+        // Pairing and the handshake are already finished. A warm-up health packet counts
+        // as data, so the check does not treat a quiet glucose channel as a dead link.
+        val staleLink = Libre3StaleLink(Clock.System)
+        staleLink.startStreaming()
         while (sessionUp) {
             // One stream for all seven channels. Glucose and sensor health arrive mixed, and the
             // health channel is the only thing that speaks during the hour of warm-up, so waiting
@@ -442,10 +448,18 @@ class Libre3CgmDriverReal(
             if (!sessionUp) break
             if (event == null) {
                 if (!client.isConnected()) break
+                if (staleLink.shouldDrop(connected = true)) {
+                    Libre3Log.w(
+                        "[$slotName] ${Libre3LogMarkers.RECONNECT}: no data for " +
+                            "${Libre3StaleLink.LIMIT_MS / 60_000} min, dropping the link",
+                    )
+                    break
+                }
                 continue
             }
             val (channel, piece) = event
             if (piece.isEmpty()) break
+            staleLink.onPacket()
             val isGlucose = channel == Libre3BluetoothUuids.GLUCOSE_DATA
             val isPatchStatus = channel == Libre3BluetoothUuids.PATCH_STATUS
             // Only two channels are read in this version. The others are armed because the sensor
