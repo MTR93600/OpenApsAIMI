@@ -178,6 +178,23 @@ private fun linkLostMessage(code: Long): String = when (code) {
     else -> "the NFC session failed, code=$code"
 }
 
+/**
+ * True when CoreNFC reported more than one tag.
+ *
+ * Android is told about one tag at a time, and it ignores a later tag once a scan has
+ * started, so it never chooses a sensor. CoreNFC hands the whole list over before any
+ * command. More than one tag is not a choice: the reader asks for one sensor and polls
+ * again. One tag is read. No tag is not this case.
+ */
+fun libre3NfcSeveralTagsInRange(tagCount: Int): Boolean = tagCount > 1
+
+/**
+ * Text for the NFC sheet when [libre3NfcSeveralTagsInRange] is true.
+ * English. Apple draws this line. It is not an Android string resource.
+ */
+const val LIBRE3_NFC_ONE_SENSOR_MESSAGE =
+    "More than one sensor is in range. Present one Libre 3 sensor and try again."
+
 private const val COMMAND_HEADER_LENGTH = 3
 private const val MANUFACTURER_INDEX = 2
 
