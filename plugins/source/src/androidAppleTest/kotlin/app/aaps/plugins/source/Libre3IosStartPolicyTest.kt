@@ -56,20 +56,25 @@ class Libre3IosStartPolicyTest {
     }
 
     @Test
-    fun aStoredScanWhileThePluginIsOffDoesNothing() {
-        var calls = 0
+    fun aStoredScanWhileThePluginIsOffStartsANewEpochAndDoesNotConnect() {
+        var resets = 0
+        var reconnects = 0
         Libre3IosScanFollowUp.onStoredSensor(
             pluginStarted = false,
             outcome = Libre3NfcScanOutcome.Stored(serial = "0D00012ABC", generation = 0),
-            resetIngest = { calls += 1 },
-            reconnect = { calls += 1 },
+            resetIngest = { resets += 1 },
+            reconnect = { reconnects += 1 },
         )
+        assertEquals(1, resets)
+        assertEquals(0, reconnects)
+
         Libre3IosScanFollowUp.onStoredSensor(
-            pluginStarted = true,
+            pluginStarted = false,
             outcome = Libre3NfcScanOutcome.Failed(Libre3NfcFailure.LINK_LOST),
-            resetIngest = { calls += 1 },
-            reconnect = { calls += 1 },
+            resetIngest = { resets += 1 },
+            reconnect = { reconnects += 1 },
         )
-        assertEquals(0, calls)
+        assertEquals(1, resets)
+        assertEquals(0, reconnects)
     }
 }

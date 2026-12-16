@@ -81,8 +81,8 @@ import kotlinx.coroutines.launch
  * map key 448, so the two graphs never share a key.
  *
  * NFC scan is not implemented here. [Libre3IosNfc.hook] stays null until an adapter from
- * `Libre3NfcScanResult` is assigned. The status screen says so. A scan that stores a sensor while
- * this plugin is on starts a new epoch and connects immediately.
+ * `Libre3NfcScanResult` is assigned. The status screen says so. A stored scan starts a new epoch
+ * even when this plugin is off, and connects only when it is on.
  *
  * ⚠️ ASYNC IMPACT: [Libre3GlucoseWatcher] is called from the driver's BLE executor. [onGlucose]
  * only decides and then inserts on [ioScope]. It does not block the executor.
