@@ -33,16 +33,14 @@ internal interface Libre3PrefsVault {
  *
  * [discardLegacy] drops a store this class does not read. A vault that does not answer (including
  * before the first unlock after boot) is tried again next call: getters return defaults and a
- * write returns false. An unreadable record refuses a partial write. An explicit clear deletes it.
+ * write returns false. An unreadable record has nothing to keep, so a write replaces it and a
+ * write that leaves no keys deletes it. The record is read again at that commit.
  */
 internal class Libre3PrefsMemory(
     private val vault: Libre3PrefsVault,
     private val gate: AapsLock = AapsLock(),
     discardLegacy: () -> Unit = {},
 ) : Libre3SensorPrefs {
-
-    /** Set once the bytes in the vault are not a record this class wrote. */
-    private var corrupt = false
 
     init {
         discardLegacy()
@@ -74,50 +72,51 @@ internal class Libre3PrefsMemory(
     }
 
     override fun editAndWait(block: Libre3SensorPrefs.Editor.() -> Unit): Boolean = gate.withLock {
-        val batch = PrefsBatch()
-        batch.block()
-        val current = snapshot()
-        if (current == null) {
-            // A clear with nothing after it is the one write allowed onto an unreadable record.
-            if (!batch.cleared || !corrupt) return false
-            if (applyBatch(emptyMap(), batch).isNotEmpty()) return false
-            if (!vault.delete()) return false
-            corrupt = false
-            return true
-        }
-        val base = if (batch.cleared) emptyMap() else current
-        persist(applyBatch(base, batch))
+        commit(block)
     }
 
     override fun edit(block: Libre3SensorPrefs.Editor.() -> Unit) {
-        gate.withLock {
-            val current = snapshot() ?: return
-            val batch = PrefsBatch()
-            batch.block()
-            val base = if (batch.cleared) emptyMap() else current
-            persist(applyBatch(base, batch))
-        }
+        gate.withLock { commit(block) }
     }
 
-    private fun readable(): Map<String, Libre3PrefValue> = snapshot() ?: emptyMap()
-
     /**
-     * The stored record, or null when it must not be written over.
-     * A vault that does not answer is tried again. An unreadable record is not, until [clear].
+     * Applies [block] to the record just read.
+     *
+     * Unavailable stays untouched. Unreadable is an empty base: nothing in it can be kept, which
+     * is what lets a forget (a list of removes, not [Libre3SensorPrefs.Editor.clear]) drop the item.
      */
-    private fun snapshot(): Map<String, Libre3PrefValue>? {
-        if (corrupt) return null
-        val loaded = vault.load()
-        if (loaded.isFailure) return null
-        val text = loaded.getOrNull() ?: return emptyMap()
-        return decodePrefs(text) ?: run {
-            corrupt = true
-            null
+    private fun commit(block: Libre3SensorPrefs.Editor.() -> Unit): Boolean {
+        val batch = PrefsBatch()
+        batch.block()
+        val base = when (val current = read()) {
+            Read.Unavailable -> return false
+            Read.Unreadable -> emptyMap()
+            is Read.Ready -> if (batch.cleared) emptyMap() else current.values
         }
+        return persist(applyBatch(base, batch))
+    }
+
+    private fun readable(): Map<String, Libre3PrefValue> = when (val current = read()) {
+        is Read.Ready -> current.values
+        Read.Unreadable, Read.Unavailable -> emptyMap()
+    }
+
+    /** Reads the vault now. A previous failure is not remembered. */
+    private fun read(): Read {
+        val loaded = vault.load()
+        if (loaded.isFailure) return Read.Unavailable
+        val text = loaded.getOrNull() ?: return Read.Ready(emptyMap())
+        return decodePrefs(text)?.let { Read.Ready(it) } ?: Read.Unreadable
     }
 
     private fun persist(next: Map<String, Libre3PrefValue>): Boolean =
         if (next.isEmpty()) vault.delete() else vault.store(encodePrefs(next))
+}
+
+private sealed interface Read {
+    data class Ready(val values: Map<String, Libre3PrefValue>) : Read
+    data object Unreadable : Read
+    data object Unavailable : Read
 }
 
 private sealed interface Libre3PrefValue {

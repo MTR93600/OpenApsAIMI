@@ -247,29 +247,40 @@ class Libre3PrefsMemoryTest {
     }
 
     @Test
-    fun anUnreadableRecordRefusesAPartialWriteAndClears() {
+    fun productionForgetRemovesRecoverAnUnreadableRecord() {
         val vault = FakeVault()
-        vault.text = "this is not a slot record"
+        vault.text = "not a record"
         val prefs = Libre3PrefsMemory(vault)
 
-        assertFalse(prefs.editAndWait { putString("ble_pin", "pin-bytes") })
-        assertFalse(
-            prefs.editAndWait {
-                clear()
-                putString("serial", "S")
-            },
-        )
-        assertEquals("this is not a slot record", vault.text)
-        assertEquals(0, vault.storeCalls)
-        assertEquals(0, vault.deleteCalls)
-        assertTrue(prefs.stringEntries().isEmpty())
+        Libre3SensorStore(prefs).clear()
 
-        assertTrue(prefs.editAndWait { clear() })
         assertNull(vault.text)
         assertEquals(1, vault.deleteCalls)
+        assertTrue(prefs.editAndWait { putString("app_uuid", "new-phone") })
+        assertEquals("new-phone", prefs.getString("app_uuid"))
+    }
 
-        assertTrue(prefs.editAndWait { putString("ble_pin", "pin-bytes") })
-        assertEquals("pin-bytes", prefs.getString("ble_pin"))
+    @Test
+    fun aForgetDoesNotDeleteARecordThatBecameReadable() {
+        val vault = FakeVault()
+        vault.text = "not a record"
+        val stale = Libre3PrefsMemory(vault)
+        assertNull(stale.getString("app_uuid"))
+
+        assertTrue(
+            Libre3PrefsMemory(vault).editAndWait {
+                putString("app_uuid", "phone-id")
+                putInt("receiver_id", 7)
+                putString("serial", "OLD")
+            },
+        )
+
+        Libre3SensorStore(stale).clear()
+
+        assertEquals("phone-id", stale.getString("app_uuid"))
+        assertEquals(7, stale.getInt("receiver_id", -1))
+        assertNull(stale.getString("serial"))
+        assertTrue(vault.text != null)
     }
 
     @Test
