@@ -323,6 +323,7 @@ jobs:
             :plugins:automation:iosSimulatorArm64Test \
             :plugins:source:iosSimulatorArm64Test \
             :plugins:dexcom_oneplus:iosSimulatorArm64Test \
+            :plugins:libre3:iosSimulatorArm64Test \
             :pump:medtrum:iosSimulatorArm64Test \
             :plugins:ml:iosSimulatorArm64Test \
             :shared:impl:iosSimulatorArm64Test \
@@ -366,6 +367,7 @@ jobs:
           check ":plugins:automation" plugins/automation
           check ":plugins:source" plugins/source
           check ":plugins:dexcom_oneplus" plugins/dexcom_oneplus
+          check ":plugins:libre3" plugins/libre3
           check ":pump:medtrum" pump/medtrum
           check ":plugins:ml" plugins/ml
           check ":shared:impl" shared/impl
@@ -452,6 +454,7 @@ jobs:
             plugins/automation/build/test-results/iosSimulatorArm64Test/**
             plugins/source/build/test-results/iosSimulatorArm64Test/**
             plugins/dexcom_oneplus/build/test-results/iosSimulatorArm64Test/**
+            plugins/libre3/build/test-results/iosSimulatorArm64Test/**
             pump/medtrum/build/test-results/iosSimulatorArm64Test/**
           if-no-files-found: warn
 
