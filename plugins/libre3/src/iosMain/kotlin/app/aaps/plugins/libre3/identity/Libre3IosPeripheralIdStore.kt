@@ -24,12 +24,20 @@ internal interface Libre3PeripheralIdStore {
      */
     fun saveAndWait(mac: String, peripheralId: String): Boolean
 
+    /**
+     * True when [peripheralId] is already stored for a sensor address other than [mac].
+     *
+     * The two slots share this file. An identifier the other slot holds must not be written
+     * again under [mac].
+     */
+    fun isBoundToOther(mac: String, peripheralId: String): Boolean
+
     /** Forgets [mac], so the next connect scans again. */
     fun forget(mac: String)
 }
 
 internal class Libre3IosPeripheralIdStore(
-    private val prefs: Libre3SensorPrefs = Libre3SensorPrefsIos(SUITE),
+    private val prefs: Libre3SensorPrefsIos = Libre3SensorPrefsIos(SUITE),
 ) : Libre3PeripheralIdStore {
 
     override fun load(mac: String): String? {
@@ -40,7 +48,17 @@ internal class Libre3IosPeripheralIdStore(
     override fun saveAndWait(mac: String, peripheralId: String): Boolean {
         val key = keyOf(mac) ?: return false
         if (peripheralId.isBlank()) return false
+        if (isBoundToOther(mac, peripheralId)) return false
         return prefs.editAndWait { putString(key, peripheralId) }
+    }
+
+    override fun isBoundToOther(mac: String, peripheralId: String): Boolean {
+        val self = keyOf(mac) ?: return false
+        val wanted = peripheralId.trim()
+        if (wanted.isEmpty()) return false
+        return prefs.stringEntries().any { (key, value) ->
+            !key.equals(self, ignoreCase = true) && value.equals(wanted, ignoreCase = true)
+        }
     }
 
     override fun forget(mac: String) {

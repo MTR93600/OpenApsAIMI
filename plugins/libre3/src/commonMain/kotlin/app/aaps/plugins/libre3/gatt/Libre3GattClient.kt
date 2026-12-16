@@ -14,6 +14,20 @@ interface Libre3GattClient {
     fun connect(deviceAddress: String)
 
     /**
+     * The pairing step on the link [connect] opened has finished.
+     *
+     * [succeeded] is true only after the sensor has accepted this phone. A link that is up is not
+     * that acceptance: the peripheral may be another sensor. iOS remembers the peripheral
+     * identifier here, and forgets a remembered one when [succeeded] is false. Android already
+     * chose the sensor by its address, so the default does nothing.
+     *
+     * ⚠️ ASYNC IMPACT: called on the driver's executor, on the same thread that called [connect].
+     * An implementation may block on its own disk write. It must not be called from the central's
+     * queue.
+     */
+    fun onAuthenticationFinished(succeeded: Boolean) = Unit
+
+    /**
      * Drops the link and nothing else.
      *
      * There is no method here to write a command to the sensor's control channel, and there must

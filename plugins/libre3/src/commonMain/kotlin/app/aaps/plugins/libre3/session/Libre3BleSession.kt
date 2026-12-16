@@ -186,11 +186,18 @@ class Libre3BleSession(
         } catch (e: Libre3HandshakeException) {
             Libre3Log.e("${Libre3LogMarkers.ERROR}: pairing failed, ${e.message}")
             // The sensor answered and then refused, so the stored key is no longer good.
+            // The peripheral id is dropped with it. A link that came up is not proof this was
+            // our sensor, and the next attempt has to scan again.
+            gatt.onAuthenticationFinished(false)
             return failed(e.message ?: "the pairing failed", handshakeReached = true)
         } catch (e: Libre3CryptoException) {
             Libre3Log.e("${Libre3LogMarkers.ERROR}: pairing message could not be read, ${e.message}")
+            gatt.onAuthenticationFinished(false)
             return failed(e.message ?: "the pairing failed", handshakeReached = true)
         }
+
+        // The sensor accepted this phone. Only now may iOS keep the peripheral identifier.
+        gatt.onAuthenticationFinished(true)
 
         // Section 3.6 of the plan asks for these to survive process death, refreshed on every
         // handshake. Nothing reads them back yet: this version always rebuilds the glucose crypto

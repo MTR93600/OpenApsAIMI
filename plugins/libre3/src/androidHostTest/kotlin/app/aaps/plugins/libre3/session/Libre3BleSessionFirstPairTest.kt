@@ -94,6 +94,7 @@ class Libre3BleSessionFirstPairTest {
 
         val commandsSent = mutableListOf<Byte>()
         val notifiesTurnedOn = mutableListOf<String>()
+        val authenticationFinished = mutableListOf<Boolean>()
         var connected = false
         var disconnects = 0
         var phase5Wire: ByteArray? = null
@@ -114,6 +115,10 @@ class Libre3BleSessionFirstPairTest {
         }
 
         override fun isConnected() = connected
+
+        override fun onAuthenticationFinished(succeeded: Boolean) {
+            authenticationFinished += succeeded
+        }
 
         override fun setNotify(characteristic: String, enabled: Boolean): Boolean {
             if (enabled) notifiesTurnedOn.add(characteristic)
@@ -280,6 +285,7 @@ class Libre3BleSessionFirstPairTest {
         assertThat(store.commandsAtWriteTime).doesNotContain(Libre3SessionAuth.START_AUTHORIZATION)
         assertThat(link.phase5Wire).isNotNull()
         assertThat(link.commandsSent).contains(Libre3SessionAuth.START_AUTHORIZATION)
+        assertThat(link.authenticationFinished).containsExactly(true)
     }
 
     @Test
@@ -302,6 +308,8 @@ class Libre3BleSessionFirstPairTest {
         assertThat(store.savedPairingKey).isNull()
         assertThat(store.savedKEnc).isNull()
         assertThat(link.commandsSent).doesNotContain(Libre3SessionAuth.START_AUTHORIZATION)
+        // The key never reached the disk, so authentication itself did not fail.
+        assertThat(link.authenticationFinished).isEmpty()
         // The link must not be left open behind a failed pairing.
         assertThat(link.isConnected()).isFalse()
     }
@@ -345,6 +353,7 @@ class Libre3BleSessionFirstPairTest {
         assertThat(store.writeSeen).isFalse()
         assertThat(store.savedPairingKey).isNull()
         assertThat(link.phase5Wire).isNull()
+        assertThat(link.authenticationFinished).containsExactly(false)
         assertThat(link.isConnected()).isFalse()
     }
 
@@ -379,6 +388,7 @@ class Libre3BleSessionFirstPairTest {
         assertThat(store.clearSeen).isTrue()
         assertThat(store.savedPairingKey).isNull()
         assertThat(store.savedKEnc).isNull()
+        assertThat(link.authenticationFinished).containsExactly(false)
         assertThat(link.isConnected()).isFalse()
     }
 

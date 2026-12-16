@@ -4,20 +4,38 @@ package app.aaps.plugins.libre3.gatt
  * How the iOS first connect decides that an advertisement is the stored sensor.
  *
  * Android already knows the sensor by its Bluetooth address, and it filters the scan on that
- * address. iOS does not give the address out. The only public handle is the glucose service
- * [Libre3BluetoothUuids.SERVICE] (`089810CC-EF89-11E9-81B4-2A2AE2DBCCE4`).
+ * address. iOS does not give the address out. A Libre 3 sensor puts that address in its local
+ * name, as twelve hex digits with no separators. [nameIsStoredAddress] is the match. The glucose
+ * service [Libre3BluetoothUuids.SERVICE] still has to be advertised, because that is the filter a
+ * background scan is allowed to use. A missing name is not a match, and the first advertiser of
+ * the service is not accepted in its place.
  *
- * This object is the match rule for that first connect, before a peripheral id has been stored.
- * It is a heuristic for the hardware spike: nothing here has been checked against a real Libre 3.
- * A later advertisement is not waited for. The first advertisement that offers the service wins,
- * and a stored address found inside the manufacturer bytes is only a stronger log line, not a
- * second filter.
+ * The name form is the one published for this sensor. It has not been checked against a sensor in
+ * this project.
+ *
+ * [mentionsStoredAddress] only notices the address bytes inside a manufacturer field. It does not
+ * accept a peripheral.
  */
 object Libre3AdvertisementMatch {
 
     /** True when [serviceUuids] lists the Libre 3 glucose service. */
     fun offersGlucoseService(serviceUuids: List<String>): Boolean =
         serviceUuids.any { it.equals(Libre3BluetoothUuids.SERVICE, ignoreCase = true) }
+
+    /**
+     * True when [name] is the stored sensor address written as twelve hex digits and nothing else.
+     *
+     * Separators in [mac] are ignored, so `AA:BB:CC:DD:EE:FF` matches `AABBCCDDEEFF`. The
+     * comparison is case-insensitive. A null, blank, or separated [name] is false: a scan that
+     * saw no name does not fall back to accepting the advertisement.
+     */
+    fun nameIsStoredAddress(name: String?, mac: String): Boolean {
+        val advertised = name?.trim()?.uppercase() ?: return false
+        if (!twelveHexDigits(advertised)) return false
+        val expected = mac.trim().replace(":", "").replace("-", "").uppercase()
+        if (!twelveHexDigits(expected)) return false
+        return advertised == expected
+    }
 
     /**
      * True when [advertisementBytes] contain the six bytes of [mac], forwards or reversed.
@@ -31,6 +49,9 @@ object Libre3AdvertisementMatch {
         val reversed = ByteArray(address.size) { index -> address[address.size - 1 - index] }
         return containsBytes(bytes, address) || containsBytes(bytes, reversed)
     }
+
+    private fun twelveHexDigits(value: String): Boolean =
+        value.length == 12 && value.all { it in HEX }
 
     private fun macBytes(mac: String): ByteArray? {
         val hex = mac.trim().replace(":", "").replace("-", "")

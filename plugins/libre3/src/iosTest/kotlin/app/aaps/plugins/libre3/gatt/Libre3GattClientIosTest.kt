@@ -24,6 +24,8 @@ import kotlin.test.assertTrue
 class Libre3GattClientIosTest {
 
     private val mac = "AA:BB:CC:DD:EE:FF"
+    private val otherMac = "11:22:33:44:55:66"
+    private val advertisedName = "AABBCCDDEEFF"
     private val peripheralId = "11111111-2222-3333-4444-555555555555"
     private val otherId = "22222222-3333-4444-5555-666666666666"
 
@@ -134,19 +136,16 @@ class Libre3GattClientIosTest {
     }
 
     @Test
-    fun theFirstConnectScansForTheGlucoseServiceAndStoresThePeripheral() {
+    fun theFirstConnectScansByNameAndStoresThePeripheralAfterAuthentication() {
         val store = MemoryPeripheralIdStore()
         val central = FakeLibre3Central()
         val gatt = client(central, store)
         scriptSensor(central, gatt)
         central.onStartScan = {
             gatt.onEvent(
-                BleCentralEvent.ScanResult(
-                    name = null,
-                    id = peripheralId,
-                    advertisementBytes = null,
-                    serviceUuids = listOf(Libre3BluetoothUuids.SERVICE.lowercase()),
-                    rssi = -55,
+                advertisement(
+                    peripheralId,
+                    services = listOf(Libre3BluetoothUuids.SERVICE.lowercase()),
                 ),
             )
         }
@@ -156,8 +155,12 @@ class Libre3GattClientIosTest {
         assertEquals(listOf(Libre3BluetoothUuids.SERVICE), central.lastScanFilter)
         assertEquals(listOf(SCAN_HANDOFF), sleeps)
         assertEquals(listOf(peripheralId), central.connects)
-        assertEquals(peripheralId, store.load(mac))
+        assertNull(store.load(mac))
         assertTrue(gatt.isConnected())
+
+        gatt.onAuthenticationFinished(true)
+
+        assertEquals(peripheralId, store.load(mac))
     }
 
     @Test
@@ -166,14 +169,7 @@ class Libre3GattClientIosTest {
         val central = FakeLibre3Central()
         val gatt = client(central, store)
         central.onStartScan = {
-            gatt.onEvent(
-                BleCentralEvent.ScanResult(
-                    name = null,
-                    id = peripheralId,
-                    advertisementBytes = null,
-                    serviceUuids = listOf(Libre3BluetoothUuids.SERVICE),
-                ),
-            )
+            gatt.onEvent(advertisement(peripheralId))
         }
 
         gatt.connect(mac)
@@ -191,21 +187,12 @@ class Libre3GattClientIosTest {
         scriptSensor(central, gatt)
         central.onStartScan = {
             gatt.onEvent(
-                BleCentralEvent.ScanResult(
-                    name = null,
-                    id = otherId,
-                    advertisementBytes = null,
-                    serviceUuids = listOf(Libre3BluetoothUuids.SECURITY_SERVICE),
+                advertisement(
+                    otherId,
+                    services = listOf(Libre3BluetoothUuids.SECURITY_SERVICE),
                 ),
             )
-            gatt.onEvent(
-                BleCentralEvent.ScanResult(
-                    name = null,
-                    id = peripheralId,
-                    advertisementBytes = null,
-                    serviceUuids = listOf(Libre3BluetoothUuids.SERVICE),
-                ),
-            )
+            gatt.onEvent(advertisement(peripheralId))
         }
 
         gatt.connect(mac)
@@ -214,34 +201,145 @@ class Libre3GattClientIosTest {
     }
 
     @Test
-    fun theFirstGlucoseAdvertiserWins() {
+    fun theSensorWhoseNameIsTheStoredAddressWins() {
         val store = MemoryPeripheralIdStore()
         val central = FakeLibre3Central()
         val gatt = client(central, store)
         scriptSensor(central, gatt)
-        val addressBytes = byteArrayOf(0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte(), 0xDD.toByte(), 0xEE.toByte(), 0xFF.toByte())
         central.onStartScan = {
-            gatt.onEvent(
-                BleCentralEvent.ScanResult(
-                    name = null,
-                    id = peripheralId,
-                    advertisementBytes = null,
-                    serviceUuids = listOf(Libre3BluetoothUuids.SERVICE),
-                ),
-            )
-            gatt.onEvent(
-                BleCentralEvent.ScanResult(
-                    name = null,
-                    id = otherId,
-                    advertisementBytes = addressBytes,
-                    serviceUuids = listOf(Libre3BluetoothUuids.SERVICE),
-                ),
-            )
+            gatt.onEvent(advertisement(otherId, name = null))
+            gatt.onEvent(advertisement(otherId, name = "112233445566"))
+            gatt.onEvent(advertisement(peripheralId, name = "aabbccddeeff"))
         }
 
         gatt.connect(mac)
 
+        assertEquals(listOf(peripheralId), central.connects)
+        assertNull(store.load(mac))
+        gatt.onAuthenticationFinished(true)
         assertEquals(peripheralId, store.load(mac))
+    }
+
+    @Test
+    fun anAdvertiserWithNoNameIsNotAccepted() {
+        val store = MemoryPeripheralIdStore()
+        val central = FakeLibre3Central()
+        val gatt = client(central, store)
+        central.onStartScan = {
+            gatt.onEvent(advertisement(peripheralId, name = null))
+            gatt.onEvent(advertisement(otherId, name = "  "))
+            gatt.onEvent(advertisement(otherId, name = mac))
+        }
+
+        gatt.connect(mac)
+
+        assertEquals(1, central.scanStarts)
+        assertTrue(central.connects.isEmpty())
+        assertNull(store.load(mac))
+        assertFalse(gatt.isConnected())
+    }
+
+    @Test
+    fun theOtherSlotsPeripheralIsNotBoundEvenWhenItUsesOurName() {
+        val store = MemoryPeripheralIdStore()
+        assertTrue(store.saveAndWait(otherMac, otherId))
+        val central = FakeLibre3Central()
+        val gatt = client(central, store)
+        scriptSensor(central, gatt)
+        central.onStartScan = {
+            gatt.onEvent(advertisement(otherId))
+            gatt.onEvent(advertisement(peripheralId))
+        }
+
+        gatt.connect(mac)
+
+        assertEquals(listOf(peripheralId), central.connects)
+        gatt.onAuthenticationFinished(true)
+        assertEquals(peripheralId, store.load(mac))
+        assertEquals(otherId, store.load(otherMac))
+    }
+
+    @Test
+    fun aScanThatOnlySeesTheOtherSlotsPeripheralConnectsToNobody() {
+        val store = MemoryPeripheralIdStore()
+        assertTrue(store.saveAndWait(otherMac, otherId))
+        val central = FakeLibre3Central()
+        val gatt = client(central, store)
+        central.onStartScan = {
+            gatt.onEvent(advertisement(otherId))
+        }
+
+        gatt.connect(mac)
+
+        assertTrue(central.connects.isEmpty())
+        assertNull(store.load(mac))
+        assertEquals(otherId, store.load(otherMac))
+    }
+
+    @Test
+    fun aStoredIdHeldByTheOtherSlotIsForgottenAndTheNamedSensorIsScanned() {
+        val store = MemoryPeripheralIdStore()
+        store.saved[otherMac] = otherId
+        store.saved[mac] = otherId
+        val central = FakeLibre3Central()
+        val gatt = client(central, store)
+        scriptSensor(central, gatt)
+        central.onStartScan = {
+            gatt.onEvent(advertisement(otherId))
+            gatt.onEvent(advertisement(peripheralId))
+        }
+
+        gatt.connect(mac)
+
+        assertEquals(listOf(peripheralId), central.connects)
+        assertNull(store.load(mac))
+        assertEquals(otherId, store.load(otherMac))
+        gatt.onAuthenticationFinished(true)
+        assertEquals(peripheralId, store.load(mac))
+        assertEquals(otherId, store.load(otherMac))
+    }
+
+    @Test
+    fun aFailedAuthenticationForgetsOnlyThisSlotsPeripheral() {
+        val store = MemoryPeripheralIdStore().also {
+            it.saveAndWait(mac, peripheralId)
+            it.saveAndWait(otherMac, otherId)
+        }
+        val (central, gatt) = connected(store)
+
+        assertEquals(peripheralId, store.load(mac))
+        assertEquals(0, central.scanStarts)
+
+        gatt.onAuthenticationFinished(false)
+
+        assertNull(store.load(mac))
+        assertEquals(otherId, store.load(otherMac))
+    }
+
+    @Test
+    fun aFailedAuthenticationOnTheFirstConnectStoresNothing() {
+        val store = MemoryPeripheralIdStore()
+        val central = FakeLibre3Central()
+        val gatt = client(central, store)
+        scriptSensor(central, gatt)
+        central.onStartScan = { gatt.onEvent(advertisement(peripheralId)) }
+
+        gatt.connect(mac)
+        gatt.onAuthenticationFinished(false)
+
+        assertTrue(gatt.isConnected())
+        assertNull(store.load(mac))
+    }
+
+    @Test
+    fun aSuccessfulAuthenticationKeepsTheStoredPeripheral() {
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, peripheralId) }
+        val (_, gatt) = connected(store)
+
+        gatt.onAuthenticationFinished(true)
+
+        assertEquals(peripheralId, store.load(mac))
+        assertTrue(gatt.isConnected())
     }
 
     @Test
@@ -253,20 +351,15 @@ class Libre3GattClientIosTest {
         val gatt = client(central, store)
         scriptSensor(central, gatt)
         central.onStartScan = {
-            gatt.onEvent(
-                BleCentralEvent.ScanResult(
-                    name = null,
-                    id = peripheralId,
-                    advertisementBytes = null,
-                    serviceUuids = listOf(Libre3BluetoothUuids.SERVICE),
-                ),
-            )
+            gatt.onEvent(advertisement(peripheralId))
         }
 
         gatt.connect(mac)
 
         assertEquals(1, central.scanStarts)
         assertEquals(listOf(peripheralId), central.connects)
+        assertNull(store.load(mac))
+        gatt.onAuthenticationFinished(true)
         assertEquals(peripheralId, store.load(mac))
     }
 
@@ -422,6 +515,17 @@ class Libre3GattClientIosTest {
 
     private fun value(characteristic: String, bytes: ByteArray) =
         BleCentralEvent.Value(peripheralId, characteristic.lowercase(), bytes)
+
+    private fun advertisement(
+        id: String,
+        name: String? = advertisedName,
+        services: List<String> = listOf(Libre3BluetoothUuids.SERVICE),
+    ) = BleCentralEvent.ScanResult(
+        name = name,
+        id = id,
+        advertisementBytes = null,
+        serviceUuids = services,
+    )
 
     private companion object {
         const val SCAN_HANDOFF = Libre3GattClientIos.SCAN_HANDOFF_MS
