@@ -13,7 +13,6 @@ import platform.Foundation.NSFileSize
 import platform.Foundation.NSLocale
 import platform.Foundation.NSString
 import platform.Foundation.dateWithTimeIntervalSince1970
-import platform.Foundation.stringFromDate
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.closeFile
 import platform.Foundation.create
