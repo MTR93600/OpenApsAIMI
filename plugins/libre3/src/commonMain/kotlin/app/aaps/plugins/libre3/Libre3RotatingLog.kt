@@ -36,26 +36,34 @@ internal interface Libre3LogFiles {
 /**
  * Hides values that must not leave the phone in a log a person can share.
  *
- * [Libre3CommLog.scrub] already cuts a Bluetooth address, a peripheral id and a hex dump. This
- * adds the PIN, the session keys and the receiver id. A line Android already writes without those
- * values is left as it is, including the short address tail [Libre3LogMask] keeps.
+ * [Libre3CommLog.scrub] cuts a colon address, a peripheral id and a hex dump. This also drops a
+ * PIN, a key and a receiver id written with or without `=`, and a 12-hex address with no colons.
+ * A Libre 3 service UUID is left whole.
  */
 internal object Libre3FileLogRedaction {
 
-    private val RECEIVER = Regex("(?i)\\breceiver[_\\s-]?id\\b\\s*[=:]?\\s*-?\\d+")
-
     /**
-     * A labelled secret. The label stays, so a reader can see that a PIN was involved. The value
-     * goes. Longer labels are listed before `pin`, so `ble_pin` is not cut down to `pin`.
+     * A bracket list (`[1, 2, 3]`), a `0x` hex value, a long hex run, or a decimal.
+     * A hex run shorter than 8 must contain a digit, so the word `created` is not a secret.
      */
+    private const val VALUE = """(?:\[[^\]]*\]|0x[0-9a-fA-F]+|[0-9a-fA-F]{8,}|-?\d+)"""
+
     private val LABELED = Regex(
-        "(?i)\\b(ble[_\\s-]?pin|k[_\\s-]?enc|iv[_\\s-]?enc|phase5[_\\s-]?raw[_\\s-]?key|pin)\\b\\s*[=:]\\s*\\S+",
+        "(?i)\\b(ble[_\\s-]?pin|k[_\\s-]?enc|iv[_\\s-]?enc|phase5[_\\s-]?raw[_\\s-]?key|pin)\\b\\s*[=:]?\\s*$VALUE",
     )
+
+    private val RECEIVER = Regex("(?i)\\breceiver[_\\s-]?id\\b\\s*[=:]?\\s*$VALUE")
+
+    /** 12 hex chars that are not inside a UUID. A UUID group is preceded by `-`. */
+    private val BARE_MAC = Regex("(?:^|[^0-9A-Fa-f-])([0-9A-Fa-f]{12})(?![0-9A-Fa-f-])")
 
     fun redact(text: String): String {
         val scrubbed = Libre3CommLog.scrub(text)
-        val withoutReceiver = RECEIVER.replace(scrubbed, "receiver id not shown")
-        return LABELED.replace(withoutReceiver) { match -> "${match.groupValues[1]} not shown" }
+        val withoutLabeled = LABELED.replace(scrubbed) { match -> "${match.groupValues[1]} not shown" }
+        val withoutReceiver = RECEIVER.replace(withoutLabeled, "receiver id not shown")
+        return BARE_MAC.replace(withoutReceiver) { match ->
+            match.value.dropLast(12) + Libre3LogMask.mac(match.groupValues[1])
+        }
     }
 }
 

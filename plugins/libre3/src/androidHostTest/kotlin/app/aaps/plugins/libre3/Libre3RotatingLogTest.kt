@@ -1,5 +1,6 @@
 package app.aaps.plugins.libre3
 
+import app.aaps.plugins.libre3.gatt.Libre3BluetoothUuids
 import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.Test
 
@@ -98,6 +99,14 @@ class Libre3RotatingLogTest {
         log.append("INFO", "receiver id -42")
         log.append("INFO", "pairing key 16 bytes 00112233445566778899aabbccddeeff")
         log.append("INFO", "id 12345678-1234-1234-1234-123456789ABC")
+        log.append("INFO", "pin 2468")
+        log.append("INFO", "k_enc ff00ff00ff00ff00")
+        log.append("INFO", "receiverId 778899")
+        log.append("INFO", "receiverId 0x12ABCDEF")
+        log.append("INFO", "receiverId deadbeef")
+        log.append("INFO", "pin [1, 2, 3, 4]")
+        log.append("INFO", "seen AABBCCDDEEFF rssi=-40")
+        log.append("INFO", "service ${Libre3BluetoothUuids.SERVICE}")
         log.append("INFO", "LIBRE3_SESSION: session up, data channels open")
         log.append("INFO", "LIBRE3_NFC: new receiver id created for this install")
 
@@ -114,10 +123,20 @@ class Libre3RotatingLogTest {
         assertThat(text).contains("receiver id not shown")
         assertThat(text).doesNotContain("12345678-1234")
         assertThat(text).contains("***89ABC")
+        assertThat(text).doesNotContain("2468")
+        assertThat(text).doesNotContain("ff00ff00")
+        assertThat(text).doesNotContain("778899")
+        assertThat(text).doesNotContain("12ABCDEF")
+        assertThat(text).doesNotContain("deadbeef")
+        assertThat(text).doesNotContain("[1, 2, 3, 4]")
+        assertThat(text).doesNotContain("AABBCCDDEEFF")
+        assertThat(text).contains("***DEEFF")
+        assertThat(text).contains(Libre3BluetoothUuids.SERVICE)
+        assertThat(text).contains("2A2AE2DBCCE4")
         assertThat(text).contains("session up, data channels open")
         assertThat(text).contains("new receiver id created for this install")
         assertThat(text).contains("ble_pin not shown")
-        assertThat(text).contains("not shown")
+        assertThat(text).contains("pin not shown")
     }
 }
 
