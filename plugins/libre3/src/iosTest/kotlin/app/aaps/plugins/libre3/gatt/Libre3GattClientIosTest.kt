@@ -465,6 +465,77 @@ class Libre3GattClientIosTest {
     }
 
     @Test
+    fun anAlreadyConnectedPeripheralIsDiscoveredWithoutDidConnect() {
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, peripheralId) }
+        val central = FakeLibre3Central()
+        central.alreadyConnected += peripheralId
+        val gatt = client(central, store)
+        scriptDiscovery(central, gatt)
+
+        gatt.connect(mac)
+
+        assertTrue(gatt.isConnected())
+        assertEquals(listOf(peripheralId), central.discoveredServices)
+        assertTrue(central.cancels.isEmpty())
+        assertEquals(peripheralId, store.load(mac))
+        assertEquals(0, central.scanStarts)
+    }
+
+    @Test
+    fun didConnectAndAnAlreadyConnectedPeripheralDiscoverOnce() {
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, peripheralId) }
+        val central = FakeLibre3Central()
+        central.alreadyConnected += peripheralId
+        val gatt = client(central, store)
+        scriptDiscovery(central, gatt)
+        central.onConnect = { id ->
+            gatt.onEvent(BleCentralEvent.Link(id, connected = true, status = 0))
+        }
+
+        gatt.connect(mac)
+
+        assertTrue(gatt.isConnected())
+        assertEquals(listOf(peripheralId), central.discoveredServices)
+    }
+
+    @Test
+    fun aConnectedPeripheralIsDiscoveredWithoutDidConnect() {
+        val dead = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, dead) }
+        val central = FakeLibre3Central()
+        central.refused += dead
+        central.connectedByService[Libre3BluetoothUuids.SERVICE] = listOf(peripheralId)
+        central.names[peripheralId] = advertisedName
+        central.alreadyConnected += peripheralId
+        val gatt = client(central, store)
+        scriptDiscovery(central, gatt)
+
+        gatt.connect(mac)
+
+        assertTrue(gatt.isConnected())
+        assertEquals(0, central.scanStarts)
+        assertEquals(listOf(peripheralId), central.discoveredServices)
+        assertEquals(listOf(peripheralId), central.connects)
+    }
+
+    @Test
+    fun discoveryOfAKnownPeripheralGivesUpAfterTheConnectTimeout() {
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, peripheralId) }
+        val central = FakeLibre3Central()
+        val gatt = client(central, store)
+        central.onConnect = { id ->
+            gatt.onEvent(BleCentralEvent.Link(id, connected = true, status = 0))
+        }
+
+        gatt.connect(mac)
+
+        assertFalse(gatt.isConnected())
+        assertEquals(listOf(peripheralId), central.cancels)
+        assertEquals(peripheralId, store.load(mac))
+        assertEquals(0, central.scanStarts)
+    }
+
+    @Test
     fun aStoredIdAlreadyConnectedIsUsedWithoutAScan() {
         val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, peripheralId) }
         val central = FakeLibre3Central()

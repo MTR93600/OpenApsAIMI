@@ -33,13 +33,12 @@ import kotlin.time.Clock
  *   accepts the advertiser whose local name is that address as twelve hex digits with no
  *   separators. An advertiser with no name is left alone. The peripheral id is stored after
  *   authentication. Only a wrong answer from the sensor forgets an id already stored. The
- *   next connect then uses `retrievePeripheralsWithIdentifiers` and does not scan. CoreBluetooth
- *   keeps that `connectPeripheral` with no timeout in this client, including while the app is
- *   suspended, and starts the app when the sensor comes back. Cancelling it after
- *   [CONNECT_TIMEOUT_MS] would leave iOS with nothing to wake on. A connect that had to scan
- *   still gives up after [CONNECT_TIMEOUT_MS]. When the central leaves PoweredOn, iOS drops the
- *   pending request, so this client asks again when the central is PoweredOn. An identifier the
- *   other sensor slot already holds is never stored under this address.
+ *   next connect uses `retrievePeripheralsWithIdentifiers` and does not scan. That request stays
+ *   open, with no timeout, until the link is up, so iOS can wake the app. Discovery after the
+ *   link is up still gives up after [CONNECT_TIMEOUT_MS]. A peripheral that is already connected
+ *   is discovered at once, because iOS may not call didConnect. When Bluetooth returns to
+ *   PoweredOn the pending request is asked for again. A connect that had to scan still gives up
+ *   after [CONNECT_TIMEOUT_MS]. An id the other slot holds is never stored under this address.
  * - **Connection interval.** There is no equivalent of `requestConnectionPriority`, so
  *   [setLowPower] records that the request was dropped rather than reporting a change nobody made.
  * - **Notify off.** [BleCentral.enableNotify] only turns a channel on. [setNotify] with `false`
@@ -138,9 +137,17 @@ class Libre3GattClientIos internal constructor(
     @Volatile
     private var connectArmed: Boolean = false
 
+    /** Bumped by [disconnectInternal]. A re-arm that captured the old value does not connect. */
+    @Volatile
+    private var connectAttempt: Int = 0
+
     /** True once this attempt has seen the link come up. A later PoweredOn must not connect again. */
     @Volatile
     private var linkUp: Boolean = false
+
+    /** Wakes [awaitPendingReady] when the link comes up or the attempt ends. */
+    @Volatile
+    private var attemptWake: CompletableDeferred<Unit>? = null
 
     @Volatile
     private var pendingOp: CompletableDeferred<Int>? = null
@@ -373,7 +380,6 @@ class Libre3GattClientIos internal constructor(
 
     private fun connectPeripheral(peripheralId: String, pending: Boolean): ConnectEnd {
         if (cancelled) return ConnectEnd.FAILED
-        val delay = if (pending) pendingStartDelaySeconds() else 0
         val gate = CompletableDeferred<Boolean>()
         connectGate = gate
         linkId = peripheralId
@@ -394,11 +400,13 @@ class Libre3GattClientIos internal constructor(
             }
             if (cancelled) return ConnectEnd.FAILED
         }
+        // After the radio wait, so a long wait does not keep a delay that has already passed.
+        val delay = if (pending) pendingStartDelaySeconds() else 0
         Libre3Log.i(
             "${Libre3LogMarkers.SESSION}: connect pending=$pending startDelay=${delay}s " +
                 "id=${Libre3LogMask.mac(peripheralId)}",
         )
-        // Armed before the call returns. A PoweredOn event can arrive from inside [central.connect].
+        // Armed before the call returns. A PoweredOn event can arrive from inside central.connect.
         if (pending) connectArmed = true
         if (!central.connect(peripheralId, delay)) {
             linkId = null
@@ -407,9 +415,10 @@ class Libre3GattClientIos internal constructor(
             connectArmed = false
             return ConnectEnd.REFUSED
         }
+        // Already up: didConnect may never arrive (restored link, or a cancel that has not finished).
+        if (central.isPeripheralConnected(peripheralId)) beginDiscovery(peripheralId)
         val ready = if (pending) {
-            // No timeout. Cancelling here would drop the request iOS uses to wake the app.
-            runBlocking { gate.await() }
+            awaitPendingReady()
         } else {
             val timeout = connectTimeoutMs + delay * 1000L
             runBlocking { withTimeoutOrNull(timeout) { gate.await() } } == true
@@ -417,14 +426,18 @@ class Libre3GattClientIos internal constructor(
         pendingConnectId = null
         connectArmed = false
         if (!ready) {
-            Libre3Log.w(
-                if (pending) {
-                    "${Libre3LogMarkers.SESSION}: pending connect ended before the link was ready"
-                } else {
-                    "${Libre3LogMarkers.SESSION}: connect/discover timed out or failed"
-                },
-            )
-            if (!cancelled) disconnectInternal(poisonQueues = true, retire = false)
+            if (!cancelled) {
+                Libre3Log.w(
+                    if (pending && linkUp) {
+                        "${Libre3LogMarkers.SESSION}: discovery timed out after the link came up"
+                    } else if (pending) {
+                        "${Libre3LogMarkers.SESSION}: pending connect ended before the link was up"
+                    } else {
+                        "${Libre3LogMarkers.SESSION}: connect/discover timed out or failed"
+                    },
+                )
+                disconnectInternal(poisonQueues = true, retire = false)
+            }
             return ConnectEnd.FAILED
         }
         drainQueues()
@@ -432,38 +445,64 @@ class Libre3GattClientIos internal constructor(
     }
 
     /**
-     * Blocks until the central is PoweredOn, or until [disconnect] cancels this attempt.
-     *
-     * There is no timeout. A known peripheral has to keep a pending connection, and that request
-     * cannot be made while the radio is off.
+     * No timeout until the link is up. Discovery after that is bounded by [connectTimeoutMs].
      */
-    private fun awaitRadioOn(): Boolean {
-        if (central.adapterState() == BleAdapterState.PoweredOn) return true
-        Libre3Log.i(
-            "${Libre3LogMarkers.SESSION}: Bluetooth is off. Waiting before the pending connection.",
-        )
-        while (central.adapterState() != BleAdapterState.PoweredOn) {
-            if (cancelled) return false
-            val gate = CompletableDeferred<Unit>()
-            radioReadyGate = gate
-            if (central.adapterState() == BleAdapterState.PoweredOn || cancelled) {
-                radioReadyGate = null
-                return !cancelled && central.adapterState() == BleAdapterState.PoweredOn
+    private fun awaitPendingReady(): Boolean = runBlocking {
+        while (!linkUp && !cancelled) {
+            val gate = connectGate
+            if (gate == null || gate.isCompleted) break
+            val wake = CompletableDeferred<Unit>()
+            attemptWake = wake
+            if (linkUp || cancelled || connectGate?.isCompleted == true) {
+                attemptWake = null
+                break
             }
-            runBlocking { gate.await() }
-            radioReadyGate = null
-            if (cancelled) return false
+            wake.await()
+            attemptWake = null
         }
-        return true
+        if (cancelled) return@runBlocking false
+        val gate = connectGate ?: return@runBlocking false
+        if (!linkUp) return@runBlocking if (gate.isCompleted) gate.await() else false
+        if (gate.isCompleted) return@runBlocking gate.await()
+        withTimeoutOrNull(connectTimeoutMs) { gate.await() } == true
     }
 
-    /**
-     * The stored id was not in `retrievePeripheralsWithIdentifiers`.
-     *
-     * Asks for peripherals the system already has on the glucose service. The stored id wins.
-     * Otherwise the one whose name is [mac]. A neighbour is left alone. True when that peripheral
-     * is ready, and the caller should not scan.
-     */
+    /** One discovery per attempt. didConnect and "already connected" can both ask. */
+    private fun beginDiscovery(id: String) {
+        val start = stateLock.withLock {
+            if (linkUp) {
+                false
+            } else {
+                linkUp = true
+                true
+            }
+        }
+        wakeAttempt()
+        if (!start) return
+        Libre3Log.i("${Libre3LogMarkers.SESSION}: link up, discovering channels")
+        central.discoverServices(id)
+    }
+
+    private fun wakeAttempt() {
+        attemptWake?.let { if (!it.isCompleted) it.complete(Unit) }
+    }
+
+    /** Until PoweredOn, or until [disconnect]. One wait: only those two complete the gate. */
+    private fun awaitRadioOn(): Boolean {
+        if (central.adapterState() == BleAdapterState.PoweredOn) return true
+        Libre3Log.i("${Libre3LogMarkers.SESSION}: Bluetooth is off. Waiting before the pending connection.")
+        val gate = CompletableDeferred<Unit>()
+        radioReadyGate = gate
+        if (central.adapterState() == BleAdapterState.PoweredOn || cancelled) {
+            radioReadyGate = null
+            return !cancelled && central.adapterState() == BleAdapterState.PoweredOn
+        }
+        runBlocking { gate.await() }
+        radioReadyGate = null
+        return !cancelled && central.adapterState() == BleAdapterState.PoweredOn
+    }
+
+    /** Stored id was not retrieved. Use a peripheral already on the glucose service, or return false to scan. */
     private fun connectAlreadyConnected(mac: String, storedId: String): Boolean {
         val connectedIds = central.connectedPeripherals(listOf(Libre3BluetoothUuids.SERVICE))
         val alternate = Libre3KnownPeripheral.pickConnected(storedId, mac, connectedIds) { id ->
@@ -563,9 +602,7 @@ class Libre3GattClientIos internal constructor(
     private fun onLink(event: BleCentralEvent.Link) {
         if (event.id != linkId) return
         if (event.connected && event.status == 0) {
-            linkUp = true
-            Libre3Log.i("${Libre3LogMarkers.SESSION}: link up, discovering channels")
-            central.discoverServices(event.id)
+            beginDiscovery(event.id)
             return
         }
         connected = false
@@ -644,13 +681,7 @@ class Libre3GattClientIos internal constructor(
         inbox(uuid).trySend(copy)
     }
 
-    /**
-     * Keeps every peripheral iOS handed back.
-     *
-     * Releasing one would cancel a connection that is still pending, and iOS would then have
-     * nothing to wake the app with. Queued frames are dropped: a frame from before the app ended
-     * must not be read as current glucose. The peripheral itself stays, and the next connect uses it.
-     */
+    /** Keeps the peripheral. Drops frames already queued so an old frame is not read as current glucose. */
     private fun onRestored(event: BleCentralEvent.Restored) {
         val id = linkId
         if (id != null && id in event.ids) {
@@ -667,31 +698,36 @@ class Libre3GattClientIos internal constructor(
         )
     }
 
-    /**
-     * Asks again for the pending connection once the radio is on.
-     *
-     * iOS drops a `connectPeripheral` that was waiting when Bluetooth turns off, and it does not
-     * always say so with a link failure. The wait in [connectPeripheral] stays. This call is what
-     * puts the request back.
-     */
+    /** Asks again for the pending connection. iOS drops it when Bluetooth turns off. */
     private fun onAdapter(event: BleCentralEvent.AdapterState) {
         if (event.state != BleAdapterState.PoweredOn) return
         radioReadyGate?.let { if (!it.isCompleted) it.complete(Unit) }
         val id = pendingConnectId ?: return
-        if (!connectArmed || linkUp || connected || cancelled) return
-        val gate = connectGate
-        if (gate == null || gate.isCompleted) return
+        val attempt = connectAttempt
+        if (!rearmStillDue(attempt, id)) return
         val delay = pendingStartDelaySeconds()
+        // disconnectInternal may have run while the delay was computed.
+        if (!rearmStillDue(attempt, id)) return
         Libre3Log.i(
             "${Libre3LogMarkers.SESSION}: Bluetooth is on. Asking again for the pending connection " +
                 "id=${Libre3LogMask.mac(id)} startDelay=${delay}s",
         )
-        if (!central.connect(id, delay)) {
-            Libre3Log.w(
-                "${Libre3LogMarkers.SESSION}: the pending connection could not be asked for again",
-            )
+        if (!rearmStillDue(attempt, id)) return
+        val accepted = central.connect(id, delay)
+        if (!rearmStillDue(attempt, id)) return
+        if (!accepted) {
+            Libre3Log.w("${Libre3LogMarkers.SESSION}: the pending connection could not be asked for again")
             finishConnect(false)
+            return
         }
+        if (central.isPeripheralConnected(id)) beginDiscovery(id)
+    }
+
+    private fun rearmStillDue(attempt: Int, id: String): Boolean {
+        if (attempt != connectAttempt || cancelled || pendingConnectId != id) return false
+        if (!connectArmed || linkUp || connected) return false
+        val gate = connectGate
+        return gate != null && !gate.isCompleted
     }
 
     private fun writeOnce(characteristic: String, bytes: ByteArray) {
@@ -739,9 +775,11 @@ class Libre3GattClientIos internal constructor(
 
     private fun finishConnect(ok: Boolean) {
         connectGate?.complete(ok)
+        wakeAttempt()
     }
 
     private fun disconnectInternal(poisonQueues: Boolean, retire: Boolean) {
+        connectAttempt++
         matchedMac = null
         matchedPeripheralId = null
         connected = false
@@ -752,6 +790,7 @@ class Libre3GattClientIos internal constructor(
         pendingOp?.complete(GATT_FAILURE)
         connectGate?.let { if (!it.isCompleted) it.complete(false) }
         radioReadyGate?.let { if (!it.isCompleted) it.complete(Unit) }
+        wakeAttempt()
         linkDown = true
         if (poisonQueues) poisonQueues()
         val id = linkId
