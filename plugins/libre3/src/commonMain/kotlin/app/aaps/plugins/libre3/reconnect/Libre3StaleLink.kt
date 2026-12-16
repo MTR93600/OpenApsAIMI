@@ -58,7 +58,9 @@ class Libre3StaleLink(
          * time of 0 means the sensor was taken over and did not report when it began
          * (`Libre3NfcSession`, the branch that stores no activation time). Then the last
          * life count is the clock: the warm-up minutes still left at that packet, measured
-         * by [lifeCountAgeMs]. If there is no life count either, the check runs.
+         * by [lifeCountAgeMs]. With no life count yet, the check stays off until
+         * [readingAgeMs] reaches [warmupMinutes], so a late first message is not cut at
+         * five minutes.
          */
         fun shouldArm(
             startTimeMs: Long,
@@ -66,11 +68,12 @@ class Libre3StaleLink(
             warmupMinutes: Int,
             lastLifeCount: Int?,
             lifeCountAgeMs: Long,
+            readingAgeMs: Long,
         ): Boolean {
             if (startTimeMs > 0L) {
                 return nowMs >= startTimeMs + warmupMinutes * 60_000L
             }
-            val lifeCount = lastLifeCount ?: return true
+            val lifeCount = lastLifeCount ?: return readingAgeMs >= warmupMinutes * 60_000L
             val remainingMs = (warmupMinutes - lifeCount).coerceAtLeast(0) * 60_000L
             return lifeCountAgeMs >= remainingMs
         }

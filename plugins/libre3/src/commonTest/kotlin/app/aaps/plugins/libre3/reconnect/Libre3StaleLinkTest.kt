@@ -66,6 +66,7 @@ class Libre3StaleLinkTest {
             warmupMinutes = warmupMinutes,
             lastLifeCount = 10,
             lifeCountAgeMs = 0L,
+            readingAgeMs = 0L,
         )
         assertTrue(armed)
     }
@@ -78,20 +79,35 @@ class Libre3StaleLinkTest {
             warmupMinutes = 60,
             lastLifeCount = 10,
             lifeCountAgeMs = 20 * 60_000L,
+            readingAgeMs = 61 * 60_000L,
         )
         assertFalse(armed)
     }
 
     @Test
-    fun aMissingStartAndNoLifeCountArms() {
-        val armed = Libre3StaleLink.shouldArm(
-            startTimeMs = 0L,
-            nowMs = 5_000L,
-            warmupMinutes = 60,
-            lastLifeCount = null,
-            lifeCountAgeMs = 0L,
+    fun aMissingStartAndNoLifeCountStaysOffUntilWarmupTime() {
+        val warmupMinutes = 60
+        val warmupMs = warmupMinutes * 60_000L
+        assertFalse(
+            Libre3StaleLink.shouldArm(
+                startTimeMs = 0L,
+                nowMs = 5_000L,
+                warmupMinutes = warmupMinutes,
+                lastLifeCount = null,
+                lifeCountAgeMs = 0L,
+                readingAgeMs = warmupMs - 1L,
+            ),
         )
-        assertTrue(armed)
+        assertTrue(
+            Libre3StaleLink.shouldArm(
+                startTimeMs = 0L,
+                nowMs = 5_000L,
+                warmupMinutes = warmupMinutes,
+                lastLifeCount = null,
+                lifeCountAgeMs = 0L,
+                readingAgeMs = warmupMs,
+            ),
+        )
     }
 
     @Test
@@ -106,6 +122,7 @@ class Libre3StaleLinkTest {
                 warmupMinutes = warmupMinutes,
                 lastLifeCount = lifeCount,
                 lifeCountAgeMs = remainingMs - 1L,
+                readingAgeMs = 0L,
             ),
         )
         assertTrue(
@@ -115,6 +132,7 @@ class Libre3StaleLinkTest {
                 warmupMinutes = warmupMinutes,
                 lastLifeCount = lifeCount,
                 lifeCountAgeMs = remainingMs,
+                readingAgeMs = 0L,
             ),
         )
     }
