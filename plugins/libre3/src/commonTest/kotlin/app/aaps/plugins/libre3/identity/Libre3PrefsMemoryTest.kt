@@ -199,14 +199,29 @@ class Libre3PrefsMemoryTest {
     @Test
     fun openingDiscardsALegacySuiteAndDoesNotCopyIt() {
         val vault = FakeVault()
-        val legacy = FlagLegacy()
+        var discarded = false
 
-        val prefs = Libre3PrefsMemory(vault, legacy = legacy)
+        val prefs = Libre3PrefsMemory(vault, discardLegacy = { discarded = true })
 
-        assertTrue(legacy.discarded)
+        assertTrue(discarded)
         assertEquals(0, vault.storeCalls)
         assertNull(prefs.getString("ble_pin"))
         assertNull(vault.text)
+    }
+
+    @Test
+    fun stringEntriesReturnsOnlyStrings() {
+        val prefs = Libre3PrefsMemory(FakeVault())
+        assertTrue(
+            prefs.editAndWait {
+                putString("ble_pin", "pin-bytes")
+                putLong("activated_at", 5L)
+                putInt("receiver_id", 42)
+                putBoolean("slot_present", true)
+            },
+        )
+
+        assertEquals(mapOf("ble_pin" to "pin-bytes"), prefs.stringEntries())
     }
 
     @Test
@@ -220,7 +235,9 @@ class Libre3PrefsMemoryTest {
 
         assertNull(prefs.getString("ble_pin"))
         assertFalse(prefs.editAndWait { putString("serial", "NEW") })
+        assertFalse(prefs.editAndWait { clear() })
         assertEquals(kept, vault.text)
+        assertEquals(0, vault.deleteCalls)
         assertEquals(0, vault.storeCalls - 1)
 
         vault.down = false
@@ -230,18 +247,29 @@ class Libre3PrefsMemoryTest {
     }
 
     @Test
-    fun anUnreadableRecordIsNotOverwritten() {
+    fun anUnreadableRecordRefusesAPartialWriteAndClears() {
         val vault = FakeVault()
         vault.text = "this is not a slot record"
         val prefs = Libre3PrefsMemory(vault)
 
         assertFalse(prefs.editAndWait { putString("ble_pin", "pin-bytes") })
-        assertFalse(prefs.editAndWait { clear() })
-
+        assertFalse(
+            prefs.editAndWait {
+                clear()
+                putString("serial", "S")
+            },
+        )
         assertEquals("this is not a slot record", vault.text)
         assertEquals(0, vault.storeCalls)
         assertEquals(0, vault.deleteCalls)
-        assertNull(prefs.getString("ble_pin"))
+        assertTrue(prefs.stringEntries().isEmpty())
+
+        assertTrue(prefs.editAndWait { clear() })
+        assertNull(vault.text)
+        assertEquals(1, vault.deleteCalls)
+
+        assertTrue(prefs.editAndWait { putString("ble_pin", "pin-bytes") })
+        assertEquals("pin-bytes", prefs.getString("ble_pin"))
     }
 
     @Test
@@ -263,13 +291,6 @@ class Libre3PrefsMemoryTest {
         assertEquals("pin-bytes", reloaded.getString("ble_pin"))
         assertNull(reloaded.getString("serial"))
         assertEquals(3, reloaded.getInt("generation", -1))
-    }
-
-    private class FlagLegacy : Libre3LegacySuite {
-        var discarded = false
-        override fun discard() {
-            discarded = true
-        }
     }
 
     private class FakeVault : Libre3PrefsVault {

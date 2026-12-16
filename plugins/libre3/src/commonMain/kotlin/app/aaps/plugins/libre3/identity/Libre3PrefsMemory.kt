@@ -5,23 +5,7 @@ import app.aaps.core.interfaces.concurrent.withLock
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
-/**
- * A suite left behind by the previous iPhone store.
- *
- * It has no read method on purpose. A backup restored onto another phone and a suite written on
- * this phone are the same bytes, and ADR G1 D12 forbids copying a pairing across. The only
- * operation is to drop the suite.
- */
-internal interface Libre3LegacySuite {
-    fun discard()
-}
-
-/**
- * One lock per slot name.
- *
- * The production store and a pre-soak store both open the phone's own file. They must take the
- * same lock, or one save can drop keys the other has just written.
- */
+/** One lock per slot name, shared by every reader of that slot. */
 internal object Libre3PrefsGates {
     private val gates = HashMap<String, AapsLock>()
     private val mapLock = AapsLock()
@@ -44,31 +28,24 @@ internal interface Libre3PrefsVault {
 }
 
 /**
- * [Libre3SensorPrefs] over one [Libre3PrefsVault].
+ * One slot over a [Libre3PrefsVault]. Each call reloads the record. [gate] is shared by every
+ * object on the same slot. [editAndWait] returns true only after the vault accepts the write.
  *
- * Every read and every write loads the vault again. The production slot and the pre-soak slot each
- * hold a [Libre3SensorPrefs] for the phone's own id, and a cached copy would let one of them save
- * over keys the other had just written. [gate] is shared by every object on the same slot, and the
- * load, the change and the save run inside it.
- *
- * [editAndWait] returns true only after [Libre3PrefsVault.store] or [Libre3PrefsVault.delete] has
- * returned true. A refused write leaves the previous record in place, so a caller that checks the
- * boolean and a caller that reads the slot agree. [edit] tries the same write and ignores the
- * result: a lost one costs nothing, which is the contract on the interface.
- *
- * Several keys in one call land in one vault write. A refused write lands none of them.
+ * [discardLegacy] drops a store this class does not read. A vault that does not answer (including
+ * before the first unlock after boot) is tried again next call: getters return defaults and a
+ * write returns false. An unreadable record refuses a partial write. An explicit clear deletes it.
  */
 internal class Libre3PrefsMemory(
     private val vault: Libre3PrefsVault,
     private val gate: AapsLock = AapsLock(),
-    legacy: Libre3LegacySuite? = null,
+    discardLegacy: () -> Unit = {},
 ) : Libre3SensorPrefs {
 
-    /** Set once the bytes in the vault are not a record this class wrote. A later write stays refused. */
+    /** Set once the bytes in the vault are not a record this class wrote. */
     private var corrupt = false
 
     init {
-        legacy?.discard()
+        discardLegacy()
     }
 
     override fun getString(key: String): String? = gate.withLock {
@@ -87,27 +64,46 @@ internal class Libre3PrefsMemory(
         (readable()[key] as? Libre3PrefValue.Bool)?.flag ?: defaultValue
     }
 
+    /** String values only. Empty when the record cannot be read. */
+    fun stringEntries(): Map<String, String> = gate.withLock {
+        buildMap {
+            for ((key, value) in readable()) {
+                if (value is Libre3PrefValue.Text) put(key, value.text)
+            }
+        }
+    }
+
     override fun editAndWait(block: Libre3SensorPrefs.Editor.() -> Unit): Boolean = gate.withLock {
-        val current = snapshot() ?: return false
-        val next = apply(current, block)
-        persist(next)
+        val batch = PrefsBatch()
+        batch.block()
+        val current = snapshot()
+        if (current == null) {
+            // A clear with nothing after it is the one write allowed onto an unreadable record.
+            if (!batch.cleared || !corrupt) return false
+            if (applyBatch(emptyMap(), batch).isNotEmpty()) return false
+            if (!vault.delete()) return false
+            corrupt = false
+            return true
+        }
+        val base = if (batch.cleared) emptyMap() else current
+        persist(applyBatch(base, batch))
     }
 
     override fun edit(block: Libre3SensorPrefs.Editor.() -> Unit) {
         gate.withLock {
             val current = snapshot() ?: return
-            persist(apply(current, block))
+            val batch = PrefsBatch()
+            batch.block()
+            val base = if (batch.cleared) emptyMap() else current
+            persist(applyBatch(base, batch))
         }
     }
 
-    /** The stored record, or an empty one when the vault did not answer. */
     private fun readable(): Map<String, Libre3PrefValue> = snapshot() ?: emptyMap()
 
     /**
      * The stored record, or null when it must not be written over.
-     *
-     * A vault that does not answer is tried again on the next call. An unreadable record is not:
-     * writing over it would destroy a pairing this object could not read.
+     * A vault that does not answer is tried again. An unreadable record is not, until [clear].
      */
     private fun snapshot(): Map<String, Libre3PrefValue>? {
         if (corrupt) return null
@@ -161,13 +157,11 @@ private class PrefsBatch : Libre3SensorPrefs.Editor {
     }
 }
 
-private fun apply(
-    current: Map<String, Libre3PrefValue>,
-    block: Libre3SensorPrefs.Editor.() -> Unit,
+private fun applyBatch(
+    base: Map<String, Libre3PrefValue>,
+    batch: PrefsBatch,
 ): Map<String, Libre3PrefValue> {
-    val batch = PrefsBatch()
-    batch.block()
-    val next = if (batch.cleared) mutableMapOf() else current.toMutableMap()
+    val next = if (batch.cleared) mutableMapOf() else base.toMutableMap()
     for ((key, value) in batch.changes) {
         if (value == null) next.remove(key) else next[key] = value
     }
