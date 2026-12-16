@@ -28,12 +28,8 @@ sealed class Libre3NfcScanOutcome {
 /**
  * Optional NFC scan for the iPhone screen.
  *
- * This lot does not implement CoreNFC. `Libre3IosNfc.hook` stays null, so the scan button stays off.
- *
- * `Libre3NfcReaderIos` is not this interface. Its `start` is called on the main thread and delivers
- * the callback on the main thread. Wiring it is a small adapter from `Libre3NfcScanResult` to
- * [Libre3NfcScanOutcome], then one assignment of that adapter. It is not an assignment of the
- * reader itself.
+ * The iPhone reader is not this interface. A small adapter calls it and maps the result onto
+ * [Libre3NfcScanOutcome]. `start` is called on the main thread and the callback returns there.
  *
  * ⚠️ ASYNC IMPACT: call [startScan] on the main thread. [onFinished] runs on the main thread too.
  * Do not block in either one.

@@ -60,9 +60,8 @@ import kotlinx.coroutines.launch
  * Android keeps its own plugin (`Libre3NativePlugin`, map key 447). This one is iPhone only,
  * map key 448, so the two graphs never share a key.
  *
- * NFC scan is not implemented here. [Libre3IosNfc.hook] stays null until an adapter from
- * `Libre3NfcScanResult` is assigned. The status screen says so. A scan that stores a sensor while
- * this plugin is on resets ingest and connects immediately.
+ * NFC scan is [Libre3IosNfcAdapter], assigned by [Libre3IosHost]. A current-sensor scan resets
+ * ingest and, while this plugin is on, connects. A pre-soak scan does not reset that ingest.
  *
  * ⚠️ ASYNC IMPACT: [Libre3GlucoseWatcher] is called from the driver's BLE executor. [onGlucose]
  * only decides and then inserts on [ioScope]. It does not block the executor.
@@ -97,6 +96,10 @@ class Libre3IosPlugin(
     init {
         host.onResetIngest = { Libre3Ingest.reset() }
         host.onReconnect = { reconnectStoredSensor() }
+        host.onReconnectStaging = {
+            // attach opens Bluetooth. Missing pairing files must keep it closed.
+            if (host.tablesBlockedReason() == null) startStagingIfStored()
+        }
     }
 
     private val workLock = AapsLock()

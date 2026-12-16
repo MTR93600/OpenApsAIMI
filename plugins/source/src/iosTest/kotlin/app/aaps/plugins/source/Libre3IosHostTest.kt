@@ -2,6 +2,7 @@ package app.aaps.plugins.source
 
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
+import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.plugins.libre3.Libre3Platform
 import app.aaps.plugins.libre3.gatt.Libre3GattClient
 import app.aaps.plugins.libre3.identity.Libre3SensorPrefs
@@ -66,11 +67,19 @@ class Libre3IosHostTest {
     }
 
     @Test
-    fun theNfcHookStartsNullAndAScanDoesNothingUntilOneIsPluggedIn() {
-        assertNull(Libre3IosNfc.hook)
+    fun theHostInstallsTheNfcAdapterAndDoesNotOpenBluetooth() {
+        val hook = Libre3IosNfc.hook
+        if (hook !is Libre3IosNfcAdapter) error("NFC adapter was not installed")
+        assertFalse(host.platformBuilt)
+        assertEquals(0, platformCalls)
+        if (hook.availability().available) return
         host.startNfcScan()
         assertNull(host.scanNotice.value)
+        assertFalse(host.platformBuilt)
+    }
 
+    @Test
+    fun aPluggedInHookCanScan() {
         var scans = 0
         Libre3IosNfc.hook = object : Libre3NfcScanHook {
             override fun availability() = Libre3NfcAvailability(available = true)
@@ -97,12 +106,35 @@ class Libre3IosHostTest {
             }
         }
         host.startNfcScan()
-        assertEquals(0, resets)
+        assertEquals(1, resets)
         assertEquals(0, reconnects)
         host.markStarted()
         host.startNfcScan()
-        assertEquals(1, resets)
+        assertEquals(2, resets)
         assertEquals(1, reconnects)
+        assertFalse(host.platformBuilt)
+    }
+
+    @Test
+    fun aPreSoakScanDoesNotResetOrReconnectTheCurrentSensor() {
+        var resets = 0
+        var reconnects = 0
+        var staging = 0
+        host.onResetIngest = { resets += 1 }
+        host.onReconnect = { reconnects += 1 }
+        host.onReconnectStaging = { staging += 1 }
+        host.chooseScanSlot(SensorSlot.STAGING)
+        host.markStarted()
+        Libre3IosNfc.hook = object : Libre3NfcScanHook {
+            override fun availability() = Libre3NfcAvailability(available = true)
+            override fun startScan(onFinished: (Libre3NfcScanOutcome) -> Unit) {
+                onFinished(Libre3NfcScanOutcome.Stored(serial = "0D00012ABC", generation = 1))
+            }
+        }
+        host.startNfcScan()
+        assertEquals(0, resets)
+        assertEquals(0, reconnects)
+        assertEquals(1, staging)
         assertFalse(host.platformBuilt)
     }
 }

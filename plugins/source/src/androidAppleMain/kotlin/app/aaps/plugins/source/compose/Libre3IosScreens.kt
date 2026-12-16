@@ -2,6 +2,7 @@ package app.aaps.plugins.source.compose
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,6 +18,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import app.aaps.core.interfaces.source.SensorSlot
+import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.compose.AapsCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.stringResource
@@ -33,6 +36,8 @@ import app.aaps.plugins.source.SourceStrings
 internal fun Libre3IosStatusScreen(
     ui: Libre3IosStatusUi,
     scanNotice: Libre3ScanNotice?,
+    scanSlot: SensorSlot,
+    onScanSlot: (SensorSlot) -> Unit,
     onScan: () -> Unit,
     onOpenLog: () -> Unit,
     modifier: Modifier = Modifier,
@@ -66,6 +71,23 @@ internal fun Libre3IosStatusScreen(
         }
         Libre3IosSlotCard(ui.production)
         ui.staging?.let { Libre3IosSlotCard(it) }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AapsSpacing.small),
+        ) {
+            SlotChoice(
+                label = SourceStrings.libre3_slot_production_short,
+                selected = scanSlot == SensorSlot.PRODUCTION,
+                onClick = { onScanSlot(SensorSlot.PRODUCTION) },
+                modifier = Modifier.weight(1f),
+            )
+            SlotChoice(
+                label = SourceStrings.libre3_slot_staging_short,
+                selected = scanSlot == SensorSlot.STAGING,
+                onClick = { onScanSlot(SensorSlot.STAGING) },
+                modifier = Modifier.weight(1f),
+            )
+        }
         Button(
             onClick = onScan,
             enabled = ui.nfc.available,
@@ -94,6 +116,24 @@ internal fun Libre3IosStatusScreen(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(stringResource(SourceStrings.cgm_driver_log_open))
+        }
+    }
+}
+
+@Composable
+private fun SlotChoice(
+    label: TextRef,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (selected) {
+        Button(onClick = onClick, modifier = modifier) {
+            Text(stringResource(label))
+        }
+    } else {
+        OutlinedButton(onClick = onClick, modifier = modifier) {
+            Text(stringResource(label))
         }
     }
 }

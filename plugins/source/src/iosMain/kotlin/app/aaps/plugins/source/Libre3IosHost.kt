@@ -2,6 +2,7 @@ package app.aaps.plugins.source
 
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
+import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.plugins.libre3.Libre3CgmDriver
 import app.aaps.plugins.libre3.Libre3CgmDrivers
@@ -69,6 +70,26 @@ class Libre3IosHost(
     internal var nfcHook: () -> Libre3NfcScanHook? = { Libre3IosNfc.hook }
 
     /**
+     * Which slot the next scan writes. Production until the person picks pre-soak.
+     * The NFC session reads this when the tag is scanned, not when this host is built.
+     */
+    @Volatile
+    var scanSlot: SensorSlot = SensorSlot.PRODUCTION
+        private set
+
+    /** The person picked a slot. A previous scan notice belongs to the slot that was left. */
+    fun chooseScanSlot(slot: SensorSlot) {
+        if (slot == scanSlot) return
+        scanSlot = slot
+        scanNoticeFlow.value = null
+    }
+
+    init {
+        // The adapter does not open Bluetooth. The platform stays unbuilt until the plugin starts.
+        Libre3IosNfc.hook = Libre3IosNfcAdapter(slot = { scanSlot })
+    }
+
+    /**
      * Drops the old ingest marks after a scan stored a sensor while the plugin is on.
      *
      * The plugin sets this. Empty until then.
@@ -82,6 +103,13 @@ class Libre3IosHost(
      * files are missing.
      */
     internal var onReconnect: () -> Unit = {}
+
+    /**
+     * Connects the pre-soak sensor a scan just stored, while the plugin is on.
+     *
+     * Must not reset the ingest of the sensor that feeds the loop.
+     */
+    internal var onReconnectStaging: () -> Unit = {}
 
     private val gate = Libre3LazyPlatform { platformFactory() }
 
@@ -138,20 +166,28 @@ class Libre3IosHost(
      * needs the store asks for it itself, from the scan, not from here.
      *
      * ⚠️ ASYNC IMPACT: [Libre3NfcScanHook.startScan] is called on the main thread and [onFinished]
-     * runs on the main thread. [onResetIngest] and [onReconnect] therefore run on the main thread.
-     * They must not block. A connect from there only queues work on the driver.
+     * runs on the main thread. [onResetIngest], [onReconnect] and [onReconnectStaging] therefore
+     * run on the main thread. They must not block. A connect from there only queues work on the driver.
      */
     fun startNfcScan() {
         val hook = nfcHook()
         if (hook == null || !hook.availability().available) return
+        val slot = scanSlot
         hook.startScan { outcome ->
             scanNoticeFlow.value = Libre3IosStatusState.noticeFor(outcome)
-            Libre3IosScanFollowUp.onStoredSensor(
-                pluginStarted = isPluginStarted(),
-                outcome = outcome,
-                resetIngest = onResetIngest,
-                reconnect = onReconnect,
-            )
+            when (slot) {
+                SensorSlot.PRODUCTION -> Libre3IosScanFollowUp.onStoredSensor(
+                    pluginStarted = isPluginStarted(),
+                    outcome = outcome,
+                    resetIngest = onResetIngest,
+                    reconnect = onReconnect,
+                )
+                SensorSlot.STAGING -> Libre3IosScanFollowUp.onStoredStaging(
+                    pluginStarted = isPluginStarted(),
+                    outcome = outcome,
+                    reconnectStaging = onReconnectStaging,
+                )
+            }
         }
     }
 
