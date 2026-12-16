@@ -8,7 +8,7 @@ import app.aaps.plugins.libre3.identity.Libre3SensorPrefs
 import app.aaps.plugins.libre3.identity.Libre3SensorPrefsIos
 
 /**
- * [Libre3Platform] on iPhone: the two favours, over CoreBluetooth and the Keychain.
+ * [Libre3Platform] on iPhone: the two favours, over CoreBluetooth and `NSUserDefaults`.
  *
  * ## One central, built here, opened here
  *
