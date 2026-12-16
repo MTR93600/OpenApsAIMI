@@ -210,6 +210,15 @@ interface BleCentral {
      * with no such option connects at once.
      */
     fun connect(id: String, startDelaySeconds: Int): Boolean = connect(id)
+
+    /**
+     * Peripherals the system already has connected for one of [serviceUuids].
+     *
+     * On iOS this is `retrieveConnectedPeripheralsWithServices`. The ids are put in the central's
+     * map, so [connect] can use them without a scan. A central that cannot ask returns an empty list.
+     */
+    fun connectedPeripherals(serviceUuids: List<String>): List<String> = emptyList()
+
     fun cancel(id: String)
     fun release(id: String)
     fun discoverServices(id: String)

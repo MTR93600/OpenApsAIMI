@@ -184,6 +184,26 @@ class CoreBluetoothCentral(
         return true
     }
 
+    /**
+     * `retrieveConnectedPeripheralsWithServices`. The peripherals are put in the map, the same way a
+     * scan result is, so a later [connect] does not have to discover them again.
+     */
+    override fun connectedPeripherals(serviceUuids: List<String>): List<String> {
+        if (serviceUuids.isEmpty() || manager == null) return emptyList()
+        return syncValue {
+            val central = manager ?: return@syncValue emptyList()
+            val found = central.retrieveConnectedPeripheralsWithServices(
+                serviceUuids.map { CBUUID.UUIDWithString(it) },
+            )?.filterIsInstance<CBPeripheral>().orEmpty()
+            found.map { peripheral ->
+                val id = peripheral.identifier.UUIDString
+                peripheral.delegate = delegate
+                peripherals[id] = peripheral
+                id
+            }
+        }
+    }
+
     private companion object {
 
         /**
