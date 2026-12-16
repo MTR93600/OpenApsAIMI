@@ -363,10 +363,12 @@ class Libre3IosPlugin(
 
     private fun handleProductionSession(up: Boolean, reason: String?) {
         aapsLogger.info(LTag.BGSOURCE, "${Libre3LogMarkers.SESSION}: up=$up reason=$reason")
+        // Only a link that died on its own. Asking again after a stop or a disconnect would undo it.
         val linkLost = reason == Libre3DisconnectPolicy.Reason.LINK_LOST.name
-        when (Libre3LostLinkWatch.onSession(up, linkLost)) {
-            Libre3LostLinkWatch.Order.ARM    -> armReconnectWatchdog()
-            Libre3LostLinkWatch.Order.CANCEL -> cancelReconnectWatchdog()
+        when {
+            up        -> cancelReconnectWatchdog()
+            linkLost  -> armReconnectWatchdog()
+            else      -> cancelReconnectWatchdog()
         }
         sensorAlertsLock.withLock { sensorAlerts.onSession(up, linkLost, nowMs()) }
     }
@@ -379,13 +381,13 @@ class Libre3IosPlugin(
     private fun armReconnectWatchdog() {
         reconnectWatchdog?.cancel()
         reconnectWatchdog = ioScope()?.launch {
-            delay(Libre3LostLinkWatch.WAIT_MS)
+            delay(RECONNECT_WATCHDOG_MS)
             val driver = Libre3CgmDrivers.productionOrNull() ?: return@launch
-            val address = host.storedBleAddress(null)
-            if (!Libre3LostLinkWatch.shouldAskAgain(driver.isSessionUp(), address != null)) return@launch
+            if (driver.isSessionUp()) return@launch
+            val address = host.storedBleAddress(null) ?: return@launch
             aapsLogger.info(
                 LTag.BGSOURCE,
-                "${Libre3LogMarkers.SESSION}: session still down after ${Libre3LostLinkWatch.WAIT_MS / 60_000} min, asking again",
+                "${Libre3LogMarkers.SESSION}: session still down after ${RECONNECT_WATCHDOG_MS / 60_000} min, asking again",
             )
             connectIfAllowed(driver, address)
         }
@@ -595,6 +597,9 @@ class Libre3IosPlugin(
     private companion object {
         /** Same window the Android plugin uses when it rebuilds the ingest gate after a restart. */
         const val SEED_WINDOW_MS = 6L * 60L * 60L * 1000L
+
+        /** Same five minutes as `Libre3NativePlugin`'s reconnect watchdog. */
+        const val RECONNECT_WATCHDOG_MS = 5L * 60L * 1000L
 
         /** What the stored ingest mark holds when no reading of this sensor was accepted yet. */
         const val NO_LIFE_COUNT = -1
