@@ -1,5 +1,6 @@
 package app.aaps.plugins.source.compose
 
+import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.keys.interfaces.TextRef.Companion.withArgs
 import app.aaps.plugins.libre3.Libre3CommLog
@@ -9,6 +10,7 @@ import app.aaps.plugins.libre3.nfc.Libre3NfcFailure
 import app.aaps.plugins.source.Libre3NfcAvailability
 import app.aaps.plugins.source.Libre3NfcScanHook
 import app.aaps.plugins.source.Libre3NfcScanOutcome
+import app.aaps.plugins.source.Libre3Staging
 import app.aaps.plugins.source.SourceStrings
 
 /** Which sensor slot a card describes. */
@@ -30,6 +32,10 @@ data class Libre3SlotInput(
     val message: String?,
     val remainingMs: Long?,
     val endsAtEpochMs: Long?,
+    /** When this sensor was started, in phone time. Zero when it is not known. */
+    val activatedAtMs: Long = 0L,
+    /** Whole sensor life from the NFC scan, in minutes. Null when the scan did not say. */
+    val wearDurationMinutes: Int? = null,
 )
 
 /** Everything the iPhone status screen reads at one moment. */
@@ -57,6 +63,12 @@ data class Libre3SlotCard(
     val message: String?,
     /** `mm:ss` while the sensor is warming up, else null. */
     val countdown: String?,
+    /** Time left in the sensor's life, or null when the start is not known or the life is over. */
+    val lifeLeft: TextRef? = null,
+    /** Ended, near the end, or the first 12 hours. Null when there is nothing extra to say. */
+    val lifeNote: TextRef? = null,
+    /** True when [lifeNote] is a warning (ended, or near the end). */
+    val lifeNoteWarning: Boolean = false,
 )
 
 /** The whole status screen at one moment. */
@@ -148,6 +160,7 @@ object Libre3IosStatusState {
             null
         }
         val serial = slot.serial?.takeIf { it.isNotBlank() }
+        val life = lifeOf(slot, nowMs)
         return Libre3SlotCard(
             kind = slot.kind,
             title = slotTitle(slot.kind),
@@ -159,8 +172,56 @@ object Libre3IosStatusState {
             maskedMac = Libre3LogMask.mac(slot.mac),
             message = slot.message?.takeIf { it.isNotBlank() }?.let(Libre3CommLog::scrub),
             countdown = left?.let { Libre3WarmupCountdown.format(it) },
+            lifeLeft = life.left,
+            lifeNote = life.note,
+            lifeNoteWarning = life.warning,
         )
     }
+
+    /**
+     * Warm-up time left is a separate line. This one is the sensor's own life: how long until it
+     * ends, and whether that end is close or already past. Same end as [Libre3Staging.computeLifecycle].
+     */
+    private fun lifeOf(slot: Libre3SlotInput, nowMs: Long): LifeLines {
+        val sensorSlot = when (slot.kind) {
+            Libre3SlotKind.PRODUCTION -> SensorSlot.PRODUCTION
+            Libre3SlotKind.STAGING    -> SensorSlot.STAGING
+        }
+        val life = Libre3Staging.computeLifecycle(
+            slot = sensorSlot,
+            activatedAtMs = slot.activatedAtMs,
+            wearMinutes = slot.wearDurationMinutes,
+            nowMs = nowMs,
+        ) ?: return LifeLines(left = null, note = null, warning = false)
+        val remaining = life.remainingMs ?: return LifeLines(left = null, note = null, warning = false)
+        if (remaining <= 0L) {
+            return LifeLines(left = null, note = SourceStrings.libre3_status_sensor_ended, warning = true)
+        }
+        val note = when {
+            life.endOfLife -> SourceStrings.libre3_status_end_of_life
+            life.earlyLife -> SourceStrings.libre3_status_early_life
+            else           -> null
+        }
+        return LifeLines(left = formatLifeLeft(remaining), note = note, warning = life.endOfLife)
+    }
+
+    /** Days and hours, or hours and minutes, or minutes. Rounded up, so a short remainder is not shown as zero. */
+    private fun formatLifeLeft(remainingMs: Long): TextRef {
+        val totalMinutes = ((remainingMs + MINUTE_MS - 1L) / MINUTE_MS).toInt().coerceAtLeast(1)
+        val days = totalMinutes / MINUTES_PER_DAY
+        val hours = (totalMinutes / 60) % 24
+        val minutes = totalMinutes % 60
+        return when {
+            days > 0  -> SourceStrings.libre3_status_life_left.withArgs(days, hours)
+            hours > 0 -> SourceStrings.libre3_status_life_left_hours.withArgs(hours, minutes)
+            else      -> SourceStrings.libre3_status_life_left_minutes.withArgs(minutes)
+        }
+    }
+
+    private data class LifeLines(val left: TextRef?, val note: TextRef?, val warning: Boolean)
+
+    private const val MINUTE_MS = 60_000L
+    private const val MINUTES_PER_DAY = 24 * 60
 
     private fun slotTitle(kind: Libre3SlotKind): TextRef = when (kind) {
         Libre3SlotKind.PRODUCTION -> SourceStrings.libre3_slot_production_short
