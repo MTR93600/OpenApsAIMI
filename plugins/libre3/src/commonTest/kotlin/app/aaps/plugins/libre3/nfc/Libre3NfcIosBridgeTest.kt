@@ -278,12 +278,10 @@ class Libre3NfcIosBridgeTest {
 
     @Test
     fun severalTagsAskForOneSensorAndDoNotPick() {
-        // The count is the whole list CoreNFC reported. A Libre tag sitting next to
-        // another tag is still several tags. The reader must not keep the Libre one.
         assertTrue(libre3NfcSeveralTagsInRange(2))
         assertTrue(libre3NfcSeveralTagsInRange(3))
         assertEquals(
-            "More than one sensor is in range. Present one Libre 3 sensor and try again.",
+            "More than one tag is in range. Present only the Libre 3 sensor and try again.",
             LIBRE3_NFC_ONE_SENSOR_MESSAGE,
         )
     }

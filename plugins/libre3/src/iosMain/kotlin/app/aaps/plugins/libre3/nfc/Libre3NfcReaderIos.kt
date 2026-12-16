@@ -51,14 +51,6 @@ import platform.posix.memcpy
  *
  * One scan is enough. A second `A8` would replace the PIN the first scan just stored.
  * [scanFinished] and [scanBusy] drop any later tag. [invalidate] closes the sheet.
- *
- * When the list has more than one tag, this reader does not choose. [libre3NfcSeveralTagsInRange]
- * is that rule. The sheet asks for one sensor, then [NFCTagReaderSession.restartPolling] runs.
- * [Libre3NfcSession.scan] stays the only path that sends `A1`, then `A0` or `A8`, and it runs
- * only after a single tag is left. Nothing here is on unless a screen calls [start].
- *
- * ⚠️ ASYNC IMPACT: the retry is posted on [delegateQueue]. It does not wait, and it does not
- * touch [workerQueue]. A scan that has already started, or a sheet that has closed, is left alone.
  */
 @OptIn(ExperimentalForeignApi::class)
 class Libre3NfcReaderIos(private val session: Libre3NfcSession) {
@@ -111,7 +103,7 @@ class Libre3NfcReaderIos(private val session: Libre3NfcSession) {
      * stays inactive.
      *
      * @return false when this iPhone cannot read NFC tags at all, so the screen can say so.
-     *   A simulator takes this path. A second call while a scan is already running returns true
+     *   A simulator takes this path. A second call while the sheet is still open returns true
      *   and does not start another one.
      */
     fun start(
@@ -119,8 +111,8 @@ class Libre3NfcReaderIos(private val session: Libre3NfcSession) {
         onError: (Libre3NfcFailure) -> Unit,
         onUnavailable: () -> Unit,
     ): Boolean {
-        if (scanBusy && !scanFinished && activeSession != null) {
-            Libre3Log.i("${Libre3LogMarkers.NFC}: scan already running")
+        if (!scanFinished && activeSession != null) {
+            Libre3Log.i("${Libre3LogMarkers.NFC}: sheet already open")
             return true
         }
         val previous = activeSession
@@ -416,12 +408,8 @@ class Libre3NfcReaderIos(private val session: Libre3NfcSession) {
     }
 
     /**
-     * Shows [LIBRE3_NFC_ONE_SENSOR_MESSAGE], then polls again. Does not connect, and does
-     * not set [scanBusy], so the next single tag can still be read.
-     *
-     * ⚠️ ASYNC IMPACT: the pause is half a second, on [delegateQueue] only. Polling restarts
-     * there. Calling [NFCTagReaderSession.restartPolling] in this callback can detect the
-     * same tags again before the sheet shows the line.
+     * Asks for one tag, then polls again. Does not connect.
+     * ⚠️ ASYNC IMPACT: the pause runs on [delegateQueue] only.
      */
     private fun askForOneSensor(session: NFCTagReaderSession, tagCount: Int) {
         Libre3Log.i("${Libre3LogMarkers.NFC}: $tagCount tags in range, ask for one sensor")
@@ -437,8 +425,6 @@ class Libre3NfcReaderIos(private val session: Libre3NfcSession) {
     }
 
     private fun chooseLibreTag(detected: List<*>): Pair<NFCTagProtocol, NFCISO15693TagProtocol>? {
-        // A longer list is refused here as well. The caller polls again instead. This
-        // stops a later edit from activating whichever Libre tag happens to be first.
         if (detected.size != 1) return null
         val tag = detected[0] as? NFCTagProtocol ?: return null
         // Apple's method is asISO15693Tag. Kotlin/Native spells it asNFCISO15693Tag.
