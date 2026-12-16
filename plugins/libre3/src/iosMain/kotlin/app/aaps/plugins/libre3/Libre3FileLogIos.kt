@@ -3,10 +3,17 @@ package app.aaps.plugins.libre3
 import app.aaps.core.interfaces.ios.IosAapsDirectories
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
+import app.aaps.core.interfaces.concurrent.AapsLock
+import app.aaps.core.interfaces.concurrent.withLock
+import platform.Foundation.NSDate
+import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSFileHandle
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileSize
+import platform.Foundation.NSLocale
 import platform.Foundation.NSString
+import platform.Foundation.dateWithTimeIntervalSince1970
+import platform.Foundation.stringFromDate
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.closeFile
 import platform.Foundation.create
@@ -15,6 +22,18 @@ import platform.Foundation.fileHandleForWritingAtPath
 import platform.Foundation.seekToEndOfFile
 import platform.Foundation.stringWithContentsOfFile
 import platform.Foundation.writeData
+
+private val stampLock = AapsLock()
+private val stampFormat = NSDateFormatter().apply {
+    locale = NSLocale(localeIdentifier = "en_US_POSIX")
+    dateFormat = "HH:mm:ss.SSS"
+}
+
+/** Local `HH:mm:ss.SSS`. The formatter is not safe to share across threads. */
+@OptIn(ExperimentalForeignApi::class)
+internal actual fun libre3LogStamp(nowMs: Long): String = stampLock.withLock {
+    stampFormat.stringFromDate(NSDate.dateWithTimeIntervalSince1970(nowMs.toDouble() / 1000.0))
+}
 
 /**
  * Puts the rotating Libre 3 log in `Documents/AAPS/logs`, next to `aaps.log`.

@@ -3,7 +3,6 @@ package app.aaps.plugins.libre3
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
 import kotlin.time.Clock
-import kotlin.time.Instant
 
 /**
  * Bytes of one log file. The rotator does not know if they live on disk or in a test.
@@ -78,8 +77,7 @@ internal class Libre3RotatingLog(
     /** Scrubs [message], then writes one line. A failure here must not escape. */
     fun append(level: String, message: String) {
         val safe = Libre3FileLogRedaction.redact(message)
-        val stamp = Instant.fromEpochMilliseconds(nowMs()).toString()
-        val line = "$stamp $level $safe\n"
+        val line = libre3LogLine(nowMs(), level, safe) + "\n"
         lock.withLock {
             rotateIfNeeded()
             files.append(Libre3FileLog.FILE_NAME, line)

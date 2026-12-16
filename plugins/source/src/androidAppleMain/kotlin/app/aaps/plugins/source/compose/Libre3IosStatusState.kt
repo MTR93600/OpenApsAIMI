@@ -3,6 +3,7 @@ package app.aaps.plugins.source.compose
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.keys.interfaces.TextRef.Companion.withArgs
 import app.aaps.plugins.libre3.Libre3CommLog
+import app.aaps.plugins.libre3.libre3LogLine
 import app.aaps.plugins.libre3.Libre3LogMask
 import app.aaps.plugins.libre3.Libre3WarmupState
 import app.aaps.plugins.libre3.nfc.Libre3NfcFailure
@@ -120,8 +121,9 @@ object Libre3IosStatusState {
         )
     }
 
-    /** One kept log line, level then text. The text is already scrubbed. */
-    fun formatLogLine(line: Libre3CommLog.Line): String = "${line.level} ${line.text}"
+    /** One kept log line: `HH:mm:ss.SSS LEVEL text`. The same shape as the file log. */
+    fun formatLogLine(line: Libre3CommLog.Line): String =
+        libre3LogLine(line.atMs, line.level, line.text)
 
     /**
      * The file names inside `Libre3CgmDrivers.realDriverBlockedReason`.

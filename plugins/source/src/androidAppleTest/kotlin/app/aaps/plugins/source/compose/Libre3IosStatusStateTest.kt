@@ -181,8 +181,7 @@ class Libre3IosStatusStateTest {
         log.add(now, "I", "link AA:BB:CC:DD:EE:FF up")
         val lines = log.lines(now)
         val shown = Libre3IosStatusState.formatLogLine(lines.single())
-        assertTrue(shown.startsWith("I "))
-        assertTrue(shown.contains("***EE:FF"))
+        assertTrue(shown.matches(Regex("""\d{2}:\d{2}:\d{2}\.\d{3} I link \*\*\*EE:FF up""")))
         assertFalse(shown.contains("AA:BB:CC:DD:EE:FF"))
 
         val ui = Libre3IosStatusState.assemble(input(logLines = lines, nowMs = now))

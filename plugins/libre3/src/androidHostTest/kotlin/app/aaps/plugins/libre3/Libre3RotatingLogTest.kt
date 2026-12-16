@@ -38,6 +38,18 @@ class Libre3RotatingLogTest {
     }
 
     @Test
+    fun `a file line uses the same clock text as the screen`() {
+        val now = 1_700_000_000_123L
+        val store = MemoryLogFiles()
+        val log = Libre3RotatingLog(store, maxBytes = Long.MAX_VALUE, maxFiles = 3, nowMs = { now })
+        log.append("INFO", "hello")
+
+        val text = store.read(Libre3FileLog.FILE_NAME).trim()
+        assertThat(text).isEqualTo(libre3LogLine(now, "INFO", "hello"))
+        assertThat(text).containsMatch("\\d{2}:\\d{2}:\\d{2}\\.\\d{3} INFO hello")
+    }
+
+    @Test
     fun `export text keeps the newest characters only`() {
         val store = MemoryLogFiles()
         val log = Libre3RotatingLog(store, maxBytes = Long.MAX_VALUE, maxFiles = 3, nowMs = { 0L })

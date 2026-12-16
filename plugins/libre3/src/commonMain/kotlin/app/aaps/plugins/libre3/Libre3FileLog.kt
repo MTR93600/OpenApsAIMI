@@ -92,3 +92,10 @@ object Libre3FileLog {
 
 /** Opens the platform file log, if this platform has one. Android does not. */
 internal expect fun libre3EnsureFileLog()
+
+/** Local `HH:mm:ss.SSS`. The file and the memory fallback both use [libre3LogLine]. */
+internal expect fun libre3LogStamp(nowMs: Long): String
+
+/** One driver line: `HH:mm:ss.SSS LEVEL text`. */
+fun libre3LogLine(atMs: Long, level: String, text: String): String =
+    "${libre3LogStamp(atMs)} $level $text"
