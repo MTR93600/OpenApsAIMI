@@ -56,14 +56,22 @@ class Libre3IosStartPolicyTest {
     }
 
     @Test
-    fun aStoredScanWhileThePluginIsOffDoesNothing() {
-        var calls = 0
+    fun aStoredScanWhileThePluginIsOffResetsIngestAndDoesNotConnect() {
+        var resets = 0
+        var reconnects = 0
         Libre3IosScanFollowUp.onStoredSensor(
             pluginStarted = false,
             outcome = Libre3NfcScanOutcome.Stored(serial = "0D00012ABC", generation = 0),
-            resetIngest = { calls += 1 },
-            reconnect = { calls += 1 },
+            resetIngest = { resets += 1 },
+            reconnect = { reconnects += 1 },
         )
+        assertEquals(1, resets)
+        assertEquals(0, reconnects)
+    }
+
+    @Test
+    fun aFailedScanDoesNotResetOrConnect() {
+        var calls = 0
         Libre3IosScanFollowUp.onStoredSensor(
             pluginStarted = true,
             outcome = Libre3NfcScanOutcome.Failed(Libre3NfcFailure.LINK_LOST),
@@ -71,5 +79,38 @@ class Libre3IosStartPolicyTest {
             reconnect = { calls += 1 },
         )
         assertEquals(0, calls)
+    }
+
+    @Test
+    fun aPreSoakScanDoesNotResetTheCurrentSensor() {
+        var staging = 0
+        val stored = Libre3NfcScanOutcome.Stored(serial = "0D00012ABC", generation = 0)
+        Libre3IosScanFollowUp.onStoredStaging(
+            pluginStarted = true,
+            outcome = stored,
+            reconnectStaging = { staging += 1 },
+        )
+        assertEquals(1, staging)
+        staging = 0
+        Libre3IosScanFollowUp.onStoredStaging(
+            pluginStarted = false,
+            outcome = stored,
+            reconnectStaging = { staging += 1 },
+        )
+        Libre3IosScanFollowUp.onStoredStaging(
+            pluginStarted = true,
+            outcome = Libre3NfcScanOutcome.Failed(Libre3NfcFailure.SAME_SENSOR_OTHER_SLOT),
+            reconnectStaging = { staging += 1 },
+        )
+        assertEquals(0, staging)
+    }
+
+    @Test
+    fun theOtherSlotBlocksTheSameSerial() {
+        assertTrue(libre3HeldByOtherSlot("0D00012ABC", "0d00012abc"))
+        assertFalse(libre3HeldByOtherSlot("0D00012ABC", "0D00012DEF"))
+        assertFalse(libre3HeldByOtherSlot("0D00012ABC", null))
+        assertFalse(libre3HeldByOtherSlot("0D00012ABC", "  "))
+        assertFalse(libre3HeldByOtherSlot("  ", "0D00012ABC"))
     }
 }
