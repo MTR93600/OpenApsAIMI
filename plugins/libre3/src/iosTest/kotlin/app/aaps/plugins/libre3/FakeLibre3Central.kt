@@ -29,6 +29,9 @@ class FakeLibre3Central : BleCentral {
     /** GAP name [cachedName] returns. A missing entry is no name. */
     val names = mutableMapOf<String, String?>()
 
+    /** Ids [isPeripheralConnected] reports. CoreBluetooth already has the link up. */
+    val alreadyConnected = mutableSetOf<String>()
+
     private val knownConnected = mutableSetOf<String>()
 
     var scanning: Boolean = false
@@ -101,6 +104,8 @@ class FakeLibre3Central : BleCentral {
         onConnect?.invoke(id)
         return true
     }
+
+    override fun isPeripheralConnected(id: String): Boolean = id in alreadyConnected
 
     override fun connectedPeripherals(serviceUuids: List<String>): List<String> {
         connectedPeripheralQueries++

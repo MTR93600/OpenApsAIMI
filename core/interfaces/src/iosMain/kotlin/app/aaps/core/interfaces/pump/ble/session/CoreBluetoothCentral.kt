@@ -194,7 +194,7 @@ class CoreBluetoothCentral(
             val central = manager ?: return@syncValue emptyList()
             val found = central.retrieveConnectedPeripheralsWithServices(
                 serviceUuids.map { CBUUID.UUIDWithString(it) },
-            )?.filterIsInstance<CBPeripheral>().orEmpty()
+            ).filterIsInstance<CBPeripheral>()
             found.map { peripheral ->
                 val id = peripheral.identifier.UUIDString
                 peripheral.delegate = delegate
@@ -219,7 +219,8 @@ class CoreBluetoothCentral(
      * `didConnect` event still waits on the radio queue. A peripheral this central does not know is
      * not connected. Runs on the radio queue.
      */
-    fun isPeripheralConnected(id: String): Boolean = syncValue { peripherals[id]?.state == CBPeripheralStateConnected }
+    override fun isPeripheralConnected(id: String): Boolean =
+        syncValue { peripherals[id]?.state == CBPeripheralStateConnected }
 
     override fun cancel(id: String) {
         val peripheral = peripherals[id] ?: return
