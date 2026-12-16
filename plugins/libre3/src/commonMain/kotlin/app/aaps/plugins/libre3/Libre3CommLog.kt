@@ -7,9 +7,9 @@ import app.aaps.core.interfaces.concurrent.withLock
  * The newest driver lines, kept in memory, for a phone that has no log file.
  *
  * On Android the driver writes through slf4j into `AndroidAPS.log`, and the log screen reads that
- * file back. iPhone has no such file yet: its sink prints to standard output, which only Xcode can
- * read. So the iOS sink also hands every line to this buffer, and a later log screen can read it
- * here.
+ * file back. On iPhone the same lines also go to [Libre3FileLog], a few files in the logs folder.
+ * This buffer is the copy the screen reads when that file is not there yet. The buffer is lost
+ * when the app stops. The file is not.
  *
  * Two limits keep it small: lines older than [MAX_AGE_MS] (24 h) are dropped, and never more than
  * [MAX_LINES] are kept. The buffer is lost when the app stops.
