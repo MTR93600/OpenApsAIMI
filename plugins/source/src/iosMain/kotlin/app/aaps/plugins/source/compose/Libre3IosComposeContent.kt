@@ -18,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.ComposablePluginContent
 import app.aaps.core.ui.compose.ToolbarConfig
@@ -115,16 +114,13 @@ internal class Libre3IosComposeContent(
                 ),
             )
         }
-        var scanSlot by remember { mutableStateOf(SensorSlot.PRODUCTION) }
+        val scanSlot by host.scanSlot.collectAsStateWithLifecycle()
         ui?.let { current ->
             Libre3IosStatusScreen(
                 ui = current,
                 scanNotice = notice,
                 scanSlot = scanSlot,
-                onScanSlot = { wanted ->
-                    scanSlot = wanted
-                    host.chooseScanSlot(wanted)
-                },
+                onScanSlot = host::chooseScanSlot,
                 onScan = host::startNfcScan,
                 onOpenLog = onOpenLog,
             )

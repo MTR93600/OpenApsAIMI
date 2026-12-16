@@ -70,23 +70,22 @@ class Libre3IosHost(
     internal var nfcHook: () -> Libre3NfcScanHook? = { Libre3IosNfc.hook }
 
     /**
-     * Which slot the next scan writes. Production until the person picks pre-soak.
-     * The NFC session reads this when the tag is scanned, not when this host is built.
+     * Which slot the next scan writes. The screen collects this. Production until the person
+     * picks pre-soak. The NFC session reads it when the tag is scanned.
      */
-    @Volatile
-    var scanSlot: SensorSlot = SensorSlot.PRODUCTION
-        private set
+    private val scanSlotFlow = MutableStateFlow(SensorSlot.PRODUCTION)
+    val scanSlot: StateFlow<SensorSlot> = scanSlotFlow.asStateFlow()
 
     /** The person picked a slot. A previous scan notice belongs to the slot that was left. */
     fun chooseScanSlot(slot: SensorSlot) {
-        if (slot == scanSlot) return
-        scanSlot = slot
+        if (slot == scanSlotFlow.value) return
+        scanSlotFlow.value = slot
         scanNoticeFlow.value = null
     }
 
     init {
-        // The adapter does not open Bluetooth. The platform stays unbuilt until the plugin starts.
-        Libre3IosNfc.hook = Libre3IosNfcAdapter(slot = { scanSlot })
+        // Built with the graph, before any screen. The adapter does not open Bluetooth.
+        Libre3IosNfc.hook = Libre3IosNfcAdapter(slot = { scanSlotFlow.value })
     }
 
     /**
@@ -172,9 +171,16 @@ class Libre3IosHost(
     fun startNfcScan() {
         val hook = nfcHook()
         if (hook == null || !hook.availability().available) return
-        val slot = scanSlot
+        val slot = scanSlotFlow.value
         hook.startScan { outcome ->
-            scanNoticeFlow.value = Libre3IosStatusState.noticeFor(outcome)
+            val stored = outcome as? Libre3NfcScanOutcome.Stored
+            val same = stored != null && slot == SensorSlot.STAGING && sameAsProduction(stored.serial)
+            val aside = libre3ScanAside(
+                slot = slot,
+                pluginStarted = isPluginStarted(),
+                stored = stored != null,
+                sameAsProduction = same,
+            )
             when (slot) {
                 SensorSlot.PRODUCTION -> Libre3IosScanFollowUp.onStoredSensor(
                     pluginStarted = isPluginStarted(),
@@ -185,8 +191,14 @@ class Libre3IosHost(
                 SensorSlot.STAGING -> Libre3IosScanFollowUp.onStoredStaging(
                     pluginStarted = isPluginStarted(),
                     outcome = outcome,
+                    sameAsProduction = same,
                     reconnectStaging = onReconnectStaging,
                 )
+            }
+            scanNoticeFlow.value = if (aside != null) {
+                Libre3IosStatusState.noticeForAside(aside)
+            } else {
+                Libre3IosStatusState.noticeFor(outcome)
             }
         }
     }
@@ -241,6 +253,13 @@ class Libre3IosHost(
     /** Gives [driver] this phone. Builds the platform on first use. */
     fun attach(driver: Libre3CgmDriver) {
         driver.attach(ensurePlatform())
+    }
+
+    /** Serial or address of the sensor that feeds the loop. Read after the scan has stored the pre-soak. */
+    private fun sameAsProduction(serial: String): Boolean {
+        val production = loadIdentity(null) ?: return false
+        val staged = loadIdentity(Libre3CgmDrivers.STAGING_NAMESPACE)
+        return libre3SameSensor(production.serialNumber, production.bleAddress, serial, staged?.bleAddress)
     }
 
     private fun loadIdentity(namespace: String?): Libre3SensorIdentity? = try {

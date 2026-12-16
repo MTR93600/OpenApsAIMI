@@ -72,10 +72,18 @@ class Libre3IosHostTest {
         if (hook !is Libre3IosNfcAdapter) error("NFC adapter was not installed")
         assertFalse(host.platformBuilt)
         assertEquals(0, platformCalls)
-        if (hook.availability().available) return
         host.startNfcScan()
-        assertNull(host.scanNotice.value)
+        assertTrue(host.scanNotice.value is Libre3ScanNotice.Failed)
         assertFalse(host.platformBuilt)
+    }
+
+    @Test
+    fun theShownSlotFollowsTheHost() {
+        assertEquals(SensorSlot.PRODUCTION, host.scanSlot.value)
+        host.chooseScanSlot(SensorSlot.STAGING)
+        assertEquals(SensorSlot.STAGING, host.scanSlot.value)
+        host.chooseScanSlot(SensorSlot.PRODUCTION)
+        assertEquals(SensorSlot.PRODUCTION, host.scanSlot.value)
     }
 
     @Test
