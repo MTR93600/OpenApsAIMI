@@ -16,16 +16,14 @@ interface Libre3GattClient {
     /**
      * The pairing step on the link [connect] opened has finished.
      *
-     * [succeeded] is true only after the sensor has accepted this phone. A link that is up is not
-     * that acceptance: the peripheral may be another sensor. iOS remembers the peripheral
-     * identifier here, and forgets a remembered one when [succeeded] is false. Android already
-     * chose the sensor by its address, so the default does nothing.
+     * [succeeded] is true after the sensor has accepted this phone. iOS stores the peripheral id
+     * only then. [refused] is true when the sensor sent an answer and that answer was wrong. Only
+     * that forgets an id already stored for this sensor. A timeout or a dropped link does not.
+     * Android already chose the sensor by its address, so the default does nothing.
      *
-     * ⚠️ ASYNC IMPACT: called on the driver's executor, on the same thread that called [connect].
-     * An implementation may block on its own disk write. It must not be called from the central's
-     * queue.
+     * ⚠️ ASYNC IMPACT: called on the driver's executor, on the same thread as [connect].
      */
-    fun onAuthenticationFinished(succeeded: Boolean) = Unit
+    fun onAuthenticationFinished(succeeded: Boolean, refused: Boolean = false) = Unit
 
     /**
      * Drops the link and nothing else.

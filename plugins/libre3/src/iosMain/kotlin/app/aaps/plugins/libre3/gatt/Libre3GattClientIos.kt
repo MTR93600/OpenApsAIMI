@@ -31,8 +31,8 @@ import kotlin.time.Clock
  * - **The Bluetooth address.** The session passes the address the NFC step stored. iOS will not
  *   connect by it. The first connect scans with the filter [Libre3BluetoothUuids.SERVICE] and
  *   accepts the advertiser whose local name is that address as twelve hex digits with no
- *   separators. An advertiser with no name, or with another name, is left alone. The peripheral
- *   id is stored only after authentication succeeds, and a failed authentication forgets it. The
+ *   separators. An advertiser with no name is left alone. The peripheral id is stored after
+ *   authentication. Only a wrong answer from the sensor forgets an id already stored. The
  *   next connect then uses `retrievePeripheralsWithIdentifiers` and does not scan. That is the
  *   same pending connect ONE+ asks for with `holdsPendingConnect`: iOS holds `connectPeripheral`
  *   while the app sleeps. This client still gives up after [CONNECT_TIMEOUT_MS], because the
@@ -173,7 +173,8 @@ class Libre3GattClientIos internal constructor(
             )
             when (connectPeripheral(stored, pending = true)) {
                 ConnectEnd.READY   -> {
-                    rememberMatched(mac, stored)
+                    matchedMac = mac
+                    matchedPeripheralId = stored
                     return
                 }
                 ConnectEnd.FAILED  -> return
@@ -189,27 +190,33 @@ class Libre3GattClientIos internal constructor(
         if (cancelled) return
         val found = scanForPeripheral(mac) ?: return
         if (cancelled) return
-        // The id stays in memory until authentication. Saving it because the link is up would
-        // keep a peripheral the sensor then refuses.
         if (connectPeripheral(found, pending = false) != ConnectEnd.READY) return
-        rememberMatched(mac, found)
+        matchedMac = mac
+        matchedPeripheralId = found
     }
 
-    override fun onAuthenticationFinished(succeeded: Boolean) {
+    override fun onAuthenticationFinished(succeeded: Boolean, refused: Boolean) {
         val mac = matchedMac
         val id = matchedPeripheralId
         if (mac.isNullOrBlank() || id.isNullOrBlank()) {
-            Libre3Log.w(
+            Libre3Log.i(
                 "${Libre3LogMarkers.SESSION}: authentication finished succeeded=$succeeded " +
                     "with no peripheral to remember",
             )
             return
         }
         if (!succeeded) {
+            if (!refused) {
+                Libre3Log.i(
+                    "${Libre3LogMarkers.SESSION}: authentication failed without a refusal, " +
+                        "keeping peripheral id ${Libre3LogMask.mac(id)}",
+                )
+                return
+            }
             peripheralIds.forget(mac)
             matchedPeripheralId = null
             Libre3Log.w(
-                "${Libre3LogMarkers.SESSION}: authentication failed, forgot peripheral id " +
+                "${Libre3LogMarkers.SESSION}: the sensor refused this phone, forgot peripheral id " +
                     "${Libre3LogMask.mac(id)} for ${Libre3LogMask.mac(mac)}",
             )
             return
@@ -371,13 +378,7 @@ class Libre3GattClientIos internal constructor(
         return ConnectEnd.READY
     }
 
-    /**
-     * Looks for the advertiser of [Libre3BluetoothUuids.SERVICE] whose local name is [mac].
-     *
-     * The scan is filtered by that service, which is the only scan iOS still delivers while the
-     * app is in the background. The name is the stored address as twelve hex digits with no
-     * separators. An advertiser with no name, or with another name, is left on the air.
-     */
+    /** Looks for the advertiser of [Libre3BluetoothUuids.SERVICE] whose local name is [mac]. */
     private fun scanForPeripheral(mac: String): String? {
         if (cancelled) return null
         val gate = CompletableDeferred<String>()
@@ -385,9 +386,8 @@ class Libre3GattClientIos internal constructor(
         scanning = true
         targetMac = mac
         Libre3Log.i(
-            "${Libre3LogMarkers.SCAN}: looking for service ${Libre3BluetoothUuids.SERVICE} " +
-                "whose name is the stored address ${Libre3LogMask.mac(mac)} as uppercase hex " +
-                "with no separators. An advertiser with no name is not accepted.",
+            "${Libre3LogMarkers.SCAN}: looking for ${Libre3LogMask.mac(mac)} by name " +
+                "on service ${Libre3BluetoothUuids.SERVICE}",
         )
         try {
             central.startScan(listOf(Libre3BluetoothUuids.SERVICE))
@@ -421,10 +421,8 @@ class Libre3GattClientIos internal constructor(
         val mac = targetMac
         if (!Libre3AdvertisementMatch.nameIsStoredAddress(event.name, mac)) {
             Libre3Log.i(
-                "${Libre3LogMarkers.SCAN}: ignoring ${Libre3LogMask.mac(event.id)} - " +
-                    "advertised name ${Libre3LogMask.mac(event.name)} is not stored address " +
-                    "${Libre3LogMask.mac(mac)} written as hex with no separators. " +
-                    "A missing name is not accepted.",
+                "${Libre3LogMarkers.SCAN}: ignoring ${Libre3LogMask.mac(event.id)}, " +
+                    "name ${Libre3LogMask.mac(event.name)} is not ${Libre3LogMask.mac(mac)}",
             )
             return
         }
@@ -440,11 +438,6 @@ class Libre3GattClientIos internal constructor(
                 "${Libre3LogMask.mac(mac)} for peripheral ${Libre3LogMask.mac(event.id)}",
         )
         gate.complete(event.id)
-    }
-
-    private fun rememberMatched(mac: String, peripheralId: String) {
-        matchedMac = mac
-        matchedPeripheralId = peripheralId
     }
 
     private fun onScanFailed(event: BleCentralEvent.ScanFailed) {
@@ -604,8 +597,6 @@ class Libre3GattClientIos internal constructor(
     }
 
     private fun disconnectInternal(poisonQueues: Boolean, retire: Boolean) {
-        // A link we hung up on must not be written later by a late authentication result.
-        // [onAuthenticationFinished] copies these fields before the session drops the link.
         matchedMac = null
         matchedPeripheralId = null
         connected = false

@@ -95,6 +95,7 @@ class Libre3BleSessionFirstPairTest {
         val commandsSent = mutableListOf<Byte>()
         val notifiesTurnedOn = mutableListOf<String>()
         val authenticationFinished = mutableListOf<Boolean>()
+        val authenticationRefused = mutableListOf<Boolean>()
         var connected = false
         var disconnects = 0
         var phase5Wire: ByteArray? = null
@@ -116,8 +117,9 @@ class Libre3BleSessionFirstPairTest {
 
         override fun isConnected() = connected
 
-        override fun onAuthenticationFinished(succeeded: Boolean) {
+        override fun onAuthenticationFinished(succeeded: Boolean, refused: Boolean) {
             authenticationFinished += succeeded
+            authenticationRefused += refused
         }
 
         override fun setNotify(characteristic: String, enabled: Boolean): Boolean {
@@ -354,6 +356,7 @@ class Libre3BleSessionFirstPairTest {
         assertThat(store.savedPairingKey).isNull()
         assertThat(link.phase5Wire).isNull()
         assertThat(link.authenticationFinished).containsExactly(false)
+        assertThat(link.authenticationRefused).containsExactly(true)
         assertThat(link.isConnected()).isFalse()
     }
 
@@ -389,6 +392,7 @@ class Libre3BleSessionFirstPairTest {
         assertThat(store.savedPairingKey).isNull()
         assertThat(store.savedKEnc).isNull()
         assertThat(link.authenticationFinished).containsExactly(false)
+        assertThat(link.authenticationRefused).containsExactly(true)
         assertThat(link.isConnected()).isFalse()
     }
 

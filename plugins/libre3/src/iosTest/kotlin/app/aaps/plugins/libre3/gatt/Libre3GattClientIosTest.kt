@@ -300,7 +300,7 @@ class Libre3GattClientIosTest {
     }
 
     @Test
-    fun aFailedAuthenticationForgetsOnlyThisSlotsPeripheral() {
+    fun aSensorRefusalForgetsOnlyThisSlotsPeripheral() {
         val store = MemoryPeripheralIdStore().also {
             it.saveAndWait(mac, peripheralId)
             it.saveAndWait(otherMac, otherId)
@@ -310,10 +310,34 @@ class Libre3GattClientIosTest {
         assertEquals(peripheralId, store.load(mac))
         assertEquals(0, central.scanStarts)
 
-        gatt.onAuthenticationFinished(false)
+        gatt.onAuthenticationFinished(succeeded = false, refused = true)
 
         assertNull(store.load(mac))
         assertEquals(otherId, store.load(otherMac))
+    }
+
+    @Test
+    fun aStoredReconnectThatTimesOutKeepsThePeripheral() {
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, peripheralId) }
+        val central = FakeLibre3Central()
+        val gatt = client(central, store)
+
+        gatt.connect(mac)
+
+        assertEquals(listOf(peripheralId), central.connects)
+        assertFalse(gatt.isConnected())
+        assertEquals(peripheralId, store.load(mac))
+    }
+
+    @Test
+    fun aDroppedLinkOnReconnectKeepsTheStoredPeripheral() {
+        val store = MemoryPeripheralIdStore().also { it.saveAndWait(mac, peripheralId) }
+        val (_, gatt) = connected(store)
+
+        gatt.onEvent(BleCentralEvent.Link(peripheralId, connected = false, status = 19))
+        gatt.onAuthenticationFinished(succeeded = false)
+
+        assertEquals(peripheralId, store.load(mac))
     }
 
     @Test
