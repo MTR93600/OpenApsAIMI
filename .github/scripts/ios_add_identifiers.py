@@ -136,7 +136,9 @@ def main():
     apps = [(base, "AAPS"), (base + "2", "AAPS2")]
     for app_id, name in apps:
         resource = ensure_bundle_id(app_id, name)
-        for capability in ("HEALTHKIT", "APP_GROUPS", "USERNOTIFICATIONS_TIMESENSITIVE"):
+        # NFC_TAG_READING is the Libre 3 sensor scan. A Personal Team cannot have it.
+        # The paid team's App ID can. A failure here is a warning: the archive step retries.
+        for capability in ("HEALTHKIT", "APP_GROUPS", "USERNOTIFICATIONS_TIMESENSITIVE", "NFC_TAG_READING"):
             ensure_capability(resource, app_id, capability)
         widget_id = app_id + ".LiveActivity"
         widget = ensure_bundle_id(widget_id, name + " LiveActivity")

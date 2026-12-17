@@ -117,10 +117,13 @@ internal class Libre3IosComposeContent(
                 ),
             )
         }
+        val scanSlot by host.scanSlot.collectAsStateWithLifecycle()
         ui?.let { current ->
             Libre3IosStatusScreen(
                 ui = current,
                 scanNotice = notice,
+                scanSlot = scanSlot,
+                onScanSlot = host::chooseScanSlot,
                 onScan = host::startNfcScan,
                 onOpenLog = onOpenLog,
             )

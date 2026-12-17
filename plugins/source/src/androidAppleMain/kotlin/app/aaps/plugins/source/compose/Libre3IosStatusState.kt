@@ -10,6 +10,7 @@ import app.aaps.plugins.libre3.nfc.Libre3NfcFailure
 import app.aaps.plugins.source.Libre3NfcAvailability
 import app.aaps.plugins.source.Libre3NfcScanHook
 import app.aaps.plugins.source.Libre3NfcScanOutcome
+import app.aaps.plugins.source.Libre3ScanAside
 import app.aaps.plugins.source.SourceStrings
 
 /** Which sensor slot a card describes. */
@@ -115,11 +116,21 @@ object Libre3IosStatusState {
     /** The sentence for one scan result. The stored serial is masked here. */
     fun noticeFor(outcome: Libre3NfcScanOutcome): Libre3ScanNotice = when (outcome) {
         is Libre3NfcScanOutcome.Failed -> Libre3ScanNotice.Failed(failureText(outcome.failure))
+        Libre3NfcScanOutcome.Unavailable -> Libre3ScanNotice.Failed(SourceStrings.libre3_ios_nfc_unavailable)
         is Libre3NfcScanOutcome.Stored -> Libre3ScanNotice.Stored(
             maskedSerial = Libre3LogMask.serial(outcome.serial),
             family = if (outcome.generation >= 1) SourceStrings.libre3_family_plus else SourceStrings.libre3_family_three,
         )
     }
+
+    /** The sentence Android shows when a scan is stored but the sensor is not started. */
+    fun noticeForAside(aside: Libre3ScanAside): Libre3ScanNotice = Libre3ScanNotice.Failed(
+        when (aside) {
+            Libre3ScanAside.SENSOR_SAVED -> SourceStrings.libre3_plugin_stopped_sensor_saved
+            Libre3ScanAside.PLUGIN_STOPPED -> SourceStrings.libre3_plugin_stopped
+            Libre3ScanAside.STAGING_IS_PRODUCTION -> SourceStrings.libre3_staging_is_production
+        },
+    )
 
     /** One kept log line: `HH:mm:ss.SSS LEVEL text`. The same shape as the file log. */
     fun formatLogLine(line: Libre3CommLog.Line): String =
