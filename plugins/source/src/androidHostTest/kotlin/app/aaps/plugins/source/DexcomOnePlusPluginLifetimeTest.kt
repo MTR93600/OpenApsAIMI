@@ -231,12 +231,37 @@ class DexcomOnePlusPluginLifetimeTest : TestBase() {
         val noDriverYet = FakeHost(driver, built = false)
         val stopping = pluginWith(noDriverYet)
         stopping.onStart()
-        val requestsBefore = noDriverYet.driverRequests
+        val requestsBefore = noDriverYet.settledDriverRequests()
 
         stopping.onStop()
 
         assertThat(noDriverYet.driverRequests).isEqualTo(requestsBefore)
         assertThat(noDriverYet.sessionServiceWanted).contains(false)
+    }
+
+    /**
+     * The driver count once the work [DexcomOnePlusPlugin.onStart] launched has made its first pass.
+     *
+     * Those watchers run on `aapsIoDispatcher`, which `runTest` does not drive, and each of them
+     * reads the `driver` property, which asks the host every time. Reading the count straight after
+     * `onStart` therefore raced them: two of their reads landed between the count and the assertion
+     * below, and the test blamed `onStop` for requests `onStart` had made. It failed only under
+     * load, which is the worst way for a test to fail.
+     *
+     * Both watchers repeat once a minute, so a count that has stopped moving is settled and leaves
+     * a wide window for the assertion. Waiting for silence is bounded: if the count never settles,
+     * the last one is returned and the assertion still runs.
+     */
+    private fun FakeHost.settledDriverRequests(): Int {
+        var previous = -1
+        val giveUpAt = System.currentTimeMillis() + SETTLE_TIMEOUT_MS
+        while (System.currentTimeMillis() < giveUpAt) {
+            val seen = driverRequests
+            if (seen == previous) return seen
+            previous = seen
+            Thread.sleep(SETTLE_STEP_MS)
+        }
+        return driverRequests
     }
 
     @Test
@@ -327,6 +352,15 @@ class DexcomOnePlusPluginLifetimeTest : TestBase() {
             shutdownCalls++
             throw IllegalStateException("shutdown failed")
         }
+    }
+
+    private companion object {
+
+        /** How long [settledDriverRequests] waits for the start-up reads to stop. */
+        const val SETTLE_TIMEOUT_MS = 5_000L
+
+        /** How long it waits between two looks at the count. */
+        const val SETTLE_STEP_MS = 50L
     }
 
     /**

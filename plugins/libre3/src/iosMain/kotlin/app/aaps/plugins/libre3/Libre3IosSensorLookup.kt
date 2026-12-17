@@ -1,5 +1,6 @@
 package app.aaps.plugins.libre3
 
+import app.aaps.plugins.libre3.identity.Libre3IdentityStore
 import app.aaps.plugins.libre3.identity.Libre3SensorIdentity
 import app.aaps.plugins.libre3.identity.Libre3SensorPrefsIos
 import app.aaps.plugins.libre3.identity.Libre3SensorStore
@@ -14,7 +15,18 @@ import app.aaps.plugins.libre3.identity.Libre3SensorStore
  * @param namespace null for the sensor that feeds the loop. [Libre3CgmDrivers.STAGING_NAMESPACE]
  *   for the pre-soak slot.
  */
-fun libre3IosLoadIdentity(namespace: String?): Libre3SensorIdentity? {
+fun libre3IosLoadIdentity(namespace: String?): Libre3SensorIdentity? =
+    libre3IosStore(namespace).loadIdentity()
+
+/**
+ * The store the NFC scan writes, without opening Bluetooth.
+ *
+ * Same files as [libre3IosLoadIdentity]. [Libre3IosPlatform] is what opens a `CBCentralManager`,
+ * and a scan must be able to store a sensor while the plugin is off.
+ */
+fun libre3IosIdentityStore(namespace: String?): Libre3IdentityStore = libre3IosStore(namespace)
+
+private fun libre3IosStore(namespace: String?): Libre3SensorStore {
     val fileName = Libre3SensorStore.prefsFileName(namespace)
     val slotPrefs = Libre3SensorPrefsIos(fileName)
     val identityPrefs = if (namespace.isNullOrBlank()) {
@@ -26,5 +38,5 @@ fun libre3IosLoadIdentity(namespace: String?): Libre3SensorIdentity? {
         prefs = slotPrefs,
         identityPrefs = identityPrefs,
         prefsName = fileName,
-    ).loadIdentity()
+    )
 }
