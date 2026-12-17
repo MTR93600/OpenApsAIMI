@@ -1,5 +1,7 @@
 package app.aaps.plugins.libre3
 
+import app.aaps.core.interfaces.concurrent.AapsLock
+import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.plugins.libre3.crypto.Libre3FirstPairEphemeral
 import app.aaps.plugins.libre3.gatt.Libre3BluetoothUuids
@@ -20,23 +22,26 @@ import app.aaps.plugins.libre3.session.Libre3MacArbiter
 import app.aaps.plugins.libre3.session.Libre3PairingBlockFactory
 import app.aaps.plugins.libre3.session.Libre3StartRefusal
 import app.aaps.plugins.libre3.warmup.Libre3WarmupClock
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.Volatile
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.time.Clock
 
 /**
- * The real driver: one Bluetooth session, one thread, one sensor.
+ * The real driver: one Bluetooth session, one worker, one sensor.
  *
- * It is only reached when the engineering switch is on. The stub stays the default until a user
- * has confirmed this driver on a real sensor.
+ * The worker is one thread on Android and one serial queue on iOS. Either way, only one session
+ * step runs at a time. It is only reached when the engineering switch is on. The stub stays the
+ * default until a user has confirmed this driver on a real sensor.
  *
  * ⚠️ ASYNC IMPACT: everything that talks to the sensor runs on [bleExecutor], one thing at a time.
- * The watchers are called from that thread, so they must not block it.
+ * The watchers are called from that worker, so they must not block it.
  *
  * @param storeNamespace which preferences file the sessions of this instance read and write. null is
  *   the production file, a name is a pre-soak file. See [Libre3SensorStore].
  */
+@OptIn(ExperimentalAtomicApi::class)
 class Libre3CgmDriverReal(
     private val pairingBlocks: Libre3PairingBlockFactory,
     storeNamespace: String? = null,
@@ -85,13 +90,29 @@ class Libre3CgmDriverReal(
      * instances could carry it at once and the second one would take the first one's sensor away.
      * A counter cannot be mistaken like that.
      */
-    private val arbiterOwner: String = "$slotName#${nextInstance.incrementAndGet()}"
+    private val arbiterOwner: String = "$slotName#${nextInstance.incrementAndFetch()}"
 
-    private val watchers = CopyOnWriteArrayList<Libre3GlucoseWatcher>()
+    /**
+     * Watchers, copied before every walk.
+     *
+     * Was a `CopyOnWriteArrayList`, which is JVM only. The list is read far more often than it is
+     * written, and it is read while the session worker is running, so [watchersSnapshot] copies it
+     * under this lock and the callers walk the copy. That is what iterating a copy-on-write list
+     * did. The plugin relies on that: a sample already on its way is not stopped by [removeWatcher].
+     */
+    private val watchersLock = AapsLock()
+    private val watchers = mutableListOf<Libre3GlucoseWatcher>()
 
-    private val bleExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "libre3-ble-$slotName").apply { isDaemon = true }
-    }
+    /**
+     * Makes [connectGeneration] one step at a time.
+     *
+     * Was `synchronized(this)`. A `++` is two steps, so two threads that both raise the generation
+     * have to take turns, or one raise is lost and a retry that should have been cancelled still
+     * starts.
+     */
+    private val generationLock = AapsLock()
+
+    private val bleExecutor: Libre3BleExecutor = libre3BleExecutor("libre3-ble-$slotName")
 
     @Volatile
     private var platform: Libre3Platform? = null
@@ -157,16 +178,27 @@ class Libre3CgmDriverReal(
     fun isShutDown(): Boolean = bleExecutor.isShutdown
 
     override fun addWatcher(watcher: Libre3GlucoseWatcher) {
-        if (!watchers.contains(watcher)) watchers.add(watcher)
+        watchersLock.withLock {
+            if (!watchers.contains(watcher)) watchers.add(watcher)
+        }
     }
 
     override fun removeWatcher(watcher: Libre3GlucoseWatcher) {
-        watchers.remove(watcher)
+        watchersLock.withLock { watchers.remove(watcher) }
     }
+
+    /**
+     * The watchers as they are right now, for a caller that is about to walk them.
+     *
+     * A copy, so a watcher that adds or removes one while it is being told something cannot change
+     * the list under the walk. That is what iterating a copy-on-write list gave before.
+     */
+    private fun watchersSnapshot(): List<Libre3GlucoseWatcher> =
+        watchersLock.withLock { watchers.toList() }
 
     override fun connect(deviceAddress: String) {
         failedAttempts = 0
-        val generation = synchronized(this) { ++connectGeneration }
+        val generation = generationLock.withLock { ++connectGeneration }
         // Drop a connect that is already waiting, so a new NFC scan is not stuck behind it.
         gatt?.disconnect()
         bleExecutor.execute { openSession(generation) }
@@ -181,7 +213,7 @@ class Libre3CgmDriverReal(
         // Said again, because this instance can never open a session after this point and its claim
         // must not outlive it. `release` on an owner that holds nothing does nothing.
         Libre3MacArbiter.release(arbiterOwner)
-        watchers.clear()
+        watchersLock.withLock { watchers.clear() }
         bleExecutor.shutdownNow()
     }
 
@@ -215,7 +247,7 @@ class Libre3CgmDriverReal(
         check(!Libre3DisconnectPolicy.mayWriteSensorCommand(reason)) {
             "no reason may ever write a command to the sensor"
         }
-        synchronized(this) { connectGeneration++ }
+        generationLock.withLock { connectGeneration++ }
         sessionUp = false
         val current = session
         session = null
@@ -225,7 +257,7 @@ class Libre3CgmDriverReal(
         // taking this sensor on, and a promotion from ever starting a second pre-soak.
         Libre3MacArbiter.release(arbiterOwner)
         publishWarmup(Libre3WarmupState.Phase.IDLE)
-        watchers.forEach { it.onSession(false, reason.name) }
+        watchersSnapshot().forEach { it.onSession(false, reason.name) }
     }
 
     /**
@@ -242,7 +274,7 @@ class Libre3CgmDriverReal(
         session = null
         gatt = null
         current?.close(Libre3DisconnectPolicy.Reason.LINK_LOST)
-        watchers.forEach { it.onSession(false, Libre3DisconnectPolicy.Reason.LINK_LOST.name) }
+        watchersSnapshot().forEach { it.onSession(false, Libre3DisconnectPolicy.Reason.LINK_LOST.name) }
         Libre3Log.i("[$slotName] ${Libre3LogMarkers.SESSION}: reading stopped, the link is gone")
 
         if (generation != connectGeneration) return
@@ -250,7 +282,7 @@ class Libre3CgmDriverReal(
         val message = "the link to the sensor was lost"
         publishWarmup(Libre3WarmupState.Phase.RECONNECTING, message = message)
         Libre3Log.w("[$slotName] ${Libre3LogMarkers.RECONNECT}: link lost, attempt $failedAttempts")
-        watchers.forEach { it.onError(message, false) }
+        watchersSnapshot().forEach { it.onError(message, false) }
         scheduleRetry(generation)
     }
 
@@ -285,7 +317,7 @@ class Libre3CgmDriverReal(
             if (!takenBack) {
                 val message = "this sensor is already used by the other slot"
                 publishWarmup(Libre3WarmupState.Phase.FAILED, message = message)
-                watchers.forEach { it.onError(message, true) }
+                watchersSnapshot().forEach { it.onError(message, true) }
                 return
             }
             Libre3Log.w(
@@ -295,7 +327,7 @@ class Libre3CgmDriverReal(
         }
         // Opening a session starts a scan, and a scan over the platform quota reports success and
         // then finds nothing. Waiting is the only way to be heard again.
-        val now = System.currentTimeMillis()
+        val now = Clock.System.now().toEpochMilliseconds()
         if (!Libre3ScanBudget.tryAcquire(now)) {
             val waitMs = Libre3ScanBudget.waitMsUntilNextStart(now)
             Libre3Log.i("[$slotName] ${Libre3LogMarkers.RECONNECT}: scan budget is full, waiting ${waitMs}ms")
@@ -315,14 +347,14 @@ class Libre3CgmDriverReal(
                 // The back off may have been asked for while this link was still coming up, and
                 // the interval is only settable once there is a link to set it on.
                 if (radioBackOff) client.setLowPower(true)
-                watchers.forEach { it.onSession(true, null) }
+                watchersSnapshot().forEach { it.onSession(true, null) }
                 startReading(newSession, client, sensorStore, generation)
             }
 
             is Libre3BleSession.Result.Refused -> {
                 sessionUp = false
                 publishWarmup(Libre3WarmupState.Phase.FAILED, message = refusalMessage(result.refusal))
-                watchers.forEach { it.onError(refusalMessage(result.refusal), true) }
+                watchersSnapshot().forEach { it.onError(refusalMessage(result.refusal), true) }
             }
 
             is Libre3BleSession.Result.Failed  -> {
@@ -338,7 +370,7 @@ class Libre3CgmDriverReal(
                     "[$slotName] ${Libre3LogMarkers.RECONNECT}: attempt $failedAttempts failed, " +
                         "handshakeReached=${result.handshakeReached}, next action $action",
                 )
-                watchers.forEach { it.onError(result.reason, fatal) }
+                watchersSnapshot().forEach { it.onError(result.reason, fatal) }
                 if (action == Libre3RecoveryAction.RETRY_CACHED_RECONNECT) {
                     scheduleRetry(generation)
                 }
@@ -350,8 +382,9 @@ class Libre3CgmDriverReal(
      * Waits then opens the same stored sensor again, unless a newer [connect] or a stop has
      * cancelled this generation.
      *
-     * ⚠️ ASYNC IMPACT: the wait runs on [bleExecutor]. A stop interrupts it through
-     * [ExecutorService.shutdownNow].
+     * ⚠️ ASYNC IMPACT: the wait runs on [bleExecutor]. On Android a stop interrupts that thread,
+     * [libre3Sleep] returns false, and the retry is dropped. On iOS a wait cannot be interrupted,
+     * so it runs to the end and the generation check below is what drops the retry.
      */
     private fun scheduleRetry(generation: Int) {
         // A retry means a scan, and a scan is the one thing a backed off driver must not do. So the
@@ -374,12 +407,7 @@ class Libre3CgmDriverReal(
     private fun scheduleRetryAfter(generation: Int, delayMs: Long) {
         Libre3Log.i("[$slotName] ${Libre3LogMarkers.RECONNECT}: retry in ${delayMs}ms, backOff=$radioBackOff")
         bleExecutor.execute {
-            try {
-                Thread.sleep(delayMs)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                return@execute
-            }
+            if (!libre3Sleep(delayMs)) return@execute
             if (generation != connectGeneration) return@execute
             if (sessionUp) return@execute
             if (radioBackOff) {
@@ -435,7 +463,8 @@ class Libre3CgmDriverReal(
             } catch (e: Libre3ParseException) {
                 Libre3Log.w("[$slotName] ${Libre3LogMarkers.BG}: unreadable message dropped, ${e.message}")
             } catch (e: Exception) {
-                Libre3Log.w("[$slotName] ${Libre3LogMarkers.BG}: message dropped, ${e.javaClass.simpleName}")
+                // `javaClass` is JVM only. For a named exception this is the same text.
+                Libre3Log.w("[$slotName] ${Libre3LogMarkers.BG}: message dropped, ${e::class.simpleName}")
             }
         }
         // The loop ends for one of two reasons, and they must not be treated alike.
@@ -468,9 +497,9 @@ class Libre3CgmDriverReal(
             val status = Libre3PatchStatusParser.parse(plaintext)
             // Every health message goes to the watchers, for the sensor alarms. Before this they only
             // heard an error text, so a fault or an end the sensor reports by itself raised no alarm.
-            watchers.forEach { it.onPatchStatus(status) }
+            watchersSnapshot().forEach { it.onPatchStatus(status) }
             if (status.hasSensorError()) {
-                watchers.forEach { it.onError("the sensor reports a problem: ${status.sensorError}", false) }
+                watchersSnapshot().forEach { it.onError("the sensor reports a problem: ${status.sensorError}", false) }
             }
             return
         }
@@ -506,7 +535,7 @@ class Libre3CgmDriverReal(
         // The restart mark is written by the plugin, after the reading has reached the database.
         // Writing it here would raise it for a reading that was then dropped, and that reading
         // could never be offered again.
-        watchers.forEach { it.onGlucose(sample) }
+        watchersSnapshot().forEach { it.onGlucose(sample) }
     }
 
     private fun publishWarmup(
@@ -515,7 +544,7 @@ class Libre3CgmDriverReal(
         message: String? = null,
     ) {
         warmup = Libre3WarmupState(phase = phase, remainingMs = remainingMs, message = message)
-        watchers.forEach { it.onWarmup(warmup) }
+        watchersSnapshot().forEach { it.onWarmup(warmup) }
     }
 
     private fun refusalMessage(refusal: Libre3StartRefusal): String = when (refusal) {
@@ -536,6 +565,6 @@ class Libre3CgmDriverReal(
         private const val SLOT_STAGING = "presoak"
 
         /** Makes every instance's arbiter token different, including two instances of one slot. */
-        private val nextInstance = AtomicInteger(0)
+        private val nextInstance = AtomicInt(0)
     }
 }
