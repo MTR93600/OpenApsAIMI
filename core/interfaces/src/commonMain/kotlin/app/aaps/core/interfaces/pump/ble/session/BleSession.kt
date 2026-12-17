@@ -160,6 +160,9 @@ object BleRestoreIdentifier {
 
     /** The central the Omnipod 5 driver owns (`pump/omnipod/o5ctl` on `pump/omnipod/dashctl`, iOS). */
     const val OMNIPOD_5 = "app.aaps.ble.pump.omnipod.o5"
+
+    /** The central the Libre 3 driver owns. */
+    const val LIBRE_3 = "app.aaps.ble.cgm.libre3"
 }
 
 /**

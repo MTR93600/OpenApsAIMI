@@ -62,6 +62,15 @@ kotlin {
             }
         }
 
+        // The iOS GATT client is driven here through a fake central. These compile for the
+        // simulator target. A comma in a backtick test name fails on Kotlin/Native, so names
+        // avoid one.
+        iosTest {
+            dependencies {
+                implementation(kotlin("test"))
+            }
+        }
+
         // Hand written rather than taken from test-module-dependencies, which applies
         // com.android.library and so cannot be used by a multiplatform module.
         getByName("androidHostTest") {
