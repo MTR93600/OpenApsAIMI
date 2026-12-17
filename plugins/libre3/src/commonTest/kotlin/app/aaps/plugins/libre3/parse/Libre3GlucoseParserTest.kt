@@ -1,9 +1,14 @@
 package app.aaps.plugins.libre3.parse
 
 import app.aaps.plugins.libre3.warmup.Libre3WarmupClock
-import com.google.common.truth.Truth.assertThat
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The 29 byte reading, and the gate that decides what AAPS may dose on.
@@ -44,53 +49,53 @@ class Libre3GlucoseParserTest {
     fun `a normal reading is read completely`() {
         val parsed = Libre3GlucoseParser.parse(reading(lifeCount = 1234, uncappedMgdl = 142, rateHundredths = 250))
 
-        assertThat(parsed.lifeCount).isEqualTo(1234)
-        assertThat(parsed.glucoseMgdl).isEqualTo(142)
-        assertThat(parsed.rateOfChangeMgdlPerMinute).isWithin(1e-9).of(2.5)
-        assertThat(parsed.trend).isEqualTo(Libre3Trend.STABLE)
-        assertThat(parsed.sensorCondition).isEqualTo(Libre3SensorCondition.OK)
-        assertThat(parsed.dataQualityGood).isTrue()
-        assertThat(parsed.actionable).isTrue()
+        assertEquals(1234, parsed.lifeCount)
+        assertEquals(142, parsed.glucoseMgdl)
+        assertTrue(abs(parsed.rateOfChangeMgdlPerMinute!! - 2.5) <= 1e-9)
+        assertEquals(Libre3Trend.STABLE, parsed.trend)
+        assertEquals(Libre3SensorCondition.OK, parsed.sensorCondition)
+        assertTrue(parsed.dataQualityGood)
+        assertTrue(parsed.actionable)
     }
 
     @Test
-    fun `the shown number comes from byte 15, not from the packed word`() {
+    fun theShownNumberComesFromByte15NotFromThePackedWord() {
         // The two places hold different numbers here on purpose. The upstream parser reads byte 15
         // for the value and uses the packed word only for the state bits. A change back to the
         // packed word would pass every other test in this file, so this one pins it.
         val parsed = Libre3GlucoseParser.parse(reading(uncappedMgdl = 250, packedGlucose = 100))
 
-        assertThat(parsed.glucoseMgdl).isEqualTo(250)
-        assertThat(parsed.uncappedGlucoseMgdl).isEqualTo(250)
+        assertEquals(250, parsed.glucoseMgdl)
+        assertEquals(250, parsed.uncappedGlucoseMgdl)
     }
 
     @Test
-    fun `a very high reading is cut to the top of the shown range, whatever the packed word says`() {
+    fun aVeryHighReadingIsCutToTheTopOfTheShownRangeWhateverThePackedWordSays() {
         val parsed = Libre3GlucoseParser.parse(reading(uncappedMgdl = 700, packedGlucose = 120))
 
-        assertThat(parsed.glucoseMgdl).isEqualTo(501)
-        assertThat(parsed.uncappedGlucoseMgdl).isEqualTo(700)
+        assertEquals(501, parsed.glucoseMgdl)
+        assertEquals(700, parsed.uncappedGlucoseMgdl)
     }
 
     @Test
     fun `byte 14 is kept exactly as the sensor sent it`() {
         val parsed = Libre3GlucoseParser.parse(reading(trendBits = 5, actionable = true))
 
-        assertThat(parsed.trendAndStatusByte).isEqualTo(0x0D)
+        assertEquals(0x0D, parsed.trendAndStatusByte)
     }
 
     @Test
     fun `a falling rate of change is read as a negative number`() {
         val parsed = Libre3GlucoseParser.parse(reading(rateHundredths = -175))
 
-        assertThat(parsed.rateOfChangeMgdlPerMinute).isWithin(1e-9).of(-1.75)
+        assertTrue(abs(parsed.rateOfChangeMgdlPerMinute!! - (-1.75)) <= 1e-9)
     }
 
     @Test
-    fun `a missing rate of change is null, not a huge negative number`() {
+    fun aMissingRateOfChangeIsNullNotAHugeNegativeNumber() {
         val parsed = Libre3GlucoseParser.parse(reading(rateHundredths = Libre3GlucoseParser.RATE_OF_CHANGE_MISSING))
 
-        assertThat(parsed.rateOfChangeMgdlPerMinute).isNull()
+        assertNull(parsed.rateOfChangeMgdlPerMinute)
     }
 
     @Test
@@ -101,43 +106,47 @@ class Libre3GlucoseParserTest {
             Libre3Trend.UNKNOWN, Libre3Trend.UNKNOWN,
         )
         for (bits in 0..7) {
-            assertThat(Libre3GlucoseParser.parse(reading(trendBits = bits)).trend).isEqualTo(expected[bits])
+            assertEquals(expected[bits], Libre3GlucoseParser.parse(reading(trendBits = bits)).trend)
         }
     }
 
     @Test
     fun `the shown range follows the sensor rules`() {
-        assertThat(Libre3GlucoseParser.displayValue(0)).isNull()
-        assertThat(Libre3GlucoseParser.displayValue(1)).isEqualTo(39)
-        assertThat(Libre3GlucoseParser.displayValue(38)).isEqualTo(39)
-        assertThat(Libre3GlucoseParser.displayValue(39)).isEqualTo(39)
-        assertThat(Libre3GlucoseParser.displayValue(100)).isEqualTo(100)
-        assertThat(Libre3GlucoseParser.displayValue(501)).isEqualTo(501)
-        assertThat(Libre3GlucoseParser.displayValue(502)).isEqualTo(501)
-        assertThat(Libre3GlucoseParser.displayValue(999)).isEqualTo(501)
-        assertThat(Libre3GlucoseParser.displayValue(1000)).isNull()
-        assertThat(Libre3GlucoseParser.displayValue(65535)).isNull()
+        assertNull(Libre3GlucoseParser.displayValue(0))
+        assertEquals(39, Libre3GlucoseParser.displayValue(1))
+        assertEquals(39, Libre3GlucoseParser.displayValue(38))
+        assertEquals(39, Libre3GlucoseParser.displayValue(39))
+        assertEquals(100, Libre3GlucoseParser.displayValue(100))
+        assertEquals(501, Libre3GlucoseParser.displayValue(501))
+        assertEquals(501, Libre3GlucoseParser.displayValue(502))
+        assertEquals(501, Libre3GlucoseParser.displayValue(999))
+        assertNull(Libre3GlucoseParser.displayValue(1000))
+        assertNull(Libre3GlucoseParser.displayValue(65535))
     }
 
     @Test
     fun `a sensor state other than good is read`() {
-        assertThat(Libre3GlucoseParser.parse(reading(packedFlags = 1 shl 13)).sensorCondition)
-            .isEqualTo(Libre3SensorCondition.INVALID)
-        assertThat(Libre3GlucoseParser.parse(reading(packedFlags = 2 shl 13)).sensorCondition)
-            .isEqualTo(Libre3SensorCondition.ESA)
+        assertEquals(
+            Libre3SensorCondition.INVALID,
+            Libre3GlucoseParser.parse(reading(packedFlags = 1 shl 13)).sensorCondition
+        )
+        assertEquals(
+            Libre3SensorCondition.ESA,
+            Libre3GlucoseParser.parse(reading(packedFlags = 2 shl 13)).sensorCondition
+        )
     }
 
     @Test
     fun `the sensor own bad data mark is read`() {
         val parsed = Libre3GlucoseParser.parse(reading(packedFlags = 0x8000))
 
-        assertThat(parsed.dataQualityGood).isFalse()
+        assertFalse(parsed.dataQualityGood)
     }
 
     @Test
     fun `a block of the wrong size is refused`() {
-        assertThrows<Libre3ParseException> { Libre3GlucoseParser.parse(ByteArray(28)) }
-        assertThrows<Libre3ParseException> { Libre3GlucoseParser.parse(ByteArray(30)) }
+        assertFailsWith<Libre3ParseException> { Libre3GlucoseParser.parse(ByteArray(28)) }
+        assertFailsWith<Libre3ParseException> { Libre3GlucoseParser.parse(ByteArray(30)) }
     }
 
     // ---- the gate that decides what may reach the loop ----
@@ -148,8 +157,8 @@ class Libre3GlucoseParserTest {
     fun `a good reading from an active sensor may be used`() {
         val parsed = Libre3GlucoseParser.parse(reading())
 
-        assertThat(parsed.isUsable(activeClock)).isTrue()
-        assertThat(parsed.qualityIssues(activeClock)).isEmpty()
+        assertTrue(parsed.isUsable(activeClock))
+        assertTrue(parsed.qualityIssues(activeClock).isEmpty())
     }
 
     @Test
@@ -157,8 +166,8 @@ class Libre3GlucoseParserTest {
         val warmingUp = Libre3WarmupClock(lifeCountMinutes = 30, warmupMinutes = 60, wearMinutes = 21600)
         val parsed = Libre3GlucoseParser.parse(reading(lifeCount = 30))
 
-        assertThat(parsed.isUsable(warmingUp)).isFalse()
-        assertThat(parsed.qualityIssues(warmingUp)).contains(Libre3QualityIssue.SENSOR_WARMUP)
+        assertFalse(parsed.isUsable(warmingUp))
+        assertTrue(parsed.qualityIssues(warmingUp).contains(Libre3QualityIssue.SENSOR_WARMUP))
     }
 
     @Test
@@ -166,30 +175,30 @@ class Libre3GlucoseParserTest {
         val expired = Libre3WarmupClock(lifeCountMinutes = 21700, warmupMinutes = 60, wearMinutes = 21600)
         val parsed = Libre3GlucoseParser.parse(reading(lifeCount = 21700))
 
-        assertThat(parsed.isUsable(expired)).isFalse()
-        assertThat(parsed.qualityIssues(expired)).contains(Libre3QualityIssue.SENSOR_EXPIRED)
+        assertFalse(parsed.isUsable(expired))
+        assertTrue(parsed.qualityIssues(expired).contains(Libre3QualityIssue.SENSOR_EXPIRED))
     }
 
     @Test
     fun `a reading the sensor marked as bad may never be used`() {
         val parsed = Libre3GlucoseParser.parse(reading(packedFlags = 0x8000))
 
-        assertThat(parsed.isUsable(activeClock)).isFalse()
+        assertFalse(parsed.isUsable(activeClock))
     }
 
     @Test
     fun `a reading made in a bad sensor state may never be used`() {
         val parsed = Libre3GlucoseParser.parse(reading(packedFlags = 1 shl 13))
 
-        assertThat(parsed.isUsable(activeClock)).isFalse()
+        assertFalse(parsed.isUsable(activeClock))
     }
 
     @Test
     fun `a reading with no number at all may never be used`() {
         val parsed = Libre3GlucoseParser.parse(reading(uncappedMgdl = 0))
 
-        assertThat(parsed.glucoseMgdl).isNull()
-        assertThat(parsed.isUsable(activeClock)).isFalse()
+        assertNull(parsed.glucoseMgdl)
+        assertFalse(parsed.isUsable(activeClock))
     }
 
     @Test
@@ -197,14 +206,14 @@ class Libre3GlucoseParserTest {
         // This is the upstream rule, and it is on purpose: the mark is advice, not a fault.
         val parsed = Libre3GlucoseParser.parse(reading(actionable = false))
 
-        assertThat(parsed.qualityIssues(activeClock)).containsExactly(Libre3QualityIssue.NOT_ACTIONABLE)
-        assertThat(parsed.isUsable(activeClock)).isTrue()
+        assertEquals(listOf(Libre3QualityIssue.NOT_ACTIONABLE), parsed.qualityIssues(activeClock).toList())
+        assertTrue(parsed.isUsable(activeClock))
     }
 
     @Test
     fun `only the advice issue leaves a reading usable`() {
         for (issue in Libre3QualityIssue.entries) {
-            assertThat(issue.blocksUse).isEqualTo(issue != Libre3QualityIssue.NOT_ACTIONABLE)
+            assertEquals(issue != Libre3QualityIssue.NOT_ACTIONABLE, issue.blocksUse)
         }
     }
 
@@ -217,56 +226,56 @@ class Libre3GlucoseParserTest {
 
         val sample = parsed.toSampleOrNull(activatedAt, wearMinutes = 21600, warmupMinutes = 60)
 
-        assertThat(sample).isNotNull()
-        assertThat(sample!!.mgdl).isEqualTo(142.0)
-        assertThat(sample.lifeCount).isEqualTo(120)
-        assertThat(sample.timestampMs).isEqualTo(activatedAt + 120 * 60_000L)
-        assertThat(sample.trendArrowRaw).isEqualTo("Flat")
+        assertNotNull(sample)
+        assertEquals(142.0, sample.mgdl)
+        assertEquals(120, sample.lifeCount)
+        assertEquals(activatedAt + 120 * 60_000L, sample.timestampMs)
+        assertEquals("Flat", sample.trendArrowRaw)
     }
 
     @Test
     fun `a reading during warm-up never becomes a sample`() {
         val parsed = Libre3GlucoseParser.parse(reading(lifeCount = 30))
 
-        assertThat(parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = 21600, warmupMinutes = 60)).isNull()
+        assertNull(parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = 21600, warmupMinutes = 60))
     }
 
     @Test
     fun `a reading from a finished sensor never becomes a sample`() {
         val parsed = Libre3GlucoseParser.parse(reading(lifeCount = 21700))
 
-        assertThat(parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = 21600, warmupMinutes = 60)).isNull()
+        assertNull(parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = 21600, warmupMinutes = 60))
     }
 
     @Test
     fun `a reading the sensor marked as bad never becomes a sample`() {
         val parsed = Libre3GlucoseParser.parse(reading(packedFlags = 0x8000))
 
-        assertThat(parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = 21600, warmupMinutes = 60)).isNull()
+        assertNull(parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = 21600, warmupMinutes = 60))
     }
 
     @Test
-    fun `a sample never carries the raw number, only the one that may be shown`() {
+    fun aSampleNeverCarriesTheRawNumberOnlyTheOneThatMayBeShown() {
         val parsed = Libre3GlucoseParser.parse(reading(lifeCount = 120, uncappedMgdl = 700))
 
         val sample = parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = 21600, warmupMinutes = 60)
 
-        assertThat(sample!!.mgdl).isEqualTo(501.0)
+        assertEquals(501.0, sample!!.mgdl)
     }
 
     @Test
-    fun `the sensor life is always checked, even when the caller gives no wear time`() {
+    fun theSensorLifeIsAlwaysCheckedEvenWhenTheCallerGivesNoWearTime() {
         // The clock is built from the reading itself, so warm-up can never be skipped by leaving
         // an argument out.
         val parsed = Libre3GlucoseParser.parse(reading(lifeCount = 10))
 
-        assertThat(parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = null)).isNull()
+        assertNull(parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = null))
     }
 
     @Test
     fun `a reading is usable when the sensor life is not known yet`() {
         val parsed = Libre3GlucoseParser.parse(reading())
 
-        assertThat(parsed.isUsable(null)).isTrue()
+        assertTrue(parsed.isUsable(null))
     }
 }

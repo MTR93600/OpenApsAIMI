@@ -1,8 +1,10 @@
 package app.aaps.plugins.libre3
 
 import app.aaps.plugins.libre3.gatt.Libre3BluetoothUuids
-import com.google.common.truth.Truth.assertThat
-import org.junit.jupiter.api.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * The iPhone file log rotates by size and drops secrets before they reach the disk.
@@ -25,15 +27,15 @@ class Libre3RotatingLogTest {
         log.append("INFO", "lineC")
         log.append("INFO", "lineD")
 
-        assertThat(store.read(Libre3FileLog.FILE_NAME)).contains("lineD")
-        assertThat(store.read("${Libre3FileLog.FILE_NAME}.1")).contains("lineC")
-        assertThat(store.read("${Libre3FileLog.FILE_NAME}.2")).contains("lineB")
-        assertThat(store.exists("${Libre3FileLog.FILE_NAME}.3")).isFalse()
+        assertTrue(store.read(Libre3FileLog.FILE_NAME).contains("lineD"))
+        assertTrue(store.read("${Libre3FileLog.FILE_NAME}.1").contains("lineC"))
+        assertTrue(store.read("${Libre3FileLog.FILE_NAME}.2").contains("lineB"))
+        assertFalse(store.exists("${Libre3FileLog.FILE_NAME}.3"))
         val kept = store.read(Libre3FileLog.FILE_NAME) +
             store.read("${Libre3FileLog.FILE_NAME}.1") +
             store.read("${Libre3FileLog.FILE_NAME}.2")
-        assertThat(kept).doesNotContain("lineA")
-        assertThat(log.recentLines(10).map { it.substringAfterLast(' ') }).containsExactly("lineD")
+        assertFalse(kept.contains("lineA"))
+        assertEquals(listOf("lineD"), log.recentLines(10).map { it.substringAfterLast(' ') })
     }
 
     @Test
@@ -56,8 +58,8 @@ class Libre3RotatingLogTest {
         log.append("INFO", "lineC")
 
         val shown = log.recentLines(10).joinToString("\n")
-        assertThat(shown).contains("lineC")
-        assertThat(shown).doesNotContain("lineA")
+        assertTrue(shown.contains("lineC"))
+        assertFalse(shown.contains("lineA"))
     }
 
     @Test
@@ -68,8 +70,8 @@ class Libre3RotatingLogTest {
         log.append("INFO", "hello")
 
         val text = store.read(Libre3FileLog.FILE_NAME).trim()
-        assertThat(text).isEqualTo(libre3LogLine(now, "INFO", "hello"))
-        assertThat(text).containsMatch("\\d{2}:\\d{2}:\\d{2}\\.\\d{3} INFO hello")
+        assertEquals(libre3LogLine(now, "INFO", "hello"), text)
+        assertTrue(Regex("\\d{2}:\\d{2}:\\d{2}\\.\\d{3} INFO hello").containsMatchIn(text))
     }
 
     @Test
@@ -81,8 +83,8 @@ class Libre3RotatingLogTest {
 
         val text = log.exportText(maxCharacters = "newest-line".length)
 
-        assertThat(text).isEqualTo("newest-line")
-        assertThat(text).doesNotContain("oldest-line")
+        assertEquals("newest-line", text)
+        assertFalse(text.contains("oldest-line"))
     }
 
     @Test
@@ -112,31 +114,31 @@ class Libre3RotatingLogTest {
 
         val text = log.exportText(maxCharacters = 100_000)
 
-        assertThat(text).contains("***EE:FF")
-        assertThat(text).doesNotContain("AA:BB")
-        assertThat(text).doesNotContain("1357")
-        assertThat(text).doesNotContain("00112233")
-        assertThat(text).doesNotContain("ffeeddcc")
-        assertThat(text).doesNotContain("abcdef0123456789")
-        assertThat(text).doesNotContain("9999")
-        assertThat(text).doesNotContain("305419896")
-        assertThat(text).contains("receiver id not shown")
-        assertThat(text).doesNotContain("12345678-1234")
-        assertThat(text).contains("***89ABC")
-        assertThat(text).doesNotContain("2468")
-        assertThat(text).doesNotContain("ff00ff00")
-        assertThat(text).doesNotContain("778899")
-        assertThat(text).doesNotContain("12ABCDEF")
-        assertThat(text).doesNotContain("deadbeef")
-        assertThat(text).doesNotContain("[1, 2, 3, 4]")
-        assertThat(text).doesNotContain("AABBCCDDEEFF")
-        assertThat(text).contains("***DEEFF")
-        assertThat(text).contains(Libre3BluetoothUuids.SERVICE)
-        assertThat(text).contains("2A2AE2DBCCE4")
-        assertThat(text).contains("session up, data channels open")
-        assertThat(text).contains("new receiver id created for this install")
-        assertThat(text).contains("ble_pin not shown")
-        assertThat(text).contains("pin not shown")
+        assertTrue(text.contains("***EE:FF"))
+        assertFalse(text.contains("AA:BB"))
+        assertFalse(text.contains("1357"))
+        assertFalse(text.contains("00112233"))
+        assertFalse(text.contains("ffeeddcc"))
+        assertFalse(text.contains("abcdef0123456789"))
+        assertFalse(text.contains("9999"))
+        assertFalse(text.contains("305419896"))
+        assertTrue(text.contains("receiver id not shown"))
+        assertFalse(text.contains("12345678-1234"))
+        assertTrue(text.contains("***89ABC"))
+        assertFalse(text.contains("2468"))
+        assertFalse(text.contains("ff00ff00"))
+        assertFalse(text.contains("778899"))
+        assertFalse(text.contains("12ABCDEF"))
+        assertFalse(text.contains("deadbeef"))
+        assertFalse(text.contains("[1, 2, 3, 4]"))
+        assertFalse(text.contains("AABBCCDDEEFF"))
+        assertTrue(text.contains("***DEEFF"))
+        assertTrue(text.contains(Libre3BluetoothUuids.SERVICE))
+        assertTrue(text.contains("2A2AE2DBCCE4"))
+        assertTrue(text.contains("session up, data channels open"))
+        assertTrue(text.contains("new receiver id created for this install"))
+        assertTrue(text.contains("ble_pin not shown"))
+        assertTrue(text.contains("pin not shown"))
     }
 }
 

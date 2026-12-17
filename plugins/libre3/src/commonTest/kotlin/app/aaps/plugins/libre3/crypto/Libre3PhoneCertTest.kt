@@ -1,8 +1,13 @@
 package app.aaps.plugins.libre3.crypto
 
-import com.google.common.truth.Truth.assertThat
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
+import app.aaps.plugins.libre3.libre3HexLower
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The certificate rules. No real certificate is used here, only shapes, because the real bytes are
@@ -22,9 +27,9 @@ class Libre3PhoneCertTest {
     fun `the accepted family is read`() {
         val cert = Libre3PhoneCert.parse(certOfFamily(Libre3PhoneCert.ACCEPTED_FAMILY))
 
-        assertThat(cert.isAcceptedFamily).isTrue()
-        assertThat(cert.staticPublicKey).hasLength(65)
-        assertThat(cert.staticPublicKey[0]).isEqualTo(0x04.toByte())
+        assertTrue(cert.isAcceptedFamily)
+        assertEquals(65, cert.staticPublicKey.size)
+        assertEquals(0x04.toByte(), cert.staticPublicKey[0])
     }
 
     /**
@@ -38,32 +43,31 @@ class Libre3PhoneCertTest {
     fun `the accepted family brings its own static scalar window`() {
         val cert = Libre3PhoneCert.parse(certOfFamily(Libre3PhoneCert.ACCEPTED_FAMILY))
 
-        val window = cert.phase5StaticScalarWindowOverride
-        assertThat(window).isNotNull()
-        assertThat(window).hasLength(Libre3FirstPairStaticScalarWindow.WINDOW_SIZE)
+        val window = assertNotNull(cert.phase5StaticScalarWindowOverride)
+        assertEquals(Libre3FirstPairStaticScalarWindow.WINDOW_SIZE, window.size)
         // Thirty two bytes of scalar, then zeros to the end of the window.
-        assertThat(window!!.copyOfRange(0, 4).joinToString("") { "%02x".format(it) }).isEqualTo("978d11ed")
-        assertThat(window.copyOfRange(28, 32).joinToString("") { "%02x".format(it) }).isEqualTo("c8a997bf")
-        assertThat(window.copyOfRange(32, window.size).all { it == 0.toByte() }).isTrue()
+        assertEquals("978d11ed", window.copyOfRange(0, 4).libre3HexLower())
+        assertEquals("c8a997bf", window.copyOfRange(28, 32).libre3HexLower())
+        assertTrue(window.copyOfRange(32, window.size).all { it == 0.toByte() })
     }
 
     @Test
-    fun `the window is a fresh copy, so one pairing cannot change the next`() {
+    fun theWindowIsAFreshCopySoOnePairingCannotChangeTheNext() {
         val first = Libre3FirstPairStaticScalarWindow.firstPairIndex1()
         first[0] = 0x00
 
-        assertThat(Libre3FirstPairStaticScalarWindow.firstPairIndex1()[0]).isEqualTo(0x97.toByte())
+        assertEquals(0x97.toByte(), Libre3FirstPairStaticScalarWindow.firstPairIndex1()[0])
     }
 
     @Test
     fun `the family that live sensors refuse is refused here too`() {
-        assertThrows<Libre3CryptoException> { Libre3PhoneCert.parse(certOfFamily(Libre3PhoneCert.REFUSED_FAMILY)) }
+        assertFailsWith<Libre3CryptoException> { Libre3PhoneCert.parse(certOfFamily(Libre3PhoneCert.REFUSED_FAMILY)) }
     }
 
     @Test
     fun `a certificate of the wrong size is refused`() {
-        assertThrows<Libre3CryptoException> { Libre3PhoneCert.parse(ByteArray(161)) }
-        assertThrows<Libre3CryptoException> { Libre3PhoneCert.parse(ByteArray(163)) }
+        assertFailsWith<Libre3CryptoException> { Libre3PhoneCert.parse(ByteArray(161)) }
+        assertFailsWith<Libre3CryptoException> { Libre3PhoneCert.parse(ByteArray(163)) }
     }
 
     @Test
@@ -71,33 +75,33 @@ class Libre3PhoneCertTest {
         val raw = certOfFamily(Libre3PhoneCert.ACCEPTED_FAMILY)
         raw[Libre3PhoneCert.PUBLIC_KEY_START] = 0x02
 
-        assertThrows<Libre3CryptoException> { Libre3PhoneCert.parse(raw) }
+        assertFailsWith<Libre3CryptoException> { Libre3PhoneCert.parse(raw) }
     }
 
     @Test
-    fun `the certificate that ships with the app, when it is there, is the accepted family`() {
+    fun theCertificateThatShipsWithTheAppWhenItIsThereIsTheAcceptedFamily() {
         val bundled = Libre3PhoneCert.bundled()
 
         // The file is optional in the build. When it is missing a first pairing is simply not
         // possible, and nothing is ever made up in its place. When it is there it must be right.
         if (bundled == null) {
-            assertThat(Libre3RuntimeTables.load(Libre3RuntimeTables.PHONE_CERT)).isNull()
+            assertNull(Libre3RuntimeTables.load(Libre3RuntimeTables.PHONE_CERT))
         } else {
-            assertThat(bundled.raw).hasLength(162)
-            assertThat(bundled.isAcceptedFamily).isTrue()
-            assertThat(bundled.staticPublicKey[0]).isEqualTo(0x04.toByte())
+            assertEquals(162, bundled.raw.size)
+            assertTrue(bundled.isAcceptedFamily)
+            assertEquals(0x04.toByte(), bundled.staticPublicKey[0])
         }
     }
 
     @Test
-    fun `a missing table is named, so the reason is never a silent failure`() {
+    fun aMissingTableIsNamedSoTheReasonIsNeverASilentFailure() {
         val missing = Libre3RuntimeTables.missingTables()
 
         if (missing.isEmpty()) {
-            assertThat(Libre3RuntimeTables.pairingTablesPresent()).isTrue()
+            assertTrue(Libre3RuntimeTables.pairingTablesPresent())
         } else {
-            assertThat(Libre3RuntimeTables.pairingTablesPresent()).isFalse()
-            assertThat(missing).contains(Libre3RuntimeTables.PHONE_CERT)
+            assertFalse(Libre3RuntimeTables.pairingTablesPresent())
+            assertTrue(missing.contains(Libre3RuntimeTables.PHONE_CERT))
         }
     }
 }

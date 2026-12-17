@@ -1,7 +1,10 @@
 package app.aaps.plugins.libre3.warmup
 
-import com.google.common.truth.Truth.assertThat
-import org.junit.jupiter.api.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Where a sensor is in its life, worked out from its own minute counter. */
 class Libre3WarmupClockTest {
@@ -13,43 +16,43 @@ class Libre3WarmupClockTest {
     fun `a fresh sensor is warming up and counts down`() {
         val clock = Libre3WarmupClock(lifeCountMinutes = 0, warmupMinutes = 60, wearMinutes = libre3Plus)
 
-        assertThat(clock.phase).isEqualTo(Libre3LifePhase.WARMUP)
-        assertThat(clock.remainingWarmupMinutes).isEqualTo(60)
-        assertThat(clock.remainingWarmupMs).isEqualTo(3_600_000L)
-        assertThat(clock.isWarmingUp).isTrue()
+        assertEquals(Libre3LifePhase.WARMUP, clock.phase)
+        assertEquals(60, clock.remainingWarmupMinutes)
+        assertEquals(3_600_000L, clock.remainingWarmupMs)
+        assertTrue(clock.isWarmingUp)
     }
 
     @Test
     fun `the countdown follows the sensor minute counter`() {
         val clock = Libre3WarmupClock(lifeCountMinutes = 45, warmupMinutes = 60)
 
-        assertThat(clock.remainingWarmupMinutes).isEqualTo(15)
+        assertEquals(15, clock.remainingWarmupMinutes)
     }
 
     @Test
     fun `the countdown stops at zero and never goes below`() {
         val clock = Libre3WarmupClock(lifeCountMinutes = 500, warmupMinutes = 60)
 
-        assertThat(clock.remainingWarmupMinutes).isEqualTo(0)
-        assertThat(clock.isWarmupComplete).isTrue()
-        assertThat(clock.isWarmingUp).isFalse()
+        assertEquals(0, clock.remainingWarmupMinutes)
+        assertTrue(clock.isWarmupComplete)
+        assertFalse(clock.isWarmingUp)
     }
 
     @Test
     fun `a sensor that finished warming up is active`() {
         val clock = Libre3WarmupClock(lifeCountMinutes = 61, warmupMinutes = 60, wearMinutes = libre3Plus)
 
-        assertThat(clock.phase).isEqualTo(Libre3LifePhase.ACTIVE)
+        assertEquals(Libre3LifePhase.ACTIVE, clock.phase)
     }
 
     @Test
     fun `a sensor that reached its whole life is finished`() {
         val clock = Libre3WarmupClock(lifeCountMinutes = libre3, warmupMinutes = 60, wearMinutes = libre3)
 
-        assertThat(clock.phase).isEqualTo(Libre3LifePhase.EXPIRED)
-        assertThat(clock.isExpired).isTrue()
-        assertThat(clock.isWarmingUp).isFalse()
-        assertThat(clock.remainingWearMinutes).isEqualTo(0)
+        assertEquals(Libre3LifePhase.EXPIRED, clock.phase)
+        assertTrue(clock.isExpired)
+        assertFalse(clock.isWarmingUp)
+        assertEquals(0, clock.remainingWearMinutes)
     }
 
     @Test
@@ -57,17 +60,17 @@ class Libre3WarmupClockTest {
         val three = Libre3WarmupClock(lifeCountMinutes = 20200, warmupMinutes = 60, wearMinutes = libre3)
         val threePlus = Libre3WarmupClock(lifeCountMinutes = 20200, warmupMinutes = 60, wearMinutes = libre3Plus)
 
-        assertThat(three.isExpired).isTrue()
-        assertThat(threePlus.isExpired).isFalse()
-        assertThat(threePlus.remainingWearMinutes).isEqualTo(1400)
+        assertTrue(three.isExpired)
+        assertFalse(threePlus.isExpired)
+        assertEquals(1400, threePlus.remainingWearMinutes)
     }
 
     @Test
     fun `a sensor whose whole life is unknown never counts as finished`() {
         val clock = Libre3WarmupClock(lifeCountMinutes = 99999, warmupMinutes = 60, wearMinutes = null)
 
-        assertThat(clock.isExpired).isFalse()
-        assertThat(clock.remainingWearMinutes).isNull()
+        assertFalse(clock.isExpired)
+        assertNull(clock.remainingWearMinutes)
     }
 
     @Test
@@ -76,7 +79,7 @@ class Libre3WarmupClockTest {
 
         val sampleTime = Libre3WarmupClock.sampleTimeMs(activatedAt, lifeCountMinutes = 120)
 
-        assertThat(sampleTime).isEqualTo(activatedAt + 120 * 60_000L)
+        assertEquals(activatedAt + 120 * 60_000L, sampleTime)
     }
 
     @Test
@@ -85,8 +88,8 @@ class Libre3WarmupClockTest {
 
         val activatedAt = Libre3WarmupClock.activationTimeFromReading(sampleTime, lifeCountMinutes = 120)
 
-        assertThat(activatedAt).isEqualTo(sampleTime - 120 * 60_000L)
-        assertThat(Libre3WarmupClock.sampleTimeMs(activatedAt, 120)).isEqualTo(sampleTime)
+        assertEquals(sampleTime - 120 * 60_000L, activatedAt)
+        assertEquals(sampleTime, Libre3WarmupClock.sampleTimeMs(activatedAt, 120))
     }
 
     @Test
@@ -94,29 +97,29 @@ class Libre3WarmupClockTest {
         val sampleTime = 1_777_223_708_000L
         val honest = Libre3WarmupClock.activationTimeFromReading(sampleTime, 120)
 
-        assertThat(Libre3WarmupClock.anchorLooksWrong(honest, sampleTime, 120)).isFalse()
+        assertFalse(Libre3WarmupClock.anchorLooksWrong(honest, sampleTime, 120))
         // Ten minutes out is still trusted, a whole day out is not.
-        assertThat(Libre3WarmupClock.anchorLooksWrong(honest + 10 * 60_000L, sampleTime, 120)).isFalse()
-        assertThat(Libre3WarmupClock.anchorLooksWrong(honest + 24 * 3_600_000L, sampleTime, 120)).isTrue()
+        assertFalse(Libre3WarmupClock.anchorLooksWrong(honest + 10 * 60_000L, sampleTime, 120))
+        assertTrue(Libre3WarmupClock.anchorLooksWrong(honest + 24 * 3_600_000L, sampleTime, 120))
     }
 
     @Test
-    fun `the check must be fed the arrival time, not a time built from the stored start`() {
+    fun theCheckMustBeFedTheArrivalTimeNotATimeBuiltFromTheStoredStart() {
         // Feeding it sampleTimeMs(...) would compare the stored start with itself. It would always
         // answer "fine", the repair would never fire, and a sensor adopted mid-life would keep a
         // wrong start for ever. This test states that trap out loud.
         val wrongStoredStart = 1_777_000_000_000L
         val builtFromTheStoredStart = Libre3WarmupClock.sampleTimeMs(wrongStoredStart, 120)
 
-        assertThat(Libre3WarmupClock.anchorLooksWrong(wrongStoredStart, builtFromTheStoredStart, 120)).isFalse()
+        assertFalse(Libre3WarmupClock.anchorLooksWrong(wrongStoredStart, builtFromTheStoredStart, 120))
 
         // With the real arrival time, the same wrong stored start is caught.
         val realArrival = wrongStoredStart + 120 * 60_000L + 24 * 3_600_000L
-        assertThat(Libre3WarmupClock.anchorLooksWrong(wrongStoredStart, realArrival, 120)).isTrue()
+        assertTrue(Libre3WarmupClock.anchorLooksWrong(wrongStoredStart, realArrival, 120))
     }
 
     @Test
     fun `no stored start at all is treated as unknown`() {
-        assertThat(Libre3WarmupClock.anchorLooksWrong(0L, 1_777_223_708_000L, 120)).isTrue()
+        assertTrue(Libre3WarmupClock.anchorLooksWrong(0L, 1_777_223_708_000L, 120))
     }
 }

@@ -2,9 +2,15 @@ package app.aaps.plugins.libre3.nfc
 
 import app.aaps.plugins.libre3.identity.Libre3IdentityStore
 import app.aaps.plugins.libre3.identity.Libre3SensorIdentity
-import com.google.common.truth.Truth.assertThat
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
+import app.aaps.plugins.libre3.libre3HexLower
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The whole NFC step with a fake tag. No Android radio, no `NfcAdapter`, no real settings file.
@@ -54,7 +60,7 @@ class Libre3NfcSessionTest {
         private var index = 0
 
         override fun transceive(frame: ByteArray): ByteArray {
-            sent.add(frame.joinToString("") { "%02x".format(it) })
+            sent.add(frame.libre3HexLower())
             if (index >= answers.size) throw Libre3NfcException("the fake tag has no answer left")
             return answers[index++].chunked(2).map { it.toInt(16).toByte() }.toByteArray()
         }
@@ -72,16 +78,16 @@ class Libre3NfcSessionTest {
         val store = FakeStore()
         val tag = FakeTag(FRESH_SENSOR, ACTIVATION_ANSWER)
 
-        val thrown = assertThrows<Libre3NfcException> {
+        val thrown = assertFailsWith<Libre3NfcException> {
             vetoedSession(store) { true }.scan(tag)
         }
 
-        assertThat(thrown.failure).isEqualTo(Libre3NfcFailure.SAME_SENSOR_OTHER_SLOT)
+        assertEquals(Libre3NfcFailure.SAME_SENSOR_OTHER_SLOT, thrown.failure)
         // Only the patch info frame went out, and nothing was written.
-        assertThat(tag.sent).hasSize(1)
-        assertThat(tag.sent[0]).isEqualTo("02a17a")
-        assertThat(store.saveCount).isEqualTo(0)
-        assertThat(store.saved).isNull()
+        assertEquals(1, tag.sent.size)
+        assertEquals("02a17a", tag.sent[0])
+        assertEquals(0, store.saveCount)
+        assertNull(store.saved)
     }
 
     @Test
@@ -92,19 +98,19 @@ class Libre3NfcSessionTest {
 
         vetoedSession(store) { serial -> asked.add(serial); false }.scan(tag)
 
-        assertThat(asked).containsExactly("0RRC989AQ")
-        assertThat(store.saveCount).isEqualTo(1)
+        assertEquals(listOf("0RRC989AQ"), asked.toList())
+        assertEquals(1, store.saveCount)
     }
 
     @Test
-    fun `the store supplier is read once per scan, so a slot change cannot split a scan`() {
+    fun theStoreSupplierIsReadOncePerScanSoASlotChangeCannotSplitAScan() {
         val store = FakeStore()
         val tag = FakeTag(FRESH_SENSOR, ACTIVATION_ANSWER)
         var supplied = 0
 
         Libre3NfcSession({ supplied++; store }, nowMs = { NOW_MS }).scan(tag)
 
-        assertThat(supplied).isEqualTo(1)
+        assertEquals(1, supplied)
     }
 
     @Test
@@ -114,21 +120,21 @@ class Libre3NfcSessionTest {
 
         val result = session(store).scan(tag)
 
-        assertThat(tag.sent[0]).isEqualTo("02a17a")
-        assertThat(result.commandUsed).isEqualTo(Libre3NfcUids.CMD_ACTIVATE)
-        assertThat(tag.sent[1]).isEqualTo("02a07afc2bee6978830d6fb471")
+        assertEquals("02a17a", tag.sent[0])
+        assertEquals(Libre3NfcUids.CMD_ACTIVATE, result.commandUsed)
+        assertEquals("02a07afc2bee6978830d6fb471", tag.sent[1])
     }
 
     @Test
-    fun `a running sensor gets the switch receiver command, never the activate command`() {
+    fun aRunningSensorGetsTheSwitchReceiverCommandNeverTheActivateCommand() {
         val store = FakeStore()
         val tag = FakeTag(RUNNING_SENSOR, ACTIVATION_ANSWER)
 
         val result = session(store).scan(tag)
 
-        assertThat(result.commandUsed).isEqualTo(Libre3NfcUids.CMD_SWITCH_RECEIVER)
-        assertThat(tag.sent[1]).isEqualTo("02a87afc2bee6978830d6fb471")
-        assertThat(tag.sent[1]).doesNotContain("02a07a")
+        assertEquals(Libre3NfcUids.CMD_SWITCH_RECEIVER, result.commandUsed)
+        assertEquals("02a87afc2bee6978830d6fb471", tag.sent[1])
+        assertFalse(tag.sent[1].contains("02a07a"))
     }
 
     @Test
@@ -138,49 +144,49 @@ class Libre3NfcSessionTest {
 
         session(store).scan(tag)
 
-        tag.sent.forEach { frame -> assertThat(frame.substring(4, 6)).isEqualTo("7a") }
+        tag.sent.forEach { frame -> assertEquals("7a", frame.substring(4, 6)) }
     }
 
     @Test
-    fun `the sensor is stored with its address, PIN and warm-up before Bluetooth is allowed`() {
+    fun theSensorIsStoredWithItsAddressPinAndWarmUpBeforeBluetoothIsAllowed() {
         val store = FakeStore()
 
         val result = session(store).scan(FakeTag(FRESH_SENSOR, ACTIVATION_ANSWER))
 
         val saved = store.saved
-        assertThat(saved).isNotNull()
-        assertThat(store.saveCount).isEqualTo(1)
-        assertThat(saved!!.serialNumber).isEqualTo("0RRC989AQ")
-        assertThat(saved.bleAddress).isEqualTo("CC:22:DF:B8:F9:58")
-        assertThat(saved.blePin.joinToString("") { "%02x".format(it) }).isEqualTo("3225ec72")
-        assertThat(saved.warmupMinutes).isEqualTo(60)
-        assertThat(saved.wearDurationMinutes).isEqualTo(21600)
-        assertThat(saved.generation).isEqualTo(1)
-        assertThat(saved.activatedAtMs).isEqualTo(NOW_MS)
-        assertThat(result.readyForBle).isTrue()
+        assertNotNull(saved)
+        assertEquals(1, store.saveCount)
+        assertEquals("0RRC989AQ", saved!!.serialNumber)
+        assertEquals("CC:22:DF:B8:F9:58", saved.bleAddress)
+        assertEquals("3225ec72", saved.blePin.libre3HexLower())
+        assertEquals(60, saved.warmupMinutes)
+        assertEquals(21600, saved.wearDurationMinutes)
+        assertEquals(1, saved.generation)
+        assertEquals(NOW_MS, saved.activatedAtMs)
+        assertTrue(result.readyForBle)
     }
 
     @Test
-    fun `a sensor taken over keeps its own activation time, not the time of this scan`() {
+    fun aSensorTakenOverKeepsItsOwnActivationTimeNotTheTimeOfThisScan() {
         val store = FakeStore()
 
         val result = session(store).scan(FakeTag(RUNNING_SENSOR, TAKEOVER_ANSWER))
 
         // The sensor answered with 0x69ee2bfc, which is 1777216508 seconds since 1970. Using the
         // scan time here would push every sample of a sensor that is days old into the future.
-        assertThat(result.activation.activationEpochSeconds).isEqualTo(1_777_216_508L)
-        assertThat(store.saved!!.activatedAtMs).isEqualTo(1_777_216_508_000L)
-        assertThat(store.saved!!.activatedAtMs).isNotEqualTo(NOW_MS)
+        assertEquals(1_777_216_508L, result.activation.activationEpochSeconds)
+        assertEquals(1_777_216_508_000L, store.saved!!.activatedAtMs)
+        assertNotEquals(NOW_MS, store.saved!!.activatedAtMs)
     }
 
     @Test
-    fun `a sensor activated now uses the phone clock, because it reports no time of its own`() {
+    fun aSensorActivatedNowUsesThePhoneClockBecauseItReportsNoTimeOfItsOwn() {
         val store = FakeStore()
 
         val result = session(store).scan(FakeTag(FRESH_SENSOR, ACTIVATION_ANSWER))
 
-        assertThat(result.activation.activationEpochSeconds).isEqualTo(0L)
-        assertThat(store.saved!!.activatedAtMs).isEqualTo(NOW_MS)
+        assertEquals(0L, result.activation.activationEpochSeconds)
+        assertEquals(NOW_MS, store.saved!!.activatedAtMs)
     }
 
     @Test
@@ -190,7 +196,7 @@ class Libre3NfcSessionTest {
         session(FakeStore()).scan(tag)
 
         // NOW_MS is 1777216509000, so the time on the wire is 1777216508, the pinned vector.
-        assertThat(tag.sent[1]).isEqualTo("02a07afc2bee6978830d6fb471")
+        assertEquals("02a07afc2bee6978830d6fb471", tag.sent[1])
     }
 
     @Test
@@ -198,14 +204,14 @@ class Libre3NfcSessionTest {
         val store = FakeStore(receiverIdFails = true)
         val tag = FakeTag(FRESH_SENSOR, ACTIVATION_ANSWER)
 
-        assertThrows<Libre3NfcException> { session(store).scan(tag) }
+        assertFailsWith<Libre3NfcException> { session(store).scan(tag) }
 
         // Nothing at all went out. The receiver id is read before the tag is touched, so a phone
         // that cannot store its id never even sends the patch info read, and no sensor is bound to
         // an id we could not rebuild. This used to be one frame, the A1 read, before the id was
         // moved ahead of it to keep the gap between A1 and A8 short.
-        assertThat(tag.sent).isEmpty()
-        assertThat(store.saveCount).isEqualTo(0)
+        assertTrue(tag.sent.isEmpty())
+        assertEquals(0, store.saveCount)
     }
 
     @Test
@@ -214,21 +220,27 @@ class Libre3NfcSessionTest {
 
         val result = session(store).scan(FakeTag(FRESH_SENSOR, ACTIVATION_ANSWER))
 
-        assertThat(result.readyForBle).isFalse()
+        assertFalse(result.readyForBle)
     }
 
     @Test
-    fun `each failure carries a reason the screen can translate, never a ready made sentence`() {
+    fun eachFailureCarriesAReasonTheScreenCanTranslateNeverAReadyMadeSentence() {
         val notASensor = runCatching { session(FakeStore()).scan(FakeTag("000102030405060708090a0b0c0d0e0f")) }
         val brokenAnswer = runCatching { session(FakeStore()).scan(FakeTag(FRESH_SENSOR, "00a50058f9b8df22cc")) }
         val phoneFailed = runCatching { session(FakeStore(receiverIdFails = true)).scan(FakeTag(FRESH_SENSOR)) }
 
-        assertThat((notASensor.exceptionOrNull() as Libre3NfcException).failure)
-            .isEqualTo(Libre3NfcFailure.NOT_A_LIBRE3_SENSOR)
-        assertThat((brokenAnswer.exceptionOrNull() as Libre3NfcException).failure)
-            .isEqualTo(Libre3NfcFailure.SENSOR_REFUSED)
-        assertThat((phoneFailed.exceptionOrNull() as Libre3NfcException).failure)
-            .isEqualTo(Libre3NfcFailure.PHONE_STORAGE_FAILED)
+        assertEquals(
+            Libre3NfcFailure.NOT_A_LIBRE3_SENSOR,
+            (notASensor.exceptionOrNull() as Libre3NfcException).failure
+        )
+        assertEquals(
+            Libre3NfcFailure.SENSOR_REFUSED,
+            (brokenAnswer.exceptionOrNull() as Libre3NfcException).failure
+        )
+        assertEquals(
+            Libre3NfcFailure.PHONE_STORAGE_FAILED,
+            (phoneFailed.exceptionOrNull() as Libre3NfcException).failure
+        )
     }
 
     @Test
@@ -237,10 +249,10 @@ class Libre3NfcSessionTest {
         // Some other ISO 15693 tag answering something that is not a patch info frame.
         val tag = FakeTag("000102030405060708090a0b0c0d0e0f")
 
-        assertThrows<Libre3NfcException> { session(store).scan(tag) }
+        assertFailsWith<Libre3NfcException> { session(store).scan(tag) }
 
-        assertThat(tag.sent).hasSize(1)
-        assertThat(store.saveCount).isEqualTo(0)
+        assertEquals(1, tag.sent.size)
+        assertEquals(0, store.saveCount)
     }
 
     @Test
@@ -248,8 +260,8 @@ class Libre3NfcSessionTest {
         val store = FakeStore()
         val tag = FakeTag(FRESH_SENSOR, "00a50058f9b8df22cc")
 
-        assertThrows<Libre3NfcException> { session(store).scan(tag) }
+        assertFailsWith<Libre3NfcException> { session(store).scan(tag) }
 
-        assertThat(store.saveCount).isEqualTo(0)
+        assertEquals(0, store.saveCount)
     }
 }

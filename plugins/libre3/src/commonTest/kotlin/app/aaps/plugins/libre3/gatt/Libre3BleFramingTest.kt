@@ -1,13 +1,14 @@
 package app.aaps.plugins.libre3.gatt
 
-import com.google.common.truth.Truth.assertThat
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
+import app.aaps.plugins.libre3.libre3HexLower
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 /** Cutting messages into pieces and putting them back together. */
 class Libre3BleFramingTest {
 
-    private fun hex(data: ByteArray) = data.joinToString("") { "%02x".format(it) }
+    private fun hex(data: ByteArray) = data.libre3HexLower()
 
     @Test
     fun `a Phase 5 message goes out as three pieces of 18 bytes`() {
@@ -15,18 +16,18 @@ class Libre3BleFramingTest {
 
         val pieces = Libre3BleFraming.fragmentForWrite(message)
 
-        assertThat(pieces).hasSize(3)
-        pieces.forEach { assertThat(it).hasLength(20) }
-        assertThat(hex(pieces[0].copyOfRange(0, 2))).isEqualTo("0000")
-        assertThat(hex(pieces[1].copyOfRange(0, 2))).isEqualTo("1200")
-        assertThat(hex(pieces[2].copyOfRange(0, 2))).isEqualTo("2400")
+        assertEquals(3, pieces.size)
+        pieces.forEach { assertEquals(20, it.size) }
+        assertEquals("0000", hex(pieces[0].copyOfRange(0, 2)))
+        assertEquals("1200", hex(pieces[1].copyOfRange(0, 2)))
+        assertEquals("2400", hex(pieces[2].copyOfRange(0, 2)))
     }
 
     @Test
     fun `the certificate goes out as nine pieces`() {
         val pieces = Libre3BleFraming.fragmentForWrite(ByteArray(162))
 
-        assertThat(pieces).hasSize(9)
+        assertEquals(9, pieces.size)
     }
 
     @Test
@@ -35,7 +36,7 @@ class Libre3BleFramingTest {
 
         val rebuilt = Libre3BleFraming.reassembleWrite(Libre3BleFraming.fragmentForWrite(message))
 
-        assertThat(hex(rebuilt)).isEqualTo(hex(message))
+        assertEquals(hex(message), hex(rebuilt))
     }
 
     @Test
@@ -43,14 +44,14 @@ class Libre3BleFramingTest {
         val message = ByteArray(54) { it.toByte() }
         val pieces = Libre3BleFraming.fragmentForWrite(message).reversed()
 
-        assertThat(hex(Libre3BleFraming.reassembleWrite(pieces))).isEqualTo(hex(message))
+        assertEquals(hex(message), hex(Libre3BleFraming.reassembleWrite(pieces)))
     }
 
     @Test
     fun `a missing piece is noticed instead of making a wrong message`() {
         val pieces = Libre3BleFraming.fragmentForWrite(ByteArray(54))
 
-        assertThrows<Libre3FramingException> {
+        assertFailsWith<Libre3FramingException> {
             Libre3BleFraming.reassembleWrite(listOf(pieces[0], pieces[2]))
         }
     }
@@ -62,8 +63,8 @@ class Libre3BleFramingTest {
         reassembler.feed(byteArrayOf(0) + ByteArray(19) { it.toByte() })
         reassembler.feed(byteArrayOf(1) + ByteArray(4) { (it + 19).toByte() })
 
-        assertThat(reassembler.availableBytes).isEqualTo(23)
-        assertThat(hex(reassembler.take(23))).isEqualTo(hex(ByteArray(23) { it.toByte() }))
+        assertEquals(23, reassembler.availableBytes)
+        assertEquals(hex(ByteArray(23) { it.toByte() }), hex(reassembler.take(23)))
     }
 
     @Test
@@ -71,7 +72,7 @@ class Libre3BleFramingTest {
         val reassembler = Libre3BleFraming.NotifyReassembler()
         reassembler.feed(byteArrayOf(0) + ByteArray(19))
 
-        assertThrows<Libre3FramingException> { reassembler.feed(byteArrayOf(2) + ByteArray(19)) }
+        assertFailsWith<Libre3FramingException> { reassembler.feed(byteArrayOf(2) + ByteArray(19)) }
     }
 
     @Test
@@ -81,7 +82,7 @@ class Libre3BleFramingTest {
 
         reassembler.feed(byteArrayOf(0x00) + ByteArray(19))
 
-        assertThat(reassembler.availableBytes).isEqualTo(38)
+        assertEquals(38, reassembler.availableBytes)
     }
 
     @Test
@@ -89,7 +90,7 @@ class Libre3BleFramingTest {
         val reassembler = Libre3BleFraming.NotifyReassembler()
         reassembler.feed(byteArrayOf(0) + ByteArray(10))
 
-        assertThrows<Libre3FramingException> { reassembler.take(23) }
+        assertFailsWith<Libre3FramingException> { reassembler.take(23) }
     }
 
     @Test
@@ -100,6 +101,6 @@ class Libre3BleFramingTest {
         reassembler.reset()
         reassembler.feed(byteArrayOf(0) + ByteArray(19))
 
-        assertThat(reassembler.availableBytes).isEqualTo(19)
+        assertEquals(19, reassembler.availableBytes)
     }
 }

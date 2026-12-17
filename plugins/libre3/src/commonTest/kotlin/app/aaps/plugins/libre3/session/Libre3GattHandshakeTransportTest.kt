@@ -2,9 +2,11 @@ package app.aaps.plugins.libre3.session
 
 import app.aaps.plugins.libre3.gatt.Libre3BluetoothUuids
 import app.aaps.plugins.libre3.gatt.Libre3GattClient
-import com.google.common.truth.Truth.assertThat
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /**
  * How the handshake reaches the wire.
@@ -60,16 +62,16 @@ class Libre3GattHandshakeTransportTest {
     }
 
     @Test
-    fun `a command goes out on its own, with no place marker in front`() {
+    fun aCommandGoesOutOnItsOwnWithNoPlaceMarkerInFront() {
         val gatt = RecordingGatt()
 
         Libre3GattHandshakeTransport(gatt).writeCommand(0x11)
 
-        assertThat(gatt.rawWrites).hasSize(1)
-        assertThat(gatt.rawWrites[0].first).isEqualTo(Libre3BluetoothUuids.SEC_COMMAND_RESPONSE)
-        assertThat(gatt.rawWrites[0].second).isEqualTo(byteArrayOf(0x11))
+        assertEquals(1, gatt.rawWrites.size)
+        assertEquals(Libre3BluetoothUuids.SEC_COMMAND_RESPONSE, gatt.rawWrites[0].first)
+        assertContentEquals(byteArrayOf(0x11), gatt.rawWrites[0].second)
         // Sent the other way it would arrive as 00 00 11 and the sensor would ignore it.
-        assertThat(gatt.framedWrites).isEmpty()
+        assertTrue(gatt.framedWrites.isEmpty())
     }
 
     @Test
@@ -78,10 +80,10 @@ class Libre3GattHandshakeTransportTest {
 
         val answer = Libre3GattHandshakeTransport(gatt).awaitNotify(Libre3HandshakeChannel.COMMAND)
 
-        assertThat(answer[0]).isEqualTo(0x04.toByte())
-        assertThat(gatt.rawWaits).containsExactly(Libre3BluetoothUuids.SEC_COMMAND_RESPONSE)
+        assertEquals(0x04.toByte(), answer[0])
+        assertEquals(listOf(Libre3BluetoothUuids.SEC_COMMAND_RESPONSE), gatt.rawWaits)
         // Nothing was put back together, so the first byte is still the answer of the sensor.
-        assertThat(gatt.sizedWaits).isEmpty()
+        assertTrue(gatt.sizedWaits.isEmpty())
     }
 
     @Test
@@ -92,37 +94,40 @@ class Libre3GattHandshakeTransportTest {
         transport.awaitNotify(Libre3HandshakeChannel.CHALLENGE, 23)
         transport.awaitNotify(Libre3HandshakeChannel.CERT, 140)
 
-        assertThat(gatt.sizedWaits).containsExactly(
-            Libre3BluetoothUuids.SEC_CHALLENGE_DATA to 23,
-            Libre3BluetoothUuids.SEC_CERT_DATA to 140,
-        ).inOrder()
+        assertEquals(
+            listOf(
+                Libre3BluetoothUuids.SEC_CHALLENGE_DATA to 23,
+                Libre3BluetoothUuids.SEC_CERT_DATA to 140,
+            ),
+            gatt.sizedWaits,
+        )
     }
 
     @Test
-    fun `a certificate goes out cut into pieces, not in one write`() {
+    fun aCertificateGoesOutCutIntoPiecesNotInOneWrite() {
         val gatt = RecordingGatt()
 
         Libre3GattHandshakeTransport(gatt).write(Libre3HandshakeChannel.CERT, ByteArray(162))
 
-        assertThat(gatt.framedWrites).hasSize(1)
-        assertThat(gatt.framedWrites[0].first).isEqualTo(Libre3BluetoothUuids.SEC_CERT_DATA)
-        assertThat(gatt.rawWrites).isEmpty()
+        assertEquals(1, gatt.framedWrites.size)
+        assertEquals(Libre3BluetoothUuids.SEC_CERT_DATA, gatt.framedWrites[0].first)
+        assertTrue(gatt.rawWrites.isEmpty())
     }
 
     @Test
     fun `a sensor that says nothing is reported instead of being waited on for ever`() {
         val gatt = RecordingGatt().apply { rawAnswer = null }
 
-        assertThrows<Libre3HandshakeException> {
+        assertFailsWith<Libre3HandshakeException> {
             Libre3GattHandshakeTransport(gatt).awaitNotify(Libre3HandshakeChannel.COMMAND)
         }
     }
 
     @Test
-    fun `a dropped link during a wait is reported, not read as an answer`() {
+    fun aDroppedLinkDuringAWaitIsReportedNotReadAsAnAnswer() {
         val gatt = RecordingGatt().apply { rawAnswer = ByteArray(0) }
 
-        assertThrows<Libre3HandshakeException> {
+        assertFailsWith<Libre3HandshakeException> {
             Libre3GattHandshakeTransport(gatt).awaitNotify(Libre3HandshakeChannel.COMMAND)
         }
     }

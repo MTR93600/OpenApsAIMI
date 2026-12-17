@@ -1,15 +1,17 @@
 package app.aaps.plugins.libre3.reconnect
 
-import com.google.common.truth.Truth.assertThat
-import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Test
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** How many scans the two slots may start together before the platform stops answering. */
 class Libre3ScanBudgetTest {
 
     private val start = 1_000_000L
 
-    @BeforeEach
+    @BeforeTest
     fun clearBudget() {
         Libre3ScanBudget.reset()
     }
@@ -17,10 +19,10 @@ class Libre3ScanBudgetTest {
     @Test
     fun `the allowed starts fit in one window and the next one does not`() {
         for (i in 0 until Libre3ScanBudget.MAX_SCAN_STARTS) {
-            assertThat(Libre3ScanBudget.tryAcquire(start + i)).isTrue()
+            assertTrue(Libre3ScanBudget.tryAcquire(start + i))
         }
 
-        assertThat(Libre3ScanBudget.tryAcquire(start + Libre3ScanBudget.MAX_SCAN_STARTS)).isFalse()
+        assertFalse(Libre3ScanBudget.tryAcquire(start + Libre3ScanBudget.MAX_SCAN_STARTS))
     }
 
     @Test
@@ -29,14 +31,14 @@ class Libre3ScanBudgetTest {
             Libre3ScanBudget.tryAcquire(start + i)
         }
 
-        assertThat(Libre3ScanBudget.tryAcquire(start + Libre3ScanBudget.WINDOW_MS)).isTrue()
+        assertTrue(Libre3ScanBudget.tryAcquire(start + Libre3ScanBudget.WINDOW_MS))
     }
 
     @Test
     fun `there is no wait while the budget has room`() {
         Libre3ScanBudget.tryAcquire(start)
 
-        assertThat(Libre3ScanBudget.waitMsUntilNextStart(start)).isEqualTo(0L)
+        assertEquals(0L, Libre3ScanBudget.waitMsUntilNextStart(start))
     }
 
     @Test
@@ -46,8 +48,10 @@ class Libre3ScanBudgetTest {
         }
 
         // The oldest start is at `start`, so the window is free again a full window after it.
-        assertThat(Libre3ScanBudget.waitMsUntilNextStart(start + 5_000L))
-            .isEqualTo(Libre3ScanBudget.WINDOW_MS - 5_000L)
+        assertEquals(
+            Libre3ScanBudget.WINDOW_MS - 5_000L,
+            Libre3ScanBudget.waitMsUntilNextStart(start + 5_000L),
+        )
     }
 
     @Test
@@ -57,8 +61,10 @@ class Libre3ScanBudgetTest {
         }
         Libre3ScanBudget.tryAcquire(start + 10_000L)
 
-        assertThat(Libre3ScanBudget.startsInWindow(start + 10_000L))
-            .isEqualTo(Libre3ScanBudget.MAX_SCAN_STARTS)
+        assertEquals(
+            Libre3ScanBudget.MAX_SCAN_STARTS,
+            Libre3ScanBudget.startsInWindow(start + 10_000L),
+        )
     }
 
     @Test
@@ -67,6 +73,6 @@ class Libre3ScanBudgetTest {
             Libre3ScanBudget.tryAcquire(start + i)
         }
 
-        assertThat(Libre3ScanBudget.tryAcquire(start - Libre3ScanBudget.WINDOW_MS)).isTrue()
+        assertTrue(Libre3ScanBudget.tryAcquire(start - Libre3ScanBudget.WINDOW_MS))
     }
 }

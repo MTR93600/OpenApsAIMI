@@ -1,7 +1,8 @@
 package app.aaps.plugins.libre3.session
 
-import com.google.common.truth.Truth.assertThat
-import org.junit.jupiter.api.Test
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * Ending a session must never reach the sensor's command channel. A sensor that is told to stop
@@ -12,14 +13,14 @@ class Libre3DisconnectPolicyTest {
     @Test
     fun `no reason ever allows a command to be written to the sensor`() {
         for (reason in Libre3DisconnectPolicy.Reason.entries) {
-            assertThat(Libre3DisconnectPolicy.mayWriteSensorCommand(reason)).isFalse()
+            assertFalse(Libre3DisconnectPolicy.mayWriteSensorCommand(reason))
         }
     }
 
     @Test
-    fun `every reason may drop the link, which is the only allowed action`() {
+    fun everyReasonMayDropTheLinkWhichIsTheOnlyAllowedAction() {
         for (reason in Libre3DisconnectPolicy.Reason.entries) {
-            assertThat(Libre3DisconnectPolicy.mayDropLink(reason)).isTrue()
+            assertTrue(Libre3DisconnectPolicy.mayDropLink(reason))
         }
     }
 }

@@ -1,8 +1,11 @@
 package app.aaps.plugins.libre3.session
 
-import com.google.common.truth.Truth.assertThat
-import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Test
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The invariant: one sensor, one driver instance. Two links on one Libre 3 break both pairings, so
@@ -14,22 +17,22 @@ class Libre3MacArbiterTest {
     private val mac = "CC:22:DF:B8:F9:58"
     private val other = "D1:22:9C:4E:80:74"
 
-    @BeforeEach
+    @BeforeTest
     fun clear() {
         Libre3MacArbiter.reset()
     }
 
     @Test
     fun `the first owner to ask gets the sensor`() {
-        assertThat(Libre3MacArbiter.claim(mac, "prod#1")).isTrue()
-        assertThat(Libre3MacArbiter.ownerOf(mac)).isEqualTo("prod#1")
+        assertTrue(Libre3MacArbiter.claim(mac, "prod#1"))
+        assertEquals("prod#1", Libre3MacArbiter.ownerOf(mac))
     }
 
     @Test
     fun `the other slot is refused the same sensor`() {
         Libre3MacArbiter.claim(mac, "prod#1")
-        assertThat(Libre3MacArbiter.claim(mac, "presoak#2")).isFalse()
-        assertThat(Libre3MacArbiter.ownerOf(mac)).isEqualTo("prod#1")
+        assertFalse(Libre3MacArbiter.claim(mac, "presoak#2"))
+        assertEquals("prod#1", Libre3MacArbiter.ownerOf(mac))
     }
 
     @Test
@@ -37,52 +40,52 @@ class Libre3MacArbiterTest {
         // The address comes from a stored identity, from an NFC answer or from a scan hit, and only
         // some of those upper-case it.
         Libre3MacArbiter.claim(mac, "prod#1")
-        assertThat(Libre3MacArbiter.claim(" cc:22:df:b8:f9:58 ", "presoak#2")).isFalse()
+        assertFalse(Libre3MacArbiter.claim(" cc:22:df:b8:f9:58 ", "presoak#2"))
     }
 
     @Test
     fun `an owner may re-claim what it already holds`() {
         // Reconnects and repairs inside one slot are normal and must not be refused.
-        assertThat(Libre3MacArbiter.claim(mac, "prod#1")).isTrue()
-        assertThat(Libre3MacArbiter.claim(mac, "prod#1")).isTrue()
-        assertThat(Libre3MacArbiter.claim(mac.lowercase(), "prod#1")).isTrue()
+        assertTrue(Libre3MacArbiter.claim(mac, "prod#1"))
+        assertTrue(Libre3MacArbiter.claim(mac, "prod#1"))
+        assertTrue(Libre3MacArbiter.claim(mac.lowercase(), "prod#1"))
     }
 
     @Test
     fun `the two slots may hold two different sensors`() {
-        assertThat(Libre3MacArbiter.claim(mac, "prod#1")).isTrue()
-        assertThat(Libre3MacArbiter.claim(other, "presoak#2")).isTrue()
+        assertTrue(Libre3MacArbiter.claim(mac, "prod#1"))
+        assertTrue(Libre3MacArbiter.claim(other, "presoak#2"))
     }
 
     @Test
     fun `moving an owner to another sensor frees the one it left`() {
         Libre3MacArbiter.claim(mac, "prod#1")
-        assertThat(Libre3MacArbiter.claim(other, "prod#1")).isTrue()
-        assertThat(Libre3MacArbiter.ownerOf(mac)).isNull()
+        assertTrue(Libre3MacArbiter.claim(other, "prod#1"))
+        assertNull(Libre3MacArbiter.ownerOf(mac))
         // The sensor production walked away from is now free for the pre-soak.
-        assertThat(Libre3MacArbiter.claim(mac, "presoak#2")).isTrue()
+        assertTrue(Libre3MacArbiter.claim(mac, "presoak#2"))
     }
 
     @Test
     fun `release hands the sensor back`() {
         Libre3MacArbiter.claim(mac, "prod#1")
         Libre3MacArbiter.release("prod#1")
-        assertThat(Libre3MacArbiter.ownerOf(mac)).isNull()
-        assertThat(Libre3MacArbiter.claim(mac, "presoak#2")).isTrue()
+        assertNull(Libre3MacArbiter.ownerOf(mac))
+        assertTrue(Libre3MacArbiter.claim(mac, "presoak#2"))
     }
 
     @Test
     fun `releasing an owner that holds nothing is harmless`() {
         Libre3MacArbiter.claim(mac, "prod#1")
         Libre3MacArbiter.release("presoak#2")
-        assertThat(Libre3MacArbiter.ownerOf(mac)).isEqualTo("prod#1")
+        assertEquals("prod#1", Libre3MacArbiter.ownerOf(mac))
     }
 
     @Test
     fun `a blank address is never claimable`() {
-        assertThat(Libre3MacArbiter.claim("", "prod#1")).isFalse()
-        assertThat(Libre3MacArbiter.claim("   ", "prod#1")).isFalse()
-        assertThat(Libre3MacArbiter.ownerOf("")).isNull()
+        assertFalse(Libre3MacArbiter.claim("", "prod#1"))
+        assertFalse(Libre3MacArbiter.claim("   ", "prod#1"))
+        assertNull(Libre3MacArbiter.ownerOf(""))
     }
 
     @Test
@@ -95,8 +98,8 @@ class Libre3MacArbiterTest {
         val nextPresoak = "presoak#2"
         Libre3MacArbiter.claim(mac, promoted)
 
-        assertThat(Libre3MacArbiter.claim(mac, nextPresoak)).isFalse()
-        assertThat(Libre3MacArbiter.claim(other, nextPresoak)).isTrue()
-        assertThat(Libre3MacArbiter.ownerOf(mac)).isEqualTo(promoted)
+        assertFalse(Libre3MacArbiter.claim(mac, nextPresoak))
+        assertTrue(Libre3MacArbiter.claim(other, nextPresoak))
+        assertEquals(promoted, Libre3MacArbiter.ownerOf(mac))
     }
 }

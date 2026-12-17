@@ -1,8 +1,9 @@
 package app.aaps.plugins.libre3.crypto
 
-import com.google.common.truth.Truth.assertThat
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 /**
  * Shapes and checks of the two pairing messages.
@@ -20,24 +21,24 @@ class Libre3PairingMessagesTest {
     private val nonce = ByteArray(7) { (it + 0x10).toByte() }
 
     @Test
-    fun `the Phase 5 plain text is the sensor part, the phone part and the PIN`() {
+    fun thePhase5PlainTextIsTheSensorPartThePhonePartAndThePin() {
         val plaintext = Libre3Phase5Challenge.plaintext(sensorR1, phoneR2, blePin)
 
-        assertThat(plaintext).hasLength(36)
-        assertThat(plaintext.copyOfRange(32, 36)).isEqualTo(blePin)
+        assertEquals(36, plaintext.size)
+        assertContentEquals(blePin, plaintext.copyOfRange(32, 36))
     }
 
     @Test
-    fun `the Phase 5 message is 36 plus 4 bytes, padded to 54 on the wire`() {
+    fun thePhase5MessageIs36Plus4BytesPaddedTo54OnTheWire() {
         val plaintext = Libre3Phase5Challenge.plaintext(sensorR1, phoneR2, blePin)
 
         val message = Libre3Phase5Challenge.encrypt(plaintext, nonce, blockMaker)
 
-        assertThat(message.ciphertext).hasLength(36)
-        assertThat(message.tag).hasLength(4)
-        assertThat(message.logicalBytes).hasLength(40)
-        assertThat(message.wireBytes).hasLength(54)
-        assertThat(message.wireBytes.copyOfRange(40, 54)).isEqualTo(ByteArray(14))
+        assertEquals(36, message.ciphertext.size)
+        assertEquals(4, message.tag.size)
+        assertEquals(40, message.logicalBytes.size)
+        assertEquals(54, message.wireBytes.size)
+        assertContentEquals(ByteArray(14), message.wireBytes.copyOfRange(40, 54))
     }
 
     @Test
@@ -45,13 +46,13 @@ class Libre3PairingMessagesTest {
         val plaintext = Libre3Phase5Challenge.plaintext(sensorR1, phoneR2, blePin)
         val message = Libre3Phase5Challenge.encrypt(plaintext, nonce, blockMaker)
 
-        assertThat(Libre3Phase5Challenge.decode(message.wireBytes)).isEqualTo(message)
-        assertThat(Libre3Phase5Challenge.decode(message.logicalBytes)).isEqualTo(message)
+        assertEquals(message, Libre3Phase5Challenge.decode(message.wireBytes))
+        assertEquals(message, Libre3Phase5Challenge.decode(message.logicalBytes))
     }
 
     @Test
     fun `a Phase 5 message of the wrong length is refused`() {
-        assertThrows<Libre3CryptoException> { Libre3Phase5Challenge.decode(ByteArray(53)) }
+        assertFailsWith<Libre3CryptoException> { Libre3Phase5Challenge.decode(ByteArray(53)) }
     }
 
     @Test
@@ -60,15 +61,15 @@ class Libre3PairingMessagesTest {
 
         val material = response.decrypt(blockMaker, expectedPhoneR2 = phoneR2, expectedSensorR1 = sensorR1)
 
-        assertThat(material.kEnc).hasLength(16)
-        assertThat(material.ivEnc).hasLength(8)
+        assertEquals(16, material.kEnc.size)
+        assertEquals(8, material.ivEnc.size)
     }
 
     @Test
     fun `Phase 6 is refused when the sensor does not echo what this phone sent`() {
         val response = buildPhase6(ByteArray(16) { 0x55 }, sensorR1)
 
-        assertThrows<Libre3CryptoException> {
+        assertFailsWith<Libre3CryptoException> {
             response.decrypt(blockMaker, expectedPhoneR2 = phoneR2, expectedSensorR1 = sensorR1)
         }
     }
@@ -77,7 +78,7 @@ class Libre3PairingMessagesTest {
     fun `Phase 6 is refused when the sensor does not echo its own random part`() {
         val response = buildPhase6(phoneR2, ByteArray(16) { 0x66 })
 
-        assertThrows<Libre3CryptoException> {
+        assertFailsWith<Libre3CryptoException> {
             response.decrypt(blockMaker, expectedPhoneR2 = phoneR2, expectedSensorR1 = sensorR1)
         }
     }
@@ -87,9 +88,9 @@ class Libre3PairingMessagesTest {
         val response = buildPhase6(phoneR2, sensorR1)
         val wire = response.ciphertext + response.tag + response.nonce
 
-        assertThat(wire).hasLength(67)
-        assertThat(Libre3Phase6Response.decode(wire)).isEqualTo(response)
-        assertThrows<Libre3CryptoException> { Libre3Phase6Response.decode(ByteArray(66)) }
+        assertEquals(67, wire.size)
+        assertEquals(response, Libre3Phase6Response.decode(wire))
+        assertFailsWith<Libre3CryptoException> { Libre3Phase6Response.decode(ByteArray(66)) }
     }
 
     /** Builds what a sensor would send, so the reading side can be checked on its own. */

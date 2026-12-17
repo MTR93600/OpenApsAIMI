@@ -1,8 +1,9 @@
 package app.aaps.plugins.libre3.crypto
 
-import com.google.common.truth.Truth.assertThat
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
+import app.aaps.plugins.libre3.libre3HexLower
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 /**
  * The published packet vector number one of RFC 3610, which is the same vector the upstream Swift
@@ -12,7 +13,7 @@ class Libre3AesCcmTest {
 
     private fun bytes(hex: String): ByteArray = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
-    private fun hex(data: ByteArray): String = data.joinToString("") { "%02x".format(it) }
+    private fun hex(data: ByteArray): String = data.libre3HexLower()
 
     private val key = bytes("c0c1c2c3c4c5c6c7c8c9cacbcccdcecf")
     private val nonce = bytes("00000003020100a0a1a2a3a4a5")
@@ -23,8 +24,8 @@ class Libre3AesCcmTest {
     fun `the published vector is produced byte for byte`() {
         val sealed = Libre3AesCcm.encrypt(nonce, plaintext, aad, tagLength = 8, aes = Libre3AesCcm.standardAes(key))
 
-        assertThat(hex(sealed.ciphertext)).isEqualTo("588c979a61c663d2f066d0c2c0f989806d5f6b61dac384")
-        assertThat(hex(sealed.tag)).isEqualTo("17e8d12cfdf926e0")
+        assertEquals("588c979a61c663d2f066d0c2c0f989806d5f6b61dac384", hex(sealed.ciphertext))
+        assertEquals("17e8d12cfdf926e0", hex(sealed.tag))
     }
 
     @Test
@@ -34,7 +35,7 @@ class Libre3AesCcmTest {
 
         val recovered = Libre3AesCcm.decrypt(nonce, sealed.ciphertext, sealed.tag, aad, aes)
 
-        assertThat(hex(recovered)).isEqualTo(hex(plaintext))
+        assertEquals(hex(plaintext), hex(recovered))
     }
 
     @Test
@@ -44,7 +45,7 @@ class Libre3AesCcmTest {
         val changed = sealed.ciphertext.copyOf()
         changed[0] = (changed[0].toInt() xor 1).toByte()
 
-        assertThrows<Libre3CryptoException> { Libre3AesCcm.decrypt(nonce, changed, sealed.tag, aad, aes) }
+        assertFailsWith<Libre3CryptoException> { Libre3AesCcm.decrypt(nonce, changed, sealed.tag, aad, aes) }
     }
 
     @Test
@@ -52,12 +53,14 @@ class Libre3AesCcmTest {
         val sealed = Libre3AesCcm.encrypt(nonce, plaintext, aad, 8, Libre3AesCcm.standardAes(key))
         val otherKey = Libre3AesCcm.standardAes(ByteArray(16))
 
-        assertThrows<Libre3CryptoException> { Libre3AesCcm.decrypt(nonce, sealed.ciphertext, sealed.tag, aad, otherKey) }
+        assertFailsWith<Libre3CryptoException> {
+            Libre3AesCcm.decrypt(nonce, sealed.ciphertext, sealed.tag, aad, otherKey)
+        }
     }
 
     @Test
     fun `a tag length the standard does not allow is refused`() {
-        assertThrows<Libre3CryptoException> {
+        assertFailsWith<Libre3CryptoException> {
             Libre3AesCcm.encrypt(nonce, plaintext, aad, tagLength = 5, aes = Libre3AesCcm.standardAes(key))
         }
     }
@@ -67,7 +70,7 @@ class Libre3AesCcmTest {
         val aes = Libre3AesCcm.standardAes(key)
         val sealed = Libre3AesCcm.encrypt(nonce, plaintext, tagLength = 4, aes = aes)
 
-        assertThat(sealed.tag).hasLength(4)
-        assertThat(hex(Libre3AesCcm.decrypt(nonce, sealed.ciphertext, sealed.tag, aes = aes))).isEqualTo(hex(plaintext))
+        assertEquals(4, sealed.tag.size)
+        assertEquals(hex(plaintext), hex(Libre3AesCcm.decrypt(nonce, sealed.ciphertext, sealed.tag, aes = aes)))
     }
 }

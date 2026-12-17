@@ -2,9 +2,10 @@ package app.aaps.plugins.libre3.parse
 
 import app.aaps.plugins.libre3.crypto.Libre3DataPlaneCrypto
 import app.aaps.plugins.libre3.crypto.Libre3PacketKind
-import com.google.common.truth.Truth.assertThat
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 /** The outer wrapping, and the packet number that the nonce depends on. */
 class Libre3DataFrameTest {
@@ -15,33 +16,33 @@ class Libre3DataFrameTest {
 
         val frame = Libre3DataFrame.parse(raw)
 
-        assertThat(frame.encrypted).hasLength(33)
-        assertThat(frame.seq).isEqualTo(7)
-        assertThat(frame.type).isEqualTo(0)
-        assertThat(frame.sequenceNumber).isEqualTo(7)
+        assertEquals(33, frame.encrypted.size)
+        assertEquals(7, frame.seq)
+        assertEquals(0, frame.type)
+        assertEquals(7, frame.sequenceNumber)
     }
 
     @Test
     fun `the second byte carries the high half of the number`() {
         val raw = ByteArray(33) + byteArrayOf(0x34, 0x12)
 
-        assertThat(Libre3DataFrame.parse(raw).sequenceNumber).isEqualTo(0x1234)
+        assertEquals(0x1234, Libre3DataFrame.parse(raw).sequenceNumber)
     }
 
     @Test
-    fun `a glucose message is 35 bytes, which is 29 plain plus a tag plus the number`() {
+    fun aGlucoseMessageIs35BytesWhichIs29PlainPlusATagPlusTheNumber() {
         // 15 + 20 arrive on the air, and they must add up to exactly this.
         val raw = ByteArray(15) + ByteArray(20)
 
         val frame = Libre3DataFrame.parse(raw)
 
-        assertThat(raw).hasLength(35)
-        assertThat(frame.encrypted).hasLength(Libre3GlucoseParser.PLAINTEXT_SIZE + Libre3DataPlaneCrypto.TAG_SIZE)
+        assertEquals(35, raw.size)
+        assertEquals(Libre3GlucoseParser.PLAINTEXT_SIZE + Libre3DataPlaneCrypto.TAG_SIZE, frame.encrypted.size)
     }
 
     @Test
     fun `a message that is too short is refused`() {
-        assertThrows<Libre3ParseException> { Libre3DataFrame.parse(ByteArray(2)) }
+        assertFailsWith<Libre3ParseException> { Libre3DataFrame.parse(ByteArray(2)) }
     }
 
     @Test
@@ -57,8 +58,8 @@ class Libre3DataFrameTest {
         val frame = Libre3DataFrame.parse(onAir)
         val recovered = crypto.decryptTryingAllKinds(frame.encrypted, frame.sequenceNumber)
 
-        assertThat(frame.sequenceNumber).isEqualTo(sequence)
-        assertThat(recovered.plaintext).isEqualTo(plaintext)
+        assertEquals(sequence, frame.sequenceNumber)
+        assertContentEquals(plaintext, recovered.plaintext)
     }
 
     @Test
@@ -68,6 +69,6 @@ class Libre3DataFrameTest {
         val crypto = Libre3DataPlaneCrypto(ByteArray(16), ByteArray(8))
         val sealed = crypto.encrypt(ByteArray(29), 0x0142, Libre3PacketKind.PATCH_DATA)
 
-        assertThrows<Exception> { crypto.decryptTryingAllKinds(sealed, 0) }
+        assertFailsWith<Exception> { crypto.decryptTryingAllKinds(sealed, 0) }
     }
 }

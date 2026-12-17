@@ -2,9 +2,11 @@ package app.aaps.plugins.libre3.session
 
 import app.aaps.plugins.libre3.crypto.Libre3AesCcm
 import app.aaps.plugins.libre3.crypto.Libre3Phase6Response
-import com.google.common.truth.Truth.assertThat
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * The command clock, played against a written down sensor. No radio, no Android.
@@ -75,11 +77,14 @@ class Libre3SessionAuthTest {
 
         Libre3SessionAuth(sensor).runCachedReconnect(blePin, phase5Block, phoneR2)
 
-        assertThat(sensor.commandsSent).containsExactly(
-            Libre3SessionAuth.START_AUTHORIZATION,
-            Libre3SessionAuth.SEND_CHALLENGE_LOAD_DONE,
-        ).inOrder()
-        assertThat(sensor.commandsSent).doesNotContain(Libre3SessionAuth.START_AUTHENTICATION)
+        assertEquals(
+            listOf(
+                Libre3SessionAuth.START_AUTHORIZATION,
+                Libre3SessionAuth.SEND_CHALLENGE_LOAD_DONE,
+            ),
+            sensor.commandsSent,
+        )
+        assertFalse(sensor.commandsSent.contains(Libre3SessionAuth.START_AUTHENTICATION))
     }
 
     @Test
@@ -92,8 +97,8 @@ class Libre3SessionAuthTest {
 
         val material = Libre3SessionAuth(sensor).runCachedReconnect(blePin, phase5Block, phoneR2)
 
-        assertThat(material.kEnc).hasLength(16)
-        assertThat(material.ivEnc).hasLength(8)
+        assertEquals(16, material.kEnc.size)
+        assertEquals(8, material.ivEnc.size)
     }
 
     @Test
@@ -106,20 +111,20 @@ class Libre3SessionAuthTest {
 
         Libre3SessionAuth(sensor).runCachedReconnect(blePin, phase5Block, phoneR2)
 
-        assertThat(sensor.writes).containsExactly(Libre3HandshakeChannel.CHALLENGE to 54)
+        assertEquals(listOf(Libre3HandshakeChannel.CHALLENGE to 54), sensor.writes)
     }
 
     @Test
     fun `a reconnect that a sensor refuses does not go on to the first pairing command`() {
         val sensor = ScriptedSensor().answerCommand(0x07)
 
-        assertThrows<Libre3HandshakeException> {
+        assertFailsWith<Libre3HandshakeException> {
             Libre3SessionAuth(sensor).runCachedReconnect(blePin, phase5Block, phoneR2)
         }
 
         // The whole point: the failure stops here. It never turns into a first pairing.
-        assertThat(sensor.commandsSent).containsExactly(Libre3SessionAuth.START_AUTHORIZATION)
-        assertThat(sensor.commandsSent).doesNotContain(Libre3SessionAuth.START_AUTHENTICATION)
+        assertEquals(listOf(Libre3SessionAuth.START_AUTHORIZATION), sensor.commandsSent)
+        assertFalse(sensor.commandsSent.contains(Libre3SessionAuth.START_AUTHENTICATION))
     }
 
     @Test
@@ -130,12 +135,12 @@ class Libre3SessionAuthTest {
             .answerCommand(Libre3SessionAuth.CHALLENGE_LOAD_DONE)
             .answerChallenge(phase6Wire(echoedR2 = ByteArray(16) { 0x55 }))
 
-        val error = assertThrows<Libre3HandshakeException> {
+        val error = assertFailsWith<Libre3HandshakeException> {
             Libre3SessionAuth(sensor).runCachedReconnect(blePin, phase5Block, phoneR2)
         }
 
-        assertThat(error).isNotInstanceOf(Libre3Phase5RefusedException::class.java)
-        assertThat(error.refused).isTrue()
+        assertFalse(error is Libre3Phase5RefusedException)
+        assertTrue(error.refused)
     }
 
     @Test
@@ -149,17 +154,20 @@ class Libre3SessionAuthTest {
 
         val afterEph = Libre3SessionAuth(sensor).runFirstPairUntilEphemeral(ByteArray(162), ByteArray(72))
 
-        assertThat(sensor.commandsSent).containsExactly(
-            Libre3SessionAuth.START_AUTHENTICATION,
-            Libre3SessionAuth.LOAD_CERTIFICATE,
-            Libre3SessionAuth.SEND_CERTIFICATE_LOAD_DONE,
-            Libre3SessionAuth.GET_CERTIFICATE,
-            Libre3SessionAuth.VALIDATE_CERTIFICATE,
-            Libre3SessionAuth.SEND_EPHEMERAL_DONE,
-        ).inOrder()
-        assertThat(sensor.commandsSent).doesNotContain(Libre3SessionAuth.START_AUTHORIZATION)
-        assertThat(afterEph.sensorCert).hasLength(140)
-        assertThat(afterEph.sensorEphemeralPublicKey).hasLength(65)
+        assertEquals(
+            listOf(
+                Libre3SessionAuth.START_AUTHENTICATION,
+                Libre3SessionAuth.LOAD_CERTIFICATE,
+                Libre3SessionAuth.SEND_CERTIFICATE_LOAD_DONE,
+                Libre3SessionAuth.GET_CERTIFICATE,
+                Libre3SessionAuth.VALIDATE_CERTIFICATE,
+                Libre3SessionAuth.SEND_EPHEMERAL_DONE,
+            ),
+            sensor.commandsSent,
+        )
+        assertFalse(sensor.commandsSent.contains(Libre3SessionAuth.START_AUTHORIZATION))
+        assertEquals(140, afterEph.sensorCert.size)
+        assertEquals(65, afterEph.sensorEphemeralPublicKey.size)
     }
 
     @Test
@@ -179,16 +187,19 @@ class Libre3SessionAuthTest {
         auth.runFirstPairUntilEphemeral(ByteArray(162), ByteArray(72))
         auth.runAuthorization(blePin, phase5Block, phoneR2)
 
-        assertThat(sensor.commandsSent).containsExactly(
-            Libre3SessionAuth.START_AUTHENTICATION,
-            Libre3SessionAuth.LOAD_CERTIFICATE,
-            Libre3SessionAuth.SEND_CERTIFICATE_LOAD_DONE,
-            Libre3SessionAuth.GET_CERTIFICATE,
-            Libre3SessionAuth.VALIDATE_CERTIFICATE,
-            Libre3SessionAuth.SEND_EPHEMERAL_DONE,
-            Libre3SessionAuth.START_AUTHORIZATION,
-            Libre3SessionAuth.SEND_CHALLENGE_LOAD_DONE,
-        ).inOrder()
+        assertEquals(
+            listOf(
+                Libre3SessionAuth.START_AUTHENTICATION,
+                Libre3SessionAuth.LOAD_CERTIFICATE,
+                Libre3SessionAuth.SEND_CERTIFICATE_LOAD_DONE,
+                Libre3SessionAuth.GET_CERTIFICATE,
+                Libre3SessionAuth.VALIDATE_CERTIFICATE,
+                Libre3SessionAuth.SEND_EPHEMERAL_DONE,
+                Libre3SessionAuth.START_AUTHORIZATION,
+                Libre3SessionAuth.SEND_CHALLENGE_LOAD_DONE,
+            ),
+            sensor.commandsSent,
+        )
     }
 
     @Test
@@ -202,38 +213,44 @@ class Libre3SessionAuthTest {
 
         Libre3SessionAuth(sensor).runFirstPairUntilEphemeral(ByteArray(162), ByteArray(72))
 
-        assertThat(sensor.writes).containsExactly(
-            Libre3HandshakeChannel.CERT to 162,
-            Libre3HandshakeChannel.CERT to 72,
-        ).inOrder()
+        assertEquals(
+            listOf(
+                Libre3HandshakeChannel.CERT to 162,
+                Libre3HandshakeChannel.CERT to 72,
+            ),
+            sensor.writes,
+        )
     }
 
     @Test
     fun `a first pairing stops as soon as the sensor refuses a step`() {
         val sensor = ScriptedSensor().answerCommand(0x06)
 
-        assertThrows<Libre3HandshakeException> {
+        assertFailsWith<Libre3HandshakeException> {
             Libre3SessionAuth(sensor).runFirstPairUntilEphemeral(ByteArray(162), ByteArray(72))
         }
 
-        assertThat(sensor.commandsSent).containsExactly(
-            Libre3SessionAuth.START_AUTHENTICATION,
-            Libre3SessionAuth.LOAD_CERTIFICATE,
-            Libre3SessionAuth.SEND_CERTIFICATE_LOAD_DONE,
-        ).inOrder()
+        assertEquals(
+            listOf(
+                Libre3SessionAuth.START_AUTHENTICATION,
+                Libre3SessionAuth.LOAD_CERTIFICATE,
+                Libre3SessionAuth.SEND_CERTIFICATE_LOAD_DONE,
+            ),
+            sensor.commandsSent,
+        )
     }
 
     @Test
     fun `a certificate or a public point of the wrong size is refused before anything is sent`() {
         val sensor = ScriptedSensor()
 
-        assertThrows<IllegalArgumentException> {
+        assertFailsWith<IllegalArgumentException> {
             Libre3SessionAuth(sensor).runFirstPairUntilEphemeral(ByteArray(161), ByteArray(72))
         }
-        assertThrows<IllegalArgumentException> {
+        assertFailsWith<IllegalArgumentException> {
             Libre3SessionAuth(sensor).runFirstPairUntilEphemeral(ByteArray(162), ByteArray(65))
         }
-        assertThat(sensor.commandsSent).isEmpty()
+        assertTrue(sensor.commandsSent.isEmpty())
     }
 
     @Test
@@ -242,7 +259,7 @@ class Libre3SessionAuthTest {
             .answerCommand(Libre3SessionAuth.CHALLENGE_LOAD_DONE)
             .answerChallenge(ByteArray(22))
 
-        assertThrows<Libre3HandshakeException> {
+        assertFailsWith<Libre3HandshakeException> {
             Libre3SessionAuth(sensor).runCachedReconnect(blePin, phase5Block, phoneR2)
         }
     }
@@ -255,7 +272,7 @@ class Libre3SessionAuthTest {
             .answerCommand(Libre3SessionAuth.CHALLENGE_LOAD_DONE)
             .answerChallenge(ByteArray(Libre3Phase6Response.WIRE_SIZE - 1))
 
-        assertThrows<Exception> {
+        assertFailsWith<Exception> {
             Libre3SessionAuth(sensor).runCachedReconnect(blePin, phase5Block, phoneR2)
         }
     }
