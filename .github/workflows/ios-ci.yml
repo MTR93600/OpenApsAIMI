@@ -23,12 +23,16 @@ on:
   # including inside a contributor's fork. Every other branch is covered by the pull_request trigger
   # below - but note that means a long-lived branch with no open PR gets no iOS run at all, which is
   # the hole that left `carelevo` untested for 83 commits (see the guard comment in unit-tests.yml).
-  # If such a branch appears again, add it here.
+  # If such a branch appears again, add it here. dev_OAPSAIMI is this fork's long-lived
+  # branch, so a push to it runs here the same way a push to dev does. Feature branches,
+  # including each Libre 3 stack branch, stay off this list: pull_request below has no base
+  # filter, so those PRs run on whatever base they target.
   push:
     branches:
       - kmp-aimi-merge-dev-2026-10-10
       - kmp-aimi-migration-study
       - dev
+      - dev_OAPSAIMI
       - master
     paths:
       - 'core/**'
@@ -82,14 +86,21 @@ jobs:
     # macos-latest job on the contributor's own account. A fork that wants its own CI can opt back in
     # by setting the repository variable RUN_CI to true.
     #
-    # Rest: run the pull_request event ONLY for forks; see the same guard in unit-tests.yml. A
-    # same-repo PR fires push for the identical commit, so this job was running twice per push to dev -
-    # on a macos-latest runner, which is the expensive kind. Fork PRs still run, and must: CircleCI
+    # Rest: skip pull_request only when push already covers that same commit. See the guard in
+    # unit-tests.yml. A same-repo PR from dev, master, dev_OAPSAIMI, or the study branches fires
+    # push, and running both doubled the macos job. A same-repo PR from any other head has no push
+    # trigger, so it must run here. pull_request has no base filter, so that includes a PR into
+    # dev_OAPSAIMI and a Libre 3 stack PR into any base. Fork PRs still run, and must: CircleCI
     # refuses them outright, so this workflow is the only CI a fork gets.
     if: >-
       (github.repository == 'nightscout/AndroidAPS' || vars.RUN_CI == 'true') &&
       (github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name != github.repository)
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      (github.event.pull_request.head.ref != 'dev' &&
+      github.event.pull_request.head.ref != 'master' &&
+      github.event.pull_request.head.ref != 'dev_OAPSAIMI' &&
+      github.event.pull_request.head.ref != 'kmp-aimi-migration-study' &&
+      github.event.pull_request.head.ref != 'kmp-aimi-merge-dev-2026-10-10'))
 
     steps:
       - uses: actions/checkout@v5
@@ -312,6 +323,7 @@ jobs:
             :plugins:automation:iosSimulatorArm64Test \
             :plugins:source:iosSimulatorArm64Test \
             :plugins:dexcom_oneplus:iosSimulatorArm64Test \
+            :plugins:libre3:iosSimulatorArm64Test \
             :pump:medtrum:iosSimulatorArm64Test \
             :plugins:ml:iosSimulatorArm64Test \
             :shared:impl:iosSimulatorArm64Test \
@@ -355,6 +367,7 @@ jobs:
           check ":plugins:automation" plugins/automation
           check ":plugins:source" plugins/source
           check ":plugins:dexcom_oneplus" plugins/dexcom_oneplus
+          check ":plugins:libre3" plugins/libre3
           check ":pump:medtrum" pump/medtrum
           check ":plugins:ml" plugins/ml
           check ":shared:impl" shared/impl
@@ -441,6 +454,7 @@ jobs:
             plugins/automation/build/test-results/iosSimulatorArm64Test/**
             plugins/source/build/test-results/iosSimulatorArm64Test/**
             plugins/dexcom_oneplus/build/test-results/iosSimulatorArm64Test/**
+            plugins/libre3/build/test-results/iosSimulatorArm64Test/**
             pump/medtrum/build/test-results/iosSimulatorArm64Test/**
           if-no-files-found: warn
 
