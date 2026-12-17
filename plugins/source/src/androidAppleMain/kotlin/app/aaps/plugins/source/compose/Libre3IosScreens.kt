@@ -49,9 +49,11 @@ internal fun Libre3IosStatusScreen(
     onOpenLog: () -> Unit,
     onSessionButton: () -> Unit,
     onForget: () -> Unit,
+    onPromote: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var askForget by rememberSaveable { mutableStateOf(false) }
+    var askPromote by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -80,7 +82,19 @@ internal fun Libre3IosStatusScreen(
             )
         }
         Libre3IosSlotCard(ui.production)
-        ui.staging?.let { Libre3IosSlotCard(it) }
+        ui.staging?.let { staging ->
+            Libre3IosSlotCard(staging)
+            // Only with a pre-soak sensor stored. It may still be warming: the dialog says what
+            // that costs, because a sensor that has failed is a reason to switch to one anyway.
+            if (staging.hasSensor) {
+                OutlinedButton(
+                    onClick = { askPromote = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(SourceStrings.libre3_presoak_promote))
+                }
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(AapsSpacing.small),
@@ -147,6 +161,28 @@ internal fun Libre3IosStatusScreen(
         ) {
             Text(stringResource(SourceStrings.cgm_driver_log_open))
         }
+    }
+    if (askPromote) {
+        // The whole explain text is shown, warning included: this swaps the sensor the loop reads,
+        // and a young Libre 3 can read low and jumpy for about half a day.
+        AlertDialog(
+            onDismissRequest = { askPromote = false },
+            title = { Text(stringResource(SourceStrings.libre3_presoak_promote_title)) },
+            text = { Text(stringResource(SourceStrings.libre3_presoak_promote_explain)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    askPromote = false
+                    onPromote()
+                }) {
+                    Text(stringResource(SourceStrings.libre3_presoak_promote_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { askPromote = false }) {
+                    Text(stringResource(SourceStrings.libre3_presoak_promote_cancel))
+                }
+            },
+        )
     }
     if (askForget) {
         // The one irreversible button on this screen, so it asks first and says what goes.

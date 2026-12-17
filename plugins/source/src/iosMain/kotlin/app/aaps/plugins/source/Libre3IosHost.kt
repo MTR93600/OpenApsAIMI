@@ -110,6 +110,17 @@ class Libre3IosHost(
     internal var onReconnect: () -> Unit = {}
 
     /**
+     * Switches the pre-soak sensor to the one that feeds the loop.
+     *
+     * The plugin sets this, because the swap is the plugin's: it owns the watchers, the epoch and
+     * the store. Empty until then, so a screen opened before the plugin starts does nothing.
+     */
+    internal var onPromote: () -> Unit = {}
+
+    /** The promote button of the status screen. */
+    fun promoteStagingSensor() = onPromote()
+
+    /**
      * Connects the pre-soak sensor a scan just stored, while the plugin is on.
      *
      * Must not reset the ingest of the sensor that feeds the loop.

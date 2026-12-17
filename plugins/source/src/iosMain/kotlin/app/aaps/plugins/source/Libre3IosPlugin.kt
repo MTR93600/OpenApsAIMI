@@ -14,6 +14,7 @@ import app.aaps.core.interfaces.maintenance.StopsWithAaps
 import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.plugin.PluginBase
 import app.aaps.core.interfaces.resources.TextResolver
+import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.core.interfaces.source.CgmSensorAlertProvider
 import app.aaps.core.interfaces.source.CgmSensorAlertState
 import app.aaps.core.interfaces.source.CgmSensorLifecycle
@@ -31,6 +32,9 @@ import app.aaps.plugins.libre3.Libre3CgmDriver
 import app.aaps.plugins.libre3.Libre3CgmDrivers
 import app.aaps.plugins.libre3.Libre3GlucoseSample
 import app.aaps.plugins.libre3.Libre3GlucoseWatcher
+import app.aaps.plugins.libre3.Libre3LogMask
+import app.aaps.plugins.source.keys.Libre3BooleanKey
+import app.aaps.plugins.source.keys.Libre3IntKey
 import app.aaps.plugins.libre3.Libre3LogMarkers
 import app.aaps.plugins.libre3.Libre3WarmupState
 import app.aaps.plugins.libre3.libre3IosLoadIdentity
@@ -106,12 +110,26 @@ class Libre3IosPlugin(
             host = host,
         )
     },
+    ownPreferences = Libre3BooleanKey.entries + Libre3IntKey.entries,
     aapsLogger = aapsLogger,
     rh = rh,
     preferences = preferences,
     config = config,
     notificationManager = notificationManager,
 ), StopsWithAaps, CgmSensorStatusProvider, CgmSensorAlertProvider {
+
+    /**
+     * The settings screen of the iPhone plugin: the automatic pre-soak switch and its delay.
+     *
+     * Only these two. The Android screen also holds buttons that open its Start, Warm-up and
+     * Status activities; the iPhone reaches all three from the plugin's own tabs, so an entry
+     * here would be a second door to the same room.
+     */
+    override fun getPreferenceScreenContent() = PreferenceSubScreenDef(
+        key = "libre3_settings",
+        title = SourceStrings.libre3_native,
+        items = listOf(Libre3BooleanKey.AutoPromote, Libre3IntKey.AutoPromoteHours),
+    )
 
     private val workLock = AapsLock()
     private var workScope: CoroutineScope? = null
@@ -183,6 +201,7 @@ class Libre3IosPlugin(
         epoch.adopt(productionWatcher)
         host.onResetIngest = { beginNewSensorEpoch() }
         host.onReconnect = { onStoredSensorWhileRunning() }
+        host.onPromote = { promote() }
         host.onReconnectStaging = {
             // attach opens Bluetooth. Missing pairing files must keep it closed.
             if (host.tablesBlockedReason() == null) startStagingIfStored()
@@ -195,6 +214,8 @@ class Libre3IosPlugin(
 
         override fun onGlucose(sample: Libre3GlucoseSample) {
             aapsLogger.debug(LTag.BGSOURCE, "${Libre3LogMarkers.PRESOAK}: reading kept off the loop")
+            rememberStagingReading(sample)
+            maybeAutoPromote()
         }
 
         override fun onSession(up: Boolean, reason: String?) {
@@ -446,6 +467,125 @@ class Libre3IosPlugin(
         }
     }
 
+    private val promoteLock = AapsLock()
+
+    /** Pre-soak readings of the last [StagingAutoPromotion.RECENT_WINDOW_MS], newest last. */
+    private val stagingReadings = mutableListOf<Pair<Long, Double>>()
+
+    /** When the automatic switch was last refused, so the log is not written every minute. */
+    private var lastAutoPromoteTryMs = 0L
+
+    private fun rememberStagingReading(sample: Libre3GlucoseSample) = promoteLock.withLock {
+        val nowMs = sample.timestampMs
+        stagingReadings += nowMs to sample.mgdl
+        stagingReadings.removeAll { (ts, _) -> nowMs - ts > StagingAutoPromotion.RECENT_WINDOW_MS }
+    }
+
+    private fun clearStagingReadings() = promoteLock.withLock {
+        stagingReadings.clear()
+        lastAutoPromoteTryMs = 0L
+    }
+
+    /**
+     * Asks [StagingAutoPromotion] on every pre-soak reading whether the sensor may take over alone.
+     *
+     * No timer: an app restart loses nothing, and a pre-soak that sends nothing is never switched
+     * to. The rule only adds checks; the switch itself keeps all of its own.
+     */
+    private fun maybeAutoPromote() {
+        val nowMs = nowMs()
+        val readings = promoteLock.withLock {
+            if (nowMs - lastAutoPromoteTryMs < StagingAutoPromotion.RETRY_INTERVAL_MS && lastAutoPromoteTryMs != 0L) {
+                return
+            }
+            stagingReadings.toList()
+        }
+        val startMs = runCatching {
+            libre3IosLoadIdentity(Libre3CgmDrivers.STAGING_NAMESPACE)?.activatedAtMs
+        }.getOrNull() ?: 0L
+        val decision = StagingAutoPromotion.decide(
+            enabled = preferences.get(Libre3BooleanKey.AutoPromote),
+            delayHours = preferences.get(Libre3IntKey.AutoPromoteHours),
+            startMs = startMs,
+            readings = readings,
+            minRecentReadings = AUTO_PROMOTE_MIN_RECENT_READINGS,
+            nowMs = nowMs,
+        )
+        if (decision != StagingAutoPromotion.Decision.PROMOTE) {
+            promoteLock.withLock { lastAutoPromoteTryMs = nowMs }
+            aapsLogger.debug(LTag.BGSOURCE, "${Libre3LogMarkers.PRESOAK}: no automatic switch, ${decision.name.lowercase()}")
+            return
+        }
+        promoteLock.withLock { lastAutoPromoteTryMs = nowMs }
+        val result = promote(byAuto = true)
+        aapsLogger.info(LTag.BGSOURCE, "${Libre3LogMarkers.PRESOAK}: automatic switch asked, result=$result")
+    }
+
+    /**
+     * Switches the pre-soak sensor to the one that feeds the loop.
+     *
+     * The order of the steps is the Android one and it is not a style: each line below is placed
+     * where it is so that a failure leaves the running sensor untouched, and so that no reading of
+     * the retired sensor is ever read as current glucose. The store write is the last reversible
+     * step; everything after it must not throw, hence the runCatching around each move.
+     */
+    fun promote(byAuto: Boolean = false): PromotionResult = promoteLock.withLock {
+        if (stopped) {
+            aapsLogger.info(LTag.BGSOURCE, "${Libre3LogMarkers.PRESOAK}: switch refused, the plugin is stopped")
+            return@withLock PromotionResult.Rejected(PromotionRejectReason.STAGING_ABSENT)
+        }
+        val stagingStore = libre3IosSensorStore(Libre3CgmDrivers.STAGING_NAMESPACE)
+        val staged = runCatching { stagingStore.loadIdentity() }.getOrNull()
+            ?: return@withLock PromotionResult.Rejected(PromotionRejectReason.STAGING_ABSENT)
+        val keys = runCatching { stagingStore.loadSessionKeys() }.getOrNull()
+            ?: return@withLock PromotionResult.Rejected(PromotionRejectReason.STAGING_ABSENT)
+        if (keys.phase5RawKey == null) {
+            // Not a reason to refuse: a sensor taken over in mid life may hold only the session
+            // keys, and the next handshake writes a pairing key of its own.
+            aapsLogger.info(LTag.BGSOURCE, "${Libre3LogMarkers.PRESOAK}: the pre-soak sensor has no pairing key")
+        }
+        val promoted = Libre3CgmDrivers.stagingOrNull()
+            ?: return@withLock PromotionResult.Rejected(PromotionRejectReason.STAGING_ABSENT)
+        aapsLogger.info(
+            LTag.BGSOURCE,
+            "${Libre3LogMarkers.PRESOAK}: promote asked by=${if (byAuto) "auto" else "user"} " +
+                "serial=${Libre3LogMask.serial(staged.serialNumber)}",
+        )
+        // The last reversible step. One commit: a false means nothing was written and the running
+        // sensor keeps going, untouched.
+        if (!libre3IosSensorStore(null).adopt(staged, keys)) {
+            aapsLogger.error(LTag.BGSOURCE, "${Libre3LogMarkers.PRESOAK}: promote refused, the phone could not store the new sensor")
+            return@withLock PromotionResult.Rejected(PromotionRejectReason.STAGING_ABSENT)
+        }
+        // Retire the outgoing sensor first. That is the step that stops it feeding the loop, and
+        // it also makes every reading of it still on its way harmless: the epoch forgets the old
+        // counter and anything late carries the retired watcher, so it is refused.
+        beginNewSensorEpoch()
+        // The epoch put the phase back to "nothing running", but the promoted sensor has one of
+        // its own, and one that is still warming must keep blocking the glucose path.
+        warmupPhase = runCatching { promoted.warmupState().phase }.getOrDefault(Libre3WarmupState.Phase.IDLE)
+        val outgoing = Libre3CgmDrivers.productionOrNull()
+        runCatching { outgoing?.disconnect() }
+        // The live link is kept, so there is no gap in the glucose. Adding before removing on
+        // purpose: a moment with both watchers costs one buffered reading, the other way loses one.
+        runCatching { host.attach(promoted) }
+        runCatching { promoted.addWatcher(productionWatcher) }
+        runCatching { promoted.removeWatcher(stagingWatcher) }
+        clearStagingReadings()
+        runCatching { stagingStore.clearAll() }
+        // The swap comes BEFORE the old instance is stopped: the other way round there is a window
+        // where the registry still hands out an instance whose executor is already dead.
+        val retired = runCatching { Libre3CgmDrivers.promoteStagingInstance() }.getOrNull()
+        runCatching { retired?.shutdown() }
+        runCatching { if (outgoing !== promoted && outgoing !== retired) outgoing?.shutdown() }
+        // Dated on the real activation of the pre-soak sensor, so the sensor age is right from the
+        // first minute rather than from this swap.
+        logSensorChangeOnce(staged.activatedAtMs)
+        refreshProductionLifecycle()
+        aapsLogger.info(LTag.BGSOURCE, "${Libre3LogMarkers.PRESOAK}: switched to ${Libre3LogMask.serial(staged.serialNumber)}")
+        PromotionResult.Ok
+    }
+
     /**
      * ⚠️ ASYNC IMPACT: [Libre3IngestEpoch.rotate] holds its lock across the disk write.
      * The write does not open Bluetooth.
@@ -606,5 +746,12 @@ class Libre3IosPlugin(
 
         /** What the stored ingest mark holds when no reading of this sensor was accepted yet. */
         const val NO_LIFE_COUNT = -1
+
+        /**
+         * Readings the pre-soak sensor must have sent in the last half hour before it may take
+         * over by itself. A Libre 3 sends one a minute, so this is a quarter of them: enough to
+         * say the link is real, loose enough to survive a few missed readings.
+         */
+        const val AUTO_PROMOTE_MIN_RECENT_READINGS = 8
     }
 }

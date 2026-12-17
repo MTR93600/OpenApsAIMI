@@ -128,6 +128,7 @@ internal class Libre3IosComposeContent(
                 onOpenLog = onOpenLog,
                 onSessionButton = { host.sessionButtonClick() },
                 onForget = host::forgetSensor,
+                onPromote = host::promoteStagingSensor,
             )
         }
     }
