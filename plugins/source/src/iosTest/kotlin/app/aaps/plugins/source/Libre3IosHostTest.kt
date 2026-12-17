@@ -126,7 +126,7 @@ class Libre3IosHostTest {
     }
 
     @Test
-    fun aStoredScanResetsAndReconnectsOnlyWhileThePluginIsOn() {
+    fun aStoredScanStartsANewEpochEvenWhileThePluginIsOffAndReconnectsOnlyWhenOn() {
         var resets = 0
         var reconnects = 0
         host.onResetIngest = { resets += 1 }

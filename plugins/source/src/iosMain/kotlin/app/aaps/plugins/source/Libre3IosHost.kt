@@ -330,5 +330,7 @@ class Libre3IosHost(
         message = warmup.message,
         remainingMs = warmup.remainingMs,
         endsAtEpochMs = warmup.endsAtEpochMs,
+        activatedAtMs = identity?.activatedAtMs ?: 0L,
+        wearDurationMinutes = identity?.wearDurationMinutes,
     )
 }

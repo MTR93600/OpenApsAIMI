@@ -181,6 +181,23 @@ private fun Libre3IosSlotCard(card: Libre3SlotCard) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+            card.lifeLeft?.let { lifeLeft ->
+                Text(
+                    text = stringResource(lifeLeft),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            card.lifeNote?.let { lifeNote ->
+                Text(
+                    text = stringResource(lifeNote),
+                    color = if (card.lifeNoteWarning) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             card.message?.let { message ->
                 Text(
                     text = Libre3CommLog.scrub(message),
