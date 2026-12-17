@@ -1,5 +1,7 @@
 package app.aaps.plugins.source.activities
 
+import app.aaps.plugins.source.libre3SessionButtonClick
+import app.aaps.plugins.source.Libre3SessionButtonAction
 import app.aaps.plugins.libre3.Libre3CgmDriver
 import com.google.common.truth.Truth.assertThat
 import org.junit.jupiter.api.Test

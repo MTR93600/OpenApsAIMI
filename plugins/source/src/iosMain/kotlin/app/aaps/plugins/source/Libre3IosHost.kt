@@ -13,6 +13,8 @@ import app.aaps.plugins.libre3.Libre3IosPlatform
 import app.aaps.plugins.libre3.Libre3LogMarkers
 import app.aaps.plugins.libre3.Libre3Platform
 import app.aaps.plugins.libre3.Libre3WarmupState
+import app.aaps.plugins.libre3.libre3IosForgetPeripheralId
+import app.aaps.plugins.libre3.libre3IosSensorStore
 import app.aaps.plugins.libre3.identity.Libre3SensorIdentity
 import app.aaps.plugins.libre3.identity.Libre3SensorStore
 import app.aaps.plugins.libre3.libre3IosLoadIdentity
@@ -214,6 +216,46 @@ class Libre3IosHost(
                 Libre3IosStatusState.noticeFor(outcome)
             }
         }
+    }
+
+    /**
+     * The Connect / Disconnect button of the status screen, the same rule Android uses.
+     *
+     * Returns what the tap did, so the screen can say why nothing happened when the plugin is off.
+     */
+    internal fun sessionButtonClick(): Libre3SessionButtonAction {
+        val driver = Libre3CgmDrivers.productionOrNull()
+            ?: return Libre3SessionButtonAction.REFUSED_PLUGIN_STOPPED
+        return libre3SessionButtonClick(
+            sessionUp = driver.isSessionUp(),
+            pluginStopped = !started,
+            currentDriver = { Libre3CgmDrivers.productionOrNull() ?: driver },
+            connect = { onReconnect() },
+        )
+    }
+
+    /**
+     * Forgets the sensor of the current slot: the link, the stored slot and the ingest marks.
+     *
+     * iPhone has one thing more to drop than Android. A stored CoreBluetooth peripheral id is what
+     * this phone connects by once a sensor is known, and it is kept outside the slot. Left behind,
+     * it would point the next pairing of this address at the peripheral of the sensor just
+     * forgotten.
+     */
+    fun forgetSensor() {
+        val namespace = if (scanSlotFlow.value == SensorSlot.STAGING) Libre3CgmDrivers.STAGING_NAMESPACE else null
+        val driver = if (namespace == null) Libre3CgmDrivers.productionOrNull() else Libre3CgmDrivers.stagingOrNull()
+        val address = storedBleAddress(namespace)
+        val store = libre3IosSensorStore(namespace)
+        if (driver != null) {
+            forgetSensor(driver, store)
+        } else {
+            // No driver was ever built, so there is no link to hang up. The slot still has to go.
+            store.clear()
+            Libre3Ingest.reset()
+        }
+        address?.let { libre3IosForgetPeripheralId(it) }
+        aapsLogger.info(LTag.BGSOURCE, "${Libre3LogMarkers.SESSION}: the sensor of this slot was forgotten")
     }
 
     /** Why Bluetooth must not start, or null when the pairing files are present. */

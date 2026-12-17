@@ -132,6 +132,24 @@ class Libre3PluginLifetimeTest : TestBase() {
     // watcher. The warm-up state cannot be used here: it posts a notification, which needs a real
     // Android, see Libre3PluginWarmupStatusTest.
 
+    /**
+     * Waits for the plugin's work to end, then says whether it did.
+     *
+     * A disconnect reaches the plugin through a watcher and the watchdog is cancelled from there,
+     * so the end of the work is not on the thread that asked for it. Reading the flag straight
+     * after the disconnect raced that hand-off: these two tests passed alone and failed in the
+     * full suite, which is the worst way for a test to fail. Bounded, so a watchdog that really
+     * keeps running still fails the assertion instead of hanging.
+     */
+    private fun noRunningWorkWithin(timeoutMs: Long = 5_000L): Boolean {
+        val giveUpAt = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < giveUpAt) {
+            if (!plugin.hasRunningWork()) return true
+            Thread.sleep(25L)
+        }
+        return !plugin.hasRunningWork()
+    }
+
     private fun armWatchdog() {
         plugin.onSession(up = false, reason = Libre3DisconnectPolicy.Reason.LINK_LOST.name)
         assertThat(plugin.hasRunningWork()).isTrue()
@@ -146,7 +164,7 @@ class Libre3PluginLifetimeTest : TestBase() {
 
         driver.disconnect()
 
-        assertThat(plugin.hasRunningWork()).isFalse()
+        assertThat(noRunningWorkWithin()).isTrue()
         plugin.onStop()
     }
 
@@ -164,7 +182,7 @@ class Libre3PluginLifetimeTest : TestBase() {
 
         rebuilt.disconnect()
 
-        assertThat(plugin.hasRunningWork()).isFalse()
+        assertThat(noRunningWorkWithin()).isTrue()
         plugin.onStop()
     }
 
