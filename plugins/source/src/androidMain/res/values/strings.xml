@@ -372,8 +372,8 @@
     <string name="dexcom_oneplus_staging_none_short">A pre-soak sensor collects readings alongside the one in use. It never feeds the loop until you switch to it here.</string>
     <string name="libre3_native">Libre 3 / Libre 3 Plus / Libre Select</string>
     <string name="description_source_libre3_native">Native Libre 3, Libre 3 Plus and Libre Select Bluetooth in AAPS. Scan the sensor once with NFC, then wait about 60 minutes of warm-up before loop glucose.</string>
-    <string name="libre3_ios_caution">Libre 3 over Bluetooth on iPhone. This source stays off until you switch it on. It has not been proven on a real sensor, so do not use it for dosing until that proof exists. Switching it on is what asks iOS for Bluetooth. NFC scan is not part of this build: a free Apple developer account cannot use CoreNFC, and the iOS simulator has no NFC radio. If the pairing files are missing, Bluetooth is not started.</string>
-    <string name="libre3_ios_nfc_unavailable">NFC scan is not available. A free Apple developer account cannot use CoreNFC, and the iOS simulator has no NFC radio. The scan button stays off until a CoreNFC reader is plugged into this build.</string>
+    <string name="libre3_ios_caution">Libre 3 over Bluetooth on iPhone. This source stays off until you switch it on. It has not been proven on a real sensor, so do not use it for dosing until that proof exists. Switching it on is what asks iOS for Bluetooth. An NFC scan uses CoreNFC. A free Apple developer account cannot use it, and the iOS simulator has no NFC radio. If the pairing files are missing, Bluetooth is not started.</string>
+    <string name="libre3_ios_nfc_unavailable">NFC scan is not available on this iPhone. A free Apple developer account cannot use CoreNFC, and the iOS simulator has no NFC radio.</string>
     <string name="libre3_ios_tables_blocked" comment="%1$s=missing pairing file names. Example: Bluetooth is not started. This build is missing the pairing files: phone_cert.bin">Bluetooth is not started. This build is missing the pairing files: %1$s</string>
     <string name="libre3_ios_log_note">The Libre 3 driver log, kept in a few files on this phone. It stays after the app stops. A full Bluetooth address, a PIN, a key and the receiver id are not written. Share sends this log.</string>
     <string name="libre3_ios_plugin_stopped">Libre 3 is switched off. Turn it on as the BG source, then try again.</string>
@@ -420,6 +420,12 @@
     <string name="libre3_status_session_up">Up</string>
     <string name="libre3_status_session_down">Down</string>
     <string name="libre3_status_no_sensor">No sensor has been scanned on this phone yet.</string>
+    <string name="libre3_status_life_left" comment="%1$d=whole days left, %2$d=hours left after those days. Example: Life left: 2 d 4 h">Life left: %1$d d %2$d h</string>
+    <string name="libre3_status_life_left_hours" comment="%1$d=hours left, %2$d=minutes left. Example: Life left: 3 h 12 min">Life left: %1$d h %2$d min</string>
+    <string name="libre3_status_life_left_minutes" comment="%1$d=minutes left. Example: Life left: 40 min">Life left: %1$d min</string>
+    <string name="libre3_status_sensor_ended">This sensor has ended.</string>
+    <string name="libre3_status_end_of_life">This sensor is near the end of its life.</string>
+    <string name="libre3_status_early_life">This sensor is in its first 12 hours. Readings can jump around.</string>
     <string name="libre3_status_connect">Connect to the sensor</string>
     <string name="libre3_status_disconnect">Disconnect</string>
     <string name="libre3_forget_sensor">Forget this sensor</string>

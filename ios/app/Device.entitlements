@@ -42,5 +42,16 @@
 	<array>
 		<string>$(AAPS_APP_GROUP_ID)</string>
 	</array>
+	<!-- NFC Tag Reading, so a Libre 3 or Libre 3 Plus sensor can be started.
+	     The array must contain TAG and nothing else. This key lives only in this file.
+	     A Personal Team rejects NFC Tag Reading, so Personal.entitlements and
+	     Simulator.entitlements must not have it. A free-account build still installs.
+	     Libre 3 NFC stays inactive on that build.
+	     The usage text is INFOPLIST_KEY_NFCReaderUsageDescription on the AAPS and AAPS2
+	     targets. Without that text iOS terminates the app when a session starts. -->
+	<key>com.apple.developer.nfc.readersession.formats</key>
+	<array>
+		<string>TAG</string>
+	</array>
 </dict>
 </plist>

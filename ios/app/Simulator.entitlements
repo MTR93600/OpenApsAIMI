@@ -19,7 +19,11 @@
 
 	     Because the SDK-keyed setting REPLACES the plain one rather than adding to it, a
 	     simulator build does not see Device.entitlements at all. Anything a device needs has to
-	     be repeated here, which is why HealthKit appears twice. Keep the two files in step. -->
+	     be repeated here, which is why HealthKit appears twice. Keep the two files in step.
+
+	     NFC Tag Reading is the exception. It stays in Device.entitlements only. A simulator
+	     has no NFC radio, and this file must not gain
+	     com.apple.developer.nfc.readersession.formats. -->
 	<key>application-identifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>keychain-access-groups</key>

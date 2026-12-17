@@ -7,6 +7,7 @@ import app.aaps.plugins.libre3.nfc.Libre3NfcFailure
 import app.aaps.plugins.source.Libre3NfcAvailability
 import app.aaps.plugins.source.Libre3NfcScanHook
 import app.aaps.plugins.source.Libre3NfcScanOutcome
+import app.aaps.plugins.source.Libre3ScanAside
 import app.aaps.plugins.source.SourceStrings
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -172,6 +173,139 @@ class Libre3IosStatusStateTest {
         assertEquals("***2ABC", notice.maskedSerial)
         assertEquals(SourceStrings.libre3_family_plus, notice.family)
         assertFalse(notice.maskedSerial.contains("0D00012ABC"))
+
+        val unavailable = Libre3IosStatusState.noticeFor(Libre3NfcScanOutcome.Unavailable)
+        assertEquals(SourceStrings.libre3_ios_nfc_unavailable, (unavailable as Libre3ScanNotice.Failed).text)
+        val saved = Libre3IosStatusState.noticeForAside(Libre3ScanAside.SENSOR_SAVED)
+        assertEquals(SourceStrings.libre3_plugin_stopped_sensor_saved, (saved as Libre3ScanNotice.Failed).text)
+        val presoak = Libre3IosStatusState.noticeForAside(Libre3ScanAside.PLUGIN_STOPPED)
+        assertEquals(SourceStrings.libre3_plugin_stopped, (presoak as Libre3ScanNotice.Failed).text)
+        val loop = Libre3IosStatusState.noticeForAside(Libre3ScanAside.STAGING_IS_PRODUCTION)
+        assertEquals(SourceStrings.libre3_staging_is_production, (loop as Libre3ScanNotice.Failed).text)
+    }
+
+    @Test
+    fun warmUpUsesTheEndTimeWhenTheDriverGivesNoRemainder() {
+        val now = 1_700_000_000_000L
+        val ui = Libre3IosStatusState.assemble(
+            input(
+                nowMs = now,
+                production = slot(
+                    phase = Libre3WarmupState.Phase.WARMING,
+                    endsAtEpochMs = now + 90_000L,
+                ),
+            ),
+        )
+        assertEquals("01:30", ui.production.countdown)
+    }
+
+    @Test
+    fun aRunningSensorShowsHowMuchLifeIsLeft() {
+        val now = 1_700_000_000_000L
+        val day = 24L * 60L * 60L * 1000L
+        val hour = 60L * 60L * 1000L
+        val wearMinutes = 14 * 24 * 60
+        val remaining = 2 * day + 4 * hour
+        val ui = Libre3IosStatusState.assemble(
+            input(
+                nowMs = now,
+                production = slot(
+                    phase = Libre3WarmupState.Phase.READY,
+                    serial = "PROD1234",
+                    activatedAtMs = now - (14 * day - remaining),
+                    wearDurationMinutes = wearMinutes,
+                ),
+            ),
+        )
+        val left = ui.production.lifeLeft
+        assertIs<TextRef.Named>(left)
+        assertEquals("libre3_status_life_left", left.name)
+        assertEquals(listOf(2, 4), left.args)
+        assertNull(ui.production.lifeNote)
+    }
+
+    @Test
+    fun theLastTwelveHoursAreMarkedAsTheEndOfLife() {
+        val now = 1_700_000_000_000L
+        val hour = 60L * 60L * 1000L
+        val ui = Libre3IosStatusState.assemble(
+            input(
+                nowMs = now,
+                production = slot(
+                    activatedAtMs = now - (14L * 24L * hour - 6L * hour),
+                    wearDurationMinutes = 14 * 24 * 60,
+                ),
+            ),
+        )
+        assertEquals(SourceStrings.libre3_status_end_of_life, ui.production.lifeNote)
+        assertTrue(ui.production.lifeNoteWarning)
+        val left = ui.production.lifeLeft
+        assertIs<TextRef.Named>(left)
+        assertEquals("libre3_status_life_left_hours", left.name)
+    }
+
+    @Test
+    fun aSensorPastItsEndSaysItHasEnded() {
+        val now = 1_700_000_000_000L
+        val day = 24L * 60L * 60L * 1000L
+        val ui = Libre3IosStatusState.assemble(
+            input(
+                nowMs = now,
+                production = slot(
+                    activatedAtMs = now - 15 * day,
+                    wearDurationMinutes = 14 * 24 * 60,
+                ),
+            ),
+        )
+        assertNull(ui.production.lifeLeft)
+        assertEquals(SourceStrings.libre3_status_sensor_ended, ui.production.lifeNote)
+        assertTrue(ui.production.lifeNoteWarning)
+    }
+
+    @Test
+    fun theFirstTwelveHoursAreMarkedAsEarlyLife() {
+        val now = 1_700_000_000_000L
+        val hour = 60L * 60L * 1000L
+        val ui = Libre3IosStatusState.assemble(
+            input(
+                nowMs = now,
+                production = slot(
+                    activatedAtMs = now - 2 * hour,
+                    wearDurationMinutes = 14 * 24 * 60,
+                ),
+            ),
+        )
+        assertEquals(SourceStrings.libre3_status_early_life, ui.production.lifeNote)
+        assertFalse(ui.production.lifeNoteWarning)
+        val left = ui.production.lifeLeft
+        assertIs<TextRef.Named>(left)
+        assertEquals("libre3_status_life_left", left.name)
+    }
+
+    @Test
+    fun lessThanOneHourIsShownInMinutes() {
+        val now = 1_700_000_000_000L
+        val minute = 60L * 1000L
+        val ui = Libre3IosStatusState.assemble(
+            input(
+                nowMs = now,
+                production = slot(
+                    activatedAtMs = now - 20 * minute,
+                    wearDurationMinutes = 60,
+                ),
+            ),
+        )
+        val left = ui.production.lifeLeft
+        assertIs<TextRef.Named>(left)
+        assertEquals("libre3_status_life_left_minutes", left.name)
+        assertEquals(listOf(40), left.args)
+    }
+
+    @Test
+    fun anUnknownStartShowsNoLifeLine() {
+        val ui = Libre3IosStatusState.assemble(input(production = slot(activatedAtMs = 0L)))
+        assertNull(ui.production.lifeLeft)
+        assertNull(ui.production.lifeNote)
     }
 
     @Test
@@ -215,6 +349,8 @@ class Libre3IosStatusStateTest {
         message: String? = null,
         remainingMs: Long? = null,
         endsAtEpochMs: Long? = null,
+        activatedAtMs: Long = 0L,
+        wearDurationMinutes: Int? = null,
     ) = Libre3SlotInput(
         kind = kind,
         phase = phase,
@@ -224,5 +360,7 @@ class Libre3IosStatusStateTest {
         message = message,
         remainingMs = remainingMs,
         endsAtEpochMs = endsAtEpochMs,
+        activatedAtMs = activatedAtMs,
+        wearDurationMinutes = wearDurationMinutes,
     )
 }

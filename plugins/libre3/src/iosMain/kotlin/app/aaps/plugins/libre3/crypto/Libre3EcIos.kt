@@ -87,21 +87,59 @@ internal actual fun libre3VerifyEcdsaSha256(
     signerPoint65: ByteArray,
     payload: ByteArray,
     derSignature: ByteArray,
-): Boolean =
-    try {
-        val publicKey = provider.get(ECDSA).publicKeyDecoder(EC.Curve.P256)
+): Boolean {
+    val publicKey = try {
+        provider.get(ECDSA).publicKeyDecoder(EC.Curve.P256)
             .decodeFromByteArrayBlocking(EC.PublicKey.Format.RAW.Uncompressed, uncompressedPoint(signerPoint65))
-        publicKey.signatureVerifier(SHA256, ECDSA.SignatureFormat.DER)
-            .tryVerifySignatureBlocking(payload, derSignature)
     } catch (e: CancellationException) {
         throw e
     } catch (e: IndexOutOfBoundsException) {
         // A point that is too short to read is the same failure the Android copy lets out.
         throw e
     } catch (_: Exception) {
-        // A key or a signature this phone cannot read is not a verified one.
+        // A key this phone cannot read is not a verified one.
+        return false
+    }
+    // The shape is checked here and not left to the provider. Its CryptoKit interop reads the
+    // signature with `try!`, so bytes that are not an ASN.1 object end the PROCESS
+    // (`CryptoKitASN1Error.invalidASN1Object`, signal 5) instead of raising something catchable.
+    // Measured on the simulator: the 64 raw bytes of `r || s` kill the app on this line, while the
+    // Android copy only answers false. No caller can reach that today - Libre3SensorCert builds
+    // the tagged form itself from a fixed size - but this function promises an answer, not a crash.
+    if (!isEcdsaDerSignature(derSignature)) return false
+    return try {
+        publicKey.signatureVerifier(SHA256, ECDSA.SignatureFormat.DER)
+            .tryVerifySignatureBlocking(payload, derSignature)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        // A signature this phone cannot read is not a verified one.
         false
     }
+}
+
+/**
+ * True when [der] is a well formed `SEQUENCE { INTEGER r, INTEGER s }` and nothing else.
+ *
+ * A P-256 signature never needs more than 70 body bytes, so the length is always the short form.
+ * Anything longer, shorter, or with a trailing byte is refused rather than handed to the provider.
+ */
+private fun isEcdsaDerSignature(der: ByteArray): Boolean {
+    if (der.size < 8 || der.size > 72) return false
+    if (der[0] != 0x30.toByte()) return false
+    val body = der[1].toInt() and 0xFF
+    if (body >= 0x80 || body != der.size - 2) return false
+    var at = 2
+    repeat(2) {
+        if (at + 1 >= der.size) return false
+        if (der[at] != 0x02.toByte()) return false
+        val length = der[at + 1].toInt() and 0xFF
+        if (length == 0 || length >= 0x80) return false
+        at += 2 + length
+        if (at > der.size) return false
+    }
+    return at == der.size
+}
 
 internal actual fun libre3P256ScalarMultiply(
     scalarWindowLE: ByteArray,

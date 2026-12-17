@@ -93,6 +93,26 @@ class Libre3EcTest {
         assertFalse(libre3VerifyEcdsaSha256(bytes(ECDSA_PUBLIC), bytes(ECDSA_MESSAGE), raw))
     }
 
+    /**
+     * Bytes that are not a tagged signature answer false.
+     *
+     * This is a guard, not a nicety. The iOS provider reads the signature with a Swift `try!`, so
+     * bytes it cannot parse end the process instead of raising something catchable: the raw form
+     * above killed the simulator on this call. The shape is therefore checked before the provider
+     * ever sees it, and these are the shapes that check has to refuse.
+     */
+    @Test
+    fun bytesThatAreNotATaggedSignatureAnswerFalse() {
+        val key = bytes(ECDSA_PUBLIC)
+        val message = bytes(ECDSA_MESSAGE)
+        val der = bytes(ECDSA_DER)
+
+        assertFalse(libre3VerifyEcdsaSha256(key, message, ByteArray(0)))
+        assertFalse(libre3VerifyEcdsaSha256(key, message, der.copyOfRange(0, der.size - 1)))
+        assertFalse(libre3VerifyEcdsaSha256(key, message, der + 0x00))
+        assertFalse(libre3VerifyEcdsaSha256(key, message, byteArrayOf(0x31) + der.copyOfRange(1, der.size)))
+    }
+
     /** A Java signature whose `r` has the top bit set, so the tagged integer carries a leading zero. */
     @Test
     fun derSignatureWithALeadingZeroVerifies() {

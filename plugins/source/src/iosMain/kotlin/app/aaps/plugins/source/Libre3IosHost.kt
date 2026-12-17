@@ -3,6 +3,7 @@ package app.aaps.plugins.source
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.ui.ios.IosShareSheet
 import app.aaps.core.interfaces.logging.LTag
+import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.plugins.libre3.Libre3CgmDriver
 import app.aaps.plugins.libre3.Libre3CgmDrivers
@@ -73,6 +74,25 @@ class Libre3IosHost(
     internal var nfcHook: () -> Libre3NfcScanHook? = { Libre3IosNfc.hook }
 
     /**
+     * Which slot the next scan writes. The screen collects this. Production until the person
+     * picks pre-soak. The NFC session reads it when the tag is scanned.
+     */
+    private val scanSlotFlow = MutableStateFlow(SensorSlot.PRODUCTION)
+    val scanSlot: StateFlow<SensorSlot> = scanSlotFlow.asStateFlow()
+
+    /** The person picked a slot. A previous scan notice belongs to the slot that was left. */
+    fun chooseScanSlot(slot: SensorSlot) {
+        if (slot == scanSlotFlow.value) return
+        scanSlotFlow.value = slot
+        scanNoticeFlow.value = null
+    }
+
+    init {
+        // Built with the graph, before any screen. The adapter does not open Bluetooth.
+        Libre3IosNfc.hook = Libre3IosNfcAdapter(slot = { scanSlotFlow.value })
+    }
+
+    /**
      * Drops the old ingest marks after a scan stored a sensor while the plugin is on.
      *
      * The plugin sets this. Empty until then.
@@ -86,6 +106,13 @@ class Libre3IosHost(
      * files are missing.
      */
     internal var onReconnect: () -> Unit = {}
+
+    /**
+     * Connects the pre-soak sensor a scan just stored, while the plugin is on.
+     *
+     * Must not reset the ingest of the sensor that feeds the loop.
+     */
+    internal var onReconnectStaging: () -> Unit = {}
 
     private val gate = Libre3LazyPlatform { platformFactory() }
 
@@ -142,20 +169,50 @@ class Libre3IosHost(
      * needs the store asks for it itself, from the scan, not from here.
      *
      * ⚠️ ASYNC IMPACT: [Libre3NfcScanHook.startScan] is called on the main thread and [onFinished]
-     * runs on the main thread. [onResetIngest] and [onReconnect] therefore run on the main thread.
-     * They must not block. A connect from there only queues work on the driver.
+     * runs on the main thread. [onResetIngest], [onReconnect] and [onReconnectStaging] therefore
+     * run on the main thread. They must not block. A connect from there only queues work on the driver.
      */
     fun startNfcScan() {
         val hook = nfcHook()
-        if (hook == null || !hook.availability().available) return
-        hook.startScan { outcome ->
-            scanNoticeFlow.value = Libre3IosStatusState.noticeFor(outcome)
-            Libre3IosScanFollowUp.onStoredSensor(
-                pluginStarted = isPluginStarted(),
-                outcome = outcome,
-                resetIngest = onResetIngest,
-                reconnect = onReconnect,
+        val availability = Libre3IosStatusState.nfc(hook)
+        if (hook == null || !availability.available) {
+            // The button is drawn from the same answer, but that answer can change between the draw
+            // and the tap, and a reader can refuse at the moment it is asked. Returning in silence
+            // read as a dead button. Android says why, so this says why too.
+            scanNoticeFlow.value = Libre3ScanNotice.Failed(
+                availability.reason ?: SourceStrings.libre3_ios_nfc_unavailable,
             )
+            return
+        }
+        val slot = scanSlotFlow.value
+        hook.startScan { outcome ->
+            val stored = outcome as? Libre3NfcScanOutcome.Stored
+            val same = stored != null && slot == SensorSlot.STAGING && sameAsProduction(stored.serial)
+            val aside = libre3ScanAside(
+                slot = slot,
+                pluginStarted = isPluginStarted(),
+                stored = stored != null,
+                sameAsProduction = same,
+            )
+            when (slot) {
+                SensorSlot.PRODUCTION -> Libre3IosScanFollowUp.onStoredSensor(
+                    pluginStarted = isPluginStarted(),
+                    outcome = outcome,
+                    resetIngest = onResetIngest,
+                    reconnect = onReconnect,
+                )
+                SensorSlot.STAGING -> Libre3IosScanFollowUp.onStoredStaging(
+                    pluginStarted = isPluginStarted(),
+                    outcome = outcome,
+                    sameAsProduction = same,
+                    reconnectStaging = onReconnectStaging,
+                )
+            }
+            scanNoticeFlow.value = if (aside != null) {
+                Libre3IosStatusState.noticeForAside(aside)
+            } else {
+                Libre3IosStatusState.noticeFor(outcome)
+            }
         }
     }
 
@@ -241,6 +298,13 @@ class Libre3IosHost(
         driver.attach(ensurePlatform())
     }
 
+    /** Serial or address of the sensor that feeds the loop. Read after the scan has stored the pre-soak. */
+    private fun sameAsProduction(serial: String): Boolean {
+        val production = loadIdentity(null) ?: return false
+        val staged = loadIdentity(Libre3CgmDrivers.STAGING_NAMESPACE)
+        return libre3SameSensor(production.serialNumber, production.bleAddress, serial, staged?.bleAddress)
+    }
+
     private fun loadIdentity(namespace: String?): Libre3SensorIdentity? = try {
         libre3IosLoadIdentity(namespace)
     } catch (t: Throwable) {
@@ -266,5 +330,7 @@ class Libre3IosHost(
         message = warmup.message,
         remainingMs = warmup.remainingMs,
         endsAtEpochMs = warmup.endsAtEpochMs,
+        activatedAtMs = identity?.activatedAtMs ?: 0L,
+        wearDurationMinutes = identity?.wearDurationMinutes,
     )
 }
