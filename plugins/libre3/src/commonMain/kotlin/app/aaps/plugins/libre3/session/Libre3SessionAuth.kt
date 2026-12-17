@@ -32,19 +32,33 @@ interface Libre3HandshakeTransport {
     fun awaitNotify(channel: Libre3HandshakeChannel, expectedSize: Int? = null): ByteArray
 }
 
-/** Raised when the sensor answers something the handshake did not ask for. */
-open class Libre3HandshakeException(message: String) : Exception(message)
+/**
+ * Raised when the handshake does not finish.
+ *
+ * [refused] is true only when the sensor sent an answer and that answer was wrong. A timeout
+ * and a dropped link leave it false, so a peripheral id already stored for this sensor stays.
+ */
+open class Libre3HandshakeException(
+    message: String,
+    val refused: Boolean = false,
+) : Exception(message)
 
 /**
- * Raised when the sensor refused our Phase 5 answer, or dropped the link before answering it.
+ * Raised when Phase 5 does not finish, including a dropped link before the answer.
  *
  * It is told apart from every other handshake failure for one reason: at this point the sensor has
  * not authorised this phone. A pairing key written to the disk just before is therefore a key the
  * sensor knows nothing about, and keeping it would send every later attempt down the short
  * reconnect path with a key that was never accepted. A failure after Phase 6 has arrived is a
  * different thing: there the sensor did authorise us, so the key stays.
+ *
+ * [refused] follows the cause. A wrong answer is a refusal. A timeout or a dropped link is not,
+ * and the stored peripheral id is kept.
  */
-class Libre3Phase5RefusedException(message: String) : Libre3HandshakeException(message)
+class Libre3Phase5RefusedException(
+    message: String,
+    refused: Boolean = false,
+) : Libre3HandshakeException(message, refused)
 
 /**
  * The pairing command clock.
@@ -188,7 +202,10 @@ class Libre3SessionAuth(
             transport.awaitNotify(Libre3HandshakeChannel.CHALLENGE, Libre3Phase6Response.WIRE_SIZE)
         } catch (e: Libre3HandshakeException) {
             trace.mark("phase 5 refused")
-            throw Libre3Phase5RefusedException(e.message ?: "the sensor refused the answer of this phone")
+            throw Libre3Phase5RefusedException(
+                e.message ?: "the sensor refused the answer of this phone",
+                refused = e.refused,
+            )
         }
         trace.mark("phase 6 read")
         trace.bytes("phase 6 on the wire", phase6Raw)
@@ -196,7 +213,11 @@ class Libre3SessionAuth(
         return try {
             phase6.decrypt(phase5Block, expectedPhoneR2 = phoneR2, expectedSensorR1 = sensorR1)
         } catch (e: Libre3CryptoException) {
-            throw Libre3HandshakeException("the last pairing step failed, ${e.message}")
+            // The Phase 6 bytes arrived. A bad tag or a mismatched echo is the sensor's answer.
+            throw Libre3HandshakeException(
+                "the last pairing step failed, ${e.message}",
+                refused = true,
+            )
         }
     }
 
@@ -204,7 +225,10 @@ class Libre3SessionAuth(
     private fun readSensorChallenge(): Pair<ByteArray, ByteArray> {
         val wire = transport.awaitNotify(Libre3HandshakeChannel.CHALLENGE, CHALLENGE_SIZE)
         if (wire.size != CHALLENGE_SIZE) {
-            throw Libre3HandshakeException("the sensor challenge must be 23 bytes, not ${wire.size}")
+            throw Libre3HandshakeException(
+                "the sensor challenge must be 23 bytes, not ${wire.size}",
+                refused = true,
+            )
         }
         val sensorR1 = wire.copyOfRange(0, 16)
         val nonce = wire.copyOfRange(16, CHALLENGE_SIZE)
@@ -218,7 +242,11 @@ class Libre3SessionAuth(
         val answer = transport.awaitNotify(Libre3HandshakeChannel.COMMAND)
         if (answer.isEmpty() || answer[0] != expectedFirstByte) {
             val seen = if (answer.isEmpty()) "nothing" else "0x${answer[0].libre3HexUpper()}"
-            throw Libre3HandshakeException("$whatWentWrong, expected 0x${expectedFirstByte.libre3HexUpper()} but got $seen")
+            // An empty answer is the link dropping. A different byte is the sensor refusing.
+            throw Libre3HandshakeException(
+                "$whatWentWrong, expected 0x${expectedFirstByte.libre3HexUpper()} but got $seen",
+                refused = answer.isNotEmpty(),
+            )
         }
     }
 
