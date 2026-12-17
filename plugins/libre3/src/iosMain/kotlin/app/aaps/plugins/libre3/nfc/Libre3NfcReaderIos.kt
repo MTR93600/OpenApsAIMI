@@ -23,6 +23,7 @@ import platform.Foundation.NSError
 import platform.Foundation.create
 import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.NSObject
+import platform.darwin.dispatch_after
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 import platform.darwin.dispatch_get_specific
@@ -102,7 +103,7 @@ class Libre3NfcReaderIos(private val session: Libre3NfcSession) {
      * stays inactive.
      *
      * @return false when this iPhone cannot read NFC tags at all, so the screen can say so.
-     *   A simulator takes this path. A second call while a scan is already running returns true
+     *   A simulator takes this path. A second call while the sheet is still open returns true
      *   and does not start another one.
      */
     fun start(
@@ -110,8 +111,8 @@ class Libre3NfcReaderIos(private val session: Libre3NfcSession) {
         onError: (Libre3NfcFailure) -> Unit,
         onUnavailable: () -> Unit,
     ): Boolean {
-        if (scanBusy && !scanFinished && activeSession != null) {
-            Libre3Log.i("${Libre3LogMarkers.NFC}: scan already running")
+        if (!scanFinished && activeSession != null) {
+            Libre3Log.i("${Libre3LogMarkers.NFC}: sheet already open")
             return true
         }
         val previous = activeSession
@@ -354,6 +355,10 @@ class Libre3NfcReaderIos(private val session: Libre3NfcSession) {
                 Libre3Log.i("${Libre3LogMarkers.NFC}: extra tag ignored")
                 return
             }
+            if (libre3NfcSeveralTagsInRange(didDetectTags.size)) {
+                askForOneSensor(session, didDetectTags.size)
+                return
+            }
             scanBusy = true
             val epochAtScan = epoch.value
             val chosen = chooseLibreTag(didDetectTags)
@@ -402,23 +407,41 @@ class Libre3NfcReaderIos(private val session: Libre3NfcSession) {
         }
     }
 
-    private fun chooseLibreTag(detected: List<*>): Pair<NFCTagProtocol, NFCISO15693TagProtocol>? {
-        var chosen: Pair<NFCTagProtocol, NFCISO15693TagProtocol>? = null
-        for (item in detected) {
-            val tag = item as? NFCTagProtocol ?: continue
-            // Apple's method is asISO15693Tag. Kotlin/Native spells it asNFCISO15693Tag.
-            val iso = tag.asNFCISO15693Tag() ?: continue
-            val code = iso.icManufacturerCode.toLong()
-            Libre3Log.i("${Libre3LogMarkers.NFC}: tag manufacturer=0x${code.toString(16)}")
-            if (code == LIBRE_MANUFACTURER && chosen == null) chosen = tag to iso
+    /**
+     * Asks for one tag, then polls again. Does not connect.
+     * ⚠️ ASYNC IMPACT: the pause runs on [delegateQueue] only.
+     */
+    private fun askForOneSensor(session: NFCTagReaderSession, tagCount: Int) {
+        Libre3Log.i("${Libre3LogMarkers.NFC}: $tagCount tags in range, ask for one sensor")
+        session.alertMessage = LIBRE3_NFC_ONE_SENSOR_MESSAGE
+        val epochAtDetect = epoch.value
+        val retryAt = dispatch_time(DISPATCH_TIME_NOW, SEVERAL_TAGS_RETRY_NS)
+        dispatch_after(retryAt, delegateQueue) {
+            val closed = session != activeSession || epochAtDetect != epoch.value || userCancelled
+            if (closed || scanFinished || scanBusy) return@dispatch_after
+            session.alertMessage = LIBRE3_NFC_ONE_SENSOR_MESSAGE
+            session.restartPolling()
         }
-        return chosen
+    }
+
+    private fun chooseLibreTag(detected: List<*>): Pair<NFCTagProtocol, NFCISO15693TagProtocol>? {
+        if (detected.size != 1) return null
+        val tag = detected[0] as? NFCTagProtocol ?: return null
+        // Apple's method is asISO15693Tag. Kotlin/Native spells it asNFCISO15693Tag.
+        val iso = tag.asNFCISO15693Tag() ?: return null
+        val code = iso.icManufacturerCode.toLong()
+        Libre3Log.i("${Libre3LogMarkers.NFC}: tag manufacturer=0x${code.toString(16)}")
+        if (code != LIBRE_MANUFACTURER) return null
+        return tag to iso
     }
 
     private companion object {
 
         /** How long one connect or one custom command may block the worker. Five seconds. */
         const val COMMAND_WAIT_NS = 5_000_000_000L
+
+        /** How long the "one sensor" line stays up before polling starts again. Half a second. */
+        const val SEVERAL_TAGS_RETRY_NS = 500_000_000L
 
         /** [Libre3NfcUids.MANUFACTURER] as the unsigned value CoreNFC reports. */
         const val LIBRE_MANUFACTURER = 0x7AL

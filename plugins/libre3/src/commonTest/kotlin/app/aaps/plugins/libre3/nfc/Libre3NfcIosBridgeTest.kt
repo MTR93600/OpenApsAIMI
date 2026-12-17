@@ -4,13 +4,14 @@ import app.aaps.plugins.libre3.libre3HexLower
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * Frame splitting and CoreNFC error mapping. The byte vectors are the same ones as
- * `Libre3NfcCommandsTest` (LibreCRKit pin `a86b92f`).
+ * Frame splitting, CoreNFC error mapping, and the several-tag decision. The byte vectors
+ * are the same ones as `Libre3NfcCommandsTest` (LibreCRKit pin `a86b92f`).
  */
 class Libre3NfcIosBridgeTest {
 
@@ -267,6 +268,22 @@ class Libre3NfcIosBridgeTest {
         val failed = assertIs<Libre3NfcCoreError.Failed>(mapped)
         assertSame(Libre3NfcFailure.LINK_LOST, failed.failure)
         assertTrue(failed.message.contains("NSCocoaErrorDomain"), failed.message)
+    }
+
+    @Test
+    fun oneTagIsReadAndAnEmptyListIsNotARestart() {
+        assertFalse(libre3NfcSeveralTagsInRange(0))
+        assertFalse(libre3NfcSeveralTagsInRange(1))
+    }
+
+    @Test
+    fun severalTagsAskForOneSensorAndDoNotPick() {
+        assertTrue(libre3NfcSeveralTagsInRange(2))
+        assertTrue(libre3NfcSeveralTagsInRange(3))
+        assertEquals(
+            "More than one tag is in range. Present only the Libre 3 sensor and try again.",
+            LIBRE3_NFC_ONE_SENSOR_MESSAGE,
+        )
     }
 
     private fun bytes(hex: String): ByteArray =
