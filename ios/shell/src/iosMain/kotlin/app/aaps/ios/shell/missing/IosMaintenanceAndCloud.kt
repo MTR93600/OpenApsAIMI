@@ -4,17 +4,17 @@ import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.maintenance.ExportResult
 import app.aaps.core.interfaces.maintenance.Maintenance
+import app.aaps.core.ui.ios.IosShareSheet
 import app.aaps.implementation.logging.IosLogFiles
+import app.aaps.plugins.libre3.Libre3FileLog
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.useContents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSDate
 import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSFileCoordinator
@@ -22,10 +22,6 @@ import platform.Foundation.NSFileCoordinatorReadingForUploading
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
-import platform.UIKit.UIActivityViewController
-import platform.UIKit.UIApplication
-import platform.UIKit.UIViewController
-import platform.UIKit.popoverPresentationController
 import kotlin.coroutines.resume
 
 /*
@@ -50,6 +46,9 @@ import kotlin.coroutines.resume
  * The result is "sent" only when the user really sent it from the sheet; closing the sheet is
  * "not sent". The files are also always reachable by hand in
  * **Files > On My iPhone > AAPS > AAPS > logs** (`IosAapsDirectories.logs`).
+ *
+ * The Libre 3 driver writes `libre3.log` in that same folder. Those files are sent with the app
+ * log, and Delete logs removes them.
  */
 @OptIn(ExperimentalForeignApi::class)
 @SingleIn(AppScope::class)
@@ -63,7 +62,9 @@ class IosMaintenance(
 
     override suspend fun executeSendLogs(): ExportResult {
         val directory = logDirectory
-        val files = directory?.let { IosLogFiles.allNewestFirst(it) }.orEmpty()
+        val files = directory?.let { dir ->
+            IosLogFiles.allNewestFirst(dir) + IosLogFiles.allNewestFirst(dir, Libre3FileLog.FILE_NAME)
+        }.orEmpty()
         if (directory == null || files.isEmpty()) {
             aapsLogger.error(LTag.CORE, "There are no log files to send")
             return ExportResult(localSuccess = false)
@@ -79,7 +80,8 @@ class IosMaintenance(
      *
      * The logger keeps 20 files itself, so the periodic maintenance (30) deletes nothing, and the
      * "delete logs" button (5) leaves the newest four old files. The live `aaps.log` is never touched:
-     * something is writing to it.
+     * something is writing to it. Every `libre3.log` file is removed. That log is small and rotates
+     * on its own.
      */
     override fun deleteLogs(keep: Int) {
         val directory = logDirectory
@@ -88,7 +90,9 @@ class IosMaintenance(
             return
         }
         val manager = NSFileManager.defaultManager
-        IosLogFiles.rotatedNewestFirst(directory).drop((keep - 1).coerceAtLeast(0)).forEach { name ->
+        val names = IosLogFiles.rotatedNewestFirst(directory).drop((keep - 1).coerceAtLeast(0)) +
+            IosLogFiles.allNewestFirst(directory, Libre3FileLog.FILE_NAME)
+        names.forEach { name ->
             manager.removeItemAtPath("$directory/$name", null)
             aapsLogger.debug(LTag.CORE, "Deleted the old log file $name")
         }
@@ -126,40 +130,13 @@ class IosMaintenance(
     private fun stamp(): String = NSDateFormatter().apply { dateFormat = "yyyy-MM-dd_HHmmss" }.stringFromDate(NSDate())
 
     /** Shows the share sheet over the screen in front, and waits until the user is done with it. */
-    private suspend fun share(items: List<NSURL>): Boolean {
-        val host = topViewController()
-        if (host == null) {
+    private suspend fun share(items: List<NSURL>): Boolean = suspendCancellableCoroutine { continuation ->
+        val shown = IosShareSheet.present(items) { completed ->
+            if (continuation.isActive) continuation.resume(completed)
+        }
+        if (!shown) {
             aapsLogger.error(LTag.CORE, "No screen to show the share sheet over")
-            return false
+            if (continuation.isActive) continuation.resume(false)
         }
-        return suspendCancellableCoroutine { continuation ->
-            val sheet = UIActivityViewController(activityItems = items, applicationActivities = null)
-            sheet.completionWithItemsHandler = { _, completed, _, _ ->
-                if (continuation.isActive) continuation.resume(completed)
-            }
-            // On an iPad a sheet with no anchor is a crash, not a cosmetic problem.
-            sheet.popoverPresentationController?.let { popover ->
-                // `view` is never null on Kotlin/Native, so no null check here (it was only a compiler warning).
-                val anchor = host.view
-                popover.sourceView = anchor
-                popover.sourceRect = anchor.bounds.useContents { CGRectMake(size.width / 2.0, size.height / 2.0, 0.0, 0.0) }
-                popover.permittedArrowDirections = NO_ARROW
-            }
-            host.presentViewController(sheet, animated = true, completion = null)
-        }
-    }
-
-    /** The screen in front. Presenting on a controller that is itself covered does nothing at all. */
-    private fun topViewController(): UIViewController? {
-        var controller = UIApplication.sharedApplication.keyWindow?.rootViewController ?: return null
-        while (true) {
-            controller = controller.presentedViewController ?: return controller
-        }
-    }
-
-    private companion object {
-
-        /** `UIPopoverArrowDirectionUnknown`: the sheet is centred on the anchor with no arrow. */
-        const val NO_ARROW: ULong = 0u
     }
 }

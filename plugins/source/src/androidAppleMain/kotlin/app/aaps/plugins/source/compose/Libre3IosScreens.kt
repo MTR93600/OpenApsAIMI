@@ -157,8 +157,8 @@ private fun Libre3IosSlotCard(card: Libre3SlotCard) {
 }
 
 /**
- * The in-memory Libre 3 driver log. [lines] are already scrubbed and already limited to 24 hours
- * by `Libre3CommLog`.
+ * The Libre 3 driver log. [lines] are already scrubbed. They come from the rotating file when that
+ * file has lines, and from the in-memory buffer when it does not.
  */
 @Composable
 internal fun Libre3IosLogScreen(
