@@ -264,6 +264,17 @@ class CoreBluetoothCentral(
     }
 
     /**
+     * The other half of [enableNotify]. CoreBluetooth writes the descriptor itself, the same way it
+     * does when turning a channel on.
+     */
+    override fun disableNotify(id: String, characteristicUuid: String): Boolean {
+        val peripheral = peripherals[id] ?: return false
+        val characteristic = characteristics[key(id, characteristicUuid)] ?: return false
+        peripheral.setNotifyValue(false, forCharacteristic = characteristic)
+        return true
+    }
+
+    /**
      * The name CoreBluetooth holds for a peripheral we know.
      *
      * Works for a restored id too: a restored peripheral is in the map, and it is connected, so its

@@ -35,5 +35,8 @@ internal class PodCentralSwitch(private val pod: FakeDashPod) : BleCentral {
     override fun enableNotify(id: String, characteristicUuid: String, indicate: Boolean): Boolean =
         pod.central.enableNotify(id, characteristicUuid, indicate)
 
+    override fun disableNotify(id: String, characteristicUuid: String): Boolean =
+        pod.central.disableNotify(id, characteristicUuid)
+
     override fun cachedName(id: String): String? = pod.central.cachedName(id)
 }

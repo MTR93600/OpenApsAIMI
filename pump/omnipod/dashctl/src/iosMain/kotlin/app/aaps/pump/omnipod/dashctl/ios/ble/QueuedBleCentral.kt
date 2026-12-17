@@ -45,6 +45,9 @@ class QueuedBleCentral(private val central: CoreBluetoothCentral) : BleCentral {
     override fun enableNotify(id: String, characteristicUuid: String, indicate: Boolean): Boolean =
         onRadio { central.enableNotify(id, characteristicUuid, indicate) }
 
+    override fun disableNotify(id: String, characteristicUuid: String): Boolean =
+        onRadio { central.disableNotify(id, characteristicUuid) }
+
     override fun cachedName(id: String): String? = onRadio { central.cachedName(id) }
 
     /** Run [block] on the radio queue and wait for it. Its exception is thrown here, not there. */
