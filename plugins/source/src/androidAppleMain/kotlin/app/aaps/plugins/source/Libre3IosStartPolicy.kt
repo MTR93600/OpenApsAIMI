@@ -1,11 +1,8 @@
 package app.aaps.plugins.source
 
 /**
- * What to do after one NFC scan.
- *
- * A stored sensor while the plugin is already on must drop the old ingest marks and connect now.
- * Waiting for the next plugin start would keep refusing the new sensor's life counter. A scan
- * while the plugin is off only stores the sensor. The next start connects it.
+ * A stored sensor starts a new epoch even while the plugin is off, so the next start does not
+ * keep the old life counter. Connect only while the plugin is on.
  */
 object Libre3IosScanFollowUp {
 
@@ -15,9 +12,9 @@ object Libre3IosScanFollowUp {
         resetIngest: () -> Unit,
         reconnect: () -> Unit,
     ) {
-        if (!pluginStarted || outcome !is Libre3NfcScanOutcome.Stored) return
+        if (outcome !is Libre3NfcScanOutcome.Stored) return
         resetIngest()
-        reconnect()
+        if (pluginStarted) reconnect()
     }
 }
 

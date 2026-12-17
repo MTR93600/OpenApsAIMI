@@ -366,6 +366,12 @@
     <string name="libre3_status_session_up">Up</string>
     <string name="libre3_status_session_down">Down</string>
     <string name="libre3_status_no_sensor">No sensor has been scanned on this phone yet.</string>
+    <string name="libre3_status_life_left" comment="%1$d=whole days left, %2$d=hours left after those days. Example: Life left: 2 d 4 h">Life left: %1$d d %2$d h</string>
+    <string name="libre3_status_life_left_hours" comment="%1$d=hours left, %2$d=minutes left. Example: Life left: 3 h 12 min">Life left: %1$d h %2$d min</string>
+    <string name="libre3_status_life_left_minutes" comment="%1$d=minutes left. Example: Life left: 40 min">Life left: %1$d min</string>
+    <string name="libre3_status_sensor_ended">This sensor has ended.</string>
+    <string name="libre3_status_end_of_life">This sensor is near the end of its life.</string>
+    <string name="libre3_status_early_life">This sensor is in its first 12 hours. Readings can jump around.</string>
     <string name="libre3_status_connect">Connect to the sensor</string>
     <string name="libre3_status_disconnect">Disconnect</string>
     <string name="libre3_forget_sensor">Forget this sensor</string>

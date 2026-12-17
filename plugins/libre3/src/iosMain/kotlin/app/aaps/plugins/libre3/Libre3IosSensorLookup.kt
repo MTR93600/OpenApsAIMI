@@ -14,7 +14,11 @@ import app.aaps.plugins.libre3.identity.Libre3SensorStore
  * @param namespace null for the sensor that feeds the loop. [Libre3CgmDrivers.STAGING_NAMESPACE]
  *   for the pre-soak slot.
  */
-fun libre3IosLoadIdentity(namespace: String?): Libre3SensorIdentity? {
+fun libre3IosLoadIdentity(namespace: String?): Libre3SensorIdentity? =
+    libre3IosSensorStore(namespace).loadIdentity()
+
+/** Same files as [libre3IosLoadIdentity]. Does not open Bluetooth. */
+fun libre3IosSensorStore(namespace: String?): Libre3SensorStore {
     val fileName = Libre3SensorStore.prefsFileName(namespace)
     val slotPrefs = Libre3SensorPrefsIos(fileName)
     val identityPrefs = if (namespace.isNullOrBlank()) {
@@ -26,5 +30,5 @@ fun libre3IosLoadIdentity(namespace: String?): Libre3SensorIdentity? {
         prefs = slotPrefs,
         identityPrefs = identityPrefs,
         prefsName = fileName,
-    ).loadIdentity()
+    )
 }
