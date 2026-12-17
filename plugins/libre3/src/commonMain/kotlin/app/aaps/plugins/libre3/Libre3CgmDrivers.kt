@@ -1,8 +1,11 @@
 package app.aaps.plugins.libre3
 
+import app.aaps.core.interfaces.concurrent.AapsLock
+import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.plugins.libre3.crypto.Libre3RuntimeTables
 import app.aaps.plugins.libre3.session.Libre3PairingBlocks
+import kotlin.concurrent.Volatile
 
 /**
  * The driver instances of the native Libre 3 plugin.
@@ -21,7 +24,8 @@ object Libre3CgmDrivers {
     /** Preferences namespace of the pre-soak slot. */
     const val STAGING_NAMESPACE = "staging"
 
-    private val lock = Any()
+    /** Guards the two instance fields. An [AapsLock] rather than `synchronized`, which is JVM only. */
+    private val lock = AapsLock()
 
     /**
      * The instances are plain nullable fields and not `by lazy` on purpose.
@@ -50,7 +54,7 @@ object Libre3CgmDrivers {
      * a new one. Its executor is stopped for good, so handing it out again would leave the plugin
      * with a driver that can never connect after it is switched on again.
      */
-    fun realProduction(): Libre3CgmDriverReal = synchronized(lock) {
+    fun realProduction(): Libre3CgmDriverReal = lock.withLock {
         productionReal?.takeUnless { it.isShutDown() }
             ?: Libre3CgmDriverReal(Libre3PairingBlocks.factory()).also { productionReal = it }
     }
@@ -60,12 +64,12 @@ object Libre3CgmDrivers {
      *
      * For a stop: shutting down an instance that does not exist yet must not build one first.
      */
-    fun productionOrNull(): Libre3CgmDriverReal? = synchronized(lock) {
+    fun productionOrNull(): Libre3CgmDriverReal? = lock.withLock {
         productionReal?.takeUnless { it.isShutDown() }
     }
 
     /** The pre-soak instance. Built on first use, and always the real driver. */
-    fun staging(): Libre3CgmDriverReal = synchronized(lock) {
+    fun staging(): Libre3CgmDriverReal = lock.withLock {
         stagingReal ?: Libre3CgmDriverReal(Libre3PairingBlocks.factory(), STAGING_NAMESPACE)
             .also { stagingReal = it }
     }
@@ -89,7 +93,7 @@ object Libre3CgmDrivers {
      * @return the pre-soak instance, for the caller to stop **outside** the lock, or null when
      *   there was none.
      */
-    fun releaseStagingInstance(): Libre3CgmDriverReal? = synchronized(lock) {
+    fun releaseStagingInstance(): Libre3CgmDriverReal? = lock.withLock {
         stagingReal.also { stagingReal = null }
     }
 
@@ -110,7 +114,7 @@ object Libre3CgmDrivers {
      * @return true when a pre-soak instance really held that sensor and was stopped.
      */
     fun yieldStagingSensorToProduction(mac: String, requester: Libre3CgmDriverReal): Boolean {
-        val presoak = synchronized(lock) {
+        val presoak = lock.withLock {
             val current = stagingReal ?: return false
             if (current === requester) return false
             if (!current.ownsSensor(mac)) return false
@@ -150,7 +154,7 @@ object Libre3CgmDrivers {
      *   lock, or null when there was no pre-soak instance to promote.
      */
     fun promoteStagingInstance(): Libre3CgmDriverReal? {
-        synchronized(lock) {
+        lock.withLock {
             val promoted = stagingReal ?: return null
             val retired = productionReal
             promoted.rebindStore(null)

@@ -2,9 +2,9 @@ package app.aaps.plugins.source.compose
 
 import app.aaps.plugins.libre3.Libre3WarmupState
 
-// Maps the Libre 3 driver warm-up state onto the shared CgmWarmupInfo. The Libre 3 wrapper is still
-// Android only, so it can only be named here. The Dexcom ONE+ mapping is shared with iPhone and
-// lives in androidAppleMain, in OnePlusWarmupMapping.kt. The mapping is one to one on every phase.
+// Maps the Libre 3 driver warm-up state onto the shared CgmWarmupInfo. The iPhone status screen
+// uses the same mapping. The Dexcom ONE+ mapping lives beside this file, in OnePlusWarmupMapping.kt.
+// The mapping is one to one on every phase.
 
 /** Libre 3 driver phase as the shared phase. */
 fun Libre3WarmupState.Phase.toCgmWarmupPhase(): CgmWarmupPhase = when (this) {

@@ -52,11 +52,32 @@ kotlin {
             }
         }
 
+        // P-256 on Apple only. The catalog already has cryptography-kotlin 0.6.0.
+        // `cryptography-provider-optimal` is the coordinate this repo uses: on Apple it
+        // picks CryptoKit, and CommonCrypto only where CryptoKit has no answer. ECDH is
+        // a CryptoKit operation, so the CommonCrypto artifact on its own is not enough.
+        // Android keeps java.security and does not get this dependency.
+        iosMain {
+            dependencies {
+                implementation(libs.cryptography.core)
+                implementation(libs.cryptography.provider.optimal)
+            }
+        }
+
         // The shared helpers that replaced the JVM-only ones are tested here rather than beside
         // the other tests, so they run on Kotlin/Native as well as on the JVM. Everything else
         // stays in androidHostTest: those tests are written against JUnit 5 and Truth, which have
         // no Apple artifacts.
         getByName("commonTest") {
+            dependencies {
+                implementation(kotlin("test"))
+            }
+        }
+
+        // The iOS GATT client is driven here through a fake central. These compile for the
+        // simulator target. A comma in a backtick test name fails on Kotlin/Native, so names
+        // avoid one.
+        iosTest {
             dependencies {
                 implementation(kotlin("test"))
             }
