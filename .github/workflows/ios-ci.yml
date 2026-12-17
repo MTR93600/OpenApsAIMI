@@ -69,8 +69,17 @@ concurrency:
 
 jobs:
   ios:
-    # Same Xcode as the TestFlight build, see the comment there. `IOS_RUNNER` overrides it.
-    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
+    # NOT the `xcode-27` image the TestFlight build uses, on purpose. The step "Compare UAM vectors
+    # with TensorFlow Lite C 2.4.0 x86_64" spawns an x86_64 binary inside an iOS simulator, and
+    # Xcode 27 cannot do that on Apple Silicon any more: it aborts with "dyld_sim is not compatible
+    # with the loaded process, likely due to architecture mismatch", and the `arch -x86_64` retry
+    # fails too. Measured on the maintainer's Mac with Xcode 27.2: it fails on the iOS 26.1 runtime
+    # as well, so it is the host Xcode that dropped x86_64, not the runtime version.
+    # This build only runs tests, so it does not need the iOS 27 SDK that Apple asks of an upload.
+    # `IOS_RUNNER` overrides the label. When `macos-latest` moves to macOS 27 this step breaks
+    # anyway: the x86_64 comparison then has to go, and the arm64 simulator and device comparisons
+    # below already cover the same vectors.
+    runs-on: ${{ vars.IOS_RUNNER || 'macos-latest' }}
     # A run with no Kotlin/Native cache spends about 37 minutes linking the iOS test binaries, and needs
     # 57 minutes or more in all. With 60 such runs were cut off before the end, so they never saved the
     # cache, and the next run started cold again. A fork PR into a branch other than dev always starts
