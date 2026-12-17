@@ -56,6 +56,8 @@ class Libre3BleSession(
      * otherwise. LibreCRKit `PairingFlow` takes the same list for the same reason.
      */
     private val sensorCertSigningKeys: List<ByteArray> = Libre3SensorCert.KNOWN_SIGNING_KEYS,
+    /** How long each handshake answer is waited for. Tests pass a short one. */
+    private val handshakeTimeoutMs: Long = Libre3GattHandshakeTransport.DEFAULT_TIMEOUT_MS,
 ) {
 
     /** Joins the two pieces of every glucose message. Cleared whenever a link ends. */
@@ -156,7 +158,7 @@ class Libre3BleSession(
         }
         trace.mark("pairing channels open")
 
-        val auth = Libre3SessionAuth(Libre3GattHandshakeTransport(gatt), trace)
+        val auth = Libre3SessionAuth(Libre3GattHandshakeTransport(gatt, handshakeTimeoutMs), trace)
         val phoneR2 = ByteArray(16).also { random.nextBytes(it) }
 
         val material = try {
@@ -172,6 +174,8 @@ class Libre3BleSession(
                     Libre3Log.i("${Libre3LogMarkers.PAIRING}: first pairing")
                     val setup = firstPairSetup
                         ?: return failed("the first pairing was not made ready", handshakeReached = false)
+                    // The pairing key did not reach the disk. The sensor has not refused this
+                    // phone, so a peripheral id already stored for it stays.
                     runFirstPair(auth, setup, identity.blePin, phoneR2, trace)
                         ?: return failed("the first pairing key could not be stored", handshakeReached = true)
                 }
@@ -185,12 +189,19 @@ class Libre3BleSession(
             }
         } catch (e: Libre3HandshakeException) {
             Libre3Log.e("${Libre3LogMarkers.ERROR}: pairing failed, ${e.message}")
-            // The sensor answered and then refused, so the stored key is no longer good.
+            // The stored pairing key is no longer good when the sensor refused the answer.
+            // A timeout or a dropped link is the same exception with refused false, and the
+            // peripheral id stays so the next attempt can reconnect without a scan.
+            gatt.onAuthenticationFinished(succeeded = false, refused = e.refused)
             return failed(e.message ?: "the pairing failed", handshakeReached = true)
         } catch (e: Libre3CryptoException) {
             Libre3Log.e("${Libre3LogMarkers.ERROR}: pairing message could not be read, ${e.message}")
+            // A bad sensor certificate lands here, and so does a missing table. The id stays.
+            gatt.onAuthenticationFinished(succeeded = false)
             return failed(e.message ?: "the pairing failed", handshakeReached = true)
         }
+
+        gatt.onAuthenticationFinished(succeeded = true)
 
         // Section 3.6 of the plan asks for these to survive process death, refreshed on every
         // handshake. Nothing reads them back yet: this version always rebuilds the glucose crypto
@@ -270,7 +281,10 @@ class Libre3BleSession(
         // this. Going on would build a key from a point nobody vouched for, and the pairing would
         // fail several steps later for a reason no log could explain.
         if (!sensorCert.isSignedByKnownKey(sensorCertSigningKeys)) {
-            throw Libre3HandshakeException("the certificate of this sensor is not signed by a key we know")
+            throw Libre3HandshakeException(
+                "the certificate of this sensor is not signed by a key we know",
+                refused = true,
+            )
         }
         trace.bytes("sensor static point", sensorCert.staticPublicKey)
         val phase5 = Libre3FirstPairPhase5Source.derive(

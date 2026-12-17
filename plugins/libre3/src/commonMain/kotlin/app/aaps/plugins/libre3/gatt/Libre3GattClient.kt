@@ -14,6 +14,18 @@ interface Libre3GattClient {
     fun connect(deviceAddress: String)
 
     /**
+     * The pairing step on the link [connect] opened has finished.
+     *
+     * [succeeded] is true after the sensor has accepted this phone. iOS stores the peripheral id
+     * only then. [refused] is true when the sensor sent an answer and that answer was wrong. Only
+     * that forgets an id already stored for this sensor. A timeout or a dropped link does not.
+     * Android already chose the sensor by its address, so the default does nothing.
+     *
+     * ⚠️ ASYNC IMPACT: called on the driver's executor, on the same thread as [connect].
+     */
+    fun onAuthenticationFinished(succeeded: Boolean, refused: Boolean = false) = Unit
+
+    /**
      * Drops the link and nothing else.
      *
      * There is no method here to write a command to the sensor's control channel, and there must
