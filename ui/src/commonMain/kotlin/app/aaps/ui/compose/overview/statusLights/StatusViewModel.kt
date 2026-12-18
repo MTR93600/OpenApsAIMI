@@ -15,6 +15,7 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.nsclient.ProcessedDeviceStatusData
 import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.profile.ProfileFunction
+import app.aaps.core.interfaces.pump.Medtrum
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.rx.events.EventConfigBuilderChange
@@ -470,7 +471,17 @@ class StatusViewModel(
             ageStatus = event?.let { getAgeStatus(it.timestamp, IntKey.OverviewIageWarning, IntKey.OverviewIageCritical) } ?: StatusLevel.UNSPECIFIED,
             agePercent = event?.let { getAgePercent(it.timestamp, IntKey.OverviewIageCritical) } ?: 0f,
             level = level,
-            levelStatus = if (reservoirLevel > 0) getLevelStatus(reservoirLevel, IntKey.OverviewResWarning, IntKey.OverviewResCritical) else StatusLevel.UNSPECIFIED,
+            // A reading at the measuring limit is not a low reservoir, it is a reservoir this pump
+            // cannot measure. Comparing it to the threshold read a full pod as nearly empty: a pod
+            // stops counting at 50 U, the warning threshold is 80 U by default, so every Omnipod
+            // showed "50+ U" and a reservoir warning at the same time, for the pod's whole life.
+            // Above the limit we know the reservoir is at least that full, which is NORMAL, not
+            // unknown. The warning starts when the pump reports a real number again.
+            levelStatus = when {
+                reservoirLevel <= 0         -> StatusLevel.UNSPECIFIED
+                aboveMeasuringRange != null -> StatusLevel.NORMAL
+                else                        -> getLevelStatus(reservoirLevel, IntKey.OverviewResWarning, IntKey.OverviewResCritical)
+            },
             levelPercent = -1f, // No progress bar - reservoir sizes vary by pump
             icon = IcPumpCartridge,
             compactAge = !isPatchPump, // Overview: insulin age hidden for patch pumps
@@ -488,10 +499,21 @@ class StatusViewModel(
         val label = if (isPatchPump) rh.gs(CoreUiStrings.patch_pump) else rh.gs(CoreUiStrings.cannula)
         val icon = if (isPatchPump) IcPatchPump else IcCannulaChange
 
+        // A Medtrum patch that stops itself after three days already has a warning of its own, at
+        // an hour the user sets, and it is the pump that gives it. Saying the same thing here, and
+        // earlier, is noise. The warning the user switches off with the expiry is that one, so with
+        // expiry off nothing warns at all and the patch just runs on — that is the case this light
+        // is for, and there it works as it always did.
+        val pumpWarnsAboutWearItself = (activePlugin.activePump as? Medtrum)?.patchStopsOnExpiry() == true
+
         return StatusItem(
             label = label,
             age = event?.let { formatAge(it.timestamp) } ?: "-",
-            ageStatus = event?.let { getAgeStatus(it.timestamp, IntKey.OverviewCageWarning, IntKey.OverviewCageCritical) } ?: StatusLevel.UNSPECIFIED,
+            ageStatus = when {
+                event == null            -> StatusLevel.UNSPECIFIED
+                pumpWarnsAboutWearItself -> StatusLevel.NORMAL
+                else                     -> getAgeStatus(event.timestamp, IntKey.OverviewCageWarning, IntKey.OverviewCageCritical)
+            },
             agePercent = event?.let { getAgePercent(it.timestamp, IntKey.OverviewCageCritical) } ?: 0f,
             level = if (usage > 0) rh.gs(CoreUiStrings.value_with_unit, decimalFormatter.to0Decimal(usage), rh.gs(CoreUiStrings.insulin_unit_shortname)) else null,
             levelStatus = StatusLevel.UNSPECIFIED, // Usage doesn't have warning thresholds

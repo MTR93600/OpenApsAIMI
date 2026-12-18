@@ -126,6 +126,9 @@ internal class Libre3IosComposeContent(
                 onScanSlot = host::chooseScanSlot,
                 onScan = host::startNfcScan,
                 onOpenLog = onOpenLog,
+                onSessionButton = { host.sessionButtonClick() },
+                onForget = host::forgetSensor,
+                onPromote = host::promoteStagingSensor,
             )
         }
     }

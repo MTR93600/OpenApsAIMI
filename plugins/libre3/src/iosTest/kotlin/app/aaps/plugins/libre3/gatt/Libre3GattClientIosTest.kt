@@ -96,6 +96,9 @@ class Libre3GattClientIosTest {
         central.onEnableNotify = { subscribe ->
             gatt.onEvent(BleCentralEvent.DescriptorWritten(subscribe.id, "cccd", status = 0))
         }
+        central.onDisableNotify = { id, _ ->
+            gatt.onEvent(BleCentralEvent.DescriptorWritten(id, "cccd", status = 0))
+        }
         central.onWrite = { write ->
             if (write.withResponse) {
                 gatt.onEvent(BleCentralEvent.Written(write.id, write.characteristicUuid, status = 0))
@@ -442,6 +445,38 @@ class Libre3GattClientIosTest {
             assertEquals(channel, central.notifies[index].characteristicUuid)
             assertEquals(channel in indicateOnly, central.notifies[index].indicate)
         }
+    }
+
+    /**
+     * The session turns a data channel off and straight back on before it reads from it. That
+     * cycle was a plain "on" here until the central learned to turn a channel off, which made the
+     * iPhone arm its channels differently from Android for the same sensor.
+     */
+    @Test
+    fun turningAChannelOffReachesTheCentral() {
+        val (central, gatt) = connected()
+        val channel = Libre3BluetoothUuids.GLUCOSE_DATA
+
+        assertTrue(gatt.setNotify(channel, false))
+
+        assertEquals(listOf(channel), central.notifyStops)
+    }
+
+    /**
+     * A channel that could not be turned off is reported as such, and the "on" that follows still
+     * subscribes. Only the "on" decides whether a channel is armed.
+     */
+    @Test
+    fun aRefusedOffIsReportedAndDoesNotStopTheOnThatFollows() {
+        val (central, gatt) = connected()
+        val channel = Libre3BluetoothUuids.GLUCOSE_DATA
+        central.notifyAccepted = false
+
+        assertFalse(gatt.setNotify(channel, false))
+
+        central.notifyAccepted = true
+        assertTrue(gatt.setNotify(channel, true))
+        assertEquals(listOf(channel), central.notifies.map { it.characteristicUuid })
     }
 
     @Test

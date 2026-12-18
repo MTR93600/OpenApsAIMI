@@ -440,6 +440,8 @@ class MedtrumPlugin(
         return pumpEnactResultProvider().success(connectionOK)
     }
 
+    override fun patchStopsOnExpiry(): Boolean = preferences.get(MedtrumBooleanKey.MedtrumPatchExpiration)
+
     // getPreferenceScreenContent() has a side effect (MedtrumInsulinLimits.applyFor) we don't want
     // triggered by hasPreferences() caching. Override to skip calling the builder for the existence check.
     override fun hasPreferences(): Boolean = true

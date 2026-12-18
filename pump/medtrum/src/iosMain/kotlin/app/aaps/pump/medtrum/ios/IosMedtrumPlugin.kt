@@ -127,6 +127,8 @@ class IosMedtrumPlugin(
     override fun clearAlarms(): PumpEnactResult = runBlocking { host.driver.clearAlarms() }
     override fun updateTime(): PumpEnactResult = runBlocking { host.driver.updateTime() }
 
+    override fun patchStopsOnExpiry(): Boolean = preferences.get(MedtrumBooleanKey.MedtrumPatchExpiration)
+
     /** The patch is taken off with the patch wizard, which asks the person to confirm. */
     override fun deactivate(): PumpEnactResult = host.driver.refuse("Deactivate the patch with Change Patch")
 

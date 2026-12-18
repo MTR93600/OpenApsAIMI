@@ -1,5 +1,7 @@
 package app.aaps.pump.diaconn.emulator
 
+import app.aaps.core.interfaces.concurrent.DEFAULT_THREAD_WAIT_MS
+import app.aaps.core.interfaces.concurrent.awaitThreadsFinished
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.pump.ble.BleAdapter
@@ -301,9 +303,15 @@ class DiaconnEmulatorBleTransport(
     }
 
     /** For tests: waits until the link threads and the packets queued so far are done. */
-    fun awaitPendingCallbacks(timeoutMs: Long = 5000) {
-        synchronized(pendingThreads) { pendingThreads.toList() }.forEach { it.join(timeoutMs) }
-        sender.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS)
+    fun awaitPendingCallbacks(timeoutMs: Long = DEFAULT_THREAD_WAIT_MS) {
+        val start = System.nanoTime()
+        awaitThreadsFinished("diaconn emulator transport", timeoutMs) {
+            synchronized(pendingThreads) { pendingThreads.toList() }
+        }
+        // Then the sender queue. What is left of the budget, not the whole of it again: the two
+        // waits share one deadline, so a caller asking for ten seconds waits ten and not twenty.
+        val leftMs = timeoutMs - (System.nanoTime() - start) / 1_000_000
+        sender.submit {}.get(leftMs.coerceAtLeast(1), TimeUnit.MILLISECONDS)
     }
 
     private fun log(message: String) = aapsLogger?.debug(LTag.PUMPEMULATOR, "Diaconn emulator link: $message")

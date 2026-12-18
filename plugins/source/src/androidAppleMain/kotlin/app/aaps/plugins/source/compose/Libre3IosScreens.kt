@@ -11,17 +11,24 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.compose.AapsCard
 import app.aaps.core.ui.compose.AapsSpacing
+import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.plugins.libre3.Libre3CommLog
 import app.aaps.plugins.libre3.Libre3WarmupState
@@ -40,8 +47,13 @@ internal fun Libre3IosStatusScreen(
     onScanSlot: (SensorSlot) -> Unit,
     onScan: () -> Unit,
     onOpenLog: () -> Unit,
+    onSessionButton: () -> Unit,
+    onForget: () -> Unit,
+    onPromote: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var askForget by rememberSaveable { mutableStateOf(false) }
+    var askPromote by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -70,7 +82,19 @@ internal fun Libre3IosStatusScreen(
             )
         }
         Libre3IosSlotCard(ui.production)
-        ui.staging?.let { Libre3IosSlotCard(it) }
+        ui.staging?.let { staging ->
+            Libre3IosSlotCard(staging)
+            // Only with a pre-soak sensor stored. It may still be warming: the dialog says what
+            // that costs, because a sensor that has failed is a reason to switch to one anyway.
+            if (staging.hasSensor) {
+                OutlinedButton(
+                    onClick = { askPromote = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(SourceStrings.libre3_presoak_promote))
+                }
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(AapsSpacing.small),
@@ -111,12 +135,73 @@ internal fun Libre3IosStatusScreen(
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
+        // Only once a sensor is stored: there is nothing to connect to or to forget before that.
+        if (ui.production.hasSensor) {
+            OutlinedButton(
+                onClick = onSessionButton,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    stringResource(
+                        if (ui.production.sessionUp) SourceStrings.libre3_status_disconnect
+                        else SourceStrings.libre3_status_connect
+                    )
+                )
+            }
+            OutlinedButton(
+                onClick = { askForget = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(SourceStrings.libre3_forget_sensor))
+            }
+        }
         OutlinedButton(
             onClick = onOpenLog,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(stringResource(SourceStrings.cgm_driver_log_open))
         }
+    }
+    if (askPromote) {
+        // The whole explain text is shown, warning included: this swaps the sensor the loop reads,
+        // and a young Libre 3 can read low and jumpy for about half a day.
+        AlertDialog(
+            onDismissRequest = { askPromote = false },
+            title = { Text(stringResource(SourceStrings.libre3_presoak_promote_title)) },
+            text = { Text(stringResource(SourceStrings.libre3_presoak_promote_explain)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    askPromote = false
+                    onPromote()
+                }) {
+                    Text(stringResource(SourceStrings.libre3_presoak_promote_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { askPromote = false }) {
+                    Text(stringResource(SourceStrings.libre3_presoak_promote_cancel))
+                }
+            },
+        )
+    }
+    if (askForget) {
+        // The one irreversible button on this screen, so it asks first and says what goes.
+        AlertDialog(
+            onDismissRequest = { askForget = false },
+            title = { Text(stringResource(SourceStrings.libre3_forget_sensor_title)) },
+            text = { Text(stringResource(SourceStrings.libre3_forget_sensor_explain)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    askForget = false
+                    onForget()
+                }) {
+                    Text(stringResource(SourceStrings.libre3_forget_sensor_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { askForget = false }) { Text(stringResource(CoreUiStrings.cancel)) }
+            },
+        )
     }
 }
 

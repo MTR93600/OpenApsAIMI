@@ -3,6 +3,7 @@ package app.aaps.plugins.libre3
 import app.aaps.plugins.libre3.identity.Libre3IdentityStore
 import app.aaps.plugins.libre3.identity.Libre3SensorIdentity
 import app.aaps.plugins.libre3.identity.Libre3SensorPrefsIos
+import app.aaps.plugins.libre3.identity.Libre3IosPeripheralIdStore
 import app.aaps.plugins.libre3.identity.Libre3SensorStore
 
 /**
@@ -25,6 +26,17 @@ fun libre3IosLoadIdentity(namespace: String?): Libre3SensorIdentity? =
  * `CBCentralManager`, and a scan must be able to store a sensor while the plugin is off.
  */
 fun libre3IosIdentityStore(namespace: String?): Libre3IdentityStore = libre3IosSensorStore(namespace)
+
+/**
+ * Forgets the CoreBluetooth peripheral this phone connects [mac] by, so the next connect scans again.
+ *
+ * Kept outside the sensor slot, so wiping the slot does not drop it. A forgotten sensor whose
+ * peripheral id stayed behind would send the next pairing of the same address straight back to the
+ * peripheral of the sensor that was just dropped.
+ */
+fun libre3IosForgetPeripheralId(mac: String) {
+    Libre3IosPeripheralIdStore().forget(mac)
+}
 
 /** Same files as [libre3IosLoadIdentity]. Does not open Bluetooth. */
 fun libre3IosSensorStore(namespace: String?): Libre3SensorStore {

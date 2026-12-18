@@ -1,5 +1,7 @@
 package app.aaps.pump.equil.emulator
 
+import app.aaps.core.interfaces.concurrent.DEFAULT_THREAD_WAIT_MS
+import app.aaps.core.interfaces.concurrent.awaitThreadsFinished
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.pump.ble.BleAdapter
@@ -139,9 +141,10 @@ class EquilEmulatorBleTransport(
      * Wait for all pending async callbacks to complete.
      * Call this in tests before teardown to avoid Mockito mock-cleared races.
      */
-    fun awaitPendingCallbacks(timeoutMs: Long = 2000) {
-        val threads = synchronized(pendingThreads) { pendingThreads.toList() }
-        for (t in threads) t.join(timeoutMs)
+    fun awaitPendingCallbacks(timeoutMs: Long = DEFAULT_THREAD_WAIT_MS) {
+        awaitThreadsFinished("equil emulator transport", timeoutMs) {
+            synchronized(pendingThreads) { pendingThreads.toList() }
+        }
         synchronized(pendingThreads) { pendingThreads.removeAll { !it.isAlive } }
     }
 

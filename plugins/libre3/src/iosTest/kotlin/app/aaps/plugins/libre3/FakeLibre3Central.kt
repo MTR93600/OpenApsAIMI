@@ -35,6 +35,9 @@ class FakeLibre3Central : BleCentral {
     val releases = mutableListOf<String>()
     val writes = mutableListOf<Write>()
     val notifies = mutableListOf<Subscribe>()
+
+    /** The characteristics [disableNotify] was asked to turn off, in order. */
+    val notifyStops = mutableListOf<String>()
     val discoveredServices = mutableListOf<String>()
     val discoveredCharacteristics = mutableListOf<String>()
 
@@ -44,6 +47,9 @@ class FakeLibre3Central : BleCentral {
     var onDiscoverCharacteristics: ((String, String) -> Unit)? = null
     var onWrite: ((Write) -> Unit)? = null
     var onEnableNotify: ((Subscribe) -> Unit)? = null
+
+    /** Called with the peripheral id and the channel, the way CoreBluetooth answers a notify off. */
+    var onDisableNotify: ((String, String) -> Unit)? = null
 
     data class Write(
         val id: String,
@@ -115,6 +121,13 @@ class FakeLibre3Central : BleCentral {
         val subscribe = Subscribe(id, characteristicUuid, indicate)
         notifies += subscribe
         onEnableNotify?.invoke(subscribe)
+        return true
+    }
+
+    override fun disableNotify(id: String, characteristicUuid: String): Boolean {
+        if (!notifyAccepted) return false
+        notifyStops += characteristicUuid
+        onDisableNotify?.invoke(id, characteristicUuid)
         return true
     }
 

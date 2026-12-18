@@ -31,8 +31,9 @@ class GeminiVisionProvider(
         }
 
     private fun callGeminiAPI(apiKey: String, base64Image: String, userDescription: String): String {
-        // Vision needs a multimodal model; flash tier is multimodal. Durable *-latest alias.
-        val primaryModel = geminiResolver.resolveGenerateContentModel(apiKey, "gemini-flash-latest")
+        // Vision needs a multimodal model. The flash-lite tier reads text, images and PDFs, so a
+        // meal photo is within it, at a fraction of the flash price.
+        val primaryModel = geminiResolver.resolveGenerateContentModel(apiKey, GeminiModelResolver.PREFERRED_MODEL)
 
         try {
             return LlmHttpRetry.withTransientRetry(aapsLogger) { executeRequest(apiKey, base64Image, primaryModel, userDescription) }

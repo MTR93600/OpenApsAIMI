@@ -215,9 +215,12 @@ class AuditorAIService @Inject constructor(
      * Call Gemini API
      */
     private fun callGemini(apiKey: String, prompt: String, useHighPerf: Boolean): String {
-        // 1. Select Model based on complexity (durable *-latest aliases track current GA)
-        // HighPerf -> pro tier | Standard -> flash tier
-        val modelName = if (useHighPerf) "gemini-pro-latest" else "gemini-flash-latest"
+        // One model for both, the cheap tier, high risk included. The auditor reads numbers it is
+        // given and picks one of three answers; that is a small job, and what it may change is
+        // bounded to ±15% by the gates whatever it says. A word this version does not know is now
+        // read as a failure rather than as a confirmation, so a model that gets the vocabulary
+        // wrong costs a skipped verdict, not a dose.
+        val modelName = GeminiModelResolver.PREFERRED_MODEL
         
         val primaryModel = geminiResolver.resolveGenerateContentModel(apiKey, modelName)
         

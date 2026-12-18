@@ -10,6 +10,7 @@ import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.nsclient.ProcessedDeviceStatusData
 import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.profile.ProfileFunction
+import app.aaps.core.interfaces.pump.Medtrum
 import app.aaps.core.interfaces.pump.PumpInsulin
 import app.aaps.core.interfaces.pump.PumpWithConcentration
 import app.aaps.core.interfaces.resources.ResourceHelper
@@ -33,6 +34,7 @@ import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.interfaces.utils.DecimalFormatter
 import app.aaps.core.interfaces.utils.TimeDiff
 import app.aaps.core.keys.BooleanKey
+import app.aaps.core.keys.IntKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
@@ -760,6 +762,112 @@ internal class StatusViewModelTest {
         assertThat(viewModel.uiState.value.insulinStatus?.level).isEqualTo("50+ U")
         screen.cancelAndJoin()
     }
+
+    /**
+     * A reservoir at the limit of what the pump can measure is not a low reservoir.
+     *
+     * A pod stops counting at 50 U and the warning threshold is 80 U by default, so comparing the
+     * two made every Omnipod show "50+ U" and a reservoir warning at once, for the pod's whole
+     * life. On the Essential dashboard that kept the maintenance dot lit from the first minute.
+     */
+    @Test
+    fun `a reservoir above the measuring range does not warn`() = runBlocking<Unit> {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        givenStatusData()
+        whenever(config.AAPSCLIENT).thenReturn(true)
+        whenever(preferences.get(IntKey.OverviewResWarning)).thenReturn(80)
+        whenever(preferences.get(IntKey.OverviewResCritical)).thenReturn(10)
+        whenever(processedDeviceStatusData.pumpData).thenReturn(ProcessedDeviceStatusData.PumpData().apply {
+            reservoir = 50.0
+            reservoirDisplayOverride = "50+ U"
+        })
+        doReturn("50").whenever(decimalFormatter).to0Decimal(50.0)
+        whenever(rh.gs(eq(CoreUiStrings.value_with_unit), eq("50+"), any())).thenReturn("50+ U")
+        val viewModel = newViewModel()
+
+        val screen = show(viewModel)
+        awaitValue(finished, 1)
+
+        assertThat(viewModel.uiState.value.insulinStatus?.level).isEqualTo("50+ U")
+        assertThat(viewModel.uiState.value.insulinStatus?.levelStatus).isEqualTo(StatusLevel.NORMAL)
+        screen.cancelAndJoin()
+    }
+
+    /** Once the pump reports a real number again, the thresholds apply as they always did. */
+    @Test
+    fun `a reservoir below the measuring range still warns`() = runBlocking<Unit> {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        givenStatusData()
+        whenever(config.AAPSCLIENT).thenReturn(true)
+        whenever(preferences.get(IntKey.OverviewResWarning)).thenReturn(80)
+        whenever(preferences.get(IntKey.OverviewResCritical)).thenReturn(10)
+        whenever(processedDeviceStatusData.pumpData).thenReturn(ProcessedDeviceStatusData.PumpData().apply {
+            reservoir = 45.0
+        })
+        doReturn("45").whenever(decimalFormatter).to0Decimal(45.0)
+        val viewModel = newViewModel()
+
+        val screen = show(viewModel)
+        awaitValue(finished, 1)
+
+        assertThat(viewModel.uiState.value.insulinStatus?.levelStatus).isEqualTo(StatusLevel.WARNING)
+        screen.cancelAndJoin()
+    }
+
+    /**
+     * A Medtrum patch that stops itself after three days warns on its own, from the pump, at an
+     * hour the user sets. The status light saying the same thing earlier is noise, and on the
+     * Essential dashboard it is a dot that never goes out.
+     */
+    @Test
+    fun `a Medtrum that stops itself does not raise the wear light`() = runBlocking<Unit> {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        givenMedtrum(stopsOnExpiry = true)
+        val viewModel = newViewModel()
+
+        val screen = show(viewModel)
+        awaitValue(finished, 1)
+
+        assertThat(viewModel.uiState.value.cannulaStatus?.ageStatus).isEqualTo(StatusLevel.NORMAL)
+        screen.cancelAndJoin()
+    }
+
+    /**
+     * With the expiry switched off the pump's own warning is off too, so nothing warns at all and
+     * the patch simply runs on. That is the case this light is for.
+     */
+    @Test
+    fun `a Medtrum that can run past three days still raises the wear light`() = runBlocking<Unit> {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        givenMedtrum(stopsOnExpiry = false)
+        val viewModel = newViewModel()
+
+        val screen = show(viewModel)
+        awaitValue(finished, 1)
+
+        assertThat(viewModel.uiState.value.cannulaStatus?.ageStatus).isEqualTo(StatusLevel.CRITICAL)
+        screen.cancelAndJoin()
+    }
+
+    /** The same data as [givenStatusData], with a pump that is a Medtrum. */
+    private suspend fun givenMedtrum(stopsOnExpiry: Boolean) {
+        givenStatusData()
+        val pump = mock<MedtrumPump>()
+        whenever(activePlugin.activePump).thenReturn(pump)
+        whenever(pump.pumpDescription).thenReturn(PumpDescription().apply { isPatchPump = true })
+        whenever(pump.batteryLevel).thenReturn(MutableStateFlow<Int?>(null))
+        whenever(pump.reservoirLevel).thenReturn(reservoir)
+        whenever(pump.patchStopsOnExpiry()).thenReturn(stopsOnExpiry)
+        // The patch was put on long before now, so without the Medtrum rule the generic thresholds
+        // raise the light. Both tests need that: a patch that is not old enough reads as NORMAL on
+        // its own, and the suppression test would then pass without suppressing anything.
+        whenever(dateUtil.now()).thenReturn(NOW)
+        whenever(preferences.get(IntKey.OverviewCageWarning)).thenReturn(48)
+        whenever(preferences.get(IntKey.OverviewCageCritical)).thenReturn(72)
+    }
+
+    /** A pump that is also a Medtrum, which is what the status light looks for. */
+    internal interface MedtrumPump : PumpWithConcentration, Medtrum
 
     /** Collects the state the way a screen does. */
     private fun CoroutineScope.show(viewModel: StatusViewModel): Job {

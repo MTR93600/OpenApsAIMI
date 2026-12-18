@@ -1,5 +1,8 @@
 package app.aaps.plugins.source.activities
 
+import app.aaps.plugins.source.libre3SessionButtonClick
+import app.aaps.plugins.source.Libre3SessionButtonAction
+import app.aaps.plugins.source.forgetSensor
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -602,40 +605,6 @@ private fun PresoakCard(
     }
 }
 
-/** What a tap on the Connect / Disconnect button of the status screen did. */
-internal enum class Libre3SessionButtonAction { DISCONNECTED, CONNECT_ASKED, REFUSED_PLUGIN_STOPPED }
-
-/**
- * The Connect / Disconnect button of the status screen.
- *
- * The driver is asked for at the tap, never kept: after a promotion or a plugin restart the
- * instance from the first composition is retired, and a disconnect sent to it would leave the
- * real session running.
- */
-internal fun libre3SessionButtonClick(
-    sessionUp: Boolean,
-    pluginStopped: Boolean,
-    currentDriver: () -> Libre3CgmDriver,
-    connect: () -> Unit,
-): Libre3SessionButtonAction = when {
-    sessionUp     -> {
-        currentDriver().disconnect()
-        Libre3SessionButtonAction.DISCONNECTED
-    }
-
-    pluginStopped -> Libre3SessionButtonAction.REFUSED_PLUGIN_STOPPED
-
-    else          -> {
-        connect()
-        Libre3SessionButtonAction.CONNECT_ASKED
-    }
-}
-
-private fun forgetSensor(driver: Libre3CgmDriver, store: Libre3SensorStore) {
-    driver.disconnect()
-    store.clear()
-    Libre3Ingest.reset()
-}
 
 @Preview
 @Composable

@@ -229,6 +229,20 @@ class AndroidBleCentral(
         true
     }
 
+    override fun disableNotify(id: String, characteristicUuid: String): Boolean = onRadio {
+        val link = links[id]?.takeIf { it.up } ?: return@onRadio false
+        val characteristic = link.characteristic(characteristicUuid) ?: return@onRadio false
+        val descriptor = characteristic.getDescriptor(CCC_DESCRIPTOR) ?: return@onRadio false
+        val local = try {
+            link.gatt.setCharacteristicNotification(characteristic, false)
+        } catch (e: SecurityException) {
+            false
+        }
+        if (!local) return@onRadio false
+        enqueue(link, Operation.WriteDescriptor(descriptor, BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE))
+        true
+    }
+
     override fun cachedName(id: String): String? = onRadio {
         if (!hasPermissions()) return@onRadio null
         try {

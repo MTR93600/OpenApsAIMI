@@ -171,6 +171,34 @@ class GeminiModelResolverTest {
         assertEquals("gemini-flash-latest", model)
     }
 
+    /**
+     * When the API does say what it has, the cheap tier wins.
+     *
+     * Flash-Lite costs several times less than Flash for the same work, so it is picked whenever
+     * the list says it is there, even though the durable aliases are in the list too.
+     */
+    @Test
+    fun `the cheap tier is preferred over the aliases when the list offers both`() {
+        val http = FakeHttp(okReply(listReply("gemini-flash-latest", "gemini-pro-latest", GeminiModelResolver.PREFERRED_MODEL)))
+
+        val model = resolver(FakeCache(), http).resolveGenerateContentModel("k", null)
+
+        assertEquals(GeminiModelResolver.PREFERRED_MODEL, model)
+    }
+
+    /**
+     * And the cheap tier is never assumed. It is a pinned version, so it is picked only when the
+     * API listed it; the tests below show that knowing nothing answers an alias instead.
+     */
+    @Test
+    fun `the older cheap tier is used when the newer one is not offered`() {
+        val http = FakeHttp(okReply(listReply("gemini-flash-latest", "gemini-3.1-flash-lite")))
+
+        val model = resolver(FakeCache(), http).resolveGenerateContentModel("k", null)
+
+        assertEquals("gemini-3.1-flash-lite", model)
+    }
+
     // ── What happens when the API cannot be reached ────────────────────────────────────────────
 
     @Test

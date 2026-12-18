@@ -41,9 +41,10 @@ import kotlin.time.Clock
  *   address.
  * - **Connection interval.** There is no equivalent of `requestConnectionPriority`, so
  *   [setLowPower] records that the request was dropped rather than reporting a change nobody made.
- * - **Notify off.** [BleCentral.enableNotify] only turns a channel on. [setNotify] with `false`
- *   therefore does not call the central. The session turns a data channel off and straight back
- *   on, and the second call is the one that subscribes.
+ * - **Notify off.** [setNotify] with `false` calls [BleCentral.disableNotify], so the session's
+ *   "off then on" cycle over a data channel is a real cycle here, as it is on Android. A central
+ *   that cannot turn a channel off says so, and the cycle is then a plain "on": only the second
+ *   call decides whether a channel is armed.
  *
  * ⚠️ ASYNC IMPACT: [connect], [setNotify] and every write block the calling thread until the
  * central answers. The central answers on its own serial queue, so none of these may be called
@@ -255,13 +256,19 @@ class Libre3GattClientIos internal constructor(
         val id = linkId
         if (id == null || !connected) return false
         if (!enabled) {
-            // The shared central can only turn a channel on. The session's "off then on" still
-            // needs this call to succeed so the following "on" runs.
-            Libre3Log.i(
-                "${Libre3LogMarkers.SESSION}: notify off for $characteristic has no CoreBluetooth " +
-                    "call. The next notify on still subscribes.",
-            )
-            return true
+            val stopped = runOp { central.disableNotify(id, characteristic) }
+            if (stopped) {
+                Libre3Log.i("${Libre3LogMarkers.SESSION}: notify off for $characteristic")
+            } else {
+                // The session turns a data channel off and straight back on. Only the "on" half
+                // decides whether a channel is armed, so a central that cannot turn one off leaves
+                // the cycle a plain "on" rather than failing the arming.
+                Libre3Log.w(
+                    "${Libre3LogMarkers.SESSION}: notify off for $characteristic was refused, the " +
+                        "channel stays on. The next notify on still subscribes.",
+                )
+            }
+            return stopped
         }
         val props = stateLock.withLock { properties[characteristic.uppercase()] }
         if (props == null) {

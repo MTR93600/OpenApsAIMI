@@ -1,5 +1,7 @@
 package app.aaps.ui.compose.profileManagement.viewmodels
 
+
+import androidx.lifecycle.viewModelScope
 import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.data.model.data.Block
 import app.aaps.core.data.time.T
@@ -12,11 +14,15 @@ import app.aaps.shared.tests.TestBaseWithProfile
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -71,6 +77,15 @@ internal class ProfileEditorViewModelTest : TestBaseWithProfile() {
 
     @AfterEach
     fun tearDown() {
+        // The editor collects the profile repository on its own scope, and nothing here ever
+        // cleared the view model, so that collector outlived the test. On an unconfined dispatcher
+        // it runs eagerly, outside the test's scheduler, so it kept going against mocks the next
+        // test class had already torn down. The exception it threw then had no owner, and
+        // `runTest` reported it against whichever test started next - which is how a change to the
+        // status lights was blamed for a failure in the history screen.
+        //
+        // Same line as StatusViewModelTest, which has been doing this all along.
+        runBlocking { withTimeout(5_000) { sut.viewModelScope.coroutineContext.job.cancelAndJoin() } }
         Dispatchers.resetMain()
     }
 
