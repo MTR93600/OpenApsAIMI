@@ -185,6 +185,44 @@ class BasalMlTrainingCoordinatorTest : TestBase() {
     }
 
     @Test
+    fun aT3cPublishDoesNotOverwriteTheBasalAttemptReason() = runBlocking {
+        // One field used to carry the reason for both heads, and the last writer won. With no running
+        // profile the basal head records NO_PROFILE and trains nothing - but the T3C head keeps its own
+        // label and still publishes, and that publish then rewrote the reason to PUBLISHED. The screen
+        // said "a new model was saved" while the basal model had in fact trained on nothing, which is
+        // the one question that line exists to answer.
+        //
+        // The CSV below is built so the T3C head really publishes, instead of asserting on a run that
+        // may or may not have trained anything:
+        //  - BG falls by a fixed 2 mg/dL per 5 min, so the measured 30-min move is 12 mg/dL on every row;
+        //  - the target column is placed at bg - 12 * w, so the label of each row is exactly w;
+        //  - w runs linearly from 0.6 to 2.0 with the BG, so the label is a straight line in feature 0.
+        // That gives a label the net learns in a few epochs (far inside MAX_BASELINE_MAE_RATIO) and an
+        // answer that moves with BG (far above BasalHeadHealthGate.CONSTANT_SPREAD).
+        val rows = 80
+        val lines = buildList {
+            add("timestamp,bg,eventualBg,basal,target,accel,duraMin,duraAvg,iob,t3cAgg,basalScale,bolusU,cobG")
+            for (i in 0 until rows) {
+                val bg = 300.0 - 2.0 * i
+                val weight = 0.6 + 1.4 * (300.0 - bg) / (2.0 * (rows - 1))
+                val target = bg - 12.0 * weight
+                add("${1_700_000_000_000L + i * 300_000L},$bg,39.0,1.0,$target,0.1,30,45,0.5,1.0,1.0,0.0,0.0")
+            }
+        }
+        csvFile.writeText(lines.joinToString("\n"))
+        val profileFunction = mock<ProfileFunction>() // getProfile() answers null
+
+        val freshCoordinator = BasalMlTrainingCoordinator(storage, learner, CapturingLogger(), profileFunction)
+        freshCoordinator.runScheduledTraining()
+
+        // The T3C head published, so the old code had something to overwrite the reason with.
+        assertThat(File(tempDir, "t3c_brain_weights.json").exists()).isTrue()
+        assertThat(File(tempDir, "basal_adaptive_weights.json").exists()).isFalse()
+        assertThat(freshCoordinator.dashboardSnapshot().lastAttemptReason)
+            .isEqualTo(BasalMlTrainingCoordinator.AttemptReason.NO_PROFILE)
+    }
+
+    @Test
     fun dashboardSnapshotReadsOnlyBasalTrainingStateAndWeightsMetadata() {
         val weights = File(tempDir, "basal_adaptive_weights.json")
         weights.writeText("{}")
