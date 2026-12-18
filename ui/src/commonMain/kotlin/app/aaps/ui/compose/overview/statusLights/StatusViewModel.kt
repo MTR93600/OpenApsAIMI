@@ -470,7 +470,17 @@ class StatusViewModel(
             ageStatus = event?.let { getAgeStatus(it.timestamp, IntKey.OverviewIageWarning, IntKey.OverviewIageCritical) } ?: StatusLevel.UNSPECIFIED,
             agePercent = event?.let { getAgePercent(it.timestamp, IntKey.OverviewIageCritical) } ?: 0f,
             level = level,
-            levelStatus = if (reservoirLevel > 0) getLevelStatus(reservoirLevel, IntKey.OverviewResWarning, IntKey.OverviewResCritical) else StatusLevel.UNSPECIFIED,
+            // A reading at the measuring limit is not a low reservoir, it is a reservoir this pump
+            // cannot measure. Comparing it to the threshold read a full pod as nearly empty: a pod
+            // stops counting at 50 U, the warning threshold is 80 U by default, so every Omnipod
+            // showed "50+ U" and a reservoir warning at the same time, for the pod's whole life.
+            // Above the limit we know the reservoir is at least that full, which is NORMAL, not
+            // unknown. The warning starts when the pump reports a real number again.
+            levelStatus = when {
+                reservoirLevel <= 0         -> StatusLevel.UNSPECIFIED
+                aboveMeasuringRange != null -> StatusLevel.NORMAL
+                else                        -> getLevelStatus(reservoirLevel, IntKey.OverviewResWarning, IntKey.OverviewResCritical)
+            },
             levelPercent = -1f, // No progress bar - reservoir sizes vary by pump
             icon = IcPumpCartridge,
             compactAge = !isPatchPump, // Overview: insulin age hidden for patch pumps
