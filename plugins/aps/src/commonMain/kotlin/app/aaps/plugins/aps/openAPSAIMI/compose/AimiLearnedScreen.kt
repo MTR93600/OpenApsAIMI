@@ -247,6 +247,9 @@ private fun BasalAttemptLine(snapshot: BasalMlDashboardSnapshot?) {
         BasalMlTrainingCoordinator.AttemptReason.NO_LABEL_ROW ->
             BodyText(stringResource(ApsStrings.aimi_learned_model_attempt_no_rows))
 
+        BasalMlTrainingCoordinator.AttemptReason.NO_PROFILE   ->
+            BodyText(stringResource(ApsStrings.aimi_learned_model_attempt_no_profile))
+
         BasalMlTrainingCoordinator.AttemptReason.FAILED       ->
             BodyText(stringResource(ApsStrings.aimi_learned_model_attempt_failed))
     }

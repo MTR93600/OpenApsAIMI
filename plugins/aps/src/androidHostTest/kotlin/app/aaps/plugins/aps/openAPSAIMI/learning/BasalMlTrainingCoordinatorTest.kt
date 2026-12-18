@@ -165,6 +165,26 @@ class BasalMlTrainingCoordinatorTest : TestBase() {
     }
 
     @Test
+    fun noRunningProfileDoesNotTrainTheBasalHeadOnTheResponseLabel() = runBlocking {
+        // BasalMlTrainerWorker has no profile gate of its own, and ProfileFunction answers null until
+        // the app has finished starting - exactly the state of a process WorkManager started itself
+        // to run that worker. The basal head must then NOT fall back to the response label: a model
+        // trained on it is published and reloaded like any other, and the adaptive basal key is on by
+        // default, so the next tick would dose through it.
+        //
+        // The CSV written in setUp has 120 rows, above BASAL_MIN_ROWS (100), so the fallback would
+        // fire here if nothing stopped it. No weights file exists, so the rate limit is bypassed too.
+        val profileFunction = mock<ProfileFunction>() // getProfile() answers null
+
+        val freshCoordinator = BasalMlTrainingCoordinator(storage, learner, CapturingLogger(), profileFunction)
+        freshCoordinator.runScheduledTraining()
+
+        assertThat(freshCoordinator.dashboardSnapshot().lastAttemptReason)
+            .isEqualTo(BasalMlTrainingCoordinator.AttemptReason.NO_PROFILE)
+        assertThat(File(tempDir, "basal_adaptive_weights.json").exists()).isFalse()
+    }
+
+    @Test
     fun dashboardSnapshotReadsOnlyBasalTrainingStateAndWeightsMetadata() {
         val weights = File(tempDir, "basal_adaptive_weights.json")
         weights.writeText("{}")
