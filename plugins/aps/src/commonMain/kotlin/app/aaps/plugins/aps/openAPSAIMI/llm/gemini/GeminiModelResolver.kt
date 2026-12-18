@@ -40,16 +40,52 @@ class GeminiModelResolver @Inject constructor(
         // TTL: 24h
         private const val CACHE_TTL_MS = 24L * 60L * 60L * 1000L
 
-        // Fallback priority list. Durable aliases first (Google keeps *-latest pointing at the
-        // current GA release), then confirmed GA concrete IDs. No preview/shut-down models here
-        // (gemini-2.0-flash, gemini-1.5-* and *-preview variants were retired).
+        /**
+         * The cheapest model that still does everything AIMI asks of one.
+         *
+         * Flash-Lite is the low cost tier. It reads text, images and PDFs, so meal photos still
+         * work, and it is several times cheaper than the Flash tier this used to ask for.
+         *
+         * It is a concrete version and not an alias **because Google publishes no alias for this
+         * tier**. There is `gemini-flash-latest` and `gemini-pro-latest`, but no
+         * `gemini-flash-lite-latest`. So this name has to be looked at again now and then. That is
+         * the price of the cheap tier, and the fallback list below is what keeps a stale name from
+         * breaking anything: an unknown name is simply not in the list the API returns, and the
+         * resolver moves on.
+         */
+        const val PREFERRED_MODEL = "gemini-3.5-flash-lite"
+
+        /** Aliases Google keeps pointing at a model that exists. They cost more, they never retire. */
+        private const val DURABLE_FLASH_ALIAS = "gemini-flash-latest"
+        private const val DURABLE_PRO_ALIAS = "gemini-pro-latest"
+
+        // Fallback priority list, cheapest usable first. The durable aliases come last on purpose:
+        // they always resolve to something, so nothing below them would ever be reached, but they
+        // are the Flash and Pro tiers and cost more.
+        //
+        // Checked against Google's own model and deprecation pages on 2026-12-18. The three names
+        // that used to be here are gone: gemini-2.5-flash and gemini-2.5-pro were shut down on
+        // 2026-12-01, and gemini-3.5-flash is no longer served. They were harmless while the API
+        // answers, because only names it lists are ever picked, but the "network down and no cache"
+        // path hands this list back as assumed available, and there it would have called a model
+        // that no longer exists.
         private val FALLBACK_PRIORITY = listOf(
-            "gemini-flash-latest",
-            "gemini-pro-latest",
-            "gemini-3.5-flash",
-            "gemini-2.5-flash",
-            "gemini-2.5-pro"
+            PREFERRED_MODEL,
+            "gemini-3.1-flash-lite",
+            DURABLE_FLASH_ALIAS,
+            DURABLE_PRO_ALIAS
         )
+
+        /**
+         * What to answer when the API told us nothing at all: no list, no cache, nothing.
+         *
+         * Only the aliases, and that is the whole point. The list above is a preference order among
+         * models we have been **told** exist. Here we have been told nothing, so a pinned version is
+         * a guess that can be wrong — a name retires and the call fails for good. An alias cannot be
+         * wrong: Google keeps it pointing at something that exists. Cheapness is the right thing to
+         * optimise when there is a choice; when there is no information, working is.
+         */
+        private val BLIND_FALLBACK = listOf(DURABLE_FLASH_ALIAS, DURABLE_PRO_ALIAS)
     }
 
     /**
@@ -104,7 +140,7 @@ class GeminiModelResolver @Inject constructor(
 
         // 3. Last resort - Find anything that looks like "gemini" and "pro" or "flash"
         val fallback = availableModels.firstOrNull { it.contains("gemini") && (it.contains("pro") || it.contains("flash")) }
-            ?: "gemini-flash-latest" // Hard fallback if everything fails (network down + no cache)
+            ?: DURABLE_FLASH_ALIAS // Hard fallback: nothing is known, so answer the name that cannot retire
 
         aapsLogger.warn(LTag.AIMI, "[$TAG] Using last resort fallback: $fallback")
         return fallback
@@ -159,8 +195,8 @@ class GeminiModelResolver @Inject constructor(
                 }
             }
 
-            // Absolute failure -> Return Priority List as "assumed available" to attempt
-            FALLBACK_PRIORITY.toSet()
+            // Absolute failure -> only the aliases are safe to assume. See [BLIND_FALLBACK].
+            BLIND_FALLBACK.toSet()
         }
     }
 

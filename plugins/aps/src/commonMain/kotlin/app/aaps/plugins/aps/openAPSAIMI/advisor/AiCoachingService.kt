@@ -106,9 +106,6 @@ class AiCoachingService @Inject constructor(
         private const val DEEPSEEK_URL = "https://api.deepseek.com/v1/chat/completions"
         private const val DEEPSEEK_MODEL = "deepseek-chat"
 
-        /** The Gemini model `callGemini` asks first, as a label. Kept apart so the call itself is not touched. */
-        private const val GEMINI_PREFERRED_MODEL_LABEL = "gemini-flash-latest"
-
         private const val CLAUDE_URL = "https://api.anthropic.com/v1/messages"
 
         /** HTTP status for "too many requests": the quota or the rate limit is used up. */
@@ -122,7 +119,7 @@ class AiCoachingService @Inject constructor(
      */
     fun requestedModelName(provider: Provider): String = when (provider) {
         Provider.OPENAI   -> OPENAI_MODEL
-        Provider.GEMINI   -> GEMINI_PREFERRED_MODEL_LABEL
+        Provider.GEMINI   -> GeminiModelResolver.PREFERRED_MODEL
         Provider.DEEPSEEK -> DEEPSEEK_MODEL
         Provider.CLAUDE   -> ClaudeModelResolver.current()
     }
@@ -296,8 +293,8 @@ class AiCoachingService @Inject constructor(
     }
 
     private fun callGemini(apiKey: String, prompt: String): CallOutcome {
-        // 1. Try Preferred Model (efficient flash tier; durable *-latest alias tracks current GA)
-        val primaryModel = geminiModelResolver.resolveGenerateContentModel(apiKey, "gemini-flash-latest")
+        // 1. Try the cheap tier first.
+        val primaryModel = geminiModelResolver.resolveGenerateContentModel(apiKey, GeminiModelResolver.PREFERRED_MODEL)
 
         try {
             // Transient overload (503/UNAVAILABLE) is retried with bounded backoff on the same model.

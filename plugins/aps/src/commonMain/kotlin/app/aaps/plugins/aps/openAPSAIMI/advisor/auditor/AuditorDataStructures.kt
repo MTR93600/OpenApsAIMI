@@ -413,11 +413,19 @@ data class AuditorVerdict(
             val adjustments = json.getValue("boundedAdjustments").jsonObject
             val verdictStr = json.getValue("verdict").jsonPrimitive.content.uppercase()
             
+            // A word we do not know is a failure to read, not a confirmation. This used to fall
+            // back to Confirm and call it safety, but Confirm means "go ahead with the dose" while
+            // Soften means "make it smaller": a near miss such as "REDUCE" or "CAUTION" turned the
+            // model's caution into a green light, in silence. Every other field here raises on a
+            // value it cannot read, the caller turns that into a parse error, and no verdict is
+            // applied at all. That is the behaviour with no surprise in it, so this field joins the
+            // others. It matters more with a smaller model, which gets the judgement right and the
+            // word wrong.
             val verdict = when (verdictStr) {
-                "CONFIRM" -> VerdictType.Confirm
-                "SOFTEN" -> VerdictType.Soften
+                "CONFIRM"      -> VerdictType.Confirm
+                "SOFTEN"       -> VerdictType.Soften
                 "SHIFT_TO_TBR" -> VerdictType.ShiftToTbr
-                else -> VerdictType.Confirm // Default safety
+                else           -> error("verdict '$verdictStr' is not one this version knows")
             }
             
             return AuditorVerdict(
