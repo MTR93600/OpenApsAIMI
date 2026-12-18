@@ -276,12 +276,27 @@ class BasalMlTrainingCoordinator @Inject constructor(
                     recordAttempt(AttemptReason.TOO_FEW_ROWS, keptRows)
                 }
             }
-            if (basalSet != null) {
-                when (trainBasalHead(basalSet.first, basalSet.second)) {
-                    HeadTrainResult.PUBLISHED -> published = true
-                    HeadTrainResult.FAILED -> hardFailure = true
-                    HeadTrainResult.SKIPPED -> Unit
+            // The attempt reason describes the BASAL head only, because that is the head the learned
+            // model screen reports it against. A T3C publish or a T3C error must not overwrite it: a
+            // user whose basal model never trains would otherwise read "a new model was saved" and
+            // have no way to see that it was the other head. The outcome of the whole run below still
+            // counts both heads, because the circuit breaker and the rate limit are shared.
+            val basalResult = basalSet?.let { set -> trainBasalHead(set.first, set.second) }
+            when (basalResult) {
+                HeadTrainResult.PUBLISHED -> {
+                    published = true
+                    recordAttempt(AttemptReason.PUBLISHED, keptRows)
                 }
+
+                HeadTrainResult.FAILED    -> {
+                    hardFailure = true
+                    recordAttempt(AttemptReason.FAILED, keptRows)
+                }
+
+                HeadTrainResult.SKIPPED   -> recordAttempt(AttemptReason.NOT_BETTER, keptRows)
+                // No basal set at all. The reason was already recorded above, as NO_PROFILE or
+                // TOO_FEW_ROWS, and must stay.
+                null                      -> Unit
             }
 
             if (parsed != null && parsed.rowCount >= T3C_MIN_ROWS) {
@@ -294,12 +309,10 @@ class BasalMlTrainingCoordinator @Inject constructor(
 
             when {
                 hardFailure -> {
-                    recordAttempt(AttemptReason.FAILED, keptRows)
                     recordFailure()
                     TrainingOutcome.FAILED_RETRY
                 }
                 published -> {
-                    recordAttempt(AttemptReason.PUBLISHED, keptRows)
                     markAttemptCompleted(now, totalRows)
                     circuitBreaker.reset()
                     basalNeuralLearner.reloadModels()
@@ -313,7 +326,6 @@ class BasalMlTrainingCoordinator @Inject constructor(
                     // model stopped being beaten, `newRows` kept growing past the threshold and nothing
                     // ever reset the clock — so a full 200+300-epoch training over the whole CSV ran on
                     // every tick, forever, on a phone.
-                    if (basalSet != null) recordAttempt(AttemptReason.NOT_BETTER, keptRows)
                     markAttemptCompleted(now, totalRows)
                     log.debug(LTag.AIMI, "$TAG: candidate did not beat the incumbent — attempt recorded")
                     TrainingOutcome.SKIPPED
