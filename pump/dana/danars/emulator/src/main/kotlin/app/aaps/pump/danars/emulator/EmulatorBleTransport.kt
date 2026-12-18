@@ -1,5 +1,7 @@
 package app.aaps.pump.danars.emulator
 
+import app.aaps.core.interfaces.concurrent.DEFAULT_THREAD_WAIT_MS
+import app.aaps.core.interfaces.concurrent.awaitThreadsFinished
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.pump.ble.BleAdapter
@@ -112,12 +114,17 @@ class EmulatorBleTransport(
      * Wait for all pending async callbacks to complete.
      * Call this in tests before teardown to avoid Mockito mock-cleared races.
      */
-    fun awaitPendingCallbacks(timeoutMs: Long = 2000) {
-        val threads = synchronized(pendingThreads) { pendingThreads.toList() }
-        for (t in threads) t.join(timeoutMs)
+    fun awaitPendingCallbacks(timeoutMs: Long = DEFAULT_THREAD_WAIT_MS) {
+        val start = System.nanoTime()
+        awaitThreadsFinished("dana emulator transport", timeoutMs) {
+            synchronized(pendingThreads) { pendingThreads.toList() }
+        }
         synchronized(pendingThreads) { pendingThreads.removeAll { !it.isAlive } }
         // Also drain the emulator's own notification threads (bolus delivery, history events).
-        emulator.awaitPendingCallbacks(timeoutMs)
+        // What is left of the budget, not the whole of it again: the two waits share one deadline,
+        // so a caller asking for ten seconds waits ten seconds and not twenty.
+        val leftMs = timeoutMs - (System.nanoTime() - start) / 1_000_000
+        emulator.awaitPendingCallbacks(leftMs.coerceAtLeast(1))
     }
 
     private fun launchAsync(block: () -> Unit) {

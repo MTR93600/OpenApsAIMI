@@ -1,5 +1,7 @@
 package app.aaps.pump.danars.emulator
 
+import app.aaps.core.interfaces.concurrent.DEFAULT_THREAD_WAIT_MS
+import app.aaps.core.interfaces.concurrent.awaitThreadsFinished
 import app.aaps.core.interfaces.pump.emulator.EmulatorSpeed
 import app.aaps.core.interfaces.pump.emulator.PumpEmulators
 import app.aaps.pump.dana.DanaPump
@@ -55,9 +57,13 @@ class PumpEmulator(val state: PumpState = PumpState()) {
     /**
      * Wait for all pending async notification threads to finish.
      * Call this in tests before teardown to avoid Mockito mock-cleared races.
+     *
+     * [timeoutMs] is the budget for the whole wait, not for each thread, and the wait ends as soon
+     * as nothing is running. See [awaitThreadsFinished] for why it raises instead of giving up
+     * quietly.
      */
-    fun awaitPendingCallbacks(timeoutMs: Long = 2000) {
-        pendingThreads.toList().forEach { it.join(timeoutMs) }
+    fun awaitPendingCallbacks(timeoutMs: Long = DEFAULT_THREAD_WAIT_MS) {
+        awaitThreadsFinished("dana pump emulator", timeoutMs) { pendingThreads.toList() }
         pendingThreads.removeAll { !it.isAlive }
     }
 
