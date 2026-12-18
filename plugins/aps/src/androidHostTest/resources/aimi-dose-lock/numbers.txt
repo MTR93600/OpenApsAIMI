@@ -3089,7 +3089,6 @@ fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44659 2995b7825187
 fileWrite[9] = append /aimi/autodrive_dataset.csv 136 094495722c10
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 251 43e91945c05d
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 1c95b777cc29
-fileWriteOfOtherThread[1] = write /aimi/basal_ml_training_state.json 49 1c95b777cc29
 
 [fast fall with insulin on board | tick 0]
 result.algorithm = "AIMI"
@@ -4345,7 +4344,6 @@ fileWrite[9] = write /aimi/aimi_unified_reactivity.json 293 23d48f101778
 fileWrite[10] = append /aimi/aimi_reactivity_analysis.csv 123 156aa219f4c8
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 293 b41f3646aa43
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 3d857b3c88d2
-fileWriteOfOtherThread[1] = write /aimi/basal_ml_training_state.json 49 3d857b3c88d2
 
 [steady rise at night | tick 0]
 result.algorithm = "AIMI"
@@ -6153,7 +6151,6 @@ fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 38063 ad734150eede
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 bffd009e0328
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 25f62a65c579
-fileWriteOfOtherThread[1] = write /aimi/basal_ml_training_state.json 49 25f62a65c579
 
 [SMB off by preference | tick 5]
 result.algorithm = "AIMI"
@@ -6217,7 +6214,6 @@ fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 38216 da1438a4015f
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 098ee6e08744
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 d98f8278d4fe
-fileWriteOfOtherThread[1] = write /aimi/basal_ml_training_state.json 49 d98f8278d4fe
 
 [SMB off by preference | tick 6]
 result.algorithm = "AIMI"
@@ -6283,7 +6279,6 @@ fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 37584 92881686c5e2
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 79d8751981ee
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 48b338073657
-fileWriteOfOtherThread[1] = write /aimi/basal_ml_training_state.json 49 48b338073657
 
 [SMB off by preference | tick 7]
 result.algorithm = "AIMI"
@@ -6349,7 +6344,6 @@ fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 124 67257a182345
 fileWrite[12] = write /aimi/aimi_unified_reactivity.json 234 fc0af7681117
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 50fa81e1c066
-fileWriteOfOtherThread[1] = write /aimi/basal_ml_training_state.json 49 50fa81e1c066
 
 [SMB off by preference | tick 8]
 result.algorithm = "AIMI"
@@ -6413,7 +6407,6 @@ fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37718 b2da4ca3b866
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 ebd3cc4ed3c1
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 6df801f1c8de
-fileWriteOfOtherThread[1] = write /aimi/basal_ml_training_state.json 49 6df801f1c8de
 
 [SMB off by preference | tick 9]
 result.algorithm = "AIMI"
@@ -6477,7 +6470,6 @@ fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37738 e07a5c46209e
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 369496f1423c
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 f6cd73110b17
-fileWriteOfOtherThread[1] = write /aimi/basal_ml_training_state.json 49 f6cd73110b17
 
 [micro bolus not allowed | tick 0]
 result.algorithm = "AIMI"
@@ -21052,7 +21044,6 @@ fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44659 2995b7825187
 fileWrite[9] = append /aimi/autodrive_dataset.csv 136 094495722c10
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 251 43e91945c05d
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 1c95b777cc29
-fileWriteOfOtherThread[1] = write /aimi/basal_ml_training_state.json 49 1c95b777cc29
 
 [TPO, manual Boost runs out | tick 8]
 result.algorithm = "AIMI"
@@ -21116,7 +21107,6 @@ fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44605 b087bc29a19c
 fileWrite[9] = append /aimi/autodrive_dataset.csv 136 0f35ad0c88ab
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 251 43e91945c05d
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 106fe8a8725b
-fileWriteOfOtherThread[1] = write /aimi/basal_ml_training_state.json 49 106fe8a8725b
 
 [TPO, manual Boost runs out | tick 9]
 result.algorithm = "AIMI"
@@ -21180,7 +21170,6 @@ fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45152 e05799937489
 fileWrite[9] = append /aimi/autodrive_dataset.csv 136 f1405001fec5
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 252 14fe7f0573d4
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 b74bf3cac2b0
-fileWriteOfOtherThread[1] = write /aimi/basal_ml_training_state.json 49 b74bf3cac2b0
 
 [TPO, post-hypo session starts and runs out | tick 0]
 result.algorithm = "AIMI"
@@ -21945,7 +21934,6 @@ fileWrite[15] = write /aimi/aimi_unified_reactivity.json 293 ba7002e780e1
 fileWrite[16] = append /aimi/aimi_reactivity_analysis.csv 123 14ecd8b2abff
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 293 ec2fac97a1de
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 7b7fe04c07cb
-fileWriteOfOtherThread[1] = write /aimi/basal_ml_training_state.json 49 7b7fe04c07cb
 keyValueWrite[0] = AimiAdvisorHistory/history_log 371 810d4132d989
 notification[0] = TpoNotifications.cancel SESSION_STARTED
 notification[1] = TpoNotifications.show SESSION_ENDED
@@ -23545,7 +23533,6 @@ fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 123 6a51d730ac47
 fileWrite[12] = write /aimi/aimi_unified_reactivity.json 234 fc0af7681117
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 1c95b777cc29
-fileWriteOfOtherThread[1] = write /aimi/basal_ml_training_state.json 49 1c95b777cc29
 
 [table status, rise onset | tick 8]
 result.algorithm = "AIMI"
@@ -23609,7 +23596,6 @@ fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44697 278cfa520ee9
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 1d6410471abc
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 c71e783af22a
-fileWriteOfOtherThread[1] = write /aimi/basal_ml_training_state.json 49 c71e783af22a
 
 [table status, rise onset | tick 9]
 result.algorithm = "AIMI"
@@ -23673,7 +23659,6 @@ fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44670 ad98d7929aa4
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 45c5ecae0124
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 77cd8f449d4d
-fileWriteOfOtherThread[1] = write /aimi/basal_ml_training_state.json 49 77cd8f449d4d
 
 [table status, peak turn-around | tick 0]
 result.algorithm = "AIMI"
@@ -30262,7 +30247,6 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 176 4756b8beedf9
 fileWrite[5] = append /aimi/AIMI_Decisions.jsonl 41355 ab302e9f79bb
 fileWrite[6] = append /aimi/autodrive_dataset.csv 135 41d46d232095
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 3d857b3c88d2
-fileWriteOfOtherThread[1] = write /aimi/basal_ml_training_state.json 49 3d857b3c88d2
 
 [restart with a learned cycle state | tick 0]
 result.algorithm = "AIMI"

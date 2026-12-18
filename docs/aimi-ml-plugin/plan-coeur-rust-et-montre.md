@@ -891,6 +891,16 @@ utilisateur ni de glucides en base ; `kinetics_view`, `mlTick`, le profil effect
 l'auditeur, le cycle et la grossesse ne sont pas exercés ; les textes traduits sont tous
 remplacés par un mot fixe.
 
+Le `ProfileFunction` du banc répond `null` à toute lecture de profil : rien ne bouchonne
+`getProfile` et `rigDefault` rend `null` pour un type qui l'accepte. C'est volontaire, et le
+moteur et le coordinateur d'entraînement basal partagent la même instance pour voir le même
+`null`. Conséquence : la branche « outcome » de `BasalMlTrainingCoordinator` n'est jamais
+exercée ici ; elle l'est par
+`BasalMlTrainingCoordinatorTest.smbInEveryWindowStillReachesTraining`. Ne pas acheter cette
+couverture en donnant un profil au banc : son `BasalNeuralLearner` est le vrai et
+`BooleanKey.OApsAIMIT3cAdaptiveBasalEnabled` est actif par défaut, donc un modèle publié
+pendant un rejeu doserait le tick suivant du même scénario.
+
 Nouveaux écarts de rejeu révélés par ces scénarios (liste de travail de C2) :
 
 | Scénario | Écart | Cause |
@@ -1895,6 +1905,8 @@ pour être reportée dans le cœur Rust.
 | 2026-12-11 | 13e61c4a63 et sa fusion | `DetermineBasalAIMI2`, `safety` | Les SMB de la boucle ne comptent plus comme intention de repas : `MealSafetyContext.manualBolusAgeMin` ne lit plus que le dernier bolus manuel (type NORMAL), lu une fois par tick, une lecture ratée vaut « aucun ». Avant, chaque SMB coupait l'alerte d'hypo prédite (`PredictiveHypoEvaluator`) et ouvrait `PREDICTIVE_HYPO_MEAL_BYPASS` pendant 45 min. Le prébolus FCL (livré comme SMB) n'ouvre plus l'intention non plus. Verrou réécrit : 28 scénarios changent, seulement dans les textes (`MEAL_CONTEXT`, raison de la suppression, `chaos`), dans 5 courbes UAM et dans l'empreinte du journal de décision ; aucun SMB, débit ni préférence. | C2 (verrou de dose), entrées du tick | non |
 | 2026-12-11 | 61872fe5af | `pkpd`, `effects`, `keys` | Nouvelle option d'essai `OApsAIMIPkpdFclMealMomentum` (désactivée par défaut) : pendant les 120 min après une note `fcl`, le momentum de la courbe hybride décroît de 0,97 par pas au lieu de 0,85. Lue seulement pendant un repas FCL. Verrou : rien ne change. | réglages (C2.2) | non |
 | 2026-12-11 | e483b1495f, d4cedc9f4a, ba34afb106 | `safety`, `tpo`, `patient`, `smb`, `autodrive`, `risk` | Grossesse : quand le mode est appliqué, une ancienne valeur de 65 mg/dL ou plus n'est plus une hypo pour les gardes après-hypo (`PostHypoThreshold`) : classeur après-hypo (70), garde de rebond et palier repas (75), plafond de projection après-hypo (75), récupération et engagement Autodrive, mélange MPC/PI, sessions TPO (ligne 65, bas récent sous 80), charge d'hypo de la mémoire d'événements (rampes à ligne + 2, + 5, + 15). Les gardes qui agissent avant un bas ne changent pas. Sans mode grossesse, rien ne change. Verrou : rien ne change à cause de ce point (les scénarios de grossesse ne bougent que par le contexte repas de 13e61c4a63). | C2 (verrou de dose), réglages (C2.2) | non |
+
+| 2026-12-18 | 3c0c175283 (constaté le 18/12/2026) | `learning`, banc de rejeu | `BasalMlTrainingCoordinator` prend un `ProfileFunction` et construit un second jeu d'étiquettes (« outcome ») à partir du profil. Le banc n'a jamais été mis à jour, donc tout le source set `androidHostTest` de `:plugins:aps` ne compilait plus et le verrou n'a pas été réécrit depuis `25878a9461`. Avec le `ProfileFunction` du banc qui répond `null`, la branche « outcome » ne tourne pas et le coordinateur garde son repli sur l'étiquette de réponse. Verrou réécrit : **16 lignes retirées**, toutes des écritures en double `fileWriteOfOtherThread[1]` de `/aimi/basal_ml_training_state.json`, identiques octet pour octet à la ligne `[0]` du même tick ; aucun champ de résultat, aucun texte. Ce qui produisait cette seconde écriture avant le commit n'a pas été établi. Mesuré, non appliqué : donner un profil au banc ne déplace **aucun** champ de dose ni aucun texte, mais ajoute 441 lignes d'`AIMI_Decisions.jsonl` (longueur et empreinte) et déplace les écritures d'état d'entraînement (16 en moins, 4 nouveaux ticks). Écarté pour l'instant : le `BasalNeuralLearner` du banc est le vrai et la clé de basale adaptative est active par défaut, donc un modèle publié pendant un rejeu doserait le tick suivant. | C2 (verrou de dose) | non |
 
 ### État des lieux après le rattrapage des autres branches (06/12/2026)
 

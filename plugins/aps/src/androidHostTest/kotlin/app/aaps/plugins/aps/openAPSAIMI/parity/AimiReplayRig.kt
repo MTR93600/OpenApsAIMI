@@ -527,6 +527,20 @@ internal object AimiReplayRig {
         val comparator = effectFake(AimiSmbComparison::class.java)
         val emergencySos = effectFake(AimiEmergencySos::class.java)
         val decimalFormatter = fake(DecimalFormatter::class.java)
+        // This fake answers null to every profile read: nothing stubs getProfile, and rigDefault
+        // gives null for a nullable return. That is a known blind spot of the lock, not an
+        // oversight, so the engine and the basal training coordinator share ONE instance and see
+        // the same null. Two instances could answer differently and the rig would then replay a
+        // profile the engine never saw.
+        //
+        // What this costs: the coordinator runs its response-label fallback, never its
+        // outcome-label branch. That branch is covered by
+        // BasalMlTrainingCoordinatorTest.smbInEveryWindowStillReachesTraining, which stubs the two
+        // methods outcomeProfileOf uses. Do not buy that coverage here by handing the rig a
+        // profile: the rig's BasalNeuralLearner is the real one and
+        // BooleanKey.OApsAIMIT3cAdaptiveBasalEnabled is on by default, so a model published during
+        // a replay would dose the next tick of the same scenario.
+        val profileFunction = fake(ProfileFunction::class.java)
         val autosensStore = fake(AutosensDataStore::class.java) { invocation ->
             if (invocation.method.name == "getBucketedDataTableCopy") leaves.bucketedGlucose() else NO_RIG_ANSWER
         }
@@ -598,7 +612,7 @@ internal object AimiReplayRig {
         engine.tddCalculator = leaves.tddCalculator
         engine.tirCalculator = leaves.tirCalculator
         engine.dateUtil = RigEngineDateUtil(dateUtil, leaves.engineNowMs)
-        engine.profileFunction = fake(ProfileFunction::class.java)
+        engine.profileFunction = profileFunction
         engine.iobCobCalculator = iobCobCalculator
         engine.aimiLogger = AimiLogger(logger)
         engine.activePlugin = activePlugin
@@ -611,7 +625,7 @@ internal object AimiReplayRig {
         engine.basalLearner = BasalLearner(logger, storage)
         engine.unifiedReactivityLearner = UnifiedReactivityLearner(persistenceLayer, dateUtil, preferences, logger, storage)
         engine.basalNeuralLearner = basalNeuralLearner
-        engine.basalMlTrainingCoordinator = BasalMlTrainingCoordinator(storage, basalNeuralLearner, logger)
+        engine.basalMlTrainingCoordinator = BasalMlTrainingCoordinator(storage, basalNeuralLearner, logger, profileFunction)
         engine.storage = storage
         val journal = RigReportJournal(storage)
         engine.appendCap = object : AimiAppendCap {
