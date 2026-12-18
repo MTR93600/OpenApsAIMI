@@ -1,7 +1,6 @@
 package app.aaps.ui.compose.fillDialog
 
 import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.viewModelScope
 import app.aaps.core.data.model.ICfg
 import app.aaps.core.data.model.TE
 import app.aaps.core.data.pump.defs.PumpDescription
@@ -37,7 +36,6 @@ import app.aaps.ui.UiStringsValues
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -113,42 +111,14 @@ internal class FillDialogViewModelTest {
         sut = buildSut()
     }
 
-    /**
-     * Every view model built here and the app scope given to it, so [tearDown] can stop all of them.
-     * Three tests build a second one, and the first would otherwise be left running.
-     */
-    private val builtViewModels = mutableListOf<FillDialogViewModel>()
-    private val givenAppScopes = mutableListOf<CoroutineScope>()
-
-    private fun buildSut(): FillDialogViewModel {
-        val appScope = CoroutineScope(UnconfinedTestDispatcher())
-        givenAppScopes += appScope
-        return FillDialogViewModel(
-            SavedStateHandle(), constraintChecker, activePlugin, persistenceLayer, preferences, config,
-            decimalFormatter, rh, dateUtil, translator, aapsLogger, ch, insulinManager, profileFunction,
-            masterActionExecutor, batchExecutor, rxBus, appScope, commandQueue
-        ).also { builtViewModels += it }
-    }
+    private fun buildSut() = FillDialogViewModel(
+        SavedStateHandle(), constraintChecker, activePlugin, persistenceLayer, preferences, config,
+        decimalFormatter, rh, dateUtil, translator, aapsLogger, ch, insulinManager, profileFunction,
+        masterActionExecutor, batchExecutor, rxBus, CoroutineScope(UnconfinedTestDispatcher()), commandQueue
+    )
 
     @AfterEach
-    fun tearDown() {
-        // The dialog's init starts three things on viewModelScope, which is Dispatchers.Main - the
-        // test dispatcher set above. Two of them are collectors that never end: the SMB flag of the
-        // command queue, and the concentration preference. Nothing here ever cleared the view model,
-        // so they outlived their test. They then resumed against the dispatcher of a later test, or
-        // after `resetMain` against no dispatcher at all, and threw into nobody's hands - which is
-        // what `UncaughtExceptionsBeforeTest` means, reported against whichever test started next.
-        //
-        // Same idea as ProfileEditorViewModelTest, but `cancel` without `join`: this scope runs on a
-        // StandardTestDispatcher, and outside `runTest` nobody advances it, so joining would wait
-        // for a dispatcher that never runs. Cancelling before `resetMain` is enough - the collectors
-        // stop, and whatever cancellation is queued stays on a scheduler that is then thrown away.
-        builtViewModels.forEach { it.viewModelScope.cancel() }
-        givenAppScopes.forEach { it.cancel() }
-        builtViewModels.clear()
-        givenAppScopes.clear()
-        Dispatchers.resetMain()
-    }
+    fun tearDown() = Dispatchers.resetMain()
 
     // ---------------------------------------------------------------------------------------------
     // The promised insulin switch must never fail silently
