@@ -3,13 +3,16 @@ package app.aaps.plugins.libre3
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.withLock
 import app.aaps.core.interfaces.source.SensorSlot
+import app.aaps.plugins.libre3.crypto.Libre3DataPlaneCrypto
 import app.aaps.plugins.libre3.crypto.Libre3FirstPairEphemeral
 import app.aaps.plugins.libre3.gatt.Libre3BluetoothUuids
 import app.aaps.plugins.libre3.gatt.Libre3GattClient
 import app.aaps.plugins.libre3.identity.Libre3SensorIdentity
 import app.aaps.plugins.libre3.identity.Libre3SensorStore
+import app.aaps.plugins.libre3.parse.Libre3ChannelNames
 import app.aaps.plugins.libre3.parse.Libre3DataFrame
 import app.aaps.plugins.libre3.parse.Libre3GlucoseParser
+import app.aaps.plugins.libre3.parse.Libre3PacketKindLog
 import app.aaps.plugins.libre3.parse.Libre3ParseException
 import app.aaps.plugins.libre3.parse.Libre3PatchStatusParser
 import app.aaps.plugins.libre3.parse.toSampleOrNull
@@ -68,6 +71,14 @@ class Libre3CgmDriverReal(
      */
     @Volatile
     private var storeNamespace: String? = storeNamespace
+
+    /**
+     * What descriptor the sensor uses on each channel, learned by listening only.
+     *
+     * Kept for the life of this driver and not per session, because a sensor speaks on some of
+     * these channels rarely, and a reconnection must not throw away what was already heard.
+     */
+    private val packetKinds = Libre3PacketKindLog()
 
     /**
      * Which slot this instance was built for.
@@ -430,6 +441,40 @@ class Libre3CgmDriverReal(
         }
     }
 
+    /** What the sensor's channels have been heard using. See [Libre3PacketKindLog]. */
+    fun packetKindLog(): Libre3PacketKindLog = packetKinds
+
+    /**
+     * Notes which descriptor a packet on a channel this version does not read was sealed with.
+     *
+     * This is listening, not reading: the plaintext is thrown away, nothing reaches the loop and
+     * nothing is ever written to the sensor. Its whole purpose is that a command could one day be
+     * sealed with a descriptor that was observed rather than guessed, because a command sealed
+     * with the wrong descriptor is ignored in silence and cannot be told from a sensor that simply
+     * has nothing to say.
+     *
+     * Every failure is swallowed. A packet this driver cannot make sense of must never disturb the
+     * session that is carrying glucose.
+     */
+    private fun learnPacketKind(channel: String, piece: ByteArray, crypto: Libre3DataPlaneCrypto) {
+        try {
+            // These channels arrive whole; only glucose is sent in two pieces.
+            val frame = Libre3DataFrame.parse(piece)
+            val kind = try {
+                crypto.decryptTryingAllKinds(frame.encrypted, frame.sequenceNumber).kind
+            } catch (e: Exception) {
+                null
+            }
+            if (packetKinds.record(channel, kind)) {
+                val name = Libre3ChannelNames.of(channel)
+                val what = kind?.name ?: "none of the eight"
+                Libre3Log.i("[$slotName] ${Libre3LogMarkers.BG}: $name speaks, descriptor $what")
+            }
+        } catch (e: Exception) {
+            // Not a frame at all. Nothing to learn and nothing to report.
+        }
+    }
+
     /**
      * Reads whatever the sensor sends, for as long as the link holds.
      *
@@ -469,7 +514,8 @@ class Libre3CgmDriverReal(
                 val isGlucose = channel == Libre3BluetoothUuids.GLUCOSE_DATA
                 val isPatchStatus = channel == Libre3BluetoothUuids.PATCH_STATUS
                 // Only two channels are read in this version. The others are armed because the sensor
-                // will not send without them, but nothing is made of what they say.
+                // will not send without them, and what they say is noted but not acted on.
+                if (!isGlucose && !isPatchStatus) learnPacketKind(channel, piece, crypto)
                 if (isGlucose || isPatchStatus) {
                     // Only the glucose channel arrives in two pieces. Everything else is whole already.
                     val whole = openSession.glucoseFrames.feed(piece, isGlucoseChannel = isGlucose)
