@@ -15,6 +15,7 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.nsclient.ProcessedDeviceStatusData
 import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.profile.ProfileFunction
+import app.aaps.core.interfaces.pump.Medtrum
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.rx.events.EventConfigBuilderChange
@@ -498,10 +499,21 @@ class StatusViewModel(
         val label = if (isPatchPump) rh.gs(CoreUiStrings.patch_pump) else rh.gs(CoreUiStrings.cannula)
         val icon = if (isPatchPump) IcPatchPump else IcCannulaChange
 
+        // A Medtrum patch that stops itself after three days already has a warning of its own, at
+        // an hour the user sets, and it is the pump that gives it. Saying the same thing here, and
+        // earlier, is noise. The warning the user switches off with the expiry is that one, so with
+        // expiry off nothing warns at all and the patch just runs on — that is the case this light
+        // is for, and there it works as it always did.
+        val pumpWarnsAboutWearItself = (activePlugin.activePump as? Medtrum)?.patchStopsOnExpiry() == true
+
         return StatusItem(
             label = label,
             age = event?.let { formatAge(it.timestamp) } ?: "-",
-            ageStatus = event?.let { getAgeStatus(it.timestamp, IntKey.OverviewCageWarning, IntKey.OverviewCageCritical) } ?: StatusLevel.UNSPECIFIED,
+            ageStatus = when {
+                event == null            -> StatusLevel.UNSPECIFIED
+                pumpWarnsAboutWearItself -> StatusLevel.NORMAL
+                else                     -> getAgeStatus(event.timestamp, IntKey.OverviewCageWarning, IntKey.OverviewCageCritical)
+            },
             agePercent = event?.let { getAgePercent(it.timestamp, IntKey.OverviewCageCritical) } ?: 0f,
             level = if (usage > 0) rh.gs(CoreUiStrings.value_with_unit, decimalFormatter.to0Decimal(usage), rh.gs(CoreUiStrings.insulin_unit_shortname)) else null,
             levelStatus = StatusLevel.UNSPECIFIED, // Usage doesn't have warning thresholds
