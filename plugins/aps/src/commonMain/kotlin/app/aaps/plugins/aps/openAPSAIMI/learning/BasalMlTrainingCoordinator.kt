@@ -120,6 +120,14 @@ class BasalMlTrainingCoordinator @Inject constructor(
         /** The CSV gave no usable row at all. */
         NO_LABEL_ROW,
 
+        /**
+         * No profile was running, so the outcome label could not be built and the basal head was not
+         * trained. It must not fall back to the response label: that is the label the basal head was
+         * deliberately moved away from, and a model trained on it would be published and then dose.
+         * The T3C head still trains, because the response label is its own label.
+         */
+        NO_PROFILE,
+
         /** Training threw an error. Repeated errors pause training for a while. */
         FAILED,
     }
@@ -197,7 +205,13 @@ class BasalMlTrainingCoordinator @Inject constructor(
         // user with SMB in almost every window used to have NO response row at all, and the attempt
         // stopped here as "parse failed" for good, so the basal model never trained.
         val parsed = BasalMlDatasetParser.parse(storage, csvPath)
-        val outcome = profileFunction.getProfile()?.let { profile ->
+        // The profile is read once and kept, because whether it was there decides what the basal head
+        // is allowed to learn from. getProfile() answers null while `config.appInitialized` is false
+        // and while a settings import rebuilds the plugins — and that is exactly the state of a
+        // process WorkManager has just started to run BasalMlTrainerWorker, which has no profile gate
+        // of its own. The loop never gets here without a profile; this worker can.
+        val runningProfile = profileFunction.getProfile()
+        val outcome = runningProfile?.let { profile ->
             BasalMlDatasetParser.parseOutcome(storage, csvPath, outcomeProfileOf(profile))
         }
         if (parsed == null && outcome == null) {
@@ -243,11 +257,25 @@ class BasalMlTrainingCoordinator @Inject constructor(
 
             val basalSet = when {
                 outcome != null && outcome.inputs.size >= BASAL_MIN_ROWS -> outcome.inputs to outcome.targets
+                // No profile means no outcome label, and the basal head must stop here rather than
+                // quietly take the response label below. A candidate trained on the response label is
+                // published like any other, `reloadModels()` makes it live, and
+                // BooleanKey.OApsAIMIT3cAdaptiveBasalEnabled is on by default - so the next tick would
+                // dose through a model trained on the label this head was moved away from, with
+                // nothing in the result saying so. Train the T3C head only and try again next run.
+                runningProfile == null                                   -> null
                 parsed != null && parsed.rowCount >= BASAL_MIN_ROWS      -> parsed.inputs to parsed.basalTargets
                 else                                                     -> null
             }
             val keptRows = outcome?.inputs?.size ?: parsed?.rowCount ?: 0
-            if (basalSet == null) recordAttempt(AttemptReason.TOO_FEW_ROWS, keptRows)
+            if (basalSet == null) {
+                if (runningProfile == null) {
+                    log.info(LTag.AIMI, "$TAG: no running profile - the basal head is not trained this run; the T3C head still is")
+                    recordAttempt(AttemptReason.NO_PROFILE, keptRows)
+                } else {
+                    recordAttempt(AttemptReason.TOO_FEW_ROWS, keptRows)
+                }
+            }
             if (basalSet != null) {
                 when (trainBasalHead(basalSet.first, basalSet.second)) {
                     HeadTrainResult.PUBLISHED -> published = true

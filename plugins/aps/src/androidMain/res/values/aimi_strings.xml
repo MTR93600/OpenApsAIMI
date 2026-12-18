@@ -2263,6 +2263,7 @@
 <string name="aimi_learned_model_attempt_not_better" comment="%1$d=rows kept from the record file. Example: Last training: 1200 rows, but the new model was not better than a simple average, so the model in use did not change.">Last training: %1$d rows, but the new model was not better than a simple average, so the model in use did not change.</string>
 <string name="aimi_learned_model_attempt_too_few_rows" comment="%1$d=rows kept, %2$d=rows needed. Example: Last training: 48 rows kept out of the 100 needed, so nothing was trained yet.">Last training: %1$d rows kept out of the %2$d needed, so nothing was trained yet.</string>
 <string name="aimi_learned_model_attempt_no_rows">Last training: no usable row in the record file yet.</string>
+<string name="aimi_learned_model_attempt_no_profile">Last training: no profile was running, so the basal model was not trained. It will be tried again.</string>
 <string name="aimi_learned_model_attempt_failed">Last training: it stopped with an error. It will be tried again.</string>
 <string name="aimi_learned_tpo_title">Temporary protection (TPO)</string>
 <string name="aimi_learned_tpo_none">No temporary protection is active.</string>
