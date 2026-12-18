@@ -43,7 +43,12 @@ internal object TpoBoostEligibility {
     /** True when a running Boost must end now: glucose is known and under [END_BELOW_MGDL]. */
     fun shouldEndForLow(bgMgdl: Double): Boolean = bgMgdl.isFinite() && bgMgdl < END_BELOW_MGDL
 
+    /**
+     * @param runsTheLoop this phone runs the algorithm (`config.APS`). A follower does not, so it has
+     *   nothing to boost, and the Boost is not a command a client can send to its master either.
+     */
     fun check(
+        runsTheLoop: Boolean,
         isAimi: Boolean,
         loopClosed: Boolean,
         tick: TpoBoostTick?,
@@ -51,6 +56,10 @@ internal object TpoBoostEligibility {
         targetMgdl: Double?,
         activeSession: TpoSessionDocument?,
     ): AimiBoostUnavailableReason? {
+        // First, because it is the only one that can never change on this phone. Without it a follower
+        // was stopped further down by "no recent tick", which is true but reads as a wait, and the AIMI
+        // plugin is elected on a follower as well - so nothing else here says no.
+        if (!runsTheLoop) return AimiBoostUnavailableReason.NOT_LOOP_PHONE
         if (!isAimi) return AimiBoostUnavailableReason.NOT_AIMI
         if (!loopClosed) return AimiBoostUnavailableReason.LOOP_NOT_CLOSED
         // A running protective session does not block: the Boost replaces it

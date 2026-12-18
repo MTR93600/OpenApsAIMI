@@ -15,12 +15,13 @@ class TpoBoostEligibilityTest {
     private val goodTick = TpoBoostTick(nowMs = now - 60_000L, bgMgdl = 165.0, deltaMgdl5m = 4.0, minBgLookback75m = 120.0, reboundGuardActive = false)
 
     private fun check(
+        runsTheLoop: Boolean = true,
         isAimi: Boolean = true,
         loopClosed: Boolean = true,
         tick: TpoBoostTick? = goodTick,
         target: Double? = 100.0,
         session: TpoSessionDocument? = null,
-    ) = TpoBoostEligibility.check(isAimi, loopClosed, tick, now, target, session)
+    ) = TpoBoostEligibility.check(runsTheLoop, isAimi, loopClosed, tick, now, target, session)
 
     private fun session(pack: TpoPackId, status: TpoSessionStatus = TpoSessionStatus.ACTIVE) = TpoSessionDocument(
         sessionId = "s",
@@ -38,6 +39,22 @@ class TpoBoostEligibilityTest {
     @Test
     fun all_good_allows_the_boost() {
         assertNull(check())
+    }
+
+    @Test
+    fun a_follower_phone_blocks_before_every_other_guard() {
+        // A follower runs no algorithm, and the Boost is not a command a client can send to its
+        // master, so there is nothing for it to do here. The point of this guard is the WORDING: the
+        // AIMI plugin is elected on a follower too, and the loop mode is mirrored from the master, so
+        // the only thing that used to stop it was the missing tick - which reads as "wait ten
+        // minutes" for a wait that never ends. The arguments below are all the good ones on purpose:
+        // without the guard this would return null and the Boost would be offered.
+        assertEquals(AimiBoostUnavailableReason.NOT_LOOP_PHONE, check(runsTheLoop = false))
+        // It wins over every other reason, so the user is told the real cause.
+        assertEquals(
+            AimiBoostUnavailableReason.NOT_LOOP_PHONE,
+            check(runsTheLoop = false, isAimi = false, loopClosed = false, tick = null),
+        )
     }
 
     @Test

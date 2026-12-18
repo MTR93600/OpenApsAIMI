@@ -38,6 +38,16 @@ data class AimiBoostState(
 /** Why a Boost cannot start. */
 enum class AimiBoostUnavailableReason {
 
+    /**
+     * This phone follows another one, so no algorithm runs here and there is nothing to boost.
+     *
+     * The Boost is a local action: it raises the ceilings the algorithm uses on its next run. It is not
+     * in the set of commands a client can send to its master, so it cannot be started from a follower
+     * for the master either. Until this reason existed, a follower was refused as [NO_RECENT_TICK] -
+     * true, but it reads as "wait ten minutes", and the wait would never end.
+     */
+    NOT_LOOP_PHONE,
+
     /** AIMI is not the active algorithm. */
     NOT_AIMI,
 

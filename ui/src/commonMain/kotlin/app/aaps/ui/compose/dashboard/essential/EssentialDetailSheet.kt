@@ -280,6 +280,7 @@ private fun IobLine(iob: List<GraphDataPoint>) {
 @Composable
 fun AimiBoostUnavailableReason.text(): String = stringResource(
     when (this) {
+        AimiBoostUnavailableReason.NOT_LOOP_PHONE  -> UiStrings.essential_boost_reason_not_loop_phone
         AimiBoostUnavailableReason.NOT_AIMI        -> UiStrings.essential_boost_reason_not_aimi
         AimiBoostUnavailableReason.LOOP_NOT_CLOSED -> UiStrings.essential_boost_reason_loop
         AimiBoostUnavailableReason.NO_RECENT_TICK  -> UiStrings.essential_boost_reason_no_tick
