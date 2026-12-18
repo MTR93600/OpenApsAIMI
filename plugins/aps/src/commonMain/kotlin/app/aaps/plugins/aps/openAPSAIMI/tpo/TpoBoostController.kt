@@ -7,6 +7,7 @@ import app.aaps.core.interfaces.aps.AimiBoostState
 import app.aaps.core.interfaces.aps.AimiBoostUnavailableReason
 import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
+import app.aaps.core.interfaces.configuration.Config
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.plugin.ActivePlugin
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.stateIn
 @Inject
 class TpoBoostController(
     private val tpo: TpoOrchestrator,
+    private val config: Config,
     private val activePlugin: ActivePlugin,
     private val loop: Loop,
     private val profileFunction: ProfileFunction,
@@ -116,6 +118,7 @@ class TpoBoostController(
     }
 
     private suspend fun reason(nowMs: Long): AimiBoostUnavailableReason? = TpoBoostEligibility.check(
+        runsTheLoop = config.APS,
         isAimi = activePlugin.activeAPS is OpenAPSAIMIPlugin,
         loopClosed = loop.runningMode() == RM.Mode.CLOSED_LOOP,
         tick = tpo.lastBoostTick,

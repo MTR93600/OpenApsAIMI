@@ -1028,6 +1028,7 @@ If glucose behaves in a way you do not understand, open the loop and talk to you
     <string name="essential_boost_started" comment="%1$d=minutes. Example: Boost started for 60 min">Boost started for %1$d min</string>
     <string name="essential_boost_cancelled">Boost cancelled</string>
     <string name="essential_boost_not_started">Boost not started</string>
+    <string name="essential_boost_reason_not_loop_phone">Boost unavailable: this phone follows another one. Start the boost on the phone that runs the loop.</string>
     <string name="essential_boost_reason_not_aimi">Boost unavailable: AIMI is not the active algorithm.</string>
     <string name="essential_boost_reason_loop">Boost unavailable: the loop is not closed.</string>
     <string name="essential_boost_reason_no_tick">Boost unavailable: AIMI has not run in the last 10 minutes.</string>
