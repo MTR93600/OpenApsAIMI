@@ -69,6 +69,11 @@ class MlResidualModelHolder(
      * evaluation then counts events instead of rejecting and deleting the model.
      */
     private val keepUnderVeto: () -> Boolean = { false },
+    /**
+     * Spec 7 D7-19: the model of a direct trial. A new challenger supersedes it without deleting its
+     * file, so it must stay loaded or the trial would answer nothing.
+     */
+    keepLoadedIds: () -> Set<String> = { emptySet() },
 ) : ServedModelHolder(
     hostId = host.hostId,
     headMode = HeadMode.RESIDUAL,
@@ -81,6 +86,7 @@ class MlResidualModelHolder(
     now = now,
     log = log,
     logError = logError,
+    keepLoadedIds = keepLoadedIds,
 ) {
 
     override fun factsProblem(entry: ModelEntry, info: ModelInfo): String? = when {

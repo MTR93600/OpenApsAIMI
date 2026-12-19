@@ -135,8 +135,18 @@ class MlTrainingWorker(
     private val host: MlTrainingHost = MlTrainingHost.AIMI,
     /** The training log of the status screen ([MlTrainingLog]). */
     private val events: MlTrainingEvents = MlTrainingEvents { _, _ -> },
-    /** Spec 7 D7-19: true while a direct trial runs on this host; no run starts then, also not by hand. */
+    /**
+     * Spec 7 D7-19: true while a direct trial runs on this host. An automatic run waits for the end of
+     * the trial; a run asked by the user goes on, because [protectedModelIds] keeps the file of the
+     * model that is being tried.
+     */
     private val trialRunning: () -> Boolean = { false },
+    /**
+     * The models that are served right now: the active one and the one of a direct trial. A new
+     * challenger supersedes them in the registry but never deletes their file
+     * (`RegistryMachine.addChallenger`), so a model the user is judging survives a training run.
+     */
+    private val protectedModelIds: () -> Set<String> = { emptySet() },
 ) {
 
     /** Made on the worker at the first run: on Android the folder choice may touch the disk. */
@@ -193,10 +203,13 @@ class MlTrainingWorker(
 
     /**
      * The "train now" button of the status screen: the same run as [runIfDue], without the wait of
-     * 24 hours since the last run. Every other rule stays: the plugin must be on, the kernel must be
-     * there, a model in silent evaluation keeps its place, and the data must be enough. The new model
-     * is a SHADOW challenger like any other: it changes no dose. The run counts as the run of the day.
-     * Off the main thread only.
+     * 24 hours, without the wait of a model in silent evaluation, and during a direct trial. The
+     * plugin must be on, the kernel must be there, and the data must be enough.
+     *
+     * The model in silent evaluation is replaced, which is what training means. A model that is being
+     * served keeps its file ([protectedModelIds]), so a direct trial goes on with the model the user
+     * is judging. The new model is a SHADOW challenger like any other: it changes no dose. The run
+     * counts as the run of the day. Off the main thread only.
      */
     suspend fun runNow(): MlTrainingCheck {
         events.add(host.hostId, "Training asked by the user")
@@ -244,14 +257,16 @@ class MlTrainingWorker(
 
     private suspend fun check(manual: Boolean): MlTrainingCheck {
         if (!isPluginEnabled()) return MlTrainingCheck.Skipped(MlTrainingSkip.PLUGIN_OFF)
-        if (trialRunning()) return MlTrainingCheck.Skipped(MlTrainingSkip.TRIAL_RUNNING)
+        // A run asked by the user is not stopped by the trial or by the hold: the file of a model that
+        // is served is kept ([protectedModelIds]), so nothing the user is judging is lost.
+        if (trialRunning() && !manual) return MlTrainingCheck.Skipped(MlTrainingSkip.TRIAL_RUNNING)
         val startMs = now()
         if (!manual && !TrainingRules.isDue(startMs, state.lastStartMs())) return MlTrainingCheck.Skipped(MlTrainingSkip.NOT_DUE)
         // A clock that went back ends the hold early: the registry is then read again.
-        if (startMs >= holdSetAtMs && startMs < holdCheckAfterMs) return MlTrainingCheck.Skipped(MlTrainingSkip.CHALLENGER_IN_EVALUATION)
+        if (!manual && startMs >= holdSetAtMs && startMs < holdCheckAfterMs) return MlTrainingCheck.Skipped(MlTrainingSkip.CHALLENGER_IN_EVALUATION)
         if (!kernel.isAvailable) return MlTrainingCheck.Skipped(MlTrainingSkip.KERNEL_MISSING)
         val registry = RegistryFiles.loadWithHash(store, host.hostId)?.registry
-        if (registry != null && TrainingRules.challengerKeepsItsPlace(registry, startMs)) {
+        if (!manual && registry != null && TrainingRules.challengerKeepsItsPlace(registry, startMs)) {
             // Read the registry again at the latest end of the hold, or sooner, so a challenger that
             // is removed, rejected or found not better in between does not stop the training longer.
             val holdEnd = TrainingRules.challengerHoldEndsAtMs(registry) ?: startMs
@@ -443,7 +458,8 @@ class MlTrainingWorker(
                 if (fileWritten) removeIfUnknown(path, modelId)
                 return outcome(startMs, TrainingOutcomeKind.REGISTRY_NOT_READABLE, modelId = modelId, corpusRows = rows, detail = "the registry of ${host.hostId} cannot be read")
             }
-            when (val decision = RegistryMachine.addChallenger(read.registry, challenger, now())) {
+            val protected = runCatching { protectedModelIds() }.getOrDefault(emptySet())
+            when (val decision = RegistryMachine.addChallenger(read.registry, challenger, now(), protected)) {
                 is RegistryOutcome.Refused -> {
                     if (fileWritten) removeIfUnknown(path, modelId)
                     return outcome(
