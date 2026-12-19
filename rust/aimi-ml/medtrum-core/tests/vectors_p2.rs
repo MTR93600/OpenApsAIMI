@@ -378,7 +378,14 @@ fn check_enc(words: &[&str]) -> Result<(), String> {
         ("profile", [list]) => profile(list).map(|profile| profile.as_bytes().to_vec()),
         ("set_basal_profile", [list]) => profile(list).and_then(|profile| built_or_refused(set_basal_profile(&profile))),
         ("activate", [expiration, alarm, hourly, daily, tdd, list]) => settings(expiration, alarm, hourly, daily).and_then(|settings| {
-            let tdd = Units::new(double(tdd)).to_steps().map_err(|error| steps_refusal(error, "tdd_today"))?;
+            // Two different things, and the Kotlin side does both. Whether the line is refused at
+            // all comes from the cut bound, which is what the vector labels carry. What the command
+            // then holds is the rounded value, held in the two-byte field
+            // (`ActivatePacket.twoByteSteps`): rounding can give 65536 where cutting gives 65535,
+            // and wrapping that to a small number told the patch that nothing had been given today.
+            let units = double(tdd);
+            Units::new(units).to_steps_cut().map_err(|error| steps_refusal(error, "tdd_today"))?;
+            let tdd = Steps::new((units / 0.05).round().clamp(0.0, 65535.0) as u16);
             built_or_refused(activate(&settings, tdd, &profile(list)?))
         }),
         ("set_patch", [expiration, alarm, hourly, daily]) => {
