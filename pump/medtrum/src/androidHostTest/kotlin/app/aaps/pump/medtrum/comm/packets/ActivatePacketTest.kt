@@ -65,6 +65,23 @@ class ActivatePacketTest : MedtrumTestBase() {
         assertThat(tddSentToThePatch(tddToday = 50.0, concentration = 0.5)).isEqualTo(2000)
     }
 
+    /**
+     * The field holds two bytes. A larger number kept the low byte of each place, so 65536 steps
+     * went out as 0 and told the patch that no insulin had been given today. It now says the most
+     * the field can hold.
+     */
+    @Test fun aTddThatIsTooLargeForTheFieldIsHeldAtTheLargestItCanSay() {
+        // 3276.8 U is 65536 steps: one over the field. It came out as 0.
+        assertThat(tddSentToThePatch(tddToday = 3276.8, concentration = 1.0)).isEqualTo(ActivatePacket.MAX_TWO_BYTE_STEPS)
+        // Just inside is untouched.
+        assertThat(tddSentToThePatch(tddToday = 3276.75, concentration = 1.0)).isEqualTo(65_535)
+    }
+
+    /** A dose cannot be below zero, and a negative one would come out as a very large number. */
+    @Test fun aTddBelowZeroIsSentAsZero() {
+        assertThat(tddSentToThePatch(tddToday = -5.0, concentration = 1.0)).isEqualTo(0)
+    }
+
     @Test fun theTddOfTodayIsRoundedToTheNearestStep() {
         // 12.35 / 0.05 is 246.99999999999997 in floating point
         assertThat(tddSentToThePatch(tddToday = 12.35, concentration = 1.0)).isEqualTo(247)

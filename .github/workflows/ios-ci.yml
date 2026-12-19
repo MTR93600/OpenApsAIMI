@@ -299,6 +299,7 @@ jobs:
             :plugins:libre3:iosSimulatorArm64Test \
             :pump:medtrum:iosSimulatorArm64Test \
             :plugins:ml:iosSimulatorArm64Test \
+            :plugins:aimi-learning:iosSimulatorArm64Test \
             :shared:impl:iosSimulatorArm64Test \
             | tee test.log
 
@@ -343,6 +344,10 @@ jobs:
           check ":plugins:libre3" plugins/libre3
           check ":pump:medtrum" pump/medtrum
           check ":plugins:ml" plugins/ml
+          # :plugins:aimi-learning has commonTest only (TrainingRules, TrainingSplit, the registry
+          # rules). The step below finds modules by their ios*Test folder, so it can never see this
+          # one: without this line its tests run on no machine in CI.
+          check ":plugins:aimi-learning" plugins/aimi-learning
           check ":shared:impl" shared/impl
           exit $fail
 

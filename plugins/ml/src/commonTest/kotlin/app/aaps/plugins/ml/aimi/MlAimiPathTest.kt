@@ -220,6 +220,44 @@ class MlAimiPathTest {
         assertEquals(listOf(clock to 0.9), direct.map { it.first to (round(it.second * 1e6) / 1e6) })
     }
 
+    /**
+     * Spec 7 D7-18: with a host value of 0 the model never creates an SMB. D7-19 did not repeat the
+     * rule, so the trial could return clamp(0 + r ; 0 ; maxSMB) and give insulin on a tick where
+     * AIMI asked for none.
+     */
+    @Test
+    fun the_trial_gives_no_answer_when_the_host_asks_for_no_smb() = runTest {
+        val direct = mutableListOf<Pair<Long, Double>>()
+        val s = setup(trialId = { "s1" }, onDirect = { ms, u -> direct += ms to u })
+        shadowOnly(s)
+        s.kernel.residual = { KernelResult.Ok(0.3f) }
+        assertNull(s.path.answer(request(clock - 5 * minute), clock - 5 * minute).value)
+        runCurrent()
+
+        val answer = s.path.answer(request(clock, tfliteU = 0.0), clock)
+
+        assertNull(answer.value)
+        assertEquals(MlAimiPath.OUTCOME_BASELINE_ZERO, s.path.lastOutcome())
+        assertTrue(direct.isEmpty())
+    }
+
+    /** As on the ACTIVE path (D7-14): a model that answers with no number is stopped, not retried. */
+    @Test
+    fun a_trial_model_that_answers_with_no_number_is_quarantined() = runTest {
+        val s = setup(trialId = { "s1" })
+        shadowOnly(s)
+        s.kernel.residual = { KernelResult.Ok(Float.NaN) }
+        assertNull(s.path.answer(request(clock - 5 * minute), clock - 5 * minute).value)
+        runCurrent()
+
+        val answer = s.path.answer(request(clock), clock)
+
+        assertNull(answer.value)
+        assertEquals(MlAimiPath.OUTCOME_NON_FINITE, s.path.lastOutcome())
+        runCurrent()
+        assertTrue(s.holder.snapshot().models["s1"] == null, "the model is no longer served")
+    }
+
     @Test
     fun without_a_trial_the_shadow_model_is_only_recorded() = runTest {
         val s = setup()

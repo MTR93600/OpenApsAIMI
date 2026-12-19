@@ -289,7 +289,12 @@ the exact assertions passed on `iosSimulatorArm64Test`.
     - Mark todos in_progress before starting, completed immediately after finishing
     - Keep exactly ONE todo in_progress at a time
     - Break down large tasks into smaller items for tracking
-- On KSP error during compilation just compile again. Do not clean build.
+- On KSP error during compilation just compile again. Do not clean build. **But one KSP error does
+  not go away by compiling again**: `Number of loaded files in snapshots differs`. That is the
+  incremental snapshot of KSP, and it is written on disk, so every later run reads the same broken
+  snapshot and fails the same way. Deleting `kspCaches` does not fix it either. Run once with
+  `-Pksp.incremental=false`; the run after that is normal again. (2026-12-19: three suites failed on
+  `:pump:insight:kspDebugKotlin` before this was read as a cache and not as a code break.)
 - On file locked error stop gradle daemons (`./gradlew.bat --stop`)
 - Never install app automatically
 - **NEVER run Android instrumented tests (connectedAndroidTest) without explicit user permission** —

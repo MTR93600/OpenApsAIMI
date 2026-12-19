@@ -34,6 +34,24 @@ class ActivatePacket(
 
     companion object {
 
+        /**
+         * The largest number a two-byte field of this command can carry: the hourly maximum, the
+         * daily maximum and the insulin of today.
+         */
+        internal const val MAX_TWO_BYTE_STEPS = 65_535
+
+        /**
+         * [steps] as the command carries it, never above [MAX_TWO_BYTE_STEPS].
+         *
+         * `toByteArray(2)` keeps the low byte of each place, so a larger number came out as a small
+         * one: 65536 steps went out as 0. The insulin of today then told the patch that nothing had
+         * been given, and a maximum told it almost nothing was allowed. The command cannot say more
+         * than the field holds, so it says the most it can.
+         *
+         * A value that is not a number gives 0, as it did before.
+         */
+        internal fun twoByteSteps(steps: Double): Int = steps.coerceIn(0.0, MAX_TWO_BYTE_STEPS.toDouble()).toInt()
+
         private const val RESP_PATCH_ID_START = 6
         private const val RESP_PATCH_ID_END = RESP_PATCH_ID_START + 4
         private const val RESP_TIME_START = 10
@@ -82,16 +100,16 @@ class ActivatePacket(
         val predictiveLowSuspend: Byte = 0
         val predictiveLowSuspendRange: Byte = 30 // Not sure why, but pump needs this in order to activate
 
-        val hourlyMaxInsulin: Int = round(state.desiredHourlyMaxInsulin / 0.05).toInt()
-        val dailyMaxInsulin: Int = round(state.desiredDailyMaxInsulin / 0.05).toInt()
+        val hourlyMaxInsulin: Int = twoByteSteps(round(state.desiredHourlyMaxInsulin / 0.05))
+        val dailyMaxInsulin: Int = twoByteSteps(round(state.desiredDailyMaxInsulin / 0.05))
         // The TDD of today is in U, the patch adds to it in patch units and compares it with its daily maximum.
         // In U with U200 the patch counted twice the insulin of today, and could stop at once.
         // Round, as for the maximums: 12.35 / 0.05 is 246.99999999999997, and toInt() made it 246
-        val currentTDD: Double = round(tddToday / concentration / 0.05)
+        val currentTDD: Int = twoByteSteps(round(tddToday / concentration / 0.05))
 
         return byteArrayOf(opCode) + autoSuspendEnable + autoSuspendTime + patchExpiration + alarmSetting + lowSuspend + predictiveLowSuspend + predictiveLowSuspendRange + hourlyMaxInsulin.toByteArray(
             2
-        ) + dailyMaxInsulin.toByteArray(2) + currentTDD.toInt().toByteArray(2) + 1.toByte() + basalProfile
+        ) + dailyMaxInsulin.toByteArray(2) + currentTDD.toByteArray(2) + 1.toByte() + basalProfile
     }
 
     override fun handleResponse(data: ByteArray): Boolean {

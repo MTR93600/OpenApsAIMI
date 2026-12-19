@@ -39,6 +39,19 @@ data class AdvancedPredictionCurves(
     val insulinPathMinUnclippedMgdl: Double? = null,
     /** How many horizon steps were clipped at the numeric floor. 0 means the published min is real. */
     val numericFloorClippedSteps: Int = 0,
+    /**
+     * How many horizon steps of the hybrid curve were clipped at the numeric ceiling, and the value
+     * the curve reached before any clipping.
+     *
+     * Only the floor was counted. So a dosing value of 401 that had been held there for forty steps
+     * read exactly like a forecast of 401, and nothing downstream could tell them apart. Measured
+     * on 108 days of one phone, the value sits on the ceiling on 8 % of ticks.
+     *
+     * Diagnostic only. Nothing doses on either of them.
+     */
+    val numericCeilingClippedSteps: Int = 0,
+    /** The hybrid terminal before the ceiling, null when it never reached it. */
+    val hybridTerminalUnclippedMgdl: Double? = null,
     /** The sensitivity (mg/dL/U) the engine actually integrated. Not always the commanded value. */
     val effectiveSensitivityUsedMgdlPerU: Double? = null,
 ) {

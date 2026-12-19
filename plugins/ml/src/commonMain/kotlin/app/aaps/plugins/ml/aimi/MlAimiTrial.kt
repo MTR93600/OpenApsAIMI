@@ -93,6 +93,13 @@ class MlAimiTrial(
 
     /** The last direct answer: tick time and dose, to pair with the reference of the same tick. */
     private var lastDirect: Pair<Long, Double>? = null
+
+    /**
+     * The time of the previous reading under [AimiTrialRules.LOW_STOP_MGDL], or null when the last
+     * one was not low. Stop (a) needs two: one reading of a sensor that reads low for a moment is
+     * not a low ([AimiTrialRules.LOW_CONFIRM_WITHIN_MS]).
+     */
+    private var previousLowMs: Long? = null
     private var lastCheckMs = Long.MIN_VALUE
     private var checking = false
     private var dailyModelId: String? = null
@@ -112,6 +119,7 @@ class MlAimiTrial(
             store.startMs = nowMs
             store.modelId = id
             added.clear()
+            previousLowMs = null
             lastDirect = null
         }
         log("AIMI_ML trial: $id turned on, 14-day time in range ${baseline.timeInRangePct}%, below 70 ${baseline.timeBelowPct}%")
@@ -145,7 +153,13 @@ class MlAimiTrial(
      */
     fun onTick(bgMgdl: Double, nowMs: Long) {
         if (modelId() == null) return
-        val low = lock.withLock { AimiTrialRules.lowStop(bgMgdl, added.toList(), nowMs) }
+        val low = lock.withLock {
+            val previous = previousLowMs
+            // Remember this reading before the rule reads the earlier one, so a run of two ends the
+            // trial and a single one does not.
+            previousLowMs = if (bgMgdl.isFinite() && bgMgdl < AimiTrialRules.LOW_STOP_MGDL) nowMs else null
+            AimiTrialRules.lowStop(bgMgdl, previous, added.toList(), nowMs)
+        }
         if (low != null) {
             stop(low, nowMs)
             return
@@ -232,6 +246,7 @@ class MlAimiTrial(
         store.startMs = 0L
         store.baseline = ""
         added.clear()
+        previousLowMs = null
         lastDirect = null
     }
 
