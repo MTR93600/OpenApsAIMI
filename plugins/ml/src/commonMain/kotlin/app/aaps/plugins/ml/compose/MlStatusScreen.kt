@@ -609,15 +609,18 @@ private fun TrainingPart(training: MlTrainingSection, texts: TrainingTexts, form
                 )
             }
             last.split?.let { split ->
+                val tooLittle = last.result == MlTrainingResult.NOT_ENOUGH_DATA
                 SmallText(
-                    stringResource(
+                    if (tooLittle) stringResource(
                         MlStrings.ml_training_split,
                         split.trainRows, TrainRunConstants.MIN_TRAIN_ROWS,
                         split.validationRows, TrainRunConstants.MIN_VALIDATION_ROWS,
                         split.heldoutRows,
                     )
+                    else stringResource(MlStrings.ml_training_corpus, split.trainRows, split.validationRows, split.heldoutRows)
                 )
-                SmallText(stringResource(MlStrings.ml_training_split_why))
+                if (tooLittle) SmallText(stringResource(MlStrings.ml_training_split_why))
+                SmallText(stringResource(MlStrings.ml_training_profiles, split.regimeCount, split.currentRegimeRows))
                 split.currentRegimeSinceMs?.let { since ->
                     SmallText(stringResource(MlStrings.ml_training_profile_change, formatDateTime(since), split.oldRegimeTrainRows))
                     if (split.oldRegimeLeftOutRows > 0) SmallText(stringResource(MlStrings.ml_training_profile_change_not_used, split.oldRegimeLeftOutRows))

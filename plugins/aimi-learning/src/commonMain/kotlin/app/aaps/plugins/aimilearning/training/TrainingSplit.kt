@@ -38,6 +38,8 @@ import kotlin.math.ceil
  * @property washoutRows rows left out because they came less than 6 hours after a regime change
  * @property currentRegimeSinceMs time of the first row of the current regime when an older regime is
  *   in the window, else null
+ * @property regimeCount how many regimes the window holds, 1 when the profile never changed enough
+ * @property currentRegimeRows labelled rows of the current regime, before any cut
  */
 data class TrainingSplit(
     val heldoutRows: Int,
@@ -50,6 +52,8 @@ data class TrainingSplit(
     val oldRegimeLeftOutRows: Int = 0,
     val washoutRows: Int = 0,
     val currentRegimeSinceMs: Long? = null,
+    val regimeCount: Int = 1,
+    val currentRegimeRows: Int = 0,
 ) {
 
     companion object {
@@ -100,6 +104,8 @@ data class TrainingSplit(
                 }
             }
             val isCurrentRow: (Int) -> Boolean = { index -> regimeIds == null || regimeIds[index] == current }
+            val regimeCount = regimeIds?.distinct()?.size ?: 1
+            val currentRegimeRows = if (regimeIds == null) n else regimeIds.count { it == current }
 
             // Step 8.
             val heldoutStart = tEndMs - TrainRunConstants.HELDOUT_DAYS * DAY_MS
@@ -116,6 +122,7 @@ data class TrainingSplit(
                 return TrainingSplit(
                     heldout, now.train, now.validation, enough = true, missingRows = 0, readyAtMs = null,
                     oldRegimeTrainRows = now.oldTrain, oldRegimeLeftOutRows = oldLeftOut, washoutRows = washout, currentRegimeSinceMs = currentSince,
+                    regimeCount = regimeCount, currentRegimeRows = currentRegimeRows,
                 )
             }
             // New rows are recorded live, in the current regime: they come after the rows there are now.
@@ -130,6 +137,7 @@ data class TrainingSplit(
             return TrainingSplit(
                 heldout, now.train, now.validation, enough = false, missingRows = more, readyAtMs = readyAt,
                 oldRegimeTrainRows = now.oldTrain, oldRegimeLeftOutRows = oldLeftOut, washoutRows = washout, currentRegimeSinceMs = currentSince,
+                regimeCount = regimeCount, currentRegimeRows = currentRegimeRows,
             )
         }
 

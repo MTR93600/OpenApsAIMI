@@ -669,6 +669,23 @@ class MlTrainingWorkerTest {
         assertTrue(split.trainRows < 1_500, outcome.detail)
         assertNotNull(split.readyAtMs)
         assertTrue(outcome.detail.contains("Left out: "), outcome.detail)
+        assertEquals(1, split.regimeCount, outcome.detail)
+    }
+
+    /**
+     * The corpus is written to the detail of every outcome of a run that read it, not only when the
+     * data was too little: the screen says what the training learned from, and how many profiles the
+     * window holds.
+     */
+    @Test
+    fun the_corpus_is_stored_whatever_the_result() = runTest {
+        val s = setup(rows = rows(2_100))
+        val outcome = ran(s.worker.runIfDue())
+
+        assertTrue(outcome.detail.contains(MlTrainingWorker.SPLIT_MARKER), outcome.detail)
+        val split = assertNotNull(MlTrainingWorker.parseSplit(outcome.detail), outcome.detail)
+        assertEquals(1, split.regimeCount)
+        assertTrue(split.currentRegimeRows > 0, outcome.detail)
     }
 
     @Test

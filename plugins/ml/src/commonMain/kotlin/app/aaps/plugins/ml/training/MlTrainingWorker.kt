@@ -158,6 +158,13 @@ class MlTrainingWorker(
     private var holdCheckAfterMs = Long.MIN_VALUE
 
     /**
+     * How the corpus of the run in progress was cut ([splitText]), or null before it is known. Added
+     * to the detail of every outcome of that run, so the screen can show it whatever the result was.
+     * Written only under [running].
+     */
+    private var lastSplitText: String? = null
+
+    /**
      * The reason of the last check that did not start a run, or null after a run. A skip is written to
      * the log and to [events] only when its reason changes, so a check every 5 minutes does not fill
      * them. Read and written only under [running].
@@ -254,6 +261,7 @@ class MlTrainingWorker(
         }
         // From here the run counts, whatever happens next: at most one run per 24 hours.
         state.saveLastStartMs(startMs)
+        lastSplitText = null
         val outcome = try {
             train(startMs, registry)
         } catch (e: CancellationException) {
@@ -290,6 +298,7 @@ class MlTrainingWorker(
         // The kernel keeps the last 7 days aside and cuts the rest (TrainingSplit): 2000 rows are not
         // enough on their own. A run the kernel would refuse for its split is not started.
         val split = TrainingSplit.estimate(corpus.rowTimesMs, startMs, corpus.rowNative, corpus.rowRegimeIds, corpus.rowIncoherent)
+        lastSplitText = splitText(split)
         if (!TrainingRules.enoughRows(labelled) || !split.enough) {
             return outcome(
                 startMs, TrainingOutcomeKind.NOT_ENOUGH_DATA, corpusRows = labelled,
@@ -498,7 +507,13 @@ class MlTrainingWorker(
         modelId: String? = null,
         corpusRows: Int? = null,
         detail: String = "",
-    ) = TrainingOutcome(atMs, kind, failureCode, modelId, corpusRows, TrainingOutcomeText.cleanDetail(detail))
+    ): TrainingOutcome {
+        // Every outcome of a run that read the corpus carries how it was cut, so the screen can say
+        // what the training learned from, and not only when there was too little data.
+        val split = lastSplitText?.takeIf { !detail.contains(SPLIT_MARKER) }
+        val full = listOfNotNull(detail.takeIf { it.isNotEmpty() }, split).joinToString(" ")
+        return TrainingOutcome(atMs, kind, failureCode, modelId, corpusRows, TrainingOutcomeText.cleanDetail(full))
+    }
 
     companion object {
 
@@ -515,6 +530,7 @@ class MlTrainingWorker(
             append("train=${split.trainRows}/${TrainRunConstants.MIN_TRAIN_ROWS} ")
             append("val=${split.validationRows}/${TrainRunConstants.MIN_VALIDATION_ROWS} ")
             append("heldout=${split.heldoutRows} missing=${split.missingRows}")
+            append(" regimes=${split.regimeCount} cur=${split.currentRegimeRows}")
             split.readyAtMs?.let { append(" readyAt=$it") }
             split.currentRegimeSinceMs?.let {
                 append(" since=$it old=${split.oldRegimeTrainRows} oldOut=${split.oldRegimeLeftOutRows} washout=${split.washoutRows}")
@@ -537,6 +553,8 @@ class MlTrainingWorker(
                 currentRegimeSinceMs = fields["since"]?.toLongOrNull(),
                 oldRegimeTrainRows = fields["old"]?.toIntOrNull() ?: 0,
                 oldRegimeLeftOutRows = (fields["oldOut"]?.toIntOrNull() ?: 0) + (fields["washout"]?.toIntOrNull() ?: 0),
+                regimeCount = fields["regimes"]?.toIntOrNull() ?: 1,
+                currentRegimeRows = fields["cur"]?.toIntOrNull() ?: 0,
             )
         }
 
@@ -585,4 +603,8 @@ data class StoredSplit(
     val oldRegimeTrainRows: Int = 0,
     /** Rows of the older profiles not used, the 6 hours after each change included. */
     val oldRegimeLeftOutRows: Int = 0,
+    /** How many profiles the 90-day window holds, 1 when it never changed by 10 % or more. */
+    val regimeCount: Int = 1,
+    /** Labelled rows of the current profile, before any cut. */
+    val currentRegimeRows: Int = 0,
 )
