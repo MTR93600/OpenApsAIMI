@@ -185,8 +185,16 @@ internal object MedtrumCoreVectorsP5 {
         override fun syncTddRecord(record: MedtrumTddRecord, pumpSerialHex: String) = Unit
         override fun shouldSyncPumpSuspend(basalEndTime: Long): Boolean = shouldSyncSuspend
 
-        override fun syncBasalStatus(basalType: BasalType, basalRate: Double, basalStartTime: Long, baseBasalRate: Double): Int {
+        override fun syncBasalStatus(
+            basalType: BasalType,
+            basalRate: Double,
+            basalStartTime: Long,
+            baseBasalRate: Double,
+            splitAtMidnightOf: Long?,
+        ): Int {
             told += "basal_status:${basalType.ordinal}:${bits(basalRate)}:$basalStartTime:${bits(baseBasalRate)}"
+            // The vectors compare the shared rule against the Rust core, which has no midnight split:
+            // the caller's half of that rule is pinned by MedtrumPumpSyncHistoryTest instead.
             return duration
         }
 
