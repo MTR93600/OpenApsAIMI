@@ -439,7 +439,12 @@ internal object MedtrumCoreVectorsP5 {
         fun activate(profile: ByteArray, now: Long, message: ByteArray, minute: Int, duration: Int): String =
             step("activate", listOf(hex(profile), now, hex(message), minute, duration)) {
                 set(now, minute, duration)
-                MedtrumCoreVectorsP2.outcome(ActivatePacket(state, profile, 0.0, timeUtil, { now }, logger), message) to null
+                // Named, so a new parameter of ActivatePacket cannot shift the others again. The
+                // phone clock is no longer injected: activation reads the time the patch gives.
+                MedtrumCoreVectorsP2.outcome(
+                    ActivatePacket(state, profile, tddToday = 0.0, timeUtil = timeUtil, logger = logger),
+                    message,
+                ) to null
             }
 
         fun setBasalProfile(profile: ByteArray, message: ByteArray, minute: Int, duration: Int): String =
