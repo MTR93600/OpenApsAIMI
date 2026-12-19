@@ -191,20 +191,20 @@ class MlTrainingSectionTest {
     @Test
     fun a_model_in_silent_evaluation_with_no_evidence_holds_its_place_until_the_latest_end() {
         // No evidence stored yet: the model keeps its place, and the screen shows the latest end
-        // (28 days + the evidence grace). The worker may free the place earlier once it is judged.
+        // (14 + 7 days + the evidence grace). The worker may free the place earlier once it is judged.
         val registry = known(syntheticEntry("shadow-1", ModelState.SHADOW, createdAtMs = t0, shadowStartedAtMs = t0))
         assertEquals(
-            MlTrainingNext.HeldUntil(t0 + TrainingRules.MAX_SHADOW_HOLD_MS),
+            MlTrainingNext.HeldUntil(t0 + TrainingRules.SHADOW_HOLD_MS),
             nextTraining(true, true, registry, lastStartMs = t0, nowMs = t0 + 2 * day),
         )
         assertEquals(
-            MlTrainingNext.HeldUntil(t0 + TrainingRules.MAX_SHADOW_HOLD_MS),
+            MlTrainingNext.HeldUntil(t0 + TrainingRules.SHADOW_HOLD_MS),
             nextTraining(true, true, registry, lastStartMs = t0, nowMs = t0 + 14 * day),
         )
         // The hold is over: a run can start.
         assertEquals(
             MlTrainingNext.CanStartNow,
-            nextTraining(true, true, registry, lastStartMs = t0, nowMs = t0 + TrainingRules.MAX_SHADOW_HOLD_MS),
+            nextTraining(true, true, registry, lastStartMs = t0, nowMs = t0 + TrainingRules.SHADOW_HOLD_MS),
         )
     }
 
@@ -212,7 +212,7 @@ class MlTrainingSectionTest {
     fun the_later_wait_is_shown() {
         // The hold ends in 1 hour, the 24 hour rule ends later: the 24 hour rule is the real date.
         val registry = known(syntheticEntry("shadow-1", ModelState.SHADOW, createdAtMs = t0, shadowStartedAtMs = t0))
-        val now = t0 + TrainingRules.MAX_SHADOW_HOLD_MS - hour
+        val now = t0 + TrainingRules.SHADOW_HOLD_MS - hour
         val lastStart = now - hour
         assertEquals(MlTrainingNext.NotBefore(lastStart + TrainingRules.MIN_INTERVAL_MS), nextTraining(true, true, registry, lastStart, now))
     }

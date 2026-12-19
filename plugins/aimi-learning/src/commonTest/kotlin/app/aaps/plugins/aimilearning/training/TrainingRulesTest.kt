@@ -1,6 +1,7 @@
 // Plugin ML AIMI - MTRDIAB
 package app.aaps.plugins.aimilearning.training
 
+import app.aaps.plugins.aimilearning.registry.HypoVetoSummary
 import app.aaps.plugins.aimilearning.registry.ModelRegistry
 import app.aaps.plugins.aimilearning.registry.RegistryFixtures
 import app.aaps.plugins.aimilearning.registry.RegistryFixtures.DAY
@@ -40,8 +41,14 @@ class TrainingRulesTest {
         assertTrue(TrainingRules.challengerKeepsItsPlace(registry, T0 + 13 * DAY))
         assertFalse(TrainingRules.challengerKeepsItsPlace(registry, T0 - 1L))
         assertFalse(TrainingRules.challengerKeepsItsPlace(RegistryFixtures.aimi(), T0))
-        assertEquals(T0 + TrainingRules.MAX_SHADOW_HOLD_MS, TrainingRules.challengerHoldEndsAtMs(registry))
+        assertEquals(T0 + TrainingRules.SHADOW_HOLD_MS, TrainingRules.challengerHoldEndsAtMs(registry))
         assertNull(TrainingRules.challengerHoldEndsAtMs(RegistryFixtures.aimi()))
+    }
+
+    @Test
+    fun the_usual_hold_is_14_days_of_shadow_plus_7_and_the_last_evidence() {
+        assertEquals(21 * DAY + 8 * 60 * minute, TrainingRules.SHADOW_HOLD_MS)
+        assertEquals(7, TrainingRules.EXTRA_HOLD_DAYS)
     }
 
     @Test
@@ -50,12 +57,42 @@ class TrainingRulesTest {
     }
 
     @Test
-    fun after_14_days_a_challenger_without_evidence_waits_up_to_the_longest_hold() {
+    fun after_14_days_a_challenger_without_evidence_waits_up_to_the_usual_hold() {
         val registry = RegistryFixtures.add(RegistryFixtures.aimi(), "m-1", T0)
 
         assertTrue(TrainingRules.challengerKeepsItsPlace(registry, T0 + 14 * DAY))
-        assertTrue(TrainingRules.challengerKeepsItsPlace(registry, T0 + TrainingRules.MAX_SHADOW_HOLD_MS - 1L))
+        assertTrue(TrainingRules.challengerKeepsItsPlace(registry, T0 + TrainingRules.SHADOW_HOLD_MS - 1L))
+        assertFalse(TrainingRules.challengerKeepsItsPlace(registry, T0 + TrainingRules.SHADOW_HOLD_MS))
+    }
+
+    /**
+     * A person with few lows: the hypo set stays small, so the veto can say nothing before the 28
+     * days of the empty set rule. Such a model gets the longest hold, or it would be replaced in a
+     * state no rule could ever judge, and so would every model after it.
+     */
+    @Test
+    fun a_challenger_that_can_only_wait_for_the_empty_set_rule_keeps_its_place_until_28_days() {
+        val smallSet = HypoVetoSummary(hypoSetTicks = 2, vetoEvents = 0, maxExcessU = 0.0, worstTickMs = null)
+        val evidence = RegistryFixtures.goodEvidence(T0, days = 22).copy(hypo = smallSet)
+        val registry = withEvidence(evidence, T0 + 22 * DAY)
+
+        assertEquals(T0 + TrainingRules.MAX_SHADOW_HOLD_MS, TrainingRules.challengerHoldEndsAtMs(registry))
+        assertTrue(TrainingRules.challengerKeepsItsPlace(registry, T0 + TrainingRules.SHADOW_HOLD_MS))
         assertFalse(TrainingRules.challengerKeepsItsPlace(registry, T0 + TrainingRules.MAX_SHADOW_HOLD_MS))
+    }
+
+    /**
+     * A veto event is an answer, not a wait. It does not buy the longer hold, because the evidence
+     * that carries it rejects the model there and then: nothing is left to hold.
+     */
+    @Test
+    fun a_veto_event_leaves_no_challenger_to_hold() {
+        val vetoed = HypoVetoSummary(hypoSetTicks = 2, vetoEvents = 1, maxExcessU = 0.3, worstTickMs = T0 + DAY)
+        val evidence = RegistryFixtures.goodEvidence(T0, days = 15).copy(hypo = vetoed)
+        val registry = withEvidence(evidence, T0 + 15 * DAY)
+
+        assertNull(TrainingRules.challengerHoldEndsAtMs(registry))
+        assertFalse(TrainingRules.challengerKeepsItsPlace(registry, T0 + 15 * DAY))
     }
 
     @Test
