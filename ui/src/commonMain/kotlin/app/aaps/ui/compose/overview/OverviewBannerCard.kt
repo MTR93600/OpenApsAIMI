@@ -30,6 +30,7 @@ import app.aaps.core.ui.compose.AapsTheme
  * @param progress 0..1 for the bar under the header, or null for no bar
  * @param trailing at the end of the header row: a button, or a value to see at a glance
  * @param actions buttons in a row under everything, at the end; null for none
+ * @param onClick a tap on the card, or null when the card is not a tap target
  */
 @Composable
 fun OverviewBannerCard(
@@ -40,12 +41,13 @@ fun OverviewBannerCard(
     modifier: Modifier = Modifier,
     progress: Float? = null,
     trailing: @Composable () -> Unit = {},
-    actions: (@Composable RowScope.() -> Unit)? = null
+    actions: (@Composable RowScope.() -> Unit)? = null,
+    onClick: (() -> Unit)? = null
 ) {
     val cardModifier = modifier
         .fillMaxWidth()
         .padding(horizontal = AapsSpacing.medium, vertical = AapsSpacing.small)
-    val body: @Composable ColumnScope.() -> Unit = {
+    val content: @Composable ColumnScope.() -> Unit = {
         Column(modifier = Modifier.padding(AapsSpacing.large)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -95,6 +97,8 @@ fun OverviewBannerCard(
         }
     }
     // A glass card in the Glass style. The title keeps its own colour (a warning stays a warning).
-    if (AapsTheme.glass != null) AapsCard(modifier = cardModifier, content = body)
-    else ElevatedCard(modifier = cardModifier, content = body)
+    // AapsCard takes the click itself, so the Glass style keeps the tap the other styles have.
+    if (AapsTheme.glass != null) AapsCard(modifier = cardModifier, onClick = onClick, content = content)
+    else if (onClick != null) ElevatedCard(onClick = onClick, modifier = cardModifier, content = content)
+    else ElevatedCard(modifier = cardModifier, content = content)
 }

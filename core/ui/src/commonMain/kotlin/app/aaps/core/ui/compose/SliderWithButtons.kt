@@ -23,6 +23,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -295,15 +296,22 @@ fun SliderWithButtons(
                 val glass = AapsTheme.glass
                 if (glass != null) {
                     // Glass: a thin violet track and a white round thumb, as in the mockup.
+                    //
+                    // Material3 1.13 dropped the Slider that takes a value together with a thumb and
+                    // a track, so the glass one keeps the position in a SliderState. The state is
+                    // written on every composition, as the Material3 Slider does with its own state:
+                    // `sliderPosition` stays the only truth, and a drag reaches it through
+                    // `onSliderChange`.
+                    val glassSliderState = remember { SliderState(value = sliderPosition) }
+                    glassSliderState.value = sliderPosition
                     Slider(
-                        value = sliderPosition,
+                        state = glassSliderState,
                         onValueChange = onSliderChange,
                         modifier = sliderModifier,
                         enabled = enabled,
                         onValueChangeFinished = onSliderChangeFinished,
                         thumb = { GlassSliderThumb(enabled) },
-                        track = { state -> GlassSliderTrack(glass, state.value, enabled) },
-                        valueRange = 0f..1f
+                        track = { state -> GlassSliderTrack(glass, state.value, enabled) }
                     )
                 } else {
                     Slider(

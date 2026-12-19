@@ -342,7 +342,6 @@ dexcom_oneplus_start|DexcomOnePlusIntentKey|false
 dexcom_oneplus_warmup|DexcomOnePlusIntentKey|false
 dexcom_oneplus_watch_direct|DexcomOnePlusBooleanKey|false
 dexcom_oneplus_watch_readings_to_loop|DexcomOnePlusBooleanKey|false
-dexcomg5_nsupload|BooleanKey|true
 diaconn_bt_selector|DiaconnIntentKey|false
 diaconn_g8_appuid|DiaconnStringNonKey|true
 diaconn_g8_cloudsend|DiaconnBooleanKey|true
@@ -723,7 +722,6 @@ ns_temporary_target_last_sync|NsclientLongKey|false
 ns_therapy_event_last_sync|NsclientLongKey|false
 ns_upload_daily_physio|BooleanKey|true
 ns_upload|BooleanKey|true
-ns_use_ws|BooleanKey|true
 ns_wifi_ssids|StringKey|true
 ns_wifi|BooleanKey|true
 nsclient_control_authorized_clients|StringNonKey|false
@@ -747,6 +745,7 @@ nsclient_control_signed_at|LongNonKey|false
 nsclient_control_signing_private_enc|StringNonKey|false
 nsclient_control_signing_public|StringNonKey|false
 nsclient_token|StringKey|true
+nsclient_version_warned_at|LongNonKey|false
 nsclientinternal_api_secret|StringKey|true
 nsclientinternal_url|StringKey|true
 oa_aimi_endo_flare_started_at_ms|AimiLongKey|true
@@ -907,7 +906,6 @@ vacuum_in_progress|BooleanNonKey|false
 virtual_pump_is_suspended|VirtualBooleanNonPreferenceKey|true
 virtual_pump_serial_number|VirtualStringNonPreferenceKey|true
 virtualpump_type|StringKey|true
-virtualpump_uploadstatus|BooleanKey|true
 wear_broadcast_data|BooleanKey|true
 wear_custom_watchface_autorization|BooleanKey|true
 wear_cwf_author_version|StringNonKey|true

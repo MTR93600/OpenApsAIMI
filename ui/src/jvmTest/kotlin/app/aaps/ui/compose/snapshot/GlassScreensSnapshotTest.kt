@@ -42,7 +42,6 @@ import app.aaps.core.interfaces.overview.PluginStatusBadge
 import app.aaps.core.interfaces.overview.PluginStatusLevel
 import app.aaps.core.interfaces.overview.graph.BgInfoData
 import app.aaps.core.interfaces.overview.graph.BgRange
-import app.aaps.core.interfaces.overview.graph.TbrState
 import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.interfaces.utils.DecimalFormatter
@@ -86,6 +85,8 @@ import app.aaps.ui.compose.overview.OverviewHeader
 import app.aaps.ui.compose.overview.OverviewStatusSection
 import app.aaps.ui.compose.overview.SmbState
 import app.aaps.ui.compose.overview.chips.CobUiState
+import app.aaps.ui.compose.overview.chips.InsulinDirection
+import app.aaps.ui.compose.overview.chips.InsulinNowUiState
 import app.aaps.ui.compose.overview.chips.IobUiState
 import app.aaps.ui.compose.overview.chips.SensitivityUiState
 import app.aaps.ui.compose.overview.graphs.BgInfoUiState
@@ -186,6 +187,10 @@ class GlassScreensSnapshotTest {
         longAvgDeltaText = "+2.0"
     )
 
+    private val insulinNow = InsulinNowUiState(direction = InsulinDirection.MORE, rateText = "0.95 U/h", smbText = "+0.4 U")
+    private val sensitivity = SensitivityUiState(dialogText = "Insulin works as your profile expects.", ratio = 1.0, hasData = true)
+    private val tempTargetText = "110 mg/dL"
+
     private val iob = IobUiState(text = "2.40 U", iobTotal = 2.4)
     private val cob = CobUiState(text = "18 g", cobValue = 18.0)
 
@@ -197,22 +202,20 @@ class GlassScreensSnapshotTest {
             runningModeText = if (problem) "Suspended" else "Closed loop",
             runningModeRemaining = if (problem) "25 min" else "",
             runningModeSceneManaged = false,
+            sceneRunning = false,
             smbState = SmbState.ON,
             profileName = if (problem) "" else "Default",
             isProfileModified = false,
             profileProgress = 0f,
-            profileSceneManaged = false,
-            tempTargetText = "110 mg/dL",
+            tempTargetText = tempTargetText,
             tempTargetState = TempTargetChipState.Active,
             tempTargetProgress = 0.4f,
             tempTargetReason = TT.Reason.EATING_SOON,
-            tempTargetSceneManaged = false,
-            tbrState = TbrState.HIGH,
-            tbrText = "0.95 U/h",
-            tbrProgress = 0.3f,
+            onOpenScenes = {},
+            insulinNow = insulinNow,
             iobUiState = iob,
             cobUiState = cob,
-            sensitivityUiState = SensitivityUiState(asText = "100 %", hasData = true),
+            sensitivityUiState = sensitivity,
             onNavigate = {},
             onTbrChipClick = {},
             onIobChipClick = {},
@@ -248,7 +251,7 @@ class GlassScreensSnapshotTest {
                 )
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val bg = if (problem) bgData(62.0, BgRange.LOW) else bgData(124.0, BgRange.IN_RANGE)
-                    Header(layout = headerLayout(maxWidth), problem = problem, bg = bg)
+                    Header(layout = headerLayout(maxWidth, insulinNow, tempTargetText, sensitivity), problem = problem, bg = bg)
                 }
                 OverviewStatusSection(
                     sensorStatus = status("Sensor", "3d5h", "82%", StatusLevel.WARNING),

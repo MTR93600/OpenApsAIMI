@@ -116,10 +116,14 @@ internal fun TB.Type.isPumpSuspend(): Boolean = this == TB.Type.PUMP_SUSPEND || 
 /**
  * Effective profile switches already hold the final blocks (percentage and time shift applied).
  * The end of insulin action is read the same way as the hosts read it (spec 6 section 6.3).
+ *
+ * The duration is 0, which [ProfileEntry] reads as "until the next one". An effective switch has no
+ * end of its own: when a temporary switch ends, a new effective switch is written, also when it has
+ * the same values. So the newest entry at a time is always the one that was in force.
  */
 internal fun EPS.toEntry() = ProfileEntry(
     timestamp = timestamp,
-    durationMs = originalDuration,
+    durationMs = 0L,
     basalBlocks = basalBlocks.map { BasalBlock(durationMs = it.duration, rateUPerH = it.amount) },
     insulinEndHours = iCfg.takeIf { it.isUsable }?.let { it.insulinEndTime / 3_600_000.0 },
     concentration = iCfg.concentration,

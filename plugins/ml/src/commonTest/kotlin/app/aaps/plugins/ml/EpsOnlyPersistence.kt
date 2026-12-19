@@ -43,12 +43,20 @@ import kotlin.reflect.KClass
  * target. Copied from `TherapyNotePersistence` in `:plugins:aps` commonTest (a test of another
  * module cannot be shared without a test fixtures module).
  */
-internal class EpsOnlyPersistence(private val records: List<EPS>) : PersistenceLayer {
+/**
+ * [profileSwitches] are the profile switches behind [records]. The source reads them to learn which
+ * effective switch was made by a switch with a duration: the effective switch itself no longer says.
+ */
+internal class EpsOnlyPersistence(
+    private val records: List<EPS>,
+    private val profileSwitches: List<PS> = emptyList()
+) : PersistenceLayer {
 
     private fun unused(): Nothing = error("EpsOnlyPersistence: unused PersistenceLayer method")
 
     private val valid get() = records.filter { it.isValid }
 
+    override suspend fun changeRecordsEnd(temporaryTargetId: Long?, profileSwitchId: Long?, runningModeId: Long?, therapyEventId: Long?, end: Long): Int = unused()
     override suspend fun clearDatabases() { unused() }
     override suspend fun clearApsResults() { unused() }
     override suspend fun cleanupDatabase(keepDays: Long, deleteTrackedChanges: Boolean): String = unused()
@@ -144,7 +152,9 @@ internal class EpsOnlyPersistence(private val records: List<EPS>) : PersistenceL
     override suspend fun getProfileSwitchById(id: Long): PS? = unused()
     override suspend fun getPermanentProfileSwitchActiveAt(timestamp: Long): PS? = unused()
     override suspend fun getProfileSwitches(): List<PS> = unused()
-    override suspend fun getProfileSwitchesFromTime(startTime: Long, ascending: Boolean): List<PS> = unused()
+    override suspend fun getProfileSwitchesFromTime(startTime: Long, ascending: Boolean): List<PS> =
+        profileSwitches.filter { it.isValid && it.timestamp >= startTime }
+            .let { if (ascending) it.sortedBy { ps -> ps.timestamp } else it.sortedByDescending { ps -> ps.timestamp } }
     override suspend fun getProfileSwitchesIncludingInvalidFromTime(startTime: Long, ascending: Boolean): List<PS> = unused()
     override suspend fun getNextSyncElementProfileSwitch(id: Long): Pair<PS, PS>? = unused()
     override suspend fun getLastProfileSwitchId(): Long? = unused()

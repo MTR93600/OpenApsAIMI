@@ -54,8 +54,6 @@ class AimiAdvisorServiceBasalTest : TestBase() {
             originalCustomizedName = "test",
             originalTimeshift = 0,
             originalPercentage = 100,
-            originalDuration = 0,
-            originalEnd = 0,
             iCfg = ICfg(insulinLabel = "Fake", insulinEndTime = 5 * 3600 * 1000L, insulinPeakTime = 75 * 60 * 1000L, concentration = 1.0),
         )
         return ProfileSealed.EPS(eps, activePlugin = null)

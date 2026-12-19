@@ -153,16 +153,31 @@ class MedtrumPatchSessionTest {
     }
 
     @Test
-    fun activationWritesTheRealPatchStartTime() = runBlocking {
+    fun activationWritesTheStartTimeThePatchGives() = runBlocking {
         connectAndFill()
         assertOk(patch.prime())
         state.pumpState = MedtrumPumpState.PRIMED
         assertOk(patch.awaitPrimingFinished())
         assertOk(patch.attachPatch())
+        // The patch started 90 s before the phone had the whole answer, because the answer comes in
+        // some BLE frames. The phone clock would date the patch, and its cannula change event, 90 s
+        // too late, and the start time the patch reports later would not match.
+        val patchStartMs = clockMs - 90_000L
+        fake.responses[CommandType.ACTIVATE.code] = activateAnswer(patchId = 41L, patchStartMs = patchStartMs)
         assertOk(patch.activate())
-        // Android stamps the new patch with the phone clock. A zero here would date the patch
-        // and its cannula change event to 1970.
-        assertEquals(clockMs, state.patchStartTime)
+
+        assertEquals(patchStartMs, state.patchStartTime)
+        assertEquals(41L, state.patchId)
+    }
+
+    /** What the pump answers to ACTIVATE: the id of the new patch and the time the patch itself gives. */
+    private fun activateAnswer(patchId: Long, patchStartMs: Long): ByteArray {
+        val seconds = ((patchStartMs - MedtrumTimeUtil.PUMP_EPOCH_MILLIS) / 1000).toInt()
+        fun int32(value: Int) = byteArrayOf(value.toByte(), (value shr 8).toByte(), (value shr 16).toByte(), (value shr 24).toByte())
+        fun int16(value: Int) = byteArrayOf(value.toByte(), (value shr 8).toByte())
+        return successResponse(CommandType.ACTIVATE.code) +
+            int32(patchId.toInt()) + int32(seconds) +
+            byteArrayOf(BasalType.STANDARD.ordinal.toByte()) + int16(30) + int16(1) + int16(patchId.toInt()) + int32(seconds)
     }
 
     // -- nothing happens out of order ---------------------------------------

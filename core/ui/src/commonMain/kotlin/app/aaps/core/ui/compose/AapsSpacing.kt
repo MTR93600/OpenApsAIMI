@@ -58,6 +58,9 @@ object AapsSpacing {
     val chipIconSize = 24.dp
     val chipProgressHeight = 3.dp
 
+    // A small icon beside a label, as beside the IOB and COB names over their big numbers
+    val smallIconSize = 16.dp
+
     /** Widest column a form or status screen should occupy on a tablet. */
     val readableContentMaxWidth = 560.dp
 

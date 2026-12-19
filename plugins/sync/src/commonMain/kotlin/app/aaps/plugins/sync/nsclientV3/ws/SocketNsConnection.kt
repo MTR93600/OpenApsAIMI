@@ -21,7 +21,7 @@ import kotlinx.serialization.json.JsonObject
 /**
  * [NsConnection] owned by a coroutine scope instead of a service.
  *
- * Android keeps the sockets in a bound service holding a wake lock, so they survive the screen going
+ * Android keeps the sockets in a bound service, so they survive the screen going
  * away. This class has no equivalent, and it stays free of UIKit so it can be tested without one.
  *
  * ## What happens when the socket drops
@@ -40,6 +40,12 @@ import kotlinx.serialization.json.JsonObject
  * app comes back, and after a long absence that closes and reopens the socket, which clears the
  * stale flag.
  *
+ * The five-minute tick in `NSClientV3Plugin` also loads by REST while the socket is not connected
+ * (`needsPolling`), but only when the socket really reports itself down. A suspended socket that still
+ * reports itself connected gets no poll, so the catch-up stays the main recovery. On iOS the
+ * foreground watcher above forces that reconnect; everywhere else this rests on the transport noticing
+ * by itself.
+ *
  * ## What is deliberately different from Android
  *
  * The payload parsing is kotlinx rather than `org.json`. That is the stated reason this is a
@@ -55,9 +61,9 @@ import kotlinx.serialization.json.JsonObject
 /*
  * `NSClientV3Plugin` and `NsIncomingDataProcessor` arrive as `() -> T` to break a cycle. The
  * plugin takes an `NsConnection`, which is this class, and the processor reaches the plugin as its
- * `NsClient`. Android never meets either loop: there the socket lives in `NSClientV3Service`, an
- * Android service the system constructs, so `ServiceNsConnection` only binds to it and needs neither
- * of these. iOS has no service, so this class does that work itself and has to name them.
+ * `NsClient`. On Android the socket lives in `NSClientV3Service`, an Android service the system
+ * constructs, so `ServiceNsConnection` only binds to it; it still names the plugin, to ask whether a
+ * websocket is needed. iOS has no service, so this class does that work itself and has to name both.
  *
  * A singleton on the class, matching `ServiceNsConnection` on Android. It was previously one only
  * because the `NsConnection` provider that aliases it is scoped - true today, but nothing injects
@@ -96,7 +102,7 @@ class SocketNsConnection(
         // Every one of these is a reason not to hold a socket, and each tears down first so a
         // setting turned off mid-session takes effect rather than leaving the old socket up.
         if (preferences.get(StringKey.NsClientUrl).isEmpty()) return stop()
-        if (!preferences.get(BooleanKey.NsClient3UseWs)) return stop()
+        if (!nsClientV3Plugin().websocketNeeded) return stop()
         if (!nsClientV3Plugin().isAllowed) {
             stop()
             nsClientRepository.addLog("● WS", nsClientV3Plugin().blockingReason)
@@ -218,9 +224,4 @@ class SocketNsConnection(
     private fun JsonObject.str(key: String): String? = NsWsPayload.string(this, key)
     private fun JsonObject.bool(key: String): Boolean? = NsWsPayload.boolean(this, key)
     private fun JsonObject.long(key: String): Long? = NsWsPayload.long(this, key)
-
-    private companion object {
-
-        val COLLECTIONS = listOf("devicestatus", "entries", "profile", "treatments", "foods", "settings")
-    }
 }

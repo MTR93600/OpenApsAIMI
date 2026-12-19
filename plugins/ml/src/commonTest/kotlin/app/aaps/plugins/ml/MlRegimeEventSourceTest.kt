@@ -5,6 +5,7 @@ import app.aaps.core.data.configuration.Constants
 import app.aaps.core.data.model.EPS
 import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.data.model.ICfg
+import app.aaps.core.data.model.PS
 import app.aaps.core.data.model.data.Block
 import app.aaps.plugins.aimilearning.corpus.CorpusProvenance
 import app.aaps.plugins.aimilearning.regime.RegimeSample
@@ -23,6 +24,24 @@ class MlRegimeEventSourceTest {
     private val hour = 60 * minute
     private val day = 24 * hour
     private val t0 = 1_700_000_000_000L
+
+    /** The ids of the profile switches that have a duration, as [PersistenceMlRegimeEventSource] reads them. */
+    private val temporaryPsIds = mutableSetOf<Long>()
+
+    /** A persistence that knows [records] and the profile switches behind them. */
+    private fun persistence(records: List<EPS>) = EpsOnlyPersistence(records, switchesFor(records))
+
+    /** The profile switches behind the effective ones, so that [EpsOnlyPersistence] can answer for them. */
+    private fun switchesFor(records: List<EPS>): List<PS> =
+        records.mapNotNull { it.originalPsId }.distinct().map { psId ->
+            PS(
+                id = psId, timestamp = t0 - 30 * day, utcOffset = 0L,
+                basalBlocks = emptyList(), isfBlocks = emptyList(), icBlocks = emptyList(), targetBlocks = emptyList(),
+                glucoseUnit = GlucoseUnit.MGDL, profileName = "synthetic", timeshift = 0L, percentage = 100,
+                duration = if (psId in temporaryPsIds) hour else 0L,
+                iCfg = ICfg(insulinLabel = "test", peak = 75, dia = 5.0, concentration = 1.0)
+            )
+        }
 
     private fun eps(
         isf: Double = 50.0,
@@ -47,9 +66,7 @@ class MlRegimeEventSourceTest {
         originalCustomizedName = "synthetic",
         originalTimeshift = 0L,
         originalPercentage = percentage,
-        originalDuration = durationMs,
-        originalEnd = timestamp + durationMs,
-        originalPsId = psId,
+        originalPsId = (psId ?: id).also { if (durationMs > 0L) temporaryPsIds += it },
         iCfg = ICfg(insulinLabel = "test", peak = 75, dia = 5.0, concentration = 1.0),
     )
 
@@ -73,10 +90,11 @@ class MlRegimeEventSourceTest {
 
     @Test
     fun aSwitchWithADurationIsTemporaryAndAPermanentPercentageIsNot() {
-        assertTrue(eps(durationMs = 2 * hour).isTemporary())
-        assertTrue(eps(percentage = 90, durationMs = hour).isTemporary())
-        assertFalse(eps().isTemporary())
-        assertFalse(eps(percentage = 90).isTemporary())
+        // Each one needs its own id: the id is the profile switch behind the record.
+        assertTrue(eps(id = 1L, durationMs = 2 * hour).isTemporary(temporaryPsIds))
+        assertTrue(eps(id = 2L, percentage = 90, durationMs = hour).isTemporary(temporaryPsIds))
+        assertFalse(eps(id = 3L).isTemporary(temporaryPsIds))
+        assertFalse(eps(id = 4L, percentage = 90).isTemporary(temporaryPsIds))
     }
 
     @Test
@@ -85,13 +103,13 @@ class MlRegimeEventSourceTest {
         val olderPermanent = eps(id = 2L, isf = 30.0, timestamp = t0 - 5 * day)
         val temporary = eps(id = 3L, percentage = 80, durationMs = 6 * hour, timestamp = t0 - hour)
         val otherTemporary = eps(id = 4L, durationMs = hour, timestamp = t0 - day)
-        assertEquals(permanent, permanentReference(activeAt = permanent, before = emptyList()))
+        assertEquals(permanent, permanentReference(activeAt = permanent, before = emptyList(), temporaryPsIds = temporaryPsIds))
         // Newest first, as the database gives it. Another temporary profile in between is skipped too.
-        assertEquals(permanent, permanentReference(activeAt = temporary, before = listOf(temporary, otherTemporary, permanent, olderPermanent)))
+        assertEquals(permanent, permanentReference(activeAt = temporary, before = listOf(temporary, otherTemporary, permanent, olderPermanent), temporaryPsIds = temporaryPsIds))
         // The order given does not matter.
-        assertEquals(permanent, permanentReference(activeAt = temporary, before = listOf(olderPermanent, permanent, temporary)))
-        assertNull(permanentReference(activeAt = temporary, before = listOf(temporary)))
-        assertNull(permanentReference(activeAt = null, before = listOf(permanent)))
+        assertEquals(permanent, permanentReference(activeAt = temporary, before = listOf(olderPermanent, permanent, temporary), temporaryPsIds = temporaryPsIds))
+        assertNull(permanentReference(activeAt = temporary, before = listOf(temporary), temporaryPsIds = temporaryPsIds))
+        assertNull(permanentReference(activeAt = null, before = listOf(permanent), temporaryPsIds = temporaryPsIds))
     }
 
     @Test
@@ -108,7 +126,7 @@ class MlRegimeEventSourceTest {
             RegimeSample(timestampMs = t0 + it * 5 * minute, hostId = "AIMI", baselineVersion = 1, provenance = CorpusProvenance.NATIVE)
         }
         val records = listOf(permanent, temporary, back)
-        val given = records.filterNot { it.isTemporary() }.map { it.toRegimeEvent() }
+        val given = records.filterNot { it.isTemporary(temporaryPsIds) }.map { it.toRegimeEvent() }
         assertEquals(List(36) { 0 }, RegimeTimeline.assign(samples, given).regimeIds)
         // Had the temporary profile been given, it would have cut the regime twice: D7-16 removes this.
         assertEquals(2, RegimeTimeline.assign(samples, records.map { it.toRegimeEvent() }).changes.size)
@@ -124,7 +142,7 @@ class MlRegimeEventSourceTest {
         // gives 0.2 U/h (33 % more). onProfileChanged writes a second effective switch for it.
         val oldPump = eps(id = 1L, psId = 10L, basal = 0.15, timestamp = t0 - day)
         val newPump = eps(id = 2L, psId = 10L, basal = 0.2, timestamp = t0 + hour)
-        val source = PersistenceMlRegimeEventSource(EpsOnlyPersistence(listOf(oldPump, newPump)))
+        val source = PersistenceMlRegimeEventSource(persistence(listOf(oldPump, newPump)))
         val events = source.load(t0, t0 + 3 * hour)
         assertEquals(listOf(t0 - day), events.map { it.timestampMs })
         assertEquals(emptyList(), RegimeTimeline.assign(samplesFrom(t0, 36), events).changes)
@@ -135,7 +153,7 @@ class MlRegimeEventSourceTest {
         // Another profile switch (psId 11) with the same 33 % change is a real change of profile.
         val first = eps(id = 1L, psId = 10L, basal = 0.15, timestamp = t0 - day)
         val other = eps(id = 2L, psId = 11L, basal = 0.2, timestamp = t0 + hour)
-        val events = PersistenceMlRegimeEventSource(EpsOnlyPersistence(listOf(first, other))).load(t0, t0 + 3 * hour)
+        val events = PersistenceMlRegimeEventSource(persistence(listOf(first, other))).load(t0, t0 + 3 * hour)
         assertEquals(listOf(t0 - day, t0 + hour), events.map { it.timestampMs })
         assertEquals(1, RegimeTimeline.assign(samplesFrom(t0, 36), events).changes.size)
     }
@@ -157,7 +175,7 @@ class MlRegimeEventSourceTest {
         val back = eps(id = 4L, psId = 10L, timestamp = t0 + 7 * hour)
         // A new permanent profile later in the window, 20 % lower basal.
         val newPermanent = eps(id = 5L, psId = 13L, basal = 0.8, timestamp = t0 + 8 * hour)
-        val persistence = EpsOnlyPersistence(listOf(newPermanent, back, temporaryInWindow, temporaryAtStart, permanent))
+        val persistence = persistence(listOf(newPermanent, back, temporaryInWindow, temporaryAtStart, permanent))
         val events = PersistenceMlRegimeEventSource(persistence).load(t0, t0 + 10 * hour)
         // Only the reference and the new permanent profile, in time order.
         assertEquals(listOf(t0 - 2 * day, t0 + 8 * hour), events.map { it.timestampMs })
@@ -169,7 +187,7 @@ class MlRegimeEventSourceTest {
     fun aPermanentProfileAtTheWindowStartIsGivenOnce() = runTest {
         // Active at fromMs and also inside [fromMs, toMs]: given only once.
         val atStart = eps(id = 1L, psId = 10L, timestamp = t0)
-        val events = PersistenceMlRegimeEventSource(EpsOnlyPersistence(listOf(atStart))).load(t0, t0 + hour)
+        val events = PersistenceMlRegimeEventSource(persistence(listOf(atStart))).load(t0, t0 + hour)
         assertEquals(listOf(t0), events.map { it.timestampMs })
     }
 
@@ -177,7 +195,7 @@ class MlRegimeEventSourceTest {
     fun noReferenceWhenThePermanentProfileIsOlderThanTheLookback() = runTest {
         val tooOld = eps(id = 1L, psId = 10L, timestamp = t0 - PROFILE_REFERENCE_LOOKBACK_MS - day)
         val temporary = eps(id = 2L, psId = 11L, percentage = 80, durationMs = 6 * hour, timestamp = t0 - hour)
-        val events = PersistenceMlRegimeEventSource(EpsOnlyPersistence(listOf(tooOld, temporary))).load(t0, t0 + hour)
+        val events = PersistenceMlRegimeEventSource(persistence(listOf(tooOld, temporary))).load(t0, t0 + hour)
         assertEquals(emptyList(), events)
     }
 
@@ -185,7 +203,7 @@ class MlRegimeEventSourceTest {
     fun anInvalidRecordIsNotRead() = runTest {
         val permanent = eps(id = 1L, psId = 10L, timestamp = t0 - day)
         val invalid = eps(id = 2L, psId = 11L, basal = 2.0, timestamp = t0 + hour).also { it.isValid = false }
-        val events = PersistenceMlRegimeEventSource(EpsOnlyPersistence(listOf(permanent, invalid))).load(t0, t0 + 3 * hour)
+        val events = PersistenceMlRegimeEventSource(persistence(listOf(permanent, invalid))).load(t0, t0 + 3 * hour)
         assertEquals(listOf(t0 - day), events.map { it.timestampMs })
     }
 
