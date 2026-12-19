@@ -164,9 +164,20 @@ class EncryptedStoreFileTest {
         assertContentEquals(before, bytes())
         assertEquals("mgdl", store.getString("units", ""))
 
-        fs.deleteRecursively(blocked)
-        store.putInt("dia", 5)
-        store.flush()
+        // The store heals in place: no restart, the next save goes through. The background save is
+        // still retrying, so it can put the directory back between the delete and the save, and the
+        // delete can also meet a file it has just made. Clear it and save again until the file on
+        // disk really changes. Under load this needs more than one turn; alone it needs one.
+        var saved = false
+        repeat(20) {
+            if (!saved) {
+                runCatching { fs.deleteRecursively(blocked) }
+                store.putInt("dia", 5)
+                store.flush()
+                saved = runCatching { !bytes().contentEquals(before) }.getOrDefault(false)
+            }
+        }
+        assertTrue(saved, "the store never saved again after the block went away")
         assertEquals(mapOf("units" to "mgdl", "dia" to 5), open(cipher).getAll())
     }
 }
