@@ -202,6 +202,25 @@ class NSClientV3Plugin(
 
         const val RECORDS_TO_LOAD = 500
 
+        /**
+         * The sync options that let this phone take data from Nightscout. While any of them is on, the phone
+         * keeps a WebSocket, so the data reaches the loop at once and not at the next 5-minute check.
+         *
+         * Only the incoming options are here. Uploading needs no open socket.
+         */
+        private val ACCEPT_FROM_NS_KEYS = listOf(
+            BooleanKey.NsClientAcceptCgmData,
+            BooleanKey.NsClientAcceptProfileStore,
+            BooleanKey.NsClientAcceptTempTarget,
+            BooleanKey.NsClientAcceptProfileSwitch,
+            BooleanKey.NsClientAcceptInsulin,
+            BooleanKey.NsClientAcceptCarbs,
+            BooleanKey.NsClientAcceptTherapyEvent,
+            BooleanKey.NsClientAcceptRunningMode,
+            BooleanKey.NsClientAcceptTbrEb,
+            BooleanKey.NsClientAcceptTreatmentCorrections
+        )
+
         // Rate-limit for requestMasterProbe so screen recompositions / banner flaps / reconnect bursts
         // don't spam pings + settings re-fetches at the master.
         private val PROBE_MIN_INTERVAL_MS = T.secs(5).msecs()
@@ -429,19 +448,21 @@ class NSClientV3Plugin(
      * Whether this phone keeps a WebSocket to Nightscout.
      *
      * A client always does: Nightscout is its BG source, and it should show new data at once. A master only
-     * when it needs one: for client control, because commands come only over the WebSocket, and when
-     * Nightscout is its BG source, because without it each BG would reach the loop up to 5 minutes late.
+     * when it needs one: for client control, because commands come only over the WebSocket, when Nightscout
+     * is its BG source, and when one of the sync options lets it take data from Nightscout. In each of these
+     * the data drives a decision, and without the socket it would reach the loop up to 5 minutes late.
      * Otherwise the master checks Nightscout every 5 minutes. That uses less battery than an open socket, which
      * wakes the phone for each ping of the server. NS alarms and announcements come over the WebSocket too,
      * so a master gets them only in these cases.
      */
     val websocketNeeded: Boolean
-        get() = config.AAPSCLIENT || preferences.get(BooleanKey.AllowClientControl) || nsClientSource.isEnabled()
+        get() = config.AAPSCLIENT || preferences.get(BooleanKey.AllowClientControl) || nsClientSource.isEnabled() ||
+            ACCEPT_FROM_NS_KEYS.any { preferences.get(it) }
 
-    /** [websocketNeeded] now, and again after each change of what it is made of: the switch and the BG source. */
+    /** [websocketNeeded] now, and again after each change of what it is made of: the switches and the BG source. */
     private fun observeWebsocketNeeded(): Flow<Boolean> =
         combine(
-            preferences.observe(BooleanKey.AllowClientControl),
+            combine(ACCEPT_FROM_NS_KEYS.map { preferences.observe(it) } + preferences.observe(BooleanKey.AllowClientControl)) { },
             rxBus.toFlow(EventConfigBuilderChange::class).map { }.onStart { emit(Unit) }
         ) { _, _ -> websocketNeeded }
             .distinctUntilChanged()
@@ -1404,6 +1425,7 @@ class NSClientV3Plugin(
                 title = SyncStrings.ns_sync_options,
                 items = listOf(
                     BooleanKey.NsClientUploadData,
+                    BooleanKey.BgSourceUploadToNs,
                     BooleanKey.NsClientAcceptCgmData,
                     BooleanKey.NsClientAcceptProfileStore,
                     BooleanKey.NsClientAcceptTempTarget,

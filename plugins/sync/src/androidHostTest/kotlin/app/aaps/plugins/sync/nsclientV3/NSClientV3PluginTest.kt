@@ -1057,6 +1057,27 @@ internal class NSClientV3PluginTest : TestBaseWithProfile() {
         assertThat(sut.websocketNeeded).isFalse()
     }
 
+    /**
+     * A sync option that takes data from Nightscout holds the socket open. Without it the data would come
+     * only at the next 5-minute check, and it drives a dosing decision.
+     */
+    @Test
+    fun `a master that accepts data from Nightscout needs a websocket`() {
+        websocketInputs(client = false, clientControl = false, nsIsBgSource = false)
+        whenever(preferences.get(BooleanKey.NsClientAcceptCarbs)).thenReturn(true)
+
+        assertThat(sut.websocketNeeded).isTrue()
+    }
+
+    /** Only the incoming options count: uploading needs no open socket. */
+    @Test
+    fun `a master that only uploads needs no websocket`() {
+        websocketInputs(client = false, clientControl = false, nsIsBgSource = false)
+        whenever(preferences.get(BooleanKey.NsClientUploadData)).thenReturn(true)
+
+        assertThat(sut.websocketNeeded).isFalse()
+    }
+
     // ---- needsPolling ----
 
     /** Without a needed websocket the master polls, also when a socket still reports itself connected. */

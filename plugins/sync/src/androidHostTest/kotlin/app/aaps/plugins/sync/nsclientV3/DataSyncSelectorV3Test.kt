@@ -12,6 +12,7 @@ import app.aaps.core.interfaces.nsclient.StoreDataForDb
 import app.aaps.core.interfaces.source.BgSource
 import app.aaps.core.interfaces.source.NSClientSource
 import app.aaps.core.interfaces.sync.DataSyncSelector
+import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.LongNonKey
 import app.aaps.plugins.sync.nsclientV3.keys.NsclientBooleanKey
 import app.aaps.plugins.sync.nsclientV3.keys.NsclientLongKey
@@ -47,9 +48,10 @@ class DataSyncSelectorV3Test : TestBaseWithProfile() {
         sut = DataSyncSelectorV3(preferences, aapsLogger, dateUtil, profileFunction, activePlugin, profileRepository, persistenceLayer, storeDataForDb, config, nsClientRepository) { nsClientV3Plugin }
     }
 
-    /** Every BG is uploaded, except when Nightscout is the BG source: then it came from there. */
+    /** BG is uploaded while the switch is on, except when Nightscout is the BG source: then it came from there. */
     @Test
     fun bgUploadEnabledTest() {
+        whenever(preferences.get(BooleanKey.BgSourceUploadToNs)).thenReturn(true)
 
         class NSClientSourcePlugin : NSClientSource, BgSource {
 
@@ -67,6 +69,10 @@ class DataSyncSelectorV3Test : TestBaseWithProfile() {
 
         whenever(activePlugin.activeBgSource).thenReturn(anotherSourcePlugin)
         assertThat(sut.bgUploadEnabled).isTrue()
+
+        // The switch off stops the upload whatever the source is
+        whenever(preferences.get(BooleanKey.BgSourceUploadToNs)).thenReturn(false)
+        assertThat(sut.bgUploadEnabled).isFalse()
     }
 
     @Test

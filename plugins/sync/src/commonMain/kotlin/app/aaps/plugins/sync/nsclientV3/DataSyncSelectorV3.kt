@@ -13,6 +13,7 @@ import app.aaps.core.interfaces.profile.ProfileRepository
 import app.aaps.core.interfaces.source.NSClientSource
 import app.aaps.core.interfaces.sync.DataSyncSelector
 import app.aaps.core.interfaces.utils.DateUtil
+import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.LongNonKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.sync.nsclientV3.extensions.onlyNsIdAdded
@@ -77,8 +78,11 @@ class DataSyncSelectorV3(
 
     override fun queueSize(): Long = queueCounter.size()
 
-    /** The master uploads every BG, except when Nightscout is its BG source: then the BG came from there. */
-    val bgUploadEnabled @OpenForTesting get() = activePlugin.activeBgSource !is NSClientSource
+    /**
+     * The master uploads BG while the switch is on, except when Nightscout is its BG source: then the BG
+     * came from there. Upstream dropped the switch and always uploads; this fork keeps the sync options.
+     */
+    val bgUploadEnabled @OpenForTesting get() = preferences.get(BooleanKey.BgSourceUploadToNs) && activePlugin.activeBgSource !is NSClientSource
 
     override suspend fun doUpload() {
         nsClientRepository.updateStatus(nsClientV3Plugin().status)
