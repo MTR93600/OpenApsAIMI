@@ -760,14 +760,25 @@ impl State {
         &mut self,
         answer: &ActivateAnswer,
         profile: &BasalProfile,
-        now: UnixMillis,
+        // Kept: the recorded vectors carry it, and every other answer is applied with the time of
+        // the phone. Activation no longer uses it: it takes the time the patch gives.
+        _now: UnixMillis,
         basal: BasalContext,
     ) -> Result<Effects, ApplyError> {
         let stored = StoredProfile::from(profile);
         let base_rate = stored.rate_at(basal.minute_of_day)?;
         let mut effects = Effects::none();
         self.last_time_from_pump = pump_seconds_to_unix_millis(answer.pump_seconds);
-        self.take_new_patch(answer.raw_patch_id(), answer.basal.sequence, now.0, &mut effects);
+        // The time of the patch, not of the phone. The answer comes in several BLE frames, so the
+        // phone was some milliseconds after the start of the patch and the site and insulin changes
+        // were stored with a time the patch never gives back.
+        //
+        // A notification can register the patch with that same start time before this answer is
+        // complete. Then do not register it again, or the two changes are stored twice.
+        let patch_id = answer.raw_patch_id();
+        if self.patch_id != patch_id {
+            self.take_new_patch(patch_id, answer.basal.sequence, self.last_time_from_pump, &mut effects);
+        }
         self.basal_profile = stored;
         self.take_basal(&answer.basal, base_rate, basal.duration_minutes, &mut effects);
         Ok(effects)

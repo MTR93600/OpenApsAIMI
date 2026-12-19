@@ -378,7 +378,7 @@ fn check_enc(words: &[&str]) -> Result<(), String> {
         ("profile", [list]) => profile(list).map(|profile| profile.as_bytes().to_vec()),
         ("set_basal_profile", [list]) => profile(list).and_then(|profile| built_or_refused(set_basal_profile(&profile))),
         ("activate", [expiration, alarm, hourly, daily, tdd, list]) => settings(expiration, alarm, hourly, daily).and_then(|settings| {
-            let tdd = Units::new(double(tdd)).to_steps_cut().map_err(|error| steps_refusal(error, "tdd_today"))?;
+            let tdd = Units::new(double(tdd)).to_steps().map_err(|error| steps_refusal(error, "tdd_today"))?;
             built_or_refused(activate(&settings, tdd, &profile(list)?))
         }),
         ("set_patch", [expiration, alarm, hourly, daily]) => {

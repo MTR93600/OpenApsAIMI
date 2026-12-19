@@ -61,13 +61,14 @@ pub fn prime() -> Request<Ack> {
 /// byte 15...  the basal profile
 /// ```
 ///
-/// `tdd_today` is the insulin given so far today, in steps. Kotlin: `(tddToday / 0.05).toInt()`,
-/// which cuts and does not round: [`crate::Units::to_steps_cut`] gives the same steps.
+/// `tdd_today` is the insulin given so far today, in steps. Kotlin:
+/// `round(tddToday / concentration / 0.05)`. It cut before, and a value that is exact in steps
+/// lost one (0.15 / 0.05 is 2.9999999999999996 in floating point, so 0.15 U gave 2 steps and not
+/// 3); it rounds since, so [`crate::Units::to_steps`] gives the same steps.
 ///
-/// A caller that counts the insulin of today should sum it in [`Steps`] and give that sum. It
-/// should not sum units and convert them here: the cut conversion loses a step on values that
-/// are exact in steps (0.15 / 0.05 is 2.9999999999999996 in floating point, so 0.15 U gives 2
-/// steps and not 3). Kotlin does the same; a sum in steps does not have this loss.
+/// The patch counts insulin in its own units: one patch unit is `concentration` × U, and with U200
+/// the patch counted twice the insulin of today and could stop at once. The caller divides by the
+/// concentration of the patch before it converts; this command only carries the steps.
 ///
 /// Refused: a limit of 0 steps in `settings` ([`EncodeError::ZeroHourlyMax`], then
 /// [`EncodeError::ZeroDailyMax`]), and then a profile of more than 78 entries, which does not

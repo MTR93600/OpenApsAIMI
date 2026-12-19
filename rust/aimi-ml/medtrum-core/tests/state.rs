@@ -181,11 +181,13 @@ fn the_answer_of_activate_makes_a_new_patch() {
     // Patch id 0x2345 in 4 bytes, the pump time, then a standard basal with sequence 3.
     let message = [vec![0, 18, 0, 0, 0, 0], le(0x2345, 4), le(FIXED_TIME, 4), vec![1, 12, 0, 3, 0, 0x45, 0x23], le(FIXED_TIME, 4)].concat();
     let answer = through_read_data(&message, |message| expected.decode(message)).unwrap().unwrap();
+    // 77 is the time of the phone and is no longer used: the patch is dated by the time it gives.
     let effects = state.apply_activate(&answer, &profile, UnixMillis::new(77), context(0, 0)).unwrap();
-    assert_eq!(effects.iter().next(), Some(Effect::NewPatch { start_time: UnixMillis::new(77) }));
+    let from_pump = EPOCH + i64::from(FIXED_TIME) * 1000;
+    assert_eq!(effects.iter().next(), Some(Effect::NewPatch { start_time: UnixMillis::new(from_pump) }));
     assert_eq!(effects.len(), 2);
     assert_eq!(state.patch_id().get(), 0x2345);
-    assert_eq!(state.patch_start_time().get(), 77);
+    assert_eq!(state.patch_start_time().get(), from_pump);
     // The sequence number went down from 100 to the one of the answer.
     assert_eq!((state.current_sequence().get(), state.synced_sequence().get()), (3, 1));
     assert_eq!(state.last_time_from_pump().get(), EPOCH + i64::from(FIXED_TIME) * 1000);
