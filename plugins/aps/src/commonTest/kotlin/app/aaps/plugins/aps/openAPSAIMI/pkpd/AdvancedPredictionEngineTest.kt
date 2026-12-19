@@ -8,6 +8,7 @@ import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AdvancedPredictionEngineTest {
@@ -288,5 +289,51 @@ class AdvancedPredictionEngineTest {
         assertTrue(curves.hybrid.all { it >= 39.0 && it <= 401.0 })
         // The mirror can sit below the floor; the published minimum never does.
         assertTrue(curves.insulinPathMinRawMgdl!! >= 39.0)
+    }
+
+    /**
+     * A fast rise with no insulin pins the hybrid curve at the ceiling. Only the floor was counted
+     * before, so a value held at 401 read exactly like a forecast of 401 to everything downstream.
+     */
+    @Test
+    fun theCeilingIsCountedAndWhatTheCurveReachedIsKept() {
+        val profile = zeroedAimiProfile(carbRatio = 13.6, peakTime = 54.0)
+        val noInsulin = IobTotal(time = aimiWallClockMs(), iob = 0.0, activity = 0.0)
+
+        val curves = AdvancedPredictionEngine.predictCurves(
+            currentBG = 250.0,
+            iobArray = arrayOf(noInsulin),
+            finalSensitivity = 45.0,
+            cobG = 0.0,
+            profile = profile,
+            delta = 15.0,
+            horizonMinutes = 240,
+        )
+
+        assertTrue(curves.numericCeilingClippedSteps > 0, "the curve reached the ceiling")
+        val unclipped = curves.hybridTerminalUnclippedMgdl
+        assertTrue(unclipped != null && unclipped > 401.0, "what it reached is kept: $unclipped")
+        // The published curve is untouched: this is diagnostic only.
+        assertTrue(curves.hybrid.all { it <= 401.0 })
+    }
+
+    /** A quiet tick never reaches the ceiling, so nothing is counted. */
+    @Test
+    fun theCeilingCountIsZeroWhenTheCurveStaysBelowIt() {
+        val profile = zeroedAimiProfile(carbRatio = 13.6, peakTime = 54.0)
+        val noInsulin = IobTotal(time = aimiWallClockMs(), iob = 0.0, activity = 0.0)
+
+        val curves = AdvancedPredictionEngine.predictCurves(
+            currentBG = 120.0,
+            iobArray = arrayOf(noInsulin),
+            finalSensitivity = 45.0,
+            cobG = 0.0,
+            profile = profile,
+            delta = 0.0,
+            horizonMinutes = 240,
+        )
+
+        assertEquals(0, curves.numericCeilingClippedSteps)
+        assertNull(curves.hybridTerminalUnclippedMgdl)
     }
 }

@@ -156,6 +156,8 @@ object AdvancedPredictionEngine {
         var unclippedIob = currentBG
         var unclippedInsulinPathMin = Double.POSITIVE_INFINITY
         var numericFloorClippedSteps = 0
+        var numericCeilingClippedSteps = 0
+        var hybridUnclipped = Double.NEGATIVE_INFINITY
 
         // Guard A — cap the reversion anchor at the current BG so EGP never predicts a rise above
         // where the patient actually sits (still lifts the absorbing floor-39 artefact when BG > 80).
@@ -235,8 +237,14 @@ object AdvancedPredictionEngine {
             }
             lastZt = lastIob
 
-            lastHybrid = (lastHybrid - insulinImpact * iobDampingFactor + carbImpact + hybridMomentum)
-                .coerceIn(NUMERIC_FLOOR, NUMERIC_CEILING)
+            val hybridBeforeClip = lastHybrid - insulinImpact * iobDampingFactor + carbImpact + hybridMomentum
+            // Only the floor was counted, so a value held at the ceiling read like a real forecast
+            // of 401 to everything downstream. Count the ceiling too, and keep what it reached.
+            if (hybridBeforeClip > NUMERIC_CEILING) {
+                numericCeilingClippedSteps++
+                hybridUnclipped = max(hybridUnclipped, hybridBeforeClip)
+            }
+            lastHybrid = hybridBeforeClip.coerceIn(NUMERIC_FLOOR, NUMERIC_CEILING)
             if (endoActive && clearHyperContext) {
                 lastHybrid = max(lastHybrid, endoBaseline)
             } else if (endoActive && insulinNegligible) {
@@ -267,6 +275,8 @@ object AdvancedPredictionEngine {
             endogenousReversionSuppressedByTrend = endoSuppressedByFallingTrend,
             insulinPathMinUnclippedMgdl = unclippedInsulinPathMin.takeIf { it.isFinite() },
             numericFloorClippedSteps = numericFloorClippedSteps,
+            numericCeilingClippedSteps = numericCeilingClippedSteps,
+            hybridTerminalUnclippedMgdl = hybridUnclipped.takeIf { it.isFinite() },
             effectiveSensitivityUsedMgdlPerU = effectiveSensitivity.takeIf { it.isFinite() },
         )
     }
