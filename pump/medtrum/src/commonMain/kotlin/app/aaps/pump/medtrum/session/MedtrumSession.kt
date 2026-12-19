@@ -553,12 +553,15 @@ class MedtrumSession(
     /**
      * Mirrors `MedtrumService.startActivate` (profile bytes built by the caller).
      *
-     * The new patch is dated with the time that the patch itself gives in the answer, so no clock
-     * is passed on. The insulin of today is still 0 here: this side has no database to read it
-     * from, so the patch starts its own daily count at 0.
+     * The new patch is dated with the time that the patch itself gives in the answer, so no clock is passed on.
+     *
+     * [tddToday] is the insulin of today in U, as the rest of AAPS counts it, and [concentration] the
+     * concentration of the insulin in the new patch. The patch counts in its own units and compares its daily
+     * count with its daily maximum, so a U200 patch that is told the insulin in U counts twice what was given
+     * and can stop at once. The caller reads both: this class has no database.
      */
-    suspend fun activate(basalProfile: ByteArray): Boolean =
-        sendCommand(ActivatePacket(state, basalProfile, timeUtil = timeUtil, logger = logger))
+    suspend fun activate(basalProfile: ByteArray, tddToday: Double = 0.0, concentration: Double = 1.0): Boolean =
+        sendCommand(ActivatePacket(state, basalProfile, tddToday = tddToday, concentration = concentration, timeUtil = timeUtil, logger = logger))
 
     /** Mirrors `MedtrumService.deactivatePatch`. */
     suspend fun deactivatePatch(): Boolean {

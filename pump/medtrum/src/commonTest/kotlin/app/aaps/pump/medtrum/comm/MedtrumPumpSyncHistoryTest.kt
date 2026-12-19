@@ -1,6 +1,7 @@
 package app.aaps.pump.medtrum.comm
 
 import app.aaps.core.data.model.BS
+import app.aaps.core.data.pump.defs.PumpType
 import app.aaps.core.interfaces.pump.DetailedBolusInfo
 import app.aaps.core.interfaces.pump.PumpSync
 import app.aaps.pump.medtrum.comm.enums.AlarmState
@@ -568,5 +569,57 @@ class MedtrumPumpSyncHistoryTest {
         for (s in MedtrumPumpState.entries) assertEquals(s in clearing, MedtrumPumpSyncHistory.clearsAlarms(s), "$s")
         // A state that raises an alarm never drops the alarms in the same step
         for (s in MedtrumPumpState.entries) assertFalse(MedtrumPumpSyncHistory.alarmFor(s) != null && MedtrumPumpSyncHistory.clearsAlarms(s), "$s")
+    }
+
+    // -- A temporary basal the patch splits at local midnight -------------------------------------
+
+    /** The running temporary basal: started at [startMs], [durationMs] long, absolute 1.5 U/h. */
+    private fun runningTbr(startMs: Long, durationMs: Long) = PumpSync.PumpState.TemporaryBasal(
+        timestamp = startMs,
+        duration = durationMs,
+        rate = 1.5,
+        isAbsolute = true,
+        type = PumpSync.TemporaryBasalType.NORMAL,
+        id = 1L,
+        pumpId = startMs,
+        pumpType = PumpType.MEDTRUM_NANO,
+        pumpSerial = serial
+    )
+
+    @Test
+    fun aTemporaryBasalSplitAtMidnightKeepsTheEndThatWasSent() {
+        val rig = rig()
+        val started = t1
+        val midnight = started + 60 * 60_000L
+        // Two hours were sent, so one hour is left when the patch starts the record again.
+        rig.sync.expectedTemporaryBasal = runningTbr(started, 2 * 60 * 60_000L)
+
+        val minutes = rig.history.syncBasalStatus(BasalType.ABSOLUTE_TEMP, 1.5, midnight, 1.0, splitAtMidnightOf = started)
+
+        assertEquals(60, minutes)
+        assertTrue(rig.sync.calls.any { it.contains("syncTemporaryBasalWithPumpId") && it.contains("duration=${60 * 60_000L}") }, rig.sync.calls.toString())
+    }
+
+    @Test
+    fun aNewTemporaryBasalWithNoRequestStillGetsThePatchLifeTime() {
+        val rig = rig()
+        val started = t1
+        rig.sync.expectedTemporaryBasal = runningTbr(started, 2 * 60 * 60_000L)
+
+        // No hint from the caller: this is not the record of the running temporary basal.
+        val minutes = rig.history.syncBasalStatus(BasalType.ABSOLUTE_TEMP, 1.5, started + 60 * 60_000L, 1.0, splitAtMidnightOf = null)
+
+        assertEquals(MedtrumPumpSyncHistory.FAKE_TBR_LENGTH_MIN.toInt(), minutes)
+    }
+
+    @Test
+    fun theFakeTemporaryBasalOfAStoppedPatchIsNeverContinued() {
+        val rig = rig()
+        val started = t1
+        rig.sync.expectedTemporaryBasal = runningTbr(started, MedtrumPumpSyncHistory.FAKE_TBR_LENGTH_MIN * 60_000L)
+
+        val minutes = rig.history.syncBasalStatus(BasalType.ABSOLUTE_TEMP, 1.5, started + 60 * 60_000L, 1.0, splitAtMidnightOf = started)
+
+        assertEquals(MedtrumPumpSyncHistory.FAKE_TBR_LENGTH_MIN.toInt(), minutes)
     }
 }

@@ -1,6 +1,8 @@
 package app.aaps.pump.medtrum.ios
 
-import app.aaps.pump.medtrum.comm.RecordingNotificationManager
+import androidx.collection.LongSparseArray
+import app.aaps.core.data.aps.AverageTDD
+import app.aaps.core.data.model.TDD
 import app.aaps.core.data.plugin.PluginType
 import app.aaps.core.data.pump.defs.ManufacturerType
 import app.aaps.core.data.pump.defs.PumpType
@@ -8,21 +10,23 @@ import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.pump.DetailedBolusInfo
 import app.aaps.core.interfaces.pump.PumpSync
+import app.aaps.core.interfaces.stats.TddCalculator
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.pump.medtrum.MedtrumStrings
-import app.aaps.pump.medtrum.comm.RecordingPumpSync
 import app.aaps.pump.medtrum.comm.FakeDetailedBolusInfoStorage
 import app.aaps.pump.medtrum.comm.FakeTemporaryBasalStorage
+import app.aaps.pump.medtrum.comm.RecordingNotificationManager
+import app.aaps.pump.medtrum.comm.RecordingPumpSync
 import app.aaps.pump.medtrum.comm.enums.MedtrumPumpState
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.test.runTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.test.runTest
 
 /** An [AAPSLogger] that keeps every line, so a test can show what the driver said. */
 private class RecordingAapsLogger : AAPSLogger {
@@ -83,7 +87,8 @@ class IosMedtrumPluginWiringTest {
         detailedBolusInfoStorage = FakeDetailedBolusInfoStorage(),
         temporaryBasalStorage = FakeTemporaryBasalStorage(),
         notificationManager = RecordingNotificationManager(),
-        bolusProgressData = testBolusProgressData(CoroutineScope(SupervisorJob()))
+        bolusProgressData = testBolusProgressData(CoroutineScope(SupervisorJob())),
+        tddCalculator = NoTddCalculator
     )
 
     // -- The plugin's own declaration -----------------------------------------------------------
@@ -208,4 +213,17 @@ class IosMedtrumPluginWiringTest {
         host.shutdown()
         assertNotNull(host.driver)
     }
+}
+
+/** No day has a total here: the host only reads [TddCalculator.calculateToday], and this test never activates. */
+private object NoTddCalculator : TddCalculator {
+
+    override suspend fun calculate(timestamp: Long, days: Long, allowMissingDays: Boolean): LongSparseArray<TDD>? = null
+    override suspend fun calculate(days: Long, allowMissingDays: Boolean): LongSparseArray<TDD>? = null
+    override suspend fun calculateToday(): TDD? = null
+    override suspend fun calculateDaily(startHours: Long, endHours: Long): TDD? = null
+    override suspend fun calculateDaily(timestamp: Long, startHours: Long, endHours: Long): TDD? = null
+    override suspend fun calculateInterval(startTime: Long, endTime: Long, allowMissingData: Boolean): TDD? = null
+    override suspend fun calculateIntervalWithCachedDays(startTime: Long, endTime: Long, allowMissingData: Boolean): TDD? = null
+    override fun averageTDD(tdds: LongSparseArray<TDD>?): AverageTDD? = null
 }

@@ -10,6 +10,7 @@ import app.aaps.core.interfaces.pump.TemporaryBasalStorage
 import app.aaps.core.interfaces.pump.ble.session.BleRestoreIdentifier
 import app.aaps.core.interfaces.pump.ble.session.CoreBluetoothCentral
 import app.aaps.core.interfaces.resources.TextResolver
+import app.aaps.core.interfaces.stats.TddCalculator
 import app.aaps.pump.medtrum.comm.AapsMedtrumLogger
 import app.aaps.pump.medtrum.comm.MedtrumAlarmNotifier
 import app.aaps.pump.medtrum.comm.MedtrumLogger
@@ -51,7 +52,8 @@ class IosMedtrumDriverHost(
     detailedBolusInfoStorage: DetailedBolusInfoStorage,
     temporaryBasalStorage: TemporaryBasalStorage,
     notificationManager: NotificationManager,
-    bolusProgressData: BolusProgressData
+    bolusProgressData: BolusProgressData,
+    private val tddCalculator: TddCalculator
 ) {
 
     private val logger: MedtrumLogger = AapsMedtrumLogger(aapsLogger)
@@ -122,6 +124,12 @@ class IosMedtrumDriverHost(
         basalProfile = {
             pumpSync.expectedPumpState().profile?.getBasalValues()?.map { it.value to it.timeAsSeconds }
         },
+        // The same two values Android reads in `MedtrumService.startActivate`: the insulin already given today,
+        // and the concentration of the insulin the patch will run. Without them the new patch starts its daily
+        // count at zero and would let a whole day through on top of what was already given, and a U200 patch
+        // would count twice what it gives.
+        insulinToday = { tddCalculator.calculateToday()?.totalAmount ?: 0.0 },
+        concentration = { pumpSync.expectedPumpState().profile?.iCfg?.concentration ?: 1.0 },
         clock = clock,
         logger = logger,
         onStateChanged = driver::publishState

@@ -256,15 +256,24 @@ class MedtrumPumpSyncHistory(
 
     // -- Basal status (Android: MedtrumPump.handleBasalStatusUpdate) ---------------------------
 
-    override fun syncBasalStatus(basalType: BasalType, basalRate: Double, basalStartTime: Long, baseBasalRate: Double): Int = runBlocking {
+    override fun syncBasalStatus(
+        basalType: BasalType,
+        basalRate: Double,
+        basalStartTime: Long,
+        baseBasalRate: Double,
+        splitAtMidnightOf: Long?
+    ): Int = runBlocking {
         val expected = pumpSync.expectedPumpState().temporaryBasal
         var durationInMin = 0
         when {
             basalType.isTempBasal() && expected?.pumpId != basalStartTime                                                    -> {
                 // The stored info is removed from the storage by this call, like Android.
                 val temporaryBasalInfo = temporaryBasalStorage.findTemporaryBasal(basalStartTime, basalRate)
-                // If the duration is unknown, Android uses the patch life time.
-                val duration = temporaryBasalInfo?.duration ?: FAKE_TBR_LENGTH_MS
+                val continued = if (temporaryBasalInfo == null) continuedAfterMidnight(splitAtMidnightOf, basalStartTime, expected) else null
+                // If the duration is unknown, Android uses the patch life time. A record that only continues the
+                // running temporary basal keeps its end, or the loop would not send one again until the patch life
+                // time was over, and the patch would go back to the profile basal with no record of it.
+                val duration = temporaryBasalInfo?.duration ?: continued?.let { it.end - basalStartTime } ?: FAKE_TBR_LENGTH_MS
                 durationInMin = (duration / 60_000L).toInt()
                 val adjustedBasalRate =
                     if (basalType == BasalType.ABSOLUTE_TEMP) basalRate
@@ -274,7 +283,7 @@ class MedtrumPumpSyncHistory(
                     rate = PumpRate(adjustedBasalRate),
                     duration = duration,
                     isAbsolute = basalType == BasalType.ABSOLUTE_TEMP,
-                    type = temporaryBasalInfo?.type,
+                    type = temporaryBasalInfo?.type ?: continued?.type,
                     pumpId = basalStartTime,
                     pumpType = pumpType(),
                     pumpSerial = serial()
@@ -316,6 +325,30 @@ class MedtrumPumpSyncHistory(
             }
         }
         durationInMin
+    }
+
+    /**
+     * The running temporary basal when this record only continues it after local midnight.
+     *
+     * At midnight the patch ends its running basal record and starts a new one with the same rate and the start
+     * time 00:00:00. The patch keeps the end that AAPS sent, but the status gives no duration, and the request was
+     * already used at the first report, so nothing matches the new record. The caller said this record can be that
+     * continuation ([splitAtMidnightOf] is the start time of the record before it); here the running temporary
+     * basal has to agree: it must be the one that record started, absolute, not the fake one of a stopped patch,
+     * and still running at [basalStartTime].
+     *
+     * @return the running temporary basal, or null when this is a new one.
+     */
+    private fun continuedAfterMidnight(
+        splitAtMidnightOf: Long?,
+        basalStartTime: Long,
+        running: PumpSync.PumpState.TemporaryBasal?
+    ): PumpSync.PumpState.TemporaryBasal? {
+        if (splitAtMidnightOf == null || running == null) return null
+        val isContinuation = running.pumpId == splitAtMidnightOf &&
+            running.isAbsolute && running.duration != FAKE_TBR_LENGTH_MS &&
+            basalStartTime > running.timestamp && basalStartTime < running.end
+        return if (isContinuation) running else null
     }
 
     private suspend fun setFakeTbr() {
