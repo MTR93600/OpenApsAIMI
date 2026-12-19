@@ -745,6 +745,7 @@ nsclient_control_secret_replaced|BooleanNonKey|false
 nsclient_control_signed_at|LongNonKey|false
 nsclient_control_signing_private_enc|StringNonKey|false
 nsclient_control_signing_public|StringNonKey|false
+nsclient_old_version_notice_at|LongNonKey|false
 nsclient_token|StringKey|true
 nsclient_version_warned_at|LongNonKey|false
 nsclientinternal_api_secret|StringKey|true

@@ -36,6 +36,14 @@ enum class LongNonKey(
      */
     LastCleanupCutoff("last_cleanup_cutoff", 0L),
 
+    /**
+     * When the notice "this Nightscout is older than the supported version" was last shown. The
+     * status of the server is read on every poll, so without this the notice came back on every
+     * read, and right after every dismissal. It is shown once a day instead. Not exported: it says
+     * nothing about the user, and a restore must not hide the notice for a day.
+     */
+    NsClientOldVersionNoticeAt("nsclient_old_version_notice_at", 0L, exportable = false),
+
     // NSCv3 client-control pairing (excluded from export — replay protection regresses if restored)
     NsClientControlCounterSent("nsclient_control_counter_sent", 0L, exportable = false),
 

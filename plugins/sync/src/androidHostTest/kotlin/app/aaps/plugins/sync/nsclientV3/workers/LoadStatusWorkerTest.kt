@@ -14,6 +14,7 @@ import app.aaps.core.interfaces.logging.UserEntryLogger
 import app.aaps.core.interfaces.notifications.AlarmSound
 import app.aaps.core.interfaces.notifications.NotificationAction
 import app.aaps.core.interfaces.notifications.NotificationId
+import app.aaps.core.keys.LongNonKey
 import app.aaps.core.interfaces.notifications.NotificationLevel
 import app.aaps.core.interfaces.nsclient.StoreDataForDb
 import app.aaps.core.interfaces.receivers.ReceiverStatusStore
@@ -77,7 +78,7 @@ internal class LoadStatusWorkerTest : TestBaseWithProfile() {
         TestListenableWorkerBuilder<LoadStatusWorker>(context)
             .setWorkerFactory(object : WorkerFactory() {
                 override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters) =
-                    LoadStatusWorker(appContext, workerParameters, aapsLogger, fabricPrivacy, LoadStatusRunner(aapsLogger, config, text, notificationManager, nsClientV3Plugin, nsClientMvvmRepository))
+                    LoadStatusWorker(appContext, workerParameters, aapsLogger, fabricPrivacy, LoadStatusRunner(aapsLogger, config, text, notificationManager, nsClientV3Plugin, nsClientMvvmRepository, preferences, dateUtil))
             })
             .build()
 
@@ -236,6 +237,38 @@ internal class LoadStatusWorkerTest : TestBaseWithProfile() {
         assertIs<ListenableWorker.Result.Success>(result)
         verify(notificationManager).post(eq(NotificationId.OLD_NS), eq("Nightscout 15.0.8 is not supported. Update Nightscout to 15.0.9 or newer."), any<NotificationLevel>(), any<Int>(), anyOrNull<AlarmSound>(), any<List<NotificationAction>>(), anyOrNull<() -> Boolean>())
         verify(notificationManager, never()).dismiss(NotificationId.OLD_NS)
+    }
+
+    /**
+     * The status is read on every poll and the version of a server does not change between two
+     * reads, so the notice is shown once a day and not on every read.
+     */
+    @Test
+    fun `the unsupported version notice is shown once a day`() = runTest(timeout = 30.seconds) {
+        whenever(config.SUPPORTED_NS_VERSION).thenReturn(150009)
+        whenever(preferences.get(LongNonKey.NsClientOldVersionNoticeAt)).thenReturn(now - 60_000L)
+        nsClientV3Plugin.nsAndroidClient = nsAndroidClient
+        sut = buildSut()
+        whenever(nsAndroidClient.getStatus()).thenReturn(statusOf("15.0.8"))
+
+        sut.doWorkAndLog()
+
+        verify(notificationManager, never()).post(eq(NotificationId.OLD_NS), any<String>(), any<NotificationLevel>(), any<Int>(), anyOrNull<AlarmSound>(), any<List<NotificationAction>>(), anyOrNull<() -> Boolean>())
+    }
+
+    /** A day later it is shown again: the server is still too old and the user may have forgotten. */
+    @Test
+    fun `the unsupported version notice comes back after a day`() = runTest(timeout = 30.seconds) {
+        whenever(config.SUPPORTED_NS_VERSION).thenReturn(150009)
+        whenever(preferences.get(LongNonKey.NsClientOldVersionNoticeAt)).thenReturn(now - LoadStatusRunner.NOTICE_EVERY_MS)
+        nsClientV3Plugin.nsAndroidClient = nsAndroidClient
+        sut = buildSut()
+        whenever(nsAndroidClient.getStatus()).thenReturn(statusOf("15.0.8"))
+
+        sut.doWorkAndLog()
+
+        verify(notificationManager).post(eq(NotificationId.OLD_NS), any<String>(), any<NotificationLevel>(), any<Int>(), anyOrNull<AlarmSound>(), any<List<NotificationAction>>(), anyOrNull<() -> Boolean>())
+        verify(preferences).put(LongNonKey.NsClientOldVersionNoticeAt, now)
     }
 
     /** A supported version removes a notice that an older Nightscout left. */
