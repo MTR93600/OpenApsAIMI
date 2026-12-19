@@ -553,12 +553,15 @@ class MedtrumSession(
     /**
      * Mirrors `MedtrumService.startActivate` (profile bytes built by the caller).
      *
-     * The clock has to be passed on: the answer carries the new patch, and the packet writes the
-     * patch start time with it. Android passes `System.currentTimeMillis()` there. Without it the
-     * packet default of 0 would date the new patch, and its cannula change event, to 1970.
+     * The new patch is dated with the time that the patch itself gives in the answer, so no clock is passed on.
+     *
+     * [tddToday] is the insulin of today in U, as the rest of AAPS counts it, and [concentration] the
+     * concentration of the insulin in the new patch. The patch counts in its own units and compares its daily
+     * count with its daily maximum, so a U200 patch that is told the insulin in U counts twice what was given
+     * and can stop at once. The caller reads both: this class has no database.
      */
-    suspend fun activate(basalProfile: ByteArray): Boolean =
-        sendCommand(ActivatePacket(state, basalProfile, timeUtil = timeUtil, nowMs = clock::nowMillis, logger = logger))
+    suspend fun activate(basalProfile: ByteArray, tddToday: Double = 0.0, concentration: Double = 1.0): Boolean =
+        sendCommand(ActivatePacket(state, basalProfile, tddToday = tddToday, concentration = concentration, timeUtil = timeUtil, logger = logger))
 
     /** Mirrors `MedtrumService.deactivatePatch`. */
     suspend fun deactivatePatch(): Boolean {

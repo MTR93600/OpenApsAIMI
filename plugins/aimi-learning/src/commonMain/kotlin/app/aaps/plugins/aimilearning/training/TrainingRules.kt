@@ -60,10 +60,25 @@ object TrainingRules {
      */
     const val EVIDENCE_GRACE_MS = 8L * 60L * 60L * 1000L
 
+    /** Days added to [PromotionRule.MIN_SHADOW_DAYS] before a challenger makes room for a new model. */
+    const val EXTRA_HOLD_DAYS = 7
+
     /**
-     * The longest hold of a SHADOW model: the 28 days of the empty set rule of the hypo veto
-     * ([HypoVetoRule.EMPTY_SET_SHADOW_DAYS]) plus [EVIDENCE_GRACE_MS]. After that a model that still
-     * waits for evidence makes room for a new one.
+     * The usual longest hold of a SHADOW model: the [PromotionRule.MIN_SHADOW_DAYS] days of silent
+     * evaluation plus [EXTRA_HOLD_DAYS], plus [EVIDENCE_GRACE_MS] for the evidence of the last day.
+     * After that a model that still waits makes room for a new one.
+     */
+    const val SHADOW_HOLD_MS = (PromotionRule.MIN_SHADOW_DAYS + EXTRA_HOLD_DAYS) * DAY_MS + EVIDENCE_GRACE_MS
+
+    /**
+     * The longest hold of a SHADOW model that can only be waiting for the empty set rule of the hypo
+     * veto: the 28 days of [HypoVetoRule.EMPTY_SET_SHADOW_DAYS] plus [EVIDENCE_GRACE_MS].
+     *
+     * Why this one is longer than [SHADOW_HOLD_MS]: when a person has few lows, the hypo set stays
+     * under [HypoVetoRule.MIN_HYPO_SET_TICKS] and the rule says INCONCLUSIVE until the shadow lasted
+     * [HypoVetoRule.EMPTY_SET_SHADOW_DAYS] days. A model replaced before that day would be destroyed
+     * in a state no rule could ever judge, and so would its successor, for ever. See
+     * [waitsForTheEmptySetRule].
      */
     const val MAX_SHADOW_HOLD_MS = HypoVetoRule.EMPTY_SET_SHADOW_DAYS * DAY_MS + EVIDENCE_GRACE_MS
 
@@ -88,7 +103,9 @@ object TrainingRules {
      * The rule:
      * - a SHADOW model keeps its place during its first [PromotionRule.MIN_SHADOW_DAYS] days;
      * - after that, while the stored evidence only lacks time or data ([WAITING_BLOCKS]), or no
-     *   evidence is stored yet, up to [MAX_SHADOW_HOLD_MS] after its shadow start. When the evidence
+     *   evidence is stored yet, up to [SHADOW_HOLD_MS] after its shadow start, or
+     *   [MAX_SHADOW_HOLD_MS] when only the empty set rule of the hypo veto can still be
+     *   waited for ([waitsForTheEmptySetRule]). When the evidence
      *   shows that it is not better than its reference (the training constants, read with
      *   [ResidualPromotionRule]), or its errors are not valid, it makes room at once;
      * - a READY model keeps its place for [READY_GRACE_MS] after it became
@@ -110,7 +127,8 @@ object TrainingRules {
 
     /**
      * The latest time the challenger of [registry] can keep its place ([challengerKeepsItsPlace]):
-     * [READY_GRACE_MS] after it became READY, or [MAX_SHADOW_HOLD_MS] after its shadow start. The
+     * [READY_GRACE_MS] after it became READY, or [SHADOW_HOLD_MS] (or [MAX_SHADOW_HOLD_MS], see
+     * [waitsForTheEmptySetRule]) after its shadow start. The
      * hold can end sooner, when the stored evidence says the model is not better. Null when there is
      * no challenger.
      */
@@ -119,7 +137,23 @@ object TrainingRules {
     private fun holdEndMs(challenger: ModelEntry): Long {
         val readyAt = challenger.readyAtMs
         if (challenger.state == ModelState.READY && readyAt != null) return readyAt + READY_GRACE_MS
-        return challengerStartMs(challenger) + MAX_SHADOW_HOLD_MS
+        val hold = if (waitsForTheEmptySetRule(challenger)) MAX_SHADOW_HOLD_MS else SHADOW_HOLD_MS
+        return challengerStartMs(challenger) + hold
+    }
+
+    /**
+     * True when [challenger] can still only be waiting for the empty set rule of the hypo veto: its
+     * stored evidence holds no veto event, and its hypo set is smaller than
+     * [HypoVetoRule.MIN_HYPO_SET_TICKS], so the rule gives INCONCLUSIVE until the shadow lasted
+     * [HypoVetoRule.EMPTY_SET_SHADOW_DAYS] days. Such a model gets [MAX_SHADOW_HOLD_MS] instead of
+     * [SHADOW_HOLD_MS], so that it reaches the day its verdict can be given.
+     *
+     * A veto event is not a wait, it is an answer, so it does not lengthen the hold. With no evidence
+     * stored the shorter hold is used: nothing says this model needs the longer one.
+     */
+    private fun waitsForTheEmptySetRule(challenger: ModelEntry): Boolean {
+        val hypo = challenger.residualEvidence?.hypo ?: return false
+        return hypo.vetoEvents == 0 && hypo.hypoSetTicks < HypoVetoRule.MIN_HYPO_SET_TICKS
     }
 
     private fun challengerStartMs(challenger: ModelEntry): Long = challenger.shadowStartedAtMs ?: challenger.createdAtMs

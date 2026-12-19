@@ -79,6 +79,8 @@ class RemoteControlComposeContent(private val title: String) : ComposablePluginC
                 onSendMode = viewModel::requestSend,
                 onConfirmStop = viewModel::confirmStop,
                 onDismissStop = viewModel::dismissStop,
+                onConfirmRemote = viewModel::confirmRemote,
+                onDismissRemote = viewModel::dismissRemote,
                 onSendLlm = viewModel::sendLlm,
                 onRefresh = viewModel::refreshActiveModes
             )

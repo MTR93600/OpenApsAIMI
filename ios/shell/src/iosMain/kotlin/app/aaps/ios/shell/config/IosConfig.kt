@@ -6,6 +6,7 @@ import app.aaps.core.interfaces.configuration.InitProgress
 import app.aaps.core.interfaces.ios.IosAapsDirectories
 import app.aaps.core.keys.interfaces.AppPlatform
 import app.aaps.core.keys.interfaces.TextRef
+import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -51,7 +52,7 @@ class IosConfig(
     val role: IosAppRole = IosAppRole.fromBundle(),
 ) : Config {
 
-    override val SUPPORTED_NS_VERSION: Int = 150000
+    override val SUPPORTED_NS_VERSION: Int = 150009 // 15.0.9
 
     /*
      * The master app has the values of the Android `full` flavour: the loop runs here (APS), pump
@@ -198,6 +199,16 @@ class IosConfig(
     override fun isEnabled(option: ExternalOptions): Boolean {
         val directory = extraDir ?: return false
         return NSFileManager.defaultManager.fileExistsAtPath("$directory/${option.filename}")
+    }
+
+    // removeItemAtPath takes an NSError pointer, which is foreign API; null as here means "do not report".
+    @OptIn(ExperimentalForeignApi::class)
+    override fun useOnce(option: ExternalOptions): Boolean {
+        val directory = extraDir ?: return false
+        val path = "$directory/${option.filename}"
+        if (!NSFileManager.defaultManager.fileExistsAtPath(path)) return false
+        NSFileManager.defaultManager.removeItemAtPath(path, null)
+        return true
     }
 
     companion object {

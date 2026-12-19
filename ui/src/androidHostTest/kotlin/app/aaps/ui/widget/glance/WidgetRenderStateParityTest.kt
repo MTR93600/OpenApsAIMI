@@ -359,7 +359,6 @@ internal class WidgetRenderStateParityTest {
         iobCobCalculator = fixture.iobCobCalculator,
         loop = fixture.loop,
         config = fixture.config,
-        decimalFormatter = fixture.decimalFormatter,
         persistenceLayer = fixture.persistenceLayer,
         processedDeviceStatusData = fixture.processedDeviceStatusData,
         sensitivityOverview = fixture.sensitivityOverview
@@ -400,7 +399,6 @@ internal class WidgetRenderStateParityTest {
                 val eps: EPS = mock()
                 whenever(eps.originalPercentage).thenReturn(percentage)
                 whenever(eps.originalTimeshift).thenReturn(0L)
-                whenever(eps.originalDuration).thenReturn(0L)
                 mock<ProfileSealed.EPS>().also { whenever(it.value).thenReturn(eps) }
             } ?: mock()
 

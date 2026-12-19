@@ -15,7 +15,6 @@ import app.aaps.core.interfaces.profile.ProfileFunction
 import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.utils.DateUtil
-import app.aaps.core.interfaces.utils.DecimalFormatter
 import app.aaps.core.interfaces.utils.TrendCalculator
 import app.aaps.core.objects.extensions.apsAdjustedTargetMgdl
 import app.aaps.core.objects.extensions.round
@@ -50,7 +49,6 @@ class WidgetStateBuilder(
     private val iobCobCalculator: IobCobCalculator,
     private val loop: Loop,
     private val config: Config,
-    private val decimalFormatter: DecimalFormatter,
     private val persistenceLayer: PersistenceLayer,
     private val processedDeviceStatusData: ProcessedDeviceStatusData,
     private val sensitivityOverview: SensitivityOverview
@@ -82,7 +80,7 @@ class WidgetStateBuilder(
         val iobTotal = bolusIob.iob + basalIob.basaliob
 
         val cobInfo = iobCobCalculator.getCobInfo("Overview COB")
-        var cobText = cobInfo.displayText(rh, decimalFormatter) ?: unavailable
+        var cobText = cobInfo.displayText(rh) ?: unavailable
         var cobActive = (cobInfo.displayCob ?: 0.0) > 0.0
         var carbsRequired = false
         var carbsRequiredGrams = 0
@@ -124,8 +122,10 @@ class WidgetStateBuilder(
         }
 
         val profileText = profileFunction.getProfileNameWithRemainingTime()
+        // Same rule as the overview chip: the duration is the requested switch's, the EPS has none
         val profileModified = profile?.let {
-            it is ProfileSealed.EPS && (it.value.originalPercentage != 100 || it.value.originalTimeshift != 0L || it.value.originalDuration != 0L)
+            it is ProfileSealed.EPS && (it.value.originalPercentage != 100 || it.value.originalTimeshift != 0L ||
+                (profileFunction.getRequestedProfile()?.duration ?: 0L) > 0L)
         } ?: false
 
         // What the overview chip and the watch show. The widget had its own copy of the rule, which

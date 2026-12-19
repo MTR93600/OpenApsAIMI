@@ -161,6 +161,12 @@ abstract class ServedModelHolder(
     protected val now: () -> Long,
     protected val log: (String) -> Unit,
     protected val logError: (String) -> Unit,
+    /**
+     * Model ids to keep loaded although the registry no longer names them active or challenger: the
+     * model of a direct trial, which a new challenger supersedes without deleting its file (spec 7
+     * D7-19). Without this the trial would answer nothing and the screen would not say so.
+     */
+    private val keepLoadedIds: () -> Set<String> = { emptySet() },
 ) {
 
     /** Made on the worker at the first load: on Android the folder choice may touch the disk. */
@@ -747,7 +753,8 @@ abstract class ServedModelHolder(
         val registry = read.registry
         val previous = lock.withLock { current.models }
         val loaded = mutableMapOf<String, LoadedModel>()
-        for (entry in listOfNotNull(registry.active, registry.challenger)) {
+        val alsoLoad = runCatching { keepLoadedIds() }.getOrDefault(emptySet()).mapNotNull { registry.byId(it) }
+        for (entry in (listOfNotNull(registry.active, registry.challenger) + alsoLoad).distinctBy { it.modelId }) {
             if (entry.artifactDeletedAtMs != null || isStopped(entry)) continue
             val bytes = RegistryFiles.readVerified(store, entry)
             if (bytes == null) {

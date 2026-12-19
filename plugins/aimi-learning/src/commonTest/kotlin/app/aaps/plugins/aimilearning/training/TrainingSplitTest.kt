@@ -105,6 +105,22 @@ class TrainingSplitTest {
         assertEquals(184, split.oldRegimeLeftOutRows)
         assertEquals(72, split.washoutRows)
         assertEquals(times[1_000], split.currentRegimeSinceMs)
+        assertEquals(2, split.regimeCount)
+        assertEquals(times.size - 1_000, split.currentRegimeRows)
+    }
+
+    /** With one profile the window holds one, and every labelled row belongs to it. */
+    @Test
+    fun oneProfileIsCountedAsOneWithEveryRowInIt() {
+        val times = rows(15)
+
+        val without = TrainingSplit.estimate(times, tEnd)
+        assertEquals(1, without.regimeCount)
+        assertEquals(times.size, without.currentRegimeRows)
+
+        val oneId = TrainingSplit.estimate(times, tEnd, regimeIds = IntArray(times.size) { 3 })
+        assertEquals(1, oneId.regimeCount)
+        assertEquals(times.size, oneId.currentRegimeRows)
     }
 
     @Test

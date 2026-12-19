@@ -374,6 +374,8 @@ class ClientControlRoundTrip(
                 is ClientControlActionDispatcher.Command.ScenePrepare   -> ClientControlMessage.ScenePrepare(command.sceneId, command.durationMinutes)
                 is ClientControlActionDispatcher.Command.SceneCommit    -> ClientControlMessage.SceneCommit(command.bolusId)
                 is ClientControlActionDispatcher.Command.SceneStop      -> ClientControlMessage.SceneStop(command.triggerChain)
+                is ClientControlActionDispatcher.Command.SceneChangePrepare -> with(command.change) { ClientControlMessage.SceneChangePrepare(endsAt, profilePercentage, targetMgdl, smb) }
+                is ClientControlActionDispatcher.Command.SceneChangeCommit -> ClientControlMessage.SceneChangeCommit(command.bolusId)
                 is ClientControlActionDispatcher.Command.BolusPrepare   -> ClientControlMessage.BolusPrepare(command.guid)
                 is ClientControlActionDispatcher.Command.BolusCommit    -> ClientControlMessage.BolusCommit(command.bolusId, command.asAdvisor, command.correctionU)
                 is ClientControlActionDispatcher.Command.WizardPrepare  -> with(command.inputs) {
@@ -382,6 +384,7 @@ class ClientControlRoundTrip(
 
                 is ClientControlActionDispatcher.Command.BatchPrepare   -> ClientControlMessage.BatchPrepare(command.actions.map { it.toDto() })
                 is ClientControlActionDispatcher.Command.EatReminderControl -> ClientControlMessage.EatReminderControl(command.action.name)
+                is ClientControlActionDispatcher.Command.AimiBoost          -> ClientControlMessage.AimiBoost(command.start)
             }
             // A pump-direct commit waits the longer window (the master blocks on the pump); everything else is fast-or-never.
             val ttl = if (command is ClientControlActionDispatcher.Command.BolusCommit && command.pumpDirect) PUMP_ROUND_TRIP_TTL_MS else ROUND_TRIP_TTL_MS

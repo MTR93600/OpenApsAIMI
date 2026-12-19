@@ -259,6 +259,7 @@ private class Flags : Config {
     override fun isEngineeringModeOrRelease() = false
     override fun isEngineeringMode() = false
     override fun isEnabled(option: ExternalOptions) = false
+    override fun useOnce(option: ExternalOptions) = false
 }
 
 private class DeviceStatus : ProcessedDeviceStatusData {

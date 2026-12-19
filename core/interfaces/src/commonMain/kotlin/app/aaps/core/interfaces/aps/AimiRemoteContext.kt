@@ -37,4 +37,33 @@ interface AimiRemoteContext {
      * @return the ids of the new contexts. Empty if nothing was understood.
      */
     suspend fun addFromText(text: String, useLlm: Boolean, remotePin: String): List<String>
+
+    /**
+     * Turn [text] into the notes that carry the contexts, and store nothing.
+     *
+     * This is what a follower phone sends to its master over the signed client-control channel. The
+     * master stores the notes and applies the contexts, so there is one phone that acts on them.
+     *
+     * @param useLlm as in [addFromText].
+     * @param remotePin written into each note, so the master can check it as it does for a note that
+     *   comes from Nightscout.
+     * @return one note per context. Empty when nothing was understood.
+     */
+    suspend fun notesFor(text: String, useLlm: Boolean, remotePin: String): List<RemoteContextNote>
 }
+
+/**
+ * One AIMI context, as the note that carries it between phones.
+ *
+ * The follower phone makes it and sends it to the master over the signed client-control channel.
+ * The master stores the note and applies the context, so only the master acts on it.
+ *
+ * @property text the note itself, in the form [AimiRemoteContext.applyNightscoutNote] reads.
+ * @property startTimeMs when the context starts.
+ * @property durationMs how long it lasts.
+ */
+data class RemoteContextNote(
+    val text: String,
+    val startTimeMs: Long,
+    val durationMs: Long
+)

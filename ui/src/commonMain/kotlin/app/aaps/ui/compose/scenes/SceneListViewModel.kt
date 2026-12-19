@@ -28,7 +28,9 @@ import app.aaps.core.interfaces.sync.NsClient
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.objects.extensions.profileNames
 import app.aaps.core.objects.extensions.toScenes
+import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.interfaces.ClientRole
+import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.clientcontrol.failText
 import dev.zacsweers.metro.AppScope
@@ -65,7 +67,8 @@ class SceneListViewModel(
     private val config: Config,
     private val sceneActions: SceneActions,
     private val sceneChainTargetResolver: SceneChainResolver,
-    private val nsClient: NsClient
+    private val nsClient: NsClient,
+    private val preferences: Preferences
 ) : ViewModel() {
 
     /** All defined scenes. */
@@ -262,7 +265,7 @@ class SceneListViewModel(
     fun requestDeactivation() {
         val activeState = activeSceneManager.getActiveState() ?: return
         viewModelScope.launch {
-            val revertSummaries = activeState.revertSummaries(rh)
+            val revertSummaries = activeState.revertSummaries(rh, preferences.get(BooleanKey.ApsUseSmb))
             // Same chain detection MainViewModel.requestSceneDeactivation uses. On master we want
             // the runtime-aware check (don't offer chain when loop suspended / pump down /
             // profile cleared); on AAPSClient we use the catalog-only check (local runtime

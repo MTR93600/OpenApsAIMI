@@ -25,6 +25,9 @@ fun DailyPhysioSummary.toNSDailyPhysio(): NSDailyPhysio =
         sleepMinutes = sleepMinutes,
         hrvMs = hrvMs,
         hrvMetric = hrvMetric,
+        restingHr = restingHeartRate,
+        dayHrMean = dayHeartRateMean,
+        contexts = contextMinutes,
     )
 
 private const val DEVICE = "AIMI"

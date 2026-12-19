@@ -2,6 +2,7 @@ package app.aaps.plugins.aps.openAPSAIMI.physio
 
 import app.aaps.core.interfaces.sync.DailyPhysioSummary
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportBodyDay
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportContextInterval
 import kotlin.math.roundToInt
 import kotlin.time.Instant
 import kotlinx.datetime.DatePeriod
@@ -58,6 +59,8 @@ object DailyPhysio {
         val night = nightHeartRate(heartRates, nightStart, nightEnd)
         val documentMs = documentTimeMs(date, zone)
         val steps = body.hours.mapNotNull { it.steps }.takeIf { it.isNotEmpty() }?.sumOf { it.toLong() }
+        val dayStart = body.hours.firstOrNull()?.startMs ?: documentMs
+        val dayEnd = body.hours.lastOrNull()?.endMs ?: documentMs
         val hrv = body.vitals.hrvMs?.takeIf { it.isFinite() && it > 0.0 }
         return DailyPhysioSummary(
             localDate = date.toString(),
@@ -74,7 +77,35 @@ object DailyPhysio {
             sleepMinutes = sleep?.minutesAsleep,
             hrvMs = hrv?.let { round1(it) },
             hrvMetric = if (hrv != null) body.vitals.hrvMetric?.name else null,
+            restingHeartRate = body.vitals.restingHeartRate?.takeIf { it.isFinite() && it > 0.0 }?.let { round1(it) },
+            dayHeartRateMean = body.hours.mapNotNull { it.meanHeartRate }.takeIf { it.isNotEmpty() }?.let { round1(it.average()) },
+            contextMinutes = contextMinutes(body.contexts, dayStart, dayEnd),
         )
+    }
+
+    /**
+     * What the person declared on the day, as `KIND=minutes` pairs ordered by kind.
+     *
+     * Only the minutes inside [dayStartMs]..[dayEndMs] are counted: a context that runs over midnight belongs to
+     * both days, for the part that falls in each. Two contexts of one kind are added together, so a reader sees how
+     * long the day was spent that way, not how many times it was entered.
+     *
+     * @return null when the contexts could not be read, an empty string when none were declared.
+     */
+    fun contextMinutes(contexts: List<ReportContextInterval>?, dayStartMs: Long, dayEndMs: Long): String? {
+        if (contexts == null) return null
+        return contexts
+            .mapNotNull { context ->
+                val from = maxOf(context.startMs, dayStartMs)
+                val to = minOf(context.endMs, dayEndMs)
+                if (to <= from) null else context.kind.name to ((to - from) / 60_000L).toInt()
+            }
+            .filter { it.second > 0 }
+            .groupBy({ it.first }, { it.second })
+            // sortedBy on the entries, not toSortedMap: that one is on the JVM only and does not compile for iOS.
+            .entries
+            .sortedBy { it.key }
+            .joinToString(",") { "${it.key}=${it.value.sum()}" }
     }
 
     /** Mean, minimum and maximum of the 10-minute medians, and the minutes with a reading. */

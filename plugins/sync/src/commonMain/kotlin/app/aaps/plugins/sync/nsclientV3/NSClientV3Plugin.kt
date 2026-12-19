@@ -29,6 +29,7 @@ import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.rx.collectResilient
 import app.aaps.core.interfaces.rx.events.EventAppExit
+import app.aaps.core.interfaces.rx.events.EventConfigBuilderChange
 import app.aaps.core.interfaces.rx.events.EventSWSyncStatus
 import app.aaps.core.interfaces.source.NSClientSource
 import app.aaps.core.interfaces.sync.DailyPhysioSummary
@@ -46,7 +47,7 @@ import app.aaps.core.keys.StringKey
 import app.aaps.core.keys.StringNonKey
 import app.aaps.core.keys.interfaces.ClientRole
 import app.aaps.core.keys.interfaces.Preferences
-import app.aaps.core.keys.interfaces.observeEffective
+import app.aaps.core.keys.interfaces.withNote
 import app.aaps.core.nssdk.NSAndroidClientImpl
 import app.aaps.core.nssdk.interfaces.NSAndroidClient
 import app.aaps.core.nssdk.localmodel.clientcontrol.ClientState
@@ -62,7 +63,6 @@ import app.aaps.plugins.sync.nsclientV3.clientcontrol.ClientControlReceiver
 import app.aaps.plugins.sync.nsclientV3.clientcontrol.ClientControlRoundTrip
 import app.aaps.plugins.sync.nsclientV3.clientcontrol.OrphanDetector
 import app.aaps.plugins.sync.nsclientV3.clientcontrol.PreferencesClientPublisher
-import app.aaps.plugins.sync.nsclientV3.clientcontrol.storeClientControlSwitchIfUnset
 import app.aaps.plugins.sync.nsclientV3.compose.NSClientComposeContent
 import app.aaps.plugins.sync.nsclientV3.extensions.toNSDailyPhysio
 import app.aaps.plugins.sync.nsclientV3.extensions.toNSBolus
@@ -100,16 +100,19 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
@@ -199,6 +202,25 @@ class NSClientV3Plugin(
 
         const val RECORDS_TO_LOAD = 500
 
+        /**
+         * The sync options that let this phone take data from Nightscout. While any of them is on, the phone
+         * keeps a WebSocket, so the data reaches the loop at once and not at the next 5-minute check.
+         *
+         * Only the incoming options are here. Uploading needs no open socket.
+         */
+        private val ACCEPT_FROM_NS_KEYS = listOf(
+            BooleanKey.NsClientAcceptCgmData,
+            BooleanKey.NsClientAcceptProfileStore,
+            BooleanKey.NsClientAcceptTempTarget,
+            BooleanKey.NsClientAcceptProfileSwitch,
+            BooleanKey.NsClientAcceptInsulin,
+            BooleanKey.NsClientAcceptCarbs,
+            BooleanKey.NsClientAcceptTherapyEvent,
+            BooleanKey.NsClientAcceptRunningMode,
+            BooleanKey.NsClientAcceptTbrEb,
+            BooleanKey.NsClientAcceptTreatmentCorrections
+        )
+
         // Rate-limit for requestMasterProbe so screen recompositions / banner flaps / reconnect bursts
         // don't spam pings + settings re-fetches at the master.
         private val PROBE_MIN_INTERVAL_MS = T.secs(5).msecs()
@@ -213,6 +235,8 @@ class NSClientV3Plugin(
         // ping timeout, 45 s by default), so a socket that died while the app was suspended is
         // rebuilt rather than believed.
         internal val STALE_SOCKET_AFTER_MS = T.secs(30).msecs()
+        /** Reads the saved load times. A key it does not know is skipped, see `readLastLoadedSrvModified`. */
+        private val savedStateJson = Json { ignoreUnknownKeys = true }
     }
 
     private var scope = CoroutineScope(aapsIoDispatcher + SupervisorJob())
@@ -230,8 +254,8 @@ class NSClientV3Plugin(
             when {
                 preferences.get(NsclientBooleanKey.NsPaused)                                          -> rh.gs(CoreUiStrings.paused)
                 isAllowed.not()                                                                       -> blockingReason
-                preferences.get(BooleanKey.NsClient3UseWs) && nsConnection.socketConnected == true  -> rh.gs(InterfacesStrings.confirmation_line, "WS", rh.gs(InterfacesStrings.connected))
-                preferences.get(BooleanKey.NsClient3UseWs) && nsConnection.socketConnected == false -> rh.gs(InterfacesStrings.confirmation_line, "WS", rh.gs(SyncStrings.not_connected))
+                websocketNeeded && nsConnection.socketConnected == true                               -> rh.gs(InterfacesStrings.confirmation_line, "WS", rh.gs(InterfacesStrings.connected))
+                websocketNeeded && nsConnection.socketConnected == false                              -> rh.gs(InterfacesStrings.confirmation_line, "WS", rh.gs(SyncStrings.not_connected))
                 lastOperationError != null                                                            -> rh.gs(CoreUiStrings.error)
                 nsAndroidClient?.lastStatus == null                                                   -> rh.gs(SyncStrings.not_connected)
                 nsLoadExecutor.isRunning                                                                       -> rh.gs(SyncStrings.working)
@@ -284,7 +308,13 @@ class NSClientV3Plugin(
     override suspend fun onStart() {
         super.onStart()
 
-        lastLoadedSrvModified = Json.decodeFromString(preferences.get(NsclientStringKey.V3LastModified))
+        // WorkManager keeps a round when the process ends without onStop: after an app update, a kill by the system or
+        // a crash. The rest of that round then runs in this process, with the new state. Its device status step marks
+        // the first load as done, although this process loaded nothing, and the start round, queued behind it, then
+        // stopped at once. So a round left by an earlier process is cancelled before anything here can start one.
+        nsLoadExecutor.cancel()
+
+        lastLoadedSrvModified = readLastLoadedSrvModified()
 
         setClient()
 
@@ -292,12 +322,8 @@ class NSClientV3Plugin(
         scope = CoroutineScope(aapsIoDispatcher + SupervisorJob())
         runningConfigurationPublisher.start(scope)
         preferencesClientPublisher.start(scope)
-        // A one-time convenience: if it fails, log it and go on - it must never stop the plugin from starting.
-        if (!config.AAPSCLIENT) scope.launch {
-            runCatching { storeClientControlSwitchForPairedClients() }
-                .onFailure { aapsLogger.error(LTag.NSCLIENT, "Storing the client-control switch failed: ${it.message}", it) }
-        }
-        // The client-control secrets move to the new key (#5674). Like the line above, it must never stop the start.
+        // The client-control secrets move to the new key (#5674). If it fails, log it and go on - it must never stop
+        // the plugin from starting.
         scope.launch {
             runCatching { clientControlKeyMigration.run() }
                 .onFailure { aapsLogger.error(LTag.NSCLIENT, "ClientControl: moving the secrets to the new key failed: ${it.message}", it) }
@@ -355,8 +381,7 @@ class NSClientV3Plugin(
         // Re-run watchdog: when WorkManager's unique job goes idle, fire any pending follow-up.
         // Replaces the old `forceNew=true` Thread.sleep(5000) busy-wait. A loop subsumes an
         // upload (DataSyncWorker is the loop's last step), so loop wins if both are pending.
-        // Gated on WorkManager.isInitialized() so unit tests that don't bootstrap WM (and call
-        // onStart only to exercise unrelated handlers) don't crash here.
+        // Unit tests give a mocked executor, so nothing here needs WorkManager.
         nsLoadExecutor.idle
             .onEach {
                 when {
@@ -379,10 +404,10 @@ class NSClientV3Plugin(
             .collectResilient(scope, aapsLogger, LTag.NSCLIENT, block = restartOnChange)
         preferences.observe(StringKey.NsClientUrl).filter { it != clientUrl }
             .collectResilient(scope, aapsLogger, LTag.NSCLIENT, block = restartOnChange)
-        // The value in use, not the stored one: simple mode and hardened mode force the WebSocket on, and turning
-        // one of them on must start it now. It fires only on a real change, because a needless restart drops
-        // client-control commands sent during the reconnect.
-        preferences.observeEffective(BooleanKey.NsClient3UseWs).drop(1).collectResilient(scope, aapsLogger, LTag.NSCLIENT, block = restartOnChange)
+        // Turning client control on, or choosing Nightscout as the BG source, must start the WebSocket now, and the
+        // opposite must close it. It fires only on a real change, because a needless restart drops client-control
+        // commands sent during the reconnect.
+        observeWebsocketNeeded().drop(1).collectResilient(scope, aapsLogger, LTag.NSCLIENT, block = restartOnChange)
         preferences.observe(NsclientBooleanKey.NsPaused).drop(1).collectResilient(scope, aapsLogger, LTag.NSCLIENT, block = restartOnChange)
         preferences.observe(BooleanKey.NsClientNotificationsFromAlarms).drop(1).collectResilient(scope, aapsLogger, LTag.NSCLIENT, block = restartOnChange)
         preferences.observe(BooleanKey.NsClientNotificationsFromAnnouncements).drop(1).collectResilient(scope, aapsLogger, LTag.NSCLIENT, block = restartOnChange)
@@ -420,36 +445,57 @@ class NSClientV3Plugin(
     }
 
     /**
-     * Master: clients paired before the switch was stored at pairing get it stored now, once
-     * (see [storeClientControlSwitchIfUnset]). After that the switch is stored and this does nothing.
+     * Whether this phone keeps a WebSocket to Nightscout.
+     *
+     * A client always does: Nightscout is its BG source, and it should show new data at once. A master only
+     * when it needs one: for client control, because commands come only over the WebSocket, when Nightscout
+     * is its BG source, and when one of the sync options lets it take data from Nightscout. In each of these
+     * the data drives a decision, and without the socket it would reach the loop up to 5 minutes late.
+     * Otherwise the master checks Nightscout every 5 minutes. That uses less battery than an open socket, which
+     * wakes the phone for each ping of the server. NS alarms and announcements come over the WebSocket too,
+     * so a master gets them only in these cases.
      */
-    @VisibleForTesting
-    internal suspend fun storeClientControlSwitchForPairedClients() {
-        if (authorizedClientsRepository.current(dateUtil.now()).any { it.state == ClientState.Active })
-            preferences.storeClientControlSwitchIfUnset()
-    }
+    val websocketNeeded: Boolean
+        get() = config.AAPSCLIENT || preferences.get(BooleanKey.AllowClientControl) || nsClientSource.isEnabled() ||
+            ACCEPT_FROM_NS_KEYS.any { preferences.get(it) }
+
+    /** [websocketNeeded] now, and again after each change of what it is made of: the switches and the BG source. */
+    private fun observeWebsocketNeeded(): Flow<Boolean> =
+        combine(
+            combine(ACCEPT_FROM_NS_KEYS.map { preferences.observe(it) } + preferences.observe(BooleanKey.AllowClientControl)) { },
+            rxBus.toFlow(EventConfigBuilderChange::class).map { }.onStart { emit(Unit) }
+        ) { _, _ -> websocketNeeded }
+            .distinctUntilChanged()
+
+    /** The note under the NS alarm and announcement switches while they cannot work: they need the WebSocket. */
+    private fun websocketNote(): String? = if (websocketNeeded) null else rh.gs(SyncStrings.ns_alarms_need_websocket)
 
     /**
      * Whether data has to be fetched from Nightscout by polling, because no websocket delivers it.
      *
-     * True when websockets are switched off, when the platform has none at all (a desktop client
-     * would otherwise wait for pushes that can never arrive), and when the socket is not connected right
-     * now. The last case matters because simple mode and hardened mode keep the websocket setting on: a
-     * Nightscout host whose websocket does not work would otherwise give no data at all. While the socket
-     * is up, a poll would only repeat what the pushes already deliver.
+     * True when this phone does not need a websocket ([websocketNeeded]), when the platform has none at
+     * all (a desktop client would otherwise wait for pushes that can never arrive), and when the socket is
+     * not connected right now. The last case matters because a Nightscout host whose websocket does not
+     * work would otherwise give no data at all. While the socket is up, a poll would only repeat what the
+     * pushes already deliver.
      */
     @VisibleForTesting
     internal fun needsPolling(): Boolean =
-        !preferences.get(BooleanKey.NsClient3UseWs) || !nsConnection.supportsWebsocket || !nsConnection.connected.value
+        !websocketNeeded || !nsConnection.supportsWebsocket || !nsConnection.connected.value
 
     /**
      * WS-push entry for client-control envelopes. NSClientV3Service routes settings-collection
      * create/update events here. The receiver verifies every envelope and — when the master toggle is off —
      * rejects cleanly with a signed ACK (one place) rather than silently
      * dropping it, which would time a client out into a false "master offline" alarm in the toggle race window.
+     *
+     * Runs in the caller's coroutine and returns when the receiver has written the ACK. The frame handler counts
+     * that coroutine as Nightscout work, so on Android the CPU stays awake until then. A bolus then runs in the
+     * command queue, which has its own wake lock. Before, this launched a second coroutine and returned at once,
+     * so the count ended too early.
      */
     suspend fun handleClientControlSettingsEvent(identifier: String, doc: JsonObject) {
-        scope.launch {
+        withContext(aapsIoDispatcher) {
             runCatching { clientControlReceiver.onSettingsDocChanged(identifier, doc) }
                 .onFailure { aapsLogger.error(LTag.NSCLIENT, "ClientControl WS dispatch failed for $identifier: ${it.message}", it) }
         }
@@ -644,10 +690,9 @@ class NSClientV3Plugin(
             _lastMasterSignalAt.freshness(thresholdMs = heartbeatStaleMs, scope = reachableScope, tickMs = heartbeatTickMs, pristine = false, now = dateUtil::now),
             preferences.observe(StringNonKey.NsClientControlClientId).map { it.isNotEmpty() },
             orphanDetector.authorized,
-            // Master's "allow client control" switch, synced master→client. Read with the same rule the master
-            // uses (simple mode forces it on; simple mode is synced too), so both phones get the same answer.
+            // Master's "allow client control" switch, synced master→client.
             // Off ⇒ master rejects commands, so block fast here instead.
-            preferences.observeEffective(BooleanKey.HardenedMode)
+            preferences.observe(BooleanKey.AllowClientControl)
         ) { ws, fresh, paired, authorized, controlAllowed ->
             val reachable = ws && fresh && paired && authorized && controlAllowed
             // Diagnostic (lazy — string built only when NSCLIENT logging is on): shows WHICH term gates.
@@ -680,7 +725,7 @@ class NSClientV3Plugin(
         if (!config.AAPSCLIENT) MutableStateFlow(true).asStateFlow()
         else combine(
             preferences.observe(StringNonKey.NsClientControlClientId).map { it.isNotEmpty() },
-            preferences.observeEffective(BooleanKey.HardenedMode)
+            preferences.observe(BooleanKey.AllowClientControl)
         ) { paired, control -> !paired || control }
             .stateIn(reachableScope, SharingStarted.WhileSubscribed(5000), true)
 
@@ -722,7 +767,7 @@ class NSClientV3Plugin(
             clientAccessToken = accessToken
         }
         // start() is idempotent: it connects if nothing is up, and re-checks the sockets if
-        // something already is. It also keeps the NsClient3UseWs check, so this stays one call.
+        // something already is. It also keeps the websocketNeeded check, so this stays one call.
         nsConnection.start("setClient")
         rxBus.send(EventSWSyncStatus(status))
     }
@@ -783,7 +828,7 @@ class NSClientV3Plugin(
         when (collection) {
             NsClient.Collection.ENTRIES    -> lastLoadedSrvModified.collections.entries == 0L
             NsClient.Collection.TREATMENTS -> lastLoadedSrvModified.collections.treatments == 0L
-            NsClient.Collection.FOODS      -> lastLoadedSrvModified.collections.foods == 0L
+            NsClient.Collection.FOODS      -> lastLoadedSrvModified.collections.food == 0L
             NsClient.Collection.PROFILE    -> lastLoadedSrvModified.collections.profile == 0L
             NsClient.Collection.SETTINGS   -> lastLoadedSrvModified.collections.settings == 0L
         }
@@ -808,10 +853,6 @@ class NSClientV3Plugin(
 
     override fun handleClearAlarm(originalAlarm: NSAlarm, silenceTimeInMilliseconds: Long) {
         if (!isEnabled()) return
-        if (!preferences.get(BooleanKey.NsClientUploadData)) {
-            aapsLogger.debug(LTag.NSCLIENT, "Upload disabled. Message dropped")
-            return
-        }
         nsConnection.acknowledgeAlarm(originalAlarm, silenceTimeInMilliseconds)
     }
 
@@ -854,6 +895,10 @@ class NSClientV3Plugin(
     // single slot, because doUpload() runs all collections in one pass and several share a handler.
     // Deliberately NOT retried: 400 (deterministic bad request) and deletions (the NS SDK reports a
     // successful idempotent delete as 404, see NSAndroidClientImpl.updateXxx).
+    // A 410 (Gone) is not retried either: NS keeps a deleted document as deleted and never takes an
+    // update for it. Before, it went to the error branch, the cursor stayed, and the same PATCH was
+    // sent on every sync cycle for ever, so nothing after it in that collection was uploaded. The
+    // document is not created again: someone deleted it on NS.
     private val failedUpdateCounts = HashMap<String, Int>()
     private val maxUpdateRetries = 5
 
@@ -989,6 +1034,7 @@ class NSClientV3Plugin(
 
                     201  -> nsClientRepository.addLog("◄ ADDED", "OK ${dataPair.value::class.simpleName}")
                     400  -> nsClientRepository.addLog("◄ FAIL", "${dataPair.value::class.simpleName} ${result.errorResponse}")
+                    410  -> nsClientRepository.addLog("◄ GONE", "${dataPair.value::class.simpleName} ${result.errorResponse}")
 
                     404  -> {
                         nsClientRepository.addLog("◄ NOT_FOUND", "${dataPair.value::class.simpleName} ${result.errorResponse}")
@@ -1044,6 +1090,7 @@ class NSClientV3Plugin(
 
                     201  -> nsClientRepository.addLog("◄ ADDED", "OK ${dataPair.value::class.simpleName}")
                     400  -> nsClientRepository.addLog("◄ FAIL", "${dataPair.value::class.simpleName} ${result.errorResponse}")
+                    410  -> nsClientRepository.addLog("◄ GONE", "${dataPair.value::class.simpleName} ${result.errorResponse}")
 
                     404  -> {
                         nsClientRepository.addLog("◄ NOT_FOUND", "${dataPair.value::class.simpleName} ${result.errorResponse}")
@@ -1099,6 +1146,7 @@ class NSClientV3Plugin(
 
                     201  -> nsClientRepository.addLog("◄ ADDED", "OK ${dataPair.value::class.simpleName}")
                     400  -> nsClientRepository.addLog("◄ FAIL", "${dataPair.value::class.simpleName} ${result.errorResponse}")
+                    410  -> nsClientRepository.addLog("◄ GONE", "${dataPair.value::class.simpleName} ${result.errorResponse}")
 
                     404  -> {
                         nsClientRepository.addLog("◄ NOT_FOUND", "${dataPair.value::class.simpleName} ${result.errorResponse}")
@@ -1175,6 +1223,7 @@ class NSClientV3Plugin(
 
                         201  -> nsClientRepository.addLog("◄ ADDED", "OK ${dataPair.value::class.simpleName}")
                         400  -> nsClientRepository.addLog("◄ FAIL", "${dataPair.value::class.simpleName} ${result.errorResponse}")
+                        410  -> nsClientRepository.addLog("◄ GONE", "${dataPair.value::class.simpleName} ${result.errorResponse}")
 
                         404  -> {
                             nsClientRepository.addLog("◄ NOT_FOUND", "${dataPair.value::class.simpleName} ${result.errorResponse}")
@@ -1286,6 +1335,18 @@ class NSClientV3Plugin(
         preferences.put(NsclientStringKey.V3LastModified, Json.encodeToString(LastModified.serializer(), lastLoadedSrvModified))
     }
 
+    /**
+     * The saved load times, read in onStart. A failure here stopped the whole plugin from starting, so it must not throw:
+     * - A key it does not know is skipped. Until #5675 the food time was saved as "foods", and a strict read of it failed.
+     * - Text that cannot be read at all gives zero times, as on a new phone, and the next round is a first load.
+     */
+    internal fun readLastLoadedSrvModified(): LastModified =
+        runCatching { savedStateJson.decodeFromString(LastModified.serializer(), preferences.get(NsclientStringKey.V3LastModified)) }
+            .getOrElse { error ->
+                aapsLogger.error(LTag.NSCLIENT, "Saved load times cannot be read, starting from zero", error)
+                LastModified(LastModified.Collections())
+            }
+
     internal fun executeLoop(origin: String) {
         // After the first load, data comes over the websocket while it is up; the loop is needed only without it.
         if (initialLoadFinished && !needsPolling()) return
@@ -1359,7 +1420,6 @@ class NSClientV3Plugin(
         items = listOf(
             StringKey.NsClientUrl,
             StringKey.NsClientAccessToken,
-            BooleanKey.NsClient3UseWs,
             PreferenceSubScreenDef(
                 key = "ns_client_synchronization",
                 title = SyncStrings.ns_sync_options,
@@ -1382,8 +1442,8 @@ class NSClientV3Plugin(
                 key = "ns_client_alarm_options",
                 title = SyncStrings.ns_alarm_options,
                 items = listOf(
-                    BooleanKey.NsClientNotificationsFromAlarms,
-                    BooleanKey.NsClientNotificationsFromAnnouncements,
+                    BooleanKey.NsClientNotificationsFromAlarms.withNote { websocketNote() },
+                    BooleanKey.NsClientNotificationsFromAnnouncements.withNote { websocketNote() },
                     IntKey.NsClientAlarmStaleData,
                     IntKey.NsClientUrgentAlarmStaleData
                 )
@@ -1396,7 +1456,7 @@ class NSClientV3Plugin(
                 key = "ns_client_remote_control",
                 title = SyncStrings.ns_remote_control_options,
                 items = listOf(
-                    BooleanKey.HardenedMode
+                    BooleanKey.AllowClientControl
                 )
             ),
             PreferenceSubScreenDef(

@@ -45,4 +45,7 @@ data class NSDailyPhysio(
     val sleepMinutes: Int?,
     val hrvMs: Double?,
     val hrvMetric: String?,
+    val restingHr: Double? = null,
+    val dayHrMean: Double? = null,
+    val contexts: String? = null,
 ) : NSTreatment

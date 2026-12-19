@@ -98,4 +98,6 @@ enum class BooleanNonKey(
      * exported: a stopped phone must not stop the phone that imports its settings.
      */
     AapsStoppedByUser("aaps_stopped_by_user", false, exportable = false),
+    // The user has read the notice about how AAPS now uses Nightscout (a master only uploads). Exported with the
+    // settings, so a new phone set up from them does not show it again.
 }

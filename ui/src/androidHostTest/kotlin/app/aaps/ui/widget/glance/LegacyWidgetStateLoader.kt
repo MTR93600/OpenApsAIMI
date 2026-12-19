@@ -95,7 +95,7 @@ internal class LegacyWidgetStateLoader(
         val iobActive = abs(iobTotal) > 0.001
 
         val cobInfo = iobCobCalculator.getCobInfo("Overview COB")
-        var cobText = cobInfo.displayText(rh, decimalFormatter) ?: unavailable
+        var cobText = cobInfo.displayText(rh) ?: unavailable
         var cobActive = (cobInfo.displayCob ?: 0.0) > 0.0
         var carbsRequired = false
         val constraintsProcessed = loop.lastRun?.constraintsProcessed
@@ -147,7 +147,8 @@ internal class LegacyWidgetStateLoader(
 
         val profileText = profileFunction.getProfileNameWithRemainingTime()
         val profileModified = profileFunction.getProfile()?.let {
-            it is ProfileSealed.EPS && (it.value.originalPercentage != 100 || it.value.originalTimeshift != 0L || it.value.originalDuration != 0L)
+            it is ProfileSealed.EPS && (it.value.originalPercentage != 100 || it.value.originalTimeshift != 0L ||
+                (profileFunction.getRequestedProfile()?.duration ?: 0L) > 0L)
         } ?: false
 
         // What the overview chip and the watch show. The widget had its own copy of the rule, which

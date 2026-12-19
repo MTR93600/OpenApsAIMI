@@ -1,5 +1,7 @@
 package app.aaps.pump.medtrum.session
 
+import app.aaps.core.data.time.SystemTimeZone
+import app.aaps.core.interfaces.utils.MidnightTime
 import app.aaps.pump.medtrum.MedtrumSettingsDefaults
 import app.aaps.pump.medtrum.code.ConnectionState
 import app.aaps.pump.medtrum.comm.MedtrumLogger
@@ -11,6 +13,7 @@ import app.aaps.pump.medtrum.comm.enums.BasalType
 import app.aaps.pump.medtrum.comm.enums.MedtrumPumpState
 import app.aaps.pump.medtrum.extension.toByteArray
 import app.aaps.pump.medtrum.extension.toInt
+import kotlin.math.abs
 import kotlin.math.round
 
 /**
@@ -143,10 +146,22 @@ class MedtrumSessionState(
             "handleBasalStatusUpdate: basalType: $basalType basalValue: $basalRate basalSequence: $basalSequence " +
                 "basalPatchId: $basalPatchId basalStartTime: $basalStartTime receivedTime: $receivedTime"
         )
+        // This record can be the running temporary basal that the patch started again at local midnight: same
+        // patch, same rate, and it starts exactly at midnight. The record before it is still in the fields below,
+        // so the check has to happen before they are overwritten. The record sync holds the other half of the
+        // answer, the running temporary basal.
+        val splitAtMidnightOf =
+            if (basalType == BasalType.ABSOLUTE_TEMP &&
+                lastBasalType == BasalType.ABSOLUTE_TEMP &&
+                lastBasalPatchId == basalPatchId &&
+                abs(lastBasalRate - basalRate) < BASAL_RATE_TOLERANCE &&
+                MidnightTime.millisFromMidnight(basalStartTime, SystemTimeZone.current()) == 0L
+            ) lastBasalStartTime else null
         // Like Android: reconcile the AAPS temp basal history first, then keep the pump state.
         val durationInMin = recordSync.syncBasalStatus(
             basalType, basalRate, basalStartTime,
-            getHourlyBasalFromMedtrumProfileArray(actualBasalProfile, clock.nowMillis())
+            getHourlyBasalFromMedtrumProfileArray(actualBasalProfile, clock.nowMillis()),
+            splitAtMidnightOf
         )
         lastBasalType = basalType
         lastBasalRate = basalRate
@@ -277,3 +292,6 @@ class MedtrumSessionState(
         return basal
     }
 }
+
+/** The patch gives rates in steps of 0.05 U/h. Less than half a step is the same rate. */
+private const val BASAL_RATE_TOLERANCE = 0.01

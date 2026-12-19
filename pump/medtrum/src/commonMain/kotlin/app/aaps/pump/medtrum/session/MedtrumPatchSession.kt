@@ -61,6 +61,17 @@ import kotlinx.coroutines.flow.asStateFlow
 class MedtrumPatchSession(
     private val session: MedtrumSession,
     private val basalProfile: suspend () -> List<Pair<Double, Int>>?,
+    /**
+     * The insulin of today in U, as the rest of AAPS counts it. The new patch is told it, so its own daily
+     * maximum counts the day and not only what this patch gives. 0 when it cannot be read: the patch then
+     * starts its day at zero, which is what the driver did before this seam existed.
+     */
+    private val insulinToday: suspend () -> Double = { 0.0 },
+    /**
+     * The concentration of the insulin the new patch will run: 1.0 for U100, 2.0 for U200. It is read from the
+     * profile that is sent to the patch, so the two always agree.
+     */
+    private val concentration: suspend () -> Double = { 1.0 },
     private val clock: MedtrumClock,
     private val logger: MedtrumLogger = MedtrumLogger.NO_OP,
     private val onStateChanged: () -> Unit = {},
@@ -317,7 +328,7 @@ class MedtrumPatchSession(
         val values = basalProfile() ?: return refuse("no basal profile is set, cannot activate the patch")
         val bytes = state.buildMedtrumProfileArray(values) ?: return refuse("the basal profile cannot be sent to this pump")
         moveTo(PatchStep.ACTIVATE)
-        if (!session.activate(bytes)) return fail("the pump did not answer the activate command")
+        if (!session.activate(bytes, tddToday = insulinToday(), concentration = concentration())) return fail("the pump did not answer the activate command")
         return PatchResult.Ok
     }
 

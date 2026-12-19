@@ -57,7 +57,7 @@ class MlSmbTrainingSectionTest {
         val registry = residualRegistry(t0)
         val record = MlTrainingRecord(lastStartMs = t0, outcomeText = "")
         val section = status(RegistryStatus.Known(registry, activeBound = false, activeServed = false), record).toTrainingSection(t0 + 2 * day)
-        assertEquals(MlTrainingNext.HeldUntil(t0 + TrainingRules.MAX_SHADOW_HOLD_MS), section.next)
+        assertEquals(MlTrainingNext.HeldUntil(t0 + TrainingRules.SHADOW_HOLD_MS), section.next)
     }
 
     @Test

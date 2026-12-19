@@ -60,6 +60,8 @@ fun RemoteControlScreenContent(
     onSendMode: (mode: ModePreset, durationText: String, pin: String) -> Unit,
     onConfirmStop: () -> Unit,
     onDismissStop: () -> Unit,
+    onConfirmRemote: () -> Unit,
+    onDismissRemote: () -> Unit,
     onSendLlm: (text: String, pin: String) -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier
@@ -77,6 +79,16 @@ fun RemoteControlScreenContent(
             message = stringResource(SyncStrings.aimi_rc_cancel_all_confirm),
             onConfirm = onConfirmStop,
             onDismiss = onDismissStop
+        )
+    }
+    // What the master answered. The lines are the master's own words: it is the phone that knows its
+    // state, so it says what will happen there. Nothing is applied until the user says yes.
+    state.pendingRemote?.let { pending ->
+        OkCancelDialog(
+            title = stringResource(SyncStrings.aimi_rc_confirm_title),
+            message = pending.lines.joinToString("\n") { it.text },
+            onConfirm = onConfirmRemote,
+            onDismiss = onDismissRemote
         )
     }
 

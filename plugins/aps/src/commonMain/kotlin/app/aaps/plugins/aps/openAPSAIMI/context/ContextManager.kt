@@ -6,6 +6,7 @@ import app.aaps.core.data.json.OrgJsonCompat.optLongCompat
 import app.aaps.core.data.json.OrgJsonCompat.optStringCompat
 import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.data.model.TE
+import app.aaps.core.interfaces.aps.RemoteContextNote
 import app.aaps.core.interfaces.concurrent.AapsLock
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import app.aaps.core.interfaces.concurrent.withLock
@@ -119,27 +120,7 @@ class ContextManager @Inject constructor(
 
         aapsLogger.info(LTag.APS, "[ContextManager] Adding intent: '$userText'")
 
-        // Try LLM if enabled. The lock is not held here: this suspends.
-        val intents = if (shouldUseLLM() || forceLLM) {
-            try {
-                aapsLogger.debug(LTag.APS, "[ContextManager] Trying LLM parsing...")
-                val llmIntents = contextLLMClient.parseWithLLM(userText)
-
-                if (llmIntents.isNotEmpty()) {
-                    aapsLogger.info(LTag.APS, "[ContextManager] LLM parsed ${llmIntents.size} intent(s)")
-                    llmIntents
-                } else {
-                    aapsLogger.warn(LTag.APS, "[ContextManager] LLM returned empty, falling back to offline")
-                    contextParser.parse(userText)
-                }
-            } catch (e: Exception) {
-                aapsLogger.error(LTag.APS, "[ContextManager] LLM failed: ${e.message}, using offline")
-                contextParser.parse(userText)
-            }
-        } else {
-            aapsLogger.debug(LTag.APS, "[ContextManager] Using offline parser (LLM disabled)")
-            contextParser.parse(userText)
-        }
+        val intents = parseIntents(userText, forceLLM)
 
         // Store intents. Whole batch under one lock, so a reader never sees half of it.
         val stored = mutableListOf<Pair<String, ContextIntent>>()
@@ -168,6 +149,57 @@ class ContextManager @Inject constructor(
         notifyPatientStateChanged()
 
         return ids
+    }
+
+    /**
+     * Read [userText] into intents, without storing anything.
+     *
+     * Shared by [addIntent] and [parseToNotes]. The lock is not held here: the AI model suspends.
+     */
+    private suspend fun parseIntents(userText: String, forceLLM: Boolean): List<ContextIntent> =
+        if (shouldUseLLM() || forceLLM) {
+            try {
+                aapsLogger.debug(LTag.APS, "[ContextManager] Trying LLM parsing...")
+                val llmIntents = contextLLMClient.parseWithLLM(userText)
+
+                if (llmIntents.isNotEmpty()) {
+                    aapsLogger.info(LTag.APS, "[ContextManager] LLM parsed ${llmIntents.size} intent(s)")
+                    llmIntents
+                } else {
+                    aapsLogger.warn(LTag.APS, "[ContextManager] LLM returned empty, falling back to offline")
+                    contextParser.parse(userText)
+                }
+            } catch (e: Exception) {
+                aapsLogger.error(LTag.APS, "[ContextManager] LLM failed: ${e.message}, using offline")
+                contextParser.parse(userText)
+            }
+        } else {
+            aapsLogger.debug(LTag.APS, "[ContextManager] Using offline parser (LLM disabled)")
+            contextParser.parse(userText)
+        }
+
+    /**
+     * Read [userText] into the notes that carry the contexts, and store nothing here.
+     *
+     * This is the follower phone's side of the AIMI remote control: the notes go to the master over
+     * the signed client-control channel, and the master is the phone that stores them and acts on
+     * them. The follower sees them again when the master's record comes back through Nightscout.
+     *
+     * @return one note per context, in the form the master reads, or an empty list when the text
+     *   gave no context.
+     */
+    suspend fun parseToNotes(userText: String, forceLLM: Boolean, remotePin: String): List<RemoteContextNote> {
+        if (userText.isBlank()) {
+            aapsLogger.warn(LTag.APS, "[ContextManager] Empty text, ignoring")
+            return emptyList()
+        }
+        return parseIntents(userText, forceLLM).map { intent ->
+            RemoteContextNote(
+                text = contextNoteText(generateId(), intent, remotePin),
+                startTimeMs = intent.startTimeMs,
+                durationMs = intent.durationMs
+            )
+        }
     }
 
     /**
@@ -619,12 +651,7 @@ class ContextManager @Inject constructor(
      */
     private fun syncContextToNS(intentId: String, intent: ContextIntent, remotePin: String? = null) {
         try {
-            val intentJson = serializeContextIntent(intent)
-            val note = if (!remotePin.isNullOrBlank()) {
-                "AIMI_CONTEXT:$intentId:PIN:${remotePin.trim()}:$intentJson"
-            } else {
-                "AIMI_CONTEXT:$intentId:$intentJson"
-            }
+            val note = contextNoteText(intentId, intent, remotePin)
 
             val therapyEvent = TE(
                 timestamp = intent.startTimeMs,
@@ -647,6 +674,13 @@ class ContextManager @Inject constructor(
         } catch (e: Exception) {
             aapsLogger.error(LTag.APS, "[ContextManager] Exception syncing context $intentId", e)
         }
+    }
+
+    /** The note that carries [intent], with [remotePin] when the context comes from another phone. */
+    private fun contextNoteText(intentId: String, intent: ContextIntent, remotePin: String?): String {
+        val intentJson = serializeContextIntent(intent)
+        return if (!remotePin.isNullOrBlank()) "AIMI_CONTEXT:$intentId:PIN:${remotePin.trim()}:$intentJson"
+        else "AIMI_CONTEXT:$intentId:$intentJson"
     }
 
     private fun serializeContextIntent(intent: ContextIntent): String {

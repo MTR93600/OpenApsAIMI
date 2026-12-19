@@ -129,7 +129,6 @@
     <string name="pref_summary_alert_cgm_second_sensor_ready">Notify when the pre-soak sensor is ready and you can switch to it. Only for BG sources that support a pre-soak sensor.</string>
 
     <!-- BG Source preferences -->
-    <string name="pref_title_bg_source_upload_to_ns">Upload BG data to NS</string>
     <string name="pref_title_bg_source_create_sensor_change">Log sensor change</string>
     <string name="pref_summary_bg_source_create_sensor_change">Create sensor change therapy event when sensor is inserted.</string>
 
@@ -191,10 +190,8 @@
     <string name="pref_title_sms_report_pump_unreachable">Report pump unreachable via SMS</string>
     <string name="pref_summary_sms_report_pump_unreachable">Send SMS notification when pump becomes unreachable.</string>
 
-    <!-- Virtual pump preferences -->
-    <string name="pref_title_virtual_pump_status_upload">Upload pump status to NS</string>
-
     <!-- NS Client preferences -->
+    <string name="pref_title_bg_source_upload_to_ns">Upload BG data to NS</string>
     <string name="pref_title_ns_upload_data">Upload data to NS</string>
     <string name="pref_summary_ns_upload_data">Upload treatments, temp basals, and other data to Nightscout.</string>
     <string name="pref_title_ns_receive_cgm">Receive CGM data from NS</string>
@@ -230,10 +227,8 @@
     <string name="pref_title_ns_create_announcements_from_errors">Create announcements from errors</string>
     <string name="pref_title_ns_create_announcements_from_carbs_req">Create announcements from carbs required</string>
     <string name="pref_title_ns_slow_sync">Use slow sync</string>
-    <string name="pref_title_ns_use_ws">Use websockets</string>
-    <string name="pref_summary_ns_use_ws">Use websockets for real-time communication with Nightscout.</string>
     <string name="pref_title_ns_allow_client_control">Allow client control</string>
-    <string name="pref_summary_ns_allow_client_control">Let paired client devices send signed commands (e.g. start/stop scenes) over Nightscout. This also turns on hardened mode: changes made directly in Nightscout are not taken any more.</string>
+    <string name="pref_summary_ns_allow_client_control">Let paired clients send signed commands over Nightscout. Turn it off to stop them without removing them. While it is on, this phone keeps a WebSocket connection to Nightscout open, which uses more battery.</string>
 
     <!-- OpenHumans preferences -->
     <string name="pref_title_openhumans_wifi_only">WiFi only</string>

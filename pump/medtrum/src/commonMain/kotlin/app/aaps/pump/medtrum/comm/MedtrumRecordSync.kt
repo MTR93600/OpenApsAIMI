@@ -66,9 +66,21 @@ interface MedtrumRecordSync {
      * The pump reported a basal status (from a notification or from a command answer). Android
      * reconciles the temp basal history here (`MedtrumPump.handleBasalStatusUpdate`).
      * [baseBasalRate] is the profile rate now, used to turn a relative rate into a percent.
+     *
+     * [splitAtMidnightOf] is the start time of the record before this one, when this record can be the
+     * running temporary basal that the patch started again at local midnight. The caller knows the record
+     * before; this method knows the running temporary basal, and only both together say it is the same one.
+     * Null when the caller can already say it is not.
+     *
      * Returns the duration of the temp basal in minutes, 0 when none was started.
      */
-    fun syncBasalStatus(basalType: BasalType, basalRate: Double, basalStartTime: Long, baseBasalRate: Double): Int = 0
+    fun syncBasalStatus(
+        basalType: BasalType,
+        basalRate: Double,
+        basalStartTime: Long,
+        baseBasalRate: Double,
+        splitAtMidnightOf: Long? = null
+    ): Int = 0
 
     /** A new patch was activated. Android adds a cannula change and an insulin change event. */
     fun syncNewPatch(newStartTime: Long) = Unit

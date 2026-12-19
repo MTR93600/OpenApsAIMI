@@ -7,15 +7,13 @@
     <string name="blocked_by_charging">Blocked by charging options</string>
     <string name="blocked_by_connectivity">Blocked by connectivity options</string>
     <string name="no_connectivity">No connectivity</string>
-    <string name="unsupported_ns_version">Unsupported version of Nightscout</string>
+    <string name="unsupported_ns_version" comment="%1$s=version of the Nightscout server, %2$s=oldest supported version. Example: Nightscout 15.0.8 is not supported. Update Nightscout to 15.0.9 or newer.">Nightscout %1$s is not supported. Update Nightscout to %2$s or newer.</string>
 
     <!-- AAPSClient -->
 
     <!-- Authorized clients (paired devices that can issue signed commands) -->
     <string name="authorized_clients_title">Authorized clients</string>
     <string name="authorized_clients_add">Add client</string>
-    <string name="authorized_clients_comm_switch_title">Allow client control</string>
-    <string name="authorized_clients_comm_switch_summary">Let paired clients send signed commands over Nightscout. Turn off to stop communication without removing them.</string>
     <string name="authorized_clients_state_active">Active</string>
     <string name="authorized_clients_state_pending">Pending</string>
     <string name="authorized_clients_last_seen">Last seen %1$s</string>
@@ -124,6 +122,7 @@
     <string name="full_sync_comment">Full synchronization? It may take many hours and until it finishes you will not see new data in NS.</string>
     <string name="ns_sync_options">Synchronization</string>
     <string name="ns_alarm_options">Alarm options</string>
+    <string name="ns_alarms_need_websocket">Works only when client control is on or Nightscout is the BG source. Only then does the phone keep a WebSocket connection to Nightscout.</string>
     <string name="ns_remote_control_options">Remote control</string>
 
     <!-- Tidepool -->
@@ -217,6 +216,10 @@
     <string name="wear_custom_watchface">Custom Watchface: %1$s</string>
     <string name="wear_pushed_watchface_installing" comment="Short note after the selected watchface while the watch is still replacing its face">Installing…</string>
     <string name="wear_custom_watchface_not_shown" comment="Dialog after a custom watchface was sent while the complications watchface is selected. %1$s=name of the sent custom watchface">The watch shows the Complications watchface. Select Custom watchface to see %1$s on the watch.</string>
+    <string name="wear_pushed_watchface_active" comment="Short line on the card of the watchface that is on the watch now">On the watch</string>
+    <string name="wear_pushed_watchface_use" comment="Button on the card of a watchface that is not on the watch; pressing it installs that watchface">Use on watch</string>
+    <string name="wear_pushed_watchface_cwf_summary" comment="One line under the Custom watchface card">The watchface you load below. Pick a design from the community or make your own. Not changeable on the watch.</string>
+    <string name="wear_pushed_watchface_wfs_summary" comment="One line under the Complications watchface card">All your data at a glance: BG graph, glucose, IOB, COB, basal and more in AAPS complication slots.</string>
     <string name="wear_pushed_watchface_confirm_title">Change the watchface on the watch?</string>
     <string name="wear_pushed_watchface_confirm_message" comment="%1$s=name of the watchface that will be installed, %2$s=name of the one installed now. Example: Complications watchface will replace the Custom watchface on the watch.">%1$s will replace the %2$s on the watch.</string>
     <string name="wear_pushed_watchface_confirm_message_from_complications" comment="%1$s=name of the watchface that will be installed, %2$s=name of the one installed now. Example: Custom watchface will replace the Complications watchface on the watch.">%1$s will replace the %2$s on the watch. Complications you changed in the watch face editor go back to the defaults.</string>
@@ -418,6 +421,10 @@
     <string name="aimi_rc_llm_send">Create context</string>
     <string name="aimi_rc_llm_processing">Working…</string>
     <string name="aimi_rc_llm_success">Context created</string>
+    <string name="aimi_rc_llm_label">AI text</string>
+    <string name="aimi_rc_master_refused">The master phone did not take the command. It may be unreachable, or client control may be switched off on it.</string>
+    <string name="aimi_rc_confirm_title">Confirm on the master</string>
+    <string name="aimi_rc_waiting">Waiting for the master phone…</string>
     <string name="aimi_rc_llm_error" comment="%1$s=error message">Error: %1$s</string>
     <string name="aimi_rc_llm_nothing">No context found. Try a more precise description.</string>
     <string name="aimi_rc_text_empty">Text cannot be empty</string>

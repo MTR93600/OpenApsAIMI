@@ -1,6 +1,8 @@
 package app.aaps.plugins.aps.openAPSAIMI.physio
 
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportBodyDay
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportContextInterval
+import app.aaps.plugins.aps.openAPSAIMI.report.ReportContextKind
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportDailyVitals
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportHrvMetric
 import app.aaps.plugins.aps.openAPSAIMI.report.ReportNight
@@ -24,12 +26,19 @@ class DailyPhysioTest {
 
     private fun at(day: Int, hour: Int, min: Int = 0) = LocalDateTime(2026, 12, day, hour, min).toInstant(zone).toEpochMilliseconds()
 
-    private fun body(night: ReportNight? = null, steps: List<Int?> = List(24) { null }, vitals: ReportDailyVitals = ReportDailyVitals.UNKNOWN): ReportBodyDay {
+    private fun body(
+        night: ReportNight? = null,
+        steps: List<Int?> = List(24) { null },
+        vitals: ReportDailyVitals = ReportDailyVitals.UNKNOWN,
+        hourHeartRates: List<Double?> = List(24) { null },
+        contexts: List<ReportContextInterval>? = null
+    ): ReportBodyDay {
         val unknown = ReportBodyDay.unknown(date, zone)
         return unknown.copy(
-            hours = unknown.hours.mapIndexed { i, h -> h.copy(steps = steps.getOrNull(i)) },
+            hours = unknown.hours.mapIndexed { i, h -> h.copy(steps = steps.getOrNull(i), meanHeartRate = hourHeartRates.getOrNull(i)) },
             night = night,
             vitals = vitals,
+            contexts = contexts,
         )
     }
 
@@ -115,6 +124,45 @@ class DailyPhysioTest {
         val without = DailyPhysio.summary(date, zone, body(vitals = ReportDailyVitals(null, null, ReportHrvMetric.RMSSD)), emptyList())
         assertNull(without.hrvMs)
         assertNull(without.hrvMetric)
+    }
+
+    @Test
+    fun theRestingHeartRateOfTheDayIsSent() {
+        val vitals = ReportDailyVitals(restingHeartRate = 54.26, hrvMs = null, hrvMetric = null)
+        assertEquals(54.3, DailyPhysio.summary(date, zone, body(vitals = vitals), emptyList()).restingHeartRate)
+        assertNull(DailyPhysio.summary(date, zone, body(), emptyList()).restingHeartRate)
+    }
+
+    @Test
+    fun theDayHeartRateIsTheMeanOfTheHoursThatHaveOne() {
+        // Two hours with a reading, the rest unknown: the unknown hours are not counted as zero.
+        val hours = List(24) { if (it == 10) 70.0 else if (it == 11) 80.0 else null }
+        assertEquals(75.0, DailyPhysio.summary(date, zone, body(hourHeartRates = hours), emptyList()).dayHeartRateMean)
+        assertNull(DailyPhysio.summary(date, zone, body(), emptyList()).dayHeartRateMean)
+    }
+
+    @Test
+    fun declaredContextsAreSentAsMinutesPerKind() {
+        val contexts = listOf(
+            ReportContextInterval(ReportContextKind.STRESS, at(9, 8, 0), at(9, 10, 0)),
+            ReportContextInterval(ReportContextKind.ACTIVITY, at(9, 14, 0), at(9, 15, 30)),
+            // A second activity of the same day is added to the first one.
+            ReportContextInterval(ReportContextKind.ACTIVITY, at(9, 18, 0), at(9, 18, 30))
+        )
+        assertEquals("ACTIVITY=120,STRESS=120", DailyPhysio.summary(date, zone, body(contexts = contexts), emptyList()).contextMinutes)
+    }
+
+    @Test
+    fun aContextOverMidnightCountsOnlyItsPartOfTheDay() {
+        // 22:00 the day before to 02:00: two hours fall in this day.
+        val contexts = listOf(ReportContextInterval(ReportContextKind.ILLNESS, at(8, 22, 0), at(9, 2, 0)))
+        assertEquals("ILLNESS=120", DailyPhysio.summary(date, zone, body(contexts = contexts), emptyList()).contextMinutes)
+    }
+
+    @Test
+    fun noContextDeclaredIsNotTheSameAsContextsNotRead() {
+        assertEquals("", DailyPhysio.summary(date, zone, body(contexts = emptyList()), emptyList()).contextMinutes)
+        assertNull(DailyPhysio.summary(date, zone, body(contexts = null), emptyList()).contextMinutes)
     }
 
     @Test

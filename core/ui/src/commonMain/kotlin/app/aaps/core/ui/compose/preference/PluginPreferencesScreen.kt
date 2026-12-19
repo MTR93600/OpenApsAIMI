@@ -33,8 +33,6 @@ import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.ComposeScreenContent
 import app.aaps.core.ui.compose.LocalSnackbarHostState
-import app.aaps.core.ui.compose.MasterOfflineBanner
-import app.aaps.core.ui.compose.masterEditingEnabled
 import app.aaps.core.ui.compose.stringResource
 import kotlinx.coroutines.launch
 
@@ -45,13 +43,15 @@ import kotlinx.coroutines.launch
  * @param plugin The plugin whose preferences to display
  * @param visibilityContext Context for evaluating visibility conditions
  * @param onBackClick Callback when back button is clicked
+ * @param onOpenSimpleMode opens the Simple mode switch from the Simple mode banner
  */
 @Composable
 fun PluginPreferencesScreen(
     plugin: PluginBase,
     visibilityContext: VisibilityContext? = null,
     initialComposeScreenKey: String? = null,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    onOpenSimpleMode: (() -> Unit)? = null
 ) {
     val preferenceScreenContent = plugin.getPreferenceScreenContent()
     val title = plugin.name
@@ -90,7 +90,8 @@ fun PluginPreferencesScreen(
                         screen = preferenceScreenContent,
                         title = title,
                         visibilityContext = visibilityContext,
-                        onBackClick = onBackClick
+                        onBackClick = onBackClick,
+                        onOpenSimpleMode = onOpenSimpleMode
                     )
                 }
 
@@ -145,7 +146,8 @@ private fun SinglePluginPreferencesRenderer(
     screen: PreferenceSubScreenDef,
     title: String,
     visibilityContext: VisibilityContext?,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    onOpenSimpleMode: (() -> Unit)?
 ) {
     val sectionState = rememberPreferenceSectionState()
     val snackbarHostState = LocalSnackbarHostState.current
@@ -188,7 +190,7 @@ private fun SinglePluginPreferencesRenderer(
                     .verticalScrollIndicators(listState),
                 state = listState
             ) {
-                item { MasterOfflineBanner(editingEnabled = masterEditingEnabled()) }
+                addPreferenceBanners(screens = listOf(screen), onOpenSimpleMode = onOpenSimpleMode)
                 // Use the same addPreferenceContent() as AllPreferencesScreen
                 // This renders as collapsible sections, not navigation
                 addPreferenceContent(

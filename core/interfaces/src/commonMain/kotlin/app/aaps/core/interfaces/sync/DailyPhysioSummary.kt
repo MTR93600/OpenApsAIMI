@@ -25,6 +25,13 @@ package app.aaps.core.interfaces.sync
  * @property sleepMinutes minutes really asleep in the night
  * @property hrvMs mean HRV of the day in milliseconds, of the kind [hrvMetric] names
  * @property hrvMetric `RMSSD` or `SDNN`; null when [hrvMs] is null
+ * @property restingHeartRate resting heart rate of the day, beats per minute, as the health store gives it
+ * @property dayHeartRateMean mean heart rate of the whole day, beats per minute, over the hours that have a
+ *   reading. It says something the night value does not: a day of effort, or an illness.
+ * @property contextMinutes what the person declared on that day, as `KIND=minutes` pairs separated by commas and
+ *   ordered by kind, for example `ACTIVITY=95,STRESS=240`. Only the minutes that fall inside the day are counted.
+ *   Null when the contexts could not be read; an empty string means "read, and none declared". The free text of a
+ *   context never leaves the phone, and the menstrual cycle is not in it.
  */
 data class DailyPhysioSummary(
     val localDate: String,
@@ -41,4 +48,7 @@ data class DailyPhysioSummary(
     val sleepMinutes: Int?,
     val hrvMs: Double?,
     val hrvMetric: String?,
+    val restingHeartRate: Double? = null,
+    val dayHeartRateMean: Double? = null,
+    val contextMinutes: String? = null,
 )

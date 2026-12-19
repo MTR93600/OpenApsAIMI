@@ -58,12 +58,17 @@ class PersistenceMlRegimeEventSource(private val persistenceLayer: PersistenceLa
 
     override suspend fun load(fromMs: Long, toMs: Long): List<RegimeEvent> {
         val db = persistenceLayer
+        // The effective switch does not hold the duration of the switch that made it any more: the copy
+        // went stale when the switch changed. The duration is on the profile switch, so the switches of
+        // the window are read once and their ids answer for every effective switch.
+        val temporaryPsIds = db.getProfileSwitchesFromTime(fromMs - PROFILE_REFERENCE_LOOKBACK_MS, true)
+            .filter { it.duration > 0L }.map { it.id }.toSet()
         val activeAt = db.getEffectiveProfileSwitchActiveAt(fromMs)
         // Only read when a temporary profile runs at fromMs: the permanent one under it is the reference.
-        val before = if (activeAt == null || !activeAt.isTemporary()) emptyList()
+        val before = if (activeAt == null || !activeAt.isTemporary(temporaryPsIds)) emptyList()
         else db.getEffectiveProfileSwitchesFromTimeToTime(fromMs - PROFILE_REFERENCE_LOOKBACK_MS, fromMs, false)
-        val reference = permanentReference(activeAt, before)
-        val inWindow = db.getEffectiveProfileSwitchesFromTimeToTime(fromMs, toMs, true).filterNot { it.isTemporary() }
+        val reference = permanentReference(activeAt, before, temporaryPsIds)
+        val inWindow = db.getEffectiveProfileSwitchesFromTimeToTime(fromMs, toMs, true).filterNot { it.isTemporary(temporaryPsIds) }
         // Same time: the order of this list is kept by the timeline, so it is fixed here.
         return sameRequestLeftOut((listOfNotNull(reference) + inWindow).distinctBy { it.id }.sortedBy { it.timestamp })
             .map { it.toRegimeEvent() }
@@ -102,18 +107,22 @@ internal const val PROFILE_REFERENCE_LOOKBACK_MS = 30 * 24 * 60 * 60_000L
 /**
  * True for a temporary profile: a profile switch with a duration. A percentage or a time shift used
  * for a while is stored the same way, with its duration. Such a profile never cuts a regime (D7-16).
+ *
+ * [temporaryPsIds] are the ids of the profile switches that have a duration. A record without
+ * `originalPsId` - an old record, or one synced from Nightscout - counts as permanent, because
+ * nothing says what its duration was. It is then used as a reference, as a permanent record is.
  */
-internal fun EPS.isTemporary(): Boolean = originalDuration > 0L
+internal fun EPS.isTemporary(temporaryPsIds: Set<Long>): Boolean = originalPsId?.let { it in temporaryPsIds } == true
 
 /**
  * The permanent profile in force at the start of the window: [activeAt] when it is permanent, else the
  * newest permanent one of [before] (given newest first, as the database gives it). Null when there is
  * none: the first permanent profile of the window then only sets the reference.
  */
-internal fun permanentReference(activeAt: EPS?, before: List<EPS>): EPS? {
+internal fun permanentReference(activeAt: EPS?, before: List<EPS>, temporaryPsIds: Set<Long>): EPS? {
     if (activeAt == null) return null
-    if (!activeAt.isTemporary()) return activeAt
-    return before.filter { !it.isTemporary() && it.timestamp <= activeAt.timestamp }.maxByOrNull { it.timestamp }
+    if (!activeAt.isTemporary(temporaryPsIds)) return activeAt
+    return before.filter { !it.isTemporary(temporaryPsIds) && it.timestamp <= activeAt.timestamp }.maxByOrNull { it.timestamp }
 }
 
 /** ISF in mg/dL per U whatever the unit of the switch, so that a change of unit is not read as a change of ISF. */

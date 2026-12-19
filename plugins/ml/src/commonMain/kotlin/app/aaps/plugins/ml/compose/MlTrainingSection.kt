@@ -158,7 +158,9 @@ internal fun lastTraining(record: MlTrainingRecord): MlLastTraining {
     val kernelLine = kernelLineOf(outcome.detail)
     val noBetterModel = outcome.kind == TrainingOutcomeKind.KERNEL_FAILED && kernelLine?.startsWith(KERNEL_NON_CONVERGENCE) == true
     val result = if (noBetterModel) MlTrainingResult.NO_BETTER_MODEL else outcome.kind.toResult()
-    val split = if (result == MlTrainingResult.NOT_ENOUGH_DATA) MlTrainingWorker.parseSplit(outcome.detail) else null
+    // Every run that read the corpus stores how it was cut, whatever its result: the screen shows
+    // what the training learned from, and how many profiles the window holds.
+    val split = MlTrainingWorker.parseSplit(outcome.detail)
     return MlLastTraining.Done(
         startedAtMs = outcome.atMs,
         result = result,

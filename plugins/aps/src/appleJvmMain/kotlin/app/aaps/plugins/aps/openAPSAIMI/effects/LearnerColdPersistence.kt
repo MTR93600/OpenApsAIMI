@@ -44,6 +44,7 @@ internal class LearnerColdPersistence : PersistenceLayer {
 
     private fun unused(): Nothing = error("LearnerColdPersistence: learner files do not read the database")
 
+    override suspend fun changeRecordsEnd(temporaryTargetId: Long?, profileSwitchId: Long?, runningModeId: Long?, therapyEventId: Long?, end: Long): Int = unused()
     override suspend fun clearDatabases() { unused() }
     override suspend fun clearApsResults() { unused() }
     override suspend fun cleanupDatabase(olderThan: Long, deleteTrackedChanges: Boolean): String = unused()

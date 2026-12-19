@@ -139,12 +139,13 @@ class DexcomG6Plugin(
     }
 
     override fun getPreferenceScreenContent(): PreferenceSubScreenDef {
-        val base = super.getPreferenceScreenContent()
-        return base.copy(
+        // The base screen is a PreferenceItem: only a sub-screen has items to take over.
+        val base = super.getPreferenceScreenContent() as? PreferenceSubScreenDef
+        return PreferenceSubScreenDef(
             key = "dexcom_g6_settings",
             title = SourceStrings.dexcom_g6_native,
             summary = SourceStrings.dexcom_g6_plugin_summary,
-            items = listOf(DexcomG6StringKey.TransmitterId, DexcomG6BooleanKey.ListenOnly) + base.items,
+            items = listOf(DexcomG6StringKey.TransmitterId, DexcomG6BooleanKey.ListenOnly) + base?.items.orEmpty(),
         )
     }
 
