@@ -19,6 +19,17 @@ object AimiTrialRules {
     /** (a) A difference above this, in U, is "the model added insulin" (rounding noise is not). */
     const val ADDED_MIN_U = 0.01
 
+    /**
+     * (a) A single reading does not end the trial: a second one under [LOW_STOP_MGDL] must have come
+     * within this. One bad sensor reading was enough before, and a sensor that reads low for a few
+     * minutes ended four trials on one phone without the person ever being low.
+     *
+     * The cost of waiting is one tick of the trial. Stopping it gives no insulin and saves none: it
+     * only returns the dose to the usual value, so a wrong stop costs a model and a right stop
+     * loses nothing by being sure.
+     */
+    const val LOW_CONFIRM_WITHIN_MS = 15 * 60_000L
+
     /** (b) Time below 70 over a full 24 h after the start may be at most this many points above the 14-day mean. */
     const val BELOW_MARGIN_POINTS = 5.0
 
@@ -111,11 +122,17 @@ object AimiTrialRules {
         if (values.isEmpty()) 0.0 else 100.0 * values.count { it < RANGE_LOW_MGDL } / values.size
 
     /**
-     * (a), on the tick: [bgMgdl] is under [LOW_STOP_MGDL] and one of [added] (tick time to "trial dose
-     * minus reference", in U) in the [ADDED_WINDOW_MS] before [nowMs] is above [ADDED_MIN_U].
+     * (a), on the tick: [bgMgdl] is under [LOW_STOP_MGDL], an earlier reading was too
+     * ([previousLowMs], within [LOW_CONFIRM_WITHIN_MS]), and one of [added] (tick time to "trial
+     * dose minus reference", in U) in the [ADDED_WINDOW_MS] before [nowMs] is above [ADDED_MIN_U].
+     *
+     * Stops (b) and (c) check the coverage of the sensor and the holes in it ([judged]); this one
+     * had nothing, and it is the one that fires. A second reading is the cheapest check that tells
+     * a real low from a sensor reading low for a moment.
      */
-    fun lowStop(bgMgdl: Double, added: List<Pair<Long, Double>>, nowMs: Long): Stop.Low? {
+    fun lowStop(bgMgdl: Double, previousLowMs: Long?, added: List<Pair<Long, Double>>, nowMs: Long): Stop.Low? {
         if (!bgMgdl.isFinite() || bgMgdl >= LOW_STOP_MGDL) return null
+        if (previousLowMs == null || nowMs - previousLowMs > LOW_CONFIRM_WITHIN_MS || previousLowMs > nowMs) return null
         val gave = added.any { (ms, u) -> ms in (nowMs - ADDED_WINDOW_MS)..nowMs && u.isFinite() && u > ADDED_MIN_U }
         return if (gave) Stop.Low(bgMgdl) else null
     }

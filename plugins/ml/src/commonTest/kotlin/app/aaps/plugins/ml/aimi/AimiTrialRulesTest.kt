@@ -23,28 +23,46 @@ class AimiTrialRulesTest {
 
     @Test
     fun a_low_after_added_insulin_stops() {
-        val stop = AimiTrialRules.lowStop(52.0, listOf(now - 30 * minute to 0.2), now)
+        val stop = AimiTrialRules.lowStop(52.0, now - 5 * minute, listOf(now - 30 * minute to 0.2), now)
         assertEquals(AimiTrialRules.Stop.Low(52.0), stop)
     }
 
     @Test
     fun a_low_without_added_insulin_does_not_stop() {
-        assertNull(AimiTrialRules.lowStop(52.0, listOf(now - 30 * minute to 0.0), now))
-        assertNull(AimiTrialRules.lowStop(52.0, listOf(now - 30 * minute to -0.3), now))
-        assertNull(AimiTrialRules.lowStop(52.0, listOf(now - 30 * minute to 0.005), now))
-        assertNull(AimiTrialRules.lowStop(52.0, emptyList(), now))
+        assertNull(AimiTrialRules.lowStop(52.0, now - 5 * minute, listOf(now - 30 * minute to 0.0), now))
+        assertNull(AimiTrialRules.lowStop(52.0, now - 5 * minute, listOf(now - 30 * minute to -0.3), now))
+        assertNull(AimiTrialRules.lowStop(52.0, now - 5 * minute, listOf(now - 30 * minute to 0.005), now))
+        assertNull(AimiTrialRules.lowStop(52.0, now - 5 * minute, emptyList(), now))
     }
 
     @Test
     fun a_added_insulin_older_than_60_min_does_not_count() {
-        assertNull(AimiTrialRules.lowStop(50.0, listOf(now - 61 * minute to 0.5), now))
-        assertNotNull(AimiTrialRules.lowStop(50.0, listOf(now - 60 * minute to 0.5), now))
+        assertNull(AimiTrialRules.lowStop(50.0, now - 5 * minute, listOf(now - 61 * minute to 0.5), now))
+        assertNotNull(AimiTrialRules.lowStop(50.0, now - 5 * minute, listOf(now - 60 * minute to 0.5), now))
     }
 
     @Test
     fun a_54_or_more_does_not_stop() {
-        assertNull(AimiTrialRules.lowStop(54.0, listOf(now to 0.5), now))
-        assertNull(AimiTrialRules.lowStop(Double.NaN, listOf(now to 0.5), now))
+        assertNull(AimiTrialRules.lowStop(54.0, now - 5 * minute, listOf(now to 0.5), now))
+        assertNull(AimiTrialRules.lowStop(Double.NaN, now - 5 * minute, listOf(now to 0.5), now))
+    }
+
+    /**
+     * One reading is not a low. A sensor that read low for a few minutes ended four trials on one
+     * phone while the person was never low.
+     */
+    @Test
+    fun a_single_low_reading_does_not_stop() {
+        assertNull(AimiTrialRules.lowStop(52.0, null, listOf(now - 30 * minute to 0.2), now))
+    }
+
+    @Test
+    fun the_earlier_low_must_be_recent_and_not_in_the_future() {
+        val added = listOf(now - 30 * minute to 0.2)
+        assertNotNull(AimiTrialRules.lowStop(52.0, now - 15 * minute, added, now))
+        assertNull(AimiTrialRules.lowStop(52.0, now - 16 * minute, added, now))
+        // A clock that went back must not confirm anything.
+        assertNull(AimiTrialRules.lowStop(52.0, now + minute, added, now))
     }
 
     // ---- baseline ----------------------------------------------------------------------------

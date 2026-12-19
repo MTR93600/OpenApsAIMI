@@ -98,6 +98,10 @@ class MlAimiTrialTest {
         val tick = clock + 5 * minute
         s.trial.recordDirect(tick, 0.8)
         s.trial.recordReference(tick, 0.5)
+        // One reading is not a low: the trial goes on, and the second one ends it.
+        s.trial.onTick(52.0, tick + 15 * minute)
+        assertEquals("m1", s.trial.modelId())
+        assertTrue(s.stops.isEmpty())
         s.trial.onTick(52.0, tick + 20 * minute)
         assertNull(s.trial.modelId())
         assertEquals(listOf<AimiTrialRules.Stop>(AimiTrialRules.Stop.Low(52.0)), s.stops)
