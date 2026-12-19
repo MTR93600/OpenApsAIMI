@@ -6,6 +6,8 @@ import app.aaps.core.data.ue.Action
 import app.aaps.core.data.ue.Sources
 import app.aaps.core.interfaces.alerts.EatReminder
 import app.aaps.core.interfaces.alerts.EatReminderAction
+import app.aaps.core.interfaces.aps.AimiBoostControl
+import app.aaps.core.interfaces.aps.AimiBoostStartResult
 import app.aaps.core.interfaces.bolus.MasterActionExecutor
 import app.aaps.core.interfaces.bolus.RemoteCaller
 import app.aaps.core.interfaces.bolus.requiredRole
@@ -131,7 +133,12 @@ class ClientControlReceiver(
     private val appScope: CoroutineScope,
     private val clientTokens: ClientTokens,
     private val masterSigningKey: MasterSigningKey,
-    private val eatReminder: EatReminder
+    private val eatReminder: EatReminder,
+    /**
+     * Null where there is no AIMI plugin at all (the desktop client). A Boost command is then refused, as an
+     * unknown action is. Last, and with a default, so the tests that build this class by position are not touched.
+     */
+    private val aimiBoostControl: AimiBoostControl? = null
 ) {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -435,6 +442,7 @@ class ClientControlReceiver(
             ClientControlMessage.DismissAlarm         -> onVerifiedDismissAlarm(entry, envelope, now)
             ClientControlMessage.StopBolus            -> onVerifiedStopBolus(entry, envelope, now)
             is ClientControlMessage.EatReminderControl -> onVerifiedEatReminderControl(entry, message)
+            is ClientControlMessage.AimiBoost         -> onVerifiedAimiBoost(entry, message)
         }
         if (envelope.wantsAck) writeAck(client, secret, envelope.clientId, envelope.counter, AckPhase.Done, outcome.status, outcome.reason, outcome.payload, now)
         // Don't deleteSettings here (nor on any error path above). NS soft-deletes (tombstones)
@@ -458,7 +466,9 @@ class ClientControlReceiver(
         ClientControlMessage.StopBolus,
         ClientControlMessage.DismissAlarm,
         // The timer belongs to a meal, so whoever may enter the meal may also stop or move it.
-        is ClientControlMessage.EatReminderControl -> ClientRole.MealAssistant
+        is ClientControlMessage.EatReminderControl,
+        // A Boost raises the insulin ceilings for an hour, so it asks for the same role as a meal bolus.
+        is ClientControlMessage.AimiBoost         -> ClientRole.MealAssistant
 
         is ClientControlMessage.BatchPrepare      -> message.actions.mapNotNull { it.toDomain() }.requiredRole
 
@@ -601,6 +611,26 @@ class ClientControlReceiver(
             // A newer client sent an action this master does not know.
             null                     -> AckOutcome(AckStatus.Failed, FailureReason.ExecutionFailed.name)
         }
+    }
+
+    /**
+     * Client starts or cancels a manual AIMI Boost on this phone.
+     *
+     * Nothing is decided here: [AimiBoostControl] checks every guard again, so a client that shows a stale state
+     * cannot start a Boost this phone would refuse. A refusal names the reason, and the client shows it. Where
+     * there is no AIMI plugin at all the command is refused, as any other unknown action is.
+     */
+    private suspend fun onVerifiedAimiBoost(entry: AuthorizedClient, message: ClientControlMessage.AimiBoost): AckOutcome {
+        nsClientRepository.addLog("◄ CLIENTCTL", "aimi_boost start=${message.start} from ${entry.name}")
+        val control = aimiBoostControl ?: return AckOutcome(AckStatus.Failed, FailureReason.ExecutionFailed.name)
+        return if (message.start)
+            when (val result = control.start()) {
+                is AimiBoostStartResult.Started -> AckOutcome(AckStatus.Ok, null)
+                is AimiBoostStartResult.Refused -> AckOutcome(AckStatus.Failed, result.reason.name)
+            }
+        else
+            if (control.cancel()) AckOutcome(AckStatus.Ok, null)
+            else AckOutcome(AckStatus.Failed, FailureReason.ExecutionFailed.name)
     }
 
     /**

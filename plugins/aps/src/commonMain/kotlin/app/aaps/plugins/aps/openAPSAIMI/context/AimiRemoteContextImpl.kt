@@ -2,6 +2,7 @@ package app.aaps.plugins.aps.openAPSAIMI.context
 
 import app.aaps.core.data.model.TE
 import app.aaps.core.interfaces.aps.AimiRemoteContext
+import app.aaps.core.interfaces.aps.RemoteContextNote
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import dev.zacsweers.metro.AppScope
@@ -31,6 +32,9 @@ class AimiRemoteContextImpl @Inject constructor(
 
     override suspend fun addFromText(text: String, useLlm: Boolean, remotePin: String): List<String> =
         contextManager.addIntent(text, forceLLM = useLlm, remotePin = remotePin)
+
+    override suspend fun notesFor(text: String, useLlm: Boolean, remotePin: String): List<RemoteContextNote> =
+        contextManager.parseToNotes(text, forceLLM = useLlm, remotePin = remotePin)
 }
 
 /**

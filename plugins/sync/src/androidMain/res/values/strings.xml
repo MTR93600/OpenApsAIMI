@@ -421,6 +421,10 @@
     <string name="aimi_rc_llm_send">Create context</string>
     <string name="aimi_rc_llm_processing">Working…</string>
     <string name="aimi_rc_llm_success">Context created</string>
+    <string name="aimi_rc_llm_label">AI text</string>
+    <string name="aimi_rc_master_refused">The master phone did not take the command. It may be unreachable, or client control may be switched off on it.</string>
+    <string name="aimi_rc_confirm_title">Confirm on the master</string>
+    <string name="aimi_rc_waiting">Waiting for the master phone…</string>
     <string name="aimi_rc_llm_error" comment="%1$s=error message">Error: %1$s</string>
     <string name="aimi_rc_llm_nothing">No context found. Try a more precise description.</string>
     <string name="aimi_rc_text_empty">Text cannot be empty</string>

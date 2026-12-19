@@ -104,6 +104,14 @@ interface ClientControlActionDispatcher {
 
         /** Stop or extend the master's "time to eat" timer. */
         data class EatReminderControl(val action: EatReminderAction) : Command
+
+        /**
+         * Start ([start] true) or cancel a manual AIMI Boost on the master.
+         *
+         * One step: the master checks every guard again and answers, so a follower phone cannot start a Boost
+         * the master would refuse. A refusal carries the reason, which the screen shows.
+         */
+        data class AimiBoost(val start: Boolean) : Command
     }
 
     companion object {

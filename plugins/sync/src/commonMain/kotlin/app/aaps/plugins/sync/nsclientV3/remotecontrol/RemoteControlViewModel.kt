@@ -4,9 +4,17 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.aaps.core.data.model.GlucoseUnit
+import app.aaps.core.data.model.TE
 import app.aaps.core.data.time.T
+import app.aaps.core.data.ue.Sources
+import app.aaps.core.data.ui.ConfirmationLine
 import app.aaps.core.interfaces.aps.AimiRemoteContext
+import app.aaps.core.interfaces.bolus.BatchAction
+import app.aaps.core.interfaces.bolus.BatchExecutor
+import app.aaps.core.interfaces.clientcontrol.ActionProgress
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
+import app.aaps.core.interfaces.configuration.Config
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
@@ -47,6 +55,15 @@ enum class RemoteControlGate {
 @Immutable
 data class PendingStop(val mode: ModePreset, val pin: String)
 
+/**
+ * What the master answered to a command of this follower phone, waiting for the user to confirm it.
+ *
+ * The master writes the lines: it is the only phone that knows its own state, so it says what will
+ * happen there. Nothing is applied until [RemoteControlViewModel.confirmRemote].
+ */
+@Immutable
+data class PendingRemote(val id: Long, val label: String, val lines: List<ConfirmationLine>, val sentText: String)
+
 @Immutable
 data class RemoteControlUiState(
     val gate: RemoteControlGate = RemoteControlGate.LOGIN,
@@ -55,6 +72,9 @@ data class RemoteControlUiState(
     /** The new access password, shown once right after it was set. Null otherwise. */
     val passwordToShare: String? = null,
     val pendingStop: PendingStop? = null,
+    val pendingRemote: PendingRemote? = null,
+    /** True while a command is on its way to the master. */
+    val remoteBusy: Boolean = false,
     val activeModes: List<ActiveModeItem> = emptyList(),
     /** The clock the remaining times on the Active tab are counted from. */
     val now: Long = 0L,
@@ -82,6 +102,8 @@ class RemoteControlViewModel(
     private val persistenceLayer: PersistenceLayer,
     private val nsClientRepository: NSClientRepository,
     private val aimiRemoteContext: AimiRemoteContext,
+    private val config: Config,
+    private val batchExecutor: BatchExecutor,
     private val access: RemoteControlAccess
 ) : ViewModel() {
 
@@ -191,28 +213,107 @@ class RemoteControlViewModel(
         val sentText = rh.gs(SyncStrings.aimi_rc_mode_sent, rh.gs(mode.name), rh.gs(CoreUiStrings.format_mins, durationMin))
         viewModelScope.launch {
             try {
-                if (mode.category.sentAsNote) {
-                    val notes = RemoteControlCommands.modeNotes(mode, durationMin, pin, dateUtil.now())
-                    aapsLogger.info(LTag.NSCLIENT, "[RemoteControl] Sending ${mode.id} as notes, $durationMin min")
-                    withContext(aapsIoDispatcher) { notes.forEach { persistenceLayer.insertOrUpdateTherapyEvent(it) } }
-                } else {
-                    val text = RemoteControlCommands.contextText(mode, durationMin)
-                    aapsLogger.info(LTag.NSCLIENT, "[RemoteControl] Sending ${mode.id} as AIMI context: '$text'")
-                    val ids = withContext(aapsIoDispatcher) { aimiRemoteContext.addFromText(text, useLlm = false, remotePin = pin) }
-                    if (ids.isEmpty()) {
-                        aapsLogger.error(LTag.NSCLIENT, "[RemoteControl] No context parsed for '$text'")
-                        message(rh.gs(SyncStrings.aimi_rc_context_not_understood))
-                        return@launch
+                val notes =
+                    if (mode.category.sentAsNote) {
+                        aapsLogger.info(LTag.NSCLIENT, "[RemoteControl] Sending ${mode.id} as notes, $durationMin min")
+                        RemoteControlCommands.modeNotes(mode, durationMin, pin, dateUtil.now())
+                    } else {
+                        val text = RemoteControlCommands.contextText(mode, durationMin)
+                        aapsLogger.info(LTag.NSCLIENT, "[RemoteControl] Sending ${mode.id} as AIMI context: '$text'")
+                        contextNotes(text, useLlm = false, pin = pin)
+                            ?: run {
+                                aapsLogger.error(LTag.NSCLIENT, "[RemoteControl] No context parsed for '$text'")
+                                message(rh.gs(SyncStrings.aimi_rc_context_not_understood))
+                                return@launch
+                            }
                     }
-                }
-                nsClientRepository.addLog("► REMOTE", sentText)
-                message(sentText)
-                refreshActiveModes()
+                deliver(notes, label = rh.gs(mode.name), sentText = sentText)
             } catch (e: Exception) {
                 aapsLogger.error(LTag.NSCLIENT, "[RemoteControl] Failed to send ${mode.id}", e)
                 message(rh.gs(SyncStrings.aimi_rc_send_failed, e.message ?: ""))
             }
         }
+    }
+
+    /**
+     * The notes for [text], or null when nothing was understood.
+     *
+     * On this phone the contexts are only read, never stored: the master is the phone that stores them
+     * and acts on them, and its record comes back here through Nightscout.
+     */
+    private suspend fun contextNotes(text: String, useLlm: Boolean, pin: String): List<TE>? {
+        val parsed = withContext(aapsIoDispatcher) { aimiRemoteContext.notesFor(text, useLlm = useLlm, remotePin = pin) }
+        if (parsed.isEmpty()) return null
+        return parsed.map {
+            TE(timestamp = it.startTimeMs, type = TE.Type.NOTE, glucoseUnit = GlucoseUnit.MGDL, note = it.text, duration = it.durationMs)
+        }
+    }
+
+    /**
+     * Send [notes] to the phone that acts on them.
+     *
+     * On a follower phone they go to the master over the signed client-control channel, and the master
+     * answers with what it will do. Nothing is applied until the user confirms that answer. Without a
+     * paired master the command is refused: a note written here would only sit in this phone's own
+     * records, where nothing reads it.
+     *
+     * On a master phone the notes are written here, which is where they are read.
+     */
+    private suspend fun deliver(notes: List<TE>, label: String, sentText: String) {
+        if (!config.AAPSCLIENT) {
+            withContext(aapsIoDispatcher) { notes.forEach { persistenceLayer.insertOrUpdateTherapyEvent(it) } }
+            nsClientRepository.addLog("► REMOTE", sentText)
+            message(sentText)
+            refreshActiveModes()
+            return
+        }
+        val actions = notes.map {
+            BatchAction.TherapyEvent(
+                teType = TE.Type.NOTE,
+                timestamp = it.timestamp,
+                durationMinutes = (it.duration / 60_000L).toInt(),
+                note = it.note,
+                source = Sources.NSClient
+            )
+        }
+        _uiState.update { it.copy(remoteBusy = true) }
+        val prepared = batchExecutor.prepare(actions, Sources.NSClient, label)
+        _uiState.update { it.copy(remoteBusy = false) }
+        when (prepared) {
+            is ActionProgress.Prepared -> _uiState.update {
+                it.copy(pendingRemote = PendingRemote(prepared.id, label, prepared.lines, sentText))
+            }
+
+            else                       -> {
+                aapsLogger.warn(LTag.NSCLIENT, "[RemoteControl] Master refused the command: $prepared")
+                message(rh.gs(SyncStrings.aimi_rc_master_refused))
+            }
+        }
+    }
+
+    /** The user confirmed what the master answered: the master applies it now. */
+    fun confirmRemote() {
+        val pending = _uiState.value.pendingRemote ?: return
+        _uiState.update { it.copy(pendingRemote = null, remoteBusy = true) }
+        viewModelScope.launch {
+            val result = batchExecutor.commit(pending.id, Sources.NSClient, pending.label)
+            _uiState.update { it.copy(remoteBusy = false) }
+            if (result is ActionProgress.Applied) {
+                nsClientRepository.addLog("► REMOTE", pending.sentText)
+                message(pending.sentText)
+                refreshActiveModes()
+            } else {
+                aapsLogger.warn(LTag.NSCLIENT, "[RemoteControl] Master did not apply the command: $result")
+                message(rh.gs(SyncStrings.aimi_rc_master_refused))
+            }
+        }
+    }
+
+    /** The user dropped what the master answered. */
+    fun dismissRemote() {
+        val pending = _uiState.value.pendingRemote ?: return
+        _uiState.update { it.copy(pendingRemote = null) }
+        batchExecutor.discard(pending.id)
     }
 
     /**
@@ -233,11 +334,10 @@ class RemoteControlViewModel(
         _uiState.update { it.copy(llmBusy = true) }
         viewModelScope.launch {
             try {
-                val ids = withContext(aapsIoDispatcher) { aimiRemoteContext.addFromText(text, useLlm = true, remotePin = pin) }
-                if (ids.isNotEmpty()) {
-                    aapsLogger.info(LTag.NSCLIENT, "[RemoteControl] AI context created: $ids")
-                    message(rh.gs(SyncStrings.aimi_rc_llm_success))
-                    refreshActiveModes()
+                val notes = contextNotes(text, useLlm = true, pin = pin)
+                if (notes != null) {
+                    aapsLogger.info(LTag.NSCLIENT, "[RemoteControl] AI context read, ${notes.size} note(s)")
+                    deliver(notes, label = rh.gs(SyncStrings.aimi_rc_llm_label), sentText = rh.gs(SyncStrings.aimi_rc_llm_success))
                 } else {
                     message(rh.gs(SyncStrings.aimi_rc_llm_nothing))
                 }

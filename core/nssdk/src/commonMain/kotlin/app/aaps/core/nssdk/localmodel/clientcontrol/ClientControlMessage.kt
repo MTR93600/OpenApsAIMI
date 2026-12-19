@@ -219,6 +219,20 @@ sealed class ClientControlMessage {
     data class EatReminderControl(
         val action: String
     ) : ClientControlMessage()
+
+    /**
+     * Client asks the master to start or cancel a manual AIMI Boost. [start] true starts one, false cancels the
+     * running one.
+     *
+     * The Boost raises the ceilings the algorithm uses on its next run, so only the loop phone can hold one. The
+     * master checks every guard again and answers why it refused, which is the safety rule here: this phone only
+     * asks. The running Boost reaches the client with the running configuration.
+     */
+    @Serializable
+    @SerialName("aimi_boost")
+    data class AimiBoost(
+        val start: Boolean
+    ) : ClientControlMessage()
 }
 
 /** One synced preference on the wire: its value (serialized as a string) and edit timestamp. */

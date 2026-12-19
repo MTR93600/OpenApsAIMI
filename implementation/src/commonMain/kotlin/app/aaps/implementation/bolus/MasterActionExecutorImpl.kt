@@ -17,6 +17,7 @@ import app.aaps.core.data.ui.ConfirmationLine
 import app.aaps.core.data.ui.ConfirmationRole
 import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.interfaces.alerts.EatReminder
+import app.aaps.core.interfaces.aps.AimiRemoteContext
 import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.automation.Automation
 import app.aaps.core.interfaces.bolus.BatchAction
@@ -109,7 +110,13 @@ class MasterActionExecutorImpl(
     private val masterRecordWriter: MasterRecordWriter,
     private val smbPause: SmbPause,
     private val eatReminder: EatReminder,
-    private val activeSceneSync: ActiveSceneSync
+    private val activeSceneSync: ActiveSceneSync,
+    /**
+     * Null where there is no AIMI plugin at all (the desktop client). A context note then only goes to the
+     * record list, as any other note does. Last, and with a default, so the tests that build this class by
+     * position are not touched.
+     */
+    private val aimiRemoteContext: AimiRemoteContext? = null
 ) : MasterActionExecutor {
 
     /**
@@ -1307,6 +1314,10 @@ class MasterActionExecutorImpl(
             else                   -> Action.CAREPORTAL
         }
         persistenceLayer.insertPumpTherapyEventIfNewByTimestamp(therapyEvent = event, action = uelAction, source = source, note = te.note, listValues = values)
+        // An AIMI context that a follower phone sent over the signed channel. The same note reaches the master
+        // through Nightscout (NsIncomingDataProcessor), so this is the second way in, not another rule: the PIN
+        // is still checked, and a context that is already known is not added twice.
+        te.note?.let { note -> if (note.startsWith(TE.AIMI_CONTEXT_NOTE_PREFIX)) aimiRemoteContext?.applyNightscoutNote(note) }
     }
 
     /** The therapy-event-edit confirmation line (rarely surfaced — the management screen shows its own local diff). */

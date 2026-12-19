@@ -4,9 +4,11 @@ import app.aaps.core.interfaces.aps.APS
 import app.aaps.core.interfaces.aps.APSResult
 import app.aaps.core.interfaces.aps.AimiBoostControl
 import app.aaps.core.interfaces.aps.AimiBoostState
+import app.aaps.core.interfaces.clientcontrol.ClientControlActionDispatcher
 import app.aaps.core.interfaces.configuration.Config
 import app.aaps.core.interfaces.nsclient.ProcessedDeviceStatusData
 import app.aaps.core.interfaces.plugin.ActivePlugin
+import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.rx.events.EventNsClientStatusUpdated
 import app.aaps.core.keys.IntKey
@@ -39,6 +41,8 @@ internal class EssentialViewModelTest {
     @Mock private lateinit var config: Config
     @Mock private lateinit var processedDeviceStatusData: ProcessedDeviceStatusData
     @Mock private lateinit var rxBus: RxBus
+    @Mock private lateinit var clientControlDispatcher: ClientControlActionDispatcher
+    @Mock private lateinit var rh: TextResolver
 
     private val now = 1_700_000_000_000L
 
@@ -116,7 +120,7 @@ internal class EssentialViewModelTest {
     private fun viewModel(): EssentialViewModel {
         clearInvocations(rxBus)
         return EssentialViewModel(
-            boostControl, preferences, activePlugin, config, processedDeviceStatusData, rxBus,
+            boostControl, preferences, activePlugin, config, processedDeviceStatusData, rxBus, clientControlDispatcher, rh,
         )
     }
 
