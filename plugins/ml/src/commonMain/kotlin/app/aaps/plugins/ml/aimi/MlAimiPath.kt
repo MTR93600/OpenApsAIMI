@@ -187,15 +187,29 @@ class MlAimiPath(
      * no context factor. The host uses it in place of the TFLite value AND of its refinement
      * ([MlSmbValue.direct]); every AIMI guard still applies after it. Unknown maxSMB, a fall back of
      * the features or a kernel failure give no answer: the host keeps its usual value for that tick.
+     *
+     * Two rules of the ACTIVE path hold here too, and did not before: a host value of 0 gives no
+     * answer, because the model never creates an SMB where AIMI asked for none (D7-18); and a model
+     * that answers with no number is quarantined and rolled back (D7-14) instead of being retried
+     * at every tick. The stage 0 cap and the context factor stay off: that is D7-19 as written.
      */
     private fun direct(request: MlSmbRequest, model: LoadedModel): Answer {
         val noAnswer = MlTickDecision(phase = MlSample.Phase.ACTIVE, decisionOrigin = MlSample.DecisionOrigin.BASELINE)
         val maxSmb = request.maxSmbU?.takeIf { it.isFinite() && it >= 0.0 } ?: return keep(noAnswer, OUTCOME_MAX_SMB_UNKNOWN)
         val tfliteU = request.baselineSmbU.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+        // Spec 7 D7-18: with a host value of 0 the model never creates an SMB. D7-19 did not carry
+        // the rule over, so a trial could return clamp(0 + r ; 0 ; maxSMB) and give insulin on a
+        // tick where AIMI asked for none.
+        if (tfliteU <= 0.0) return keep(noAnswer, OUTCOME_BASELINE_ZERO)
         val local = Instant.fromEpochMilliseconds(request.timestamp).toLocalDateTime(timeZone())
         val residualU = when (val run = run(model, tickValues(request, local))) {
             is Run.Skipped   -> return keep(noAnswer, run.reason)
-            is Run.NonFinite -> return keep(noAnswer, OUTCOME_NON_FINITE)
+            // As on the ACTIVE path: a model that answers with no number is quarantined and rolled
+            // back (D7-14). Without this the trial retried the same broken model at every tick.
+            is Run.NonFinite -> {
+                holder.reportNonFinite(model, run.detail)
+                return keep(noAnswer, OUTCOME_NON_FINITE)
+            }
             is Run.Value     -> run.residualU
         }
         val valueU = composeDirect(tfliteU, residualU, maxSmb)
