@@ -316,4 +316,5 @@ private class RoleConfig(private val client: Boolean) : Config {
     override fun isEngineeringModeOrRelease() = false
     override fun isEngineeringMode() = false
     override fun isEnabled(option: ExternalOptions) = false
+    override fun useOnce(option: ExternalOptions) = false
 }
