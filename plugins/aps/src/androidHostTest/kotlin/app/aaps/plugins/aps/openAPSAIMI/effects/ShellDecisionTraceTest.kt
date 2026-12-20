@@ -3716,6 +3716,10 @@ class ShellDecisionTraceTest {
         autosensRatio: Double? = null,
         lastBolusAgoMin: Int? = null,
         glucoseDateMs: Long = now,
+        /** Insulin on board of the tick. The default is the value every earlier scenario used. */
+        iobU: Float = 1.0f,
+        /** When set, the four daily-dose rates of the tick are held at this value, in U per hour. */
+        tddPerHourU: Float? = null,
     ): SignalSlice {
         val carbTime = System.currentTimeMillis().toDouble()
         val prefs = recordingPreferences(
@@ -3805,8 +3809,14 @@ class ShellDecisionTraceTest {
         setField(tick, "shortAvgDelta", shortAvg.toFloat())
         setField(tick, "longAvgDelta", longAvg.toFloat())
         setField(tick, "targetBg", 100.0f)
-        setField(tick, "iob", 1.0f)
+        setField(tick, "iob", iobU)
         setField(tick, "maxIob", 10.0)
+        tddPerHourU?.let { rate ->
+            setField(tick, "tdd7DaysPerHour", rate)
+            setField(tick, "tdd2DaysPerHour", rate)
+            setField(tick, "tddPerHour", rate)
+            setField(tick, "tdd24HrsPerHour", rate)
+        }
         val profile = copyingProfile()
         whenever(profile.carb_ratio).thenReturn(10.0)
         var returned: RT? = null
@@ -3823,6 +3833,7 @@ class ShellDecisionTraceTest {
                         autosensRatio = autosensRatio,
                         lastBolusAgoMin = lastBolusAgoMin,
                         dateMs = glucoseDateMs,
+                        iobU = iobU.toDouble(),
                     ),
                 ),
             ) as RT
@@ -4726,6 +4737,8 @@ class ShellDecisionTraceTest {
         autosensRatio: Double? = null,
         lastBolusAgoMin: Int? = null,
         dateMs: Long = now,
+        /** Insulin on board the tick reads. The default is the value every earlier scenario used. */
+        iobU: Double = 1.0,
     ): AimiTickContext = AimiTickContext(
         glucoseStatus = GlucoseStatusAIMI(
             glucose = glucose,
@@ -4738,7 +4751,7 @@ class ShellDecisionTraceTest {
         iobDataArray = arrayOf(
             IobTotal(
                 time = now,
-                iob = 1.0,
+                iob = iobU,
                 lastBolusTime = lastBolusAgoMin?.let { now - it * 60_000L } ?: 0L,
             ),
         ),
@@ -5026,6 +5039,77 @@ class ShellDecisionTraceTest {
      * One scenario. A throw is kept as a trace with `port=capture-threw:<Type>`, so the frozen
      * block always has the same nine entries in the same order.
      */
+    /**
+     * One tick of the branch-parity set. Only the numbers that the two lines of the fork could
+     * read differently: glucose, its change, the insulin on board, the daily dose and the hour.
+     */
+    private class BranchParityTick(
+        val name: String,
+        val bgMgdl: Double,
+        val deltaMgdl: Double,
+        val iobU: Float,
+        val tddPerHourU: Float,
+        val localHour: Int,
+    )
+
+    /**
+     * The ticks of the night and of the morning rise that the fork must answer the same way.
+     *
+     * The daily dose is held on purpose: the shipped UAM model reads it, and it moves its answer
+     * far more than the glucose does. The insulin on board climbs through the set, because a stack
+     * that keeps growing is what the two lines have to agree about.
+     */
+    private val branchParityTicks = listOf(
+        BranchParityTick("night-flat-iob0", 110.0, 0.0, 0.0f, 2.1f, 3),
+        BranchParityTick("night-flat-iob4", 110.0, 0.0, 4.0f, 2.1f, 3),
+        BranchParityTick("night-flat-iob8", 110.0, 0.0, 8.0f, 2.1f, 3),
+        BranchParityTick("night-low-iob8", 90.0, -1.0, 8.0f, 2.1f, 3),
+        BranchParityTick("night-flat-highTdd", 110.0, 0.0, 6.0f, 3.0f, 3),
+        BranchParityTick("rise-morning-iob0", 130.0, 4.0, 0.0f, 2.1f, 7),
+        BranchParityTick("rise-morning-iob4", 150.0, 4.0, 4.0f, 2.1f, 7),
+        BranchParityTick("rise-morning-highTdd", 150.0, 5.0, 4.0f, 3.0f, 7),
+    )
+
+    private fun captureBranchParity(tick: BranchParityTick): ParityDoseTrace {
+        resetTraceSingletons()
+        val slice = signalSlice(
+            glucose = tick.bgMgdl,
+            delta = tick.deltaMgdl,
+            shortAvg = tick.deltaMgdl,
+            longAvg = tick.deltaMgdl,
+            carbs = 0.0,
+            maxBasal = 2.0,
+            localHour = tick.localHour,
+            armPump = true,
+            iobU = tick.iobU,
+            tddPerHourU = tick.tddPerHourU,
+        )
+        return parityFromTick(tick.name, slice.returned, tick.bgMgdl, tick.deltaMgdl, null, "present")
+    }
+
+    /**
+     * Writes the dose of each tick of [branchParityTicks], for a comparison between the two lines
+     * of the fork (`dev_OAPSAIMI` and the rust line).
+     *
+     * It asserts nothing. The same test is run on each line, and the two files are compared; a
+     * field that differs is a place where the two engines do not dose the same. It is kept apart
+     * from `parityHarnessCanonicalTracesMatchTheFrozenAndroidFixture` on purpose: that test holds a
+     * frozen block and must not grow, or every scenario added would have to be frozen again on both
+     * lines at once.
+     */
+    @Test
+    fun branchParityTracesAreWrittenForComparison() {
+        val block = branchParityTicks
+            .map { tick -> captureScenario(tick.name) { captureBranchParity(tick) } }
+            .joinToString("\n---\n") { trace -> trace.canonical() }
+        val out = File(System.getProperty("java.io.tmpdir"), "aimi-branch-parity.txt")
+        out.writeText(block)
+        println("BRANCH_PARITY_FILE ${out.absolutePath}")
+        println("BRANCH_PARITY_BEGIN")
+        println(block)
+        println("BRANCH_PARITY_END")
+    }
+
     private fun captureScenario(scenario: String, block: () -> ParityDoseTrace): ParityDoseTrace =
         try {
             block()
