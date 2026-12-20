@@ -517,6 +517,8 @@ internal data class AimiDecisionContext(
         var tube_advisor: JsonObject? = null,
         /** Wave4 H3 — soft-floor/EGP path-min (production curves + study JSON raw/soft). */
         var pkpd_soft_floor: JsonObject? = null,
+        /** Every step that moved the dose-facing sensitivity. See `IsfCascadeTrace`. */
+        var isf_cascade: JsonObject? = null,
         /**
          * What the MPC asked for before the control barrier, and the barrier's own terms.
          *
@@ -1052,6 +1054,9 @@ internal data class AimiDecisionContext(
             }
             adjustments.pkpd_soft_floor?.let { softFloor ->
                 adj.put("pkpd_soft_floor", softFloor)
+            }
+            adjustments.isf_cascade?.let { cascade ->
+                adj.put("isf_cascade", cascade)
             }
             adjustments.basal_terminal?.let { terminal ->
                 adj.put("basal_terminal", terminal)
