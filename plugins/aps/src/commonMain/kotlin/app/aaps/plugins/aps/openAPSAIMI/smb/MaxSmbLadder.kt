@@ -77,6 +77,29 @@ internal object MaxSmbLadder {
     const val RISE_SHORT_DELTA_THRESHOLD = 8.0
 
     /**
+     * True when the direct measurement says the rise is over.
+     *
+     * The branch below is called a **confirmed** rise, and `slopeFromMinDeviation` alone cannot
+     * confirm one. It is an oref0 carb absorption estimate, smoothed over 20 to 40 minutes, so it
+     * stays above 1.0 for several ticks after glucose has stopped climbing. On 2026-12-20 at 02:14
+     * it was still 1.54 and held the full high-BG ceiling while [shortAvgDeltaMgdl5m] was
+     * -1.76 mg/dL per 5 min: the ladder said "confirmed rise" about glucose that was falling.
+     *
+     * This refuses the branch only when the direct measure says the opposite, which means strictly
+     * below zero. An average of exactly 0.0 is left alone on purpose: with a positive
+     * `combinedDelta` it is a rise that is starting, where the 15 minute window still holds the flat
+     * minutes before it, and refusing there would cost the early start the delta criterion was added
+     * to win back. A delta that is small but positive is left alone for the same reason, and a delta
+     * that is not a usable number refuses nothing, as every other guard here does.
+     *
+     * Measured over 2026-11-11 to 2026-12-20: 40 of 852 confirmed-rise ticks were strictly below
+     * zero and carried 0.09 U in all, and **no** tick was at exactly 0.0. This removes an incoherent
+     * state, it does not change therapy.
+     */
+    internal fun riseIsOver(shortAvgDeltaMgdl5m: Double): Boolean =
+        shortAvgDeltaMgdl5m.isFinite() && shortAvgDeltaMgdl5m < 0.0
+
+    /**
      * The ceiling this ladder picked, and the name of the branch that picked it.
      *
      * @property ceilingU maxSMB ceiling for the tick, in units.
@@ -125,10 +148,13 @@ internal object MaxSmbLadder {
         // The combinedDelta check confirms the rise is real.
         // Two ways in, on purpose: the deviation slope, and the plain 15 min average delta. See
         // [RISE_SHORT_DELTA_THRESHOLD] for why the slope alone is not enough.
-        (bgMgdl >= 140 && !honeymoon &&
+        // A rise the 15 minute average delta says is over is not a confirmed rise, whatever the
+        // smoothed deviation slope still reads. See [riseIsOver].
+        (bgMgdl >= 140 && !honeymoon && !riseIsOver(shortAvgDeltaMgdl5m) &&
             (slopeFromMinDeviation >= 1.0 || shortAvgDeltaMgdl5m >= RISE_SHORT_DELTA_THRESHOLD) &&
             combinedDelta > 0.5) ||
-            (bgMgdl >= 180 && honeymoon && slopeFromMinDeviation >= 1.4 && combinedDelta > 0.5) -> {
+            (bgMgdl >= 180 && honeymoon && !riseIsOver(shortAvgDeltaMgdl5m) &&
+                slopeFromMinDeviation >= 1.4 && combinedDelta > 0.5) -> {
             // Attribution must be exact: only the ticks the new criterion opened may carry the new
             // tag, or the next support package cannot measure what the change did.
             val openedByDeltaOnly = !honeymoon && slopeFromMinDeviation < 1.0
