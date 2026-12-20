@@ -43,6 +43,12 @@ internal class LegacyMealTickState(
     val delta: Double,
     val hasHypoRecovery: Boolean,
     val postHypo: PostHypoDeliveryAuthority.Decision,
+    /**
+     * The dose-facing terminal of the tick before, or null when there is none. The meal modes run
+     * before the prediction stage of their own tick, so this is the only prediction they can see.
+     * See [LegacyPrebolusStandDown].
+     */
+    val previousTerminal: LegacyPrebolusStandDown.Previous?,
     var lastBolusSmbUnit: Float,
     var lastSmbCapped: Double,
     var lastSmbFinal: Double,
@@ -83,12 +89,31 @@ internal fun applyLegacyMealModes(
         }
     }
 
+    // The glucose is falling hard now and the last prediction that drove a dose ends under the
+    // low-glucose-suspend line. Hold, do not cancel: nothing is latched, so the next tick of the
+    // window proposes the same prebolus again.
+    val prebolusStandsDown = LegacyPrebolusStandDown.held(
+        deltaMgdl = state.delta,
+        previous = state.previousTerminal,
+        nowMs = dateUtil.now(),
+        lgsThresholdMgdl = (profile.lgsThreshold ?: 0).toDouble(),
+    )
+
     fun setLegacyPrebolusUnits(
         units: Double,
         logTag: String,
         runtimeMin: Long,
         onAllowed: (Double) -> Unit,
     ) {
+        if (prebolusStandsDown) {
+            log.add(
+                "🛡️ PREBOLUS_HELD tag=$logTag: delta=${aimiFmt2(state.delta)} and the terminal of the tick before " +
+                    "(${aimiFmt2(state.previousTerminal?.eventualMgdl ?: 0.0)} mg/dL) is under the LGS line — " +
+                    "proposed again next tick",
+            )
+            rT.units = 0.0
+            return
+        }
         if (prebolusAlreadyFiredThisActivation(logTag, runtimeMin)) {
             log.add("🔒 LEGACY prebolus tag=$logTag déjà délivré cette activation — TBR seul")
             rT.units = 0.0
@@ -168,7 +193,14 @@ internal fun applyLegacyMealModes(
         if (fclCarryStandsDown) {
             log.add("🛡️ FCL_STAND_DOWN: carry of the FCL prebolus held, bg=${aimiFmt2(state.bg)} delta=${aimiFmt2(state.delta)}")
         }
-        if (activeModeRuntime != null && !fclCarryStandsDown) {
+        if (prebolusStandsDown) {
+            log.add(
+                "🛡️ PREBOLUS_HELD carry: delta=${aimiFmt2(state.delta)} and the terminal of the tick before " +
+                    "(${aimiFmt2(state.previousTerminal?.eventualMgdl ?: 0.0)} mg/dL) is under the LGS line — " +
+                    "proposed again next tick",
+            )
+        }
+        if (activeModeRuntime != null && !fclCarryStandsDown && !prebolusStandsDown) {
             manualMealModeTbr(activeModeRuntime, "MAINT_PB1_PRIORITY", overrideSafetyLimits = false)
             if (state.iob > state.maxIob) {
                 log.add("🛡️ LEGACY_PB1_PRIORITY_CARRY: IOB ${aimiFmt2(state.iob)}U > MaxIOB — TBR seul")
