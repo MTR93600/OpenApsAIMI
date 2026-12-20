@@ -328,10 +328,18 @@ internal fun decideRecursiveBeliefResolve(
         patternSnapshot = patternSnapshot,
     )
     patternSnapshot.dominant?.let { dominant ->
+        // `cap=` is the DOMINANT pattern's cap, which is not always the one that binds: a slow
+        // endocrine pattern can hold a tight HARD cap while a fast meal pattern is dominant with a
+        // wide SOFT one. `binds=` names the ceiling really applied and the pattern that set it, so a
+        // run of equal doses can be read from the log instead of from the JSONL export.
+        val binding = patternSnapshot.hardBindingCap()
+        val bindingText = binding?.let {
+            " binds=${aimiFmt2(it.units)}U/${it.patternId?.name ?: "SNAPSHOT"}"
+        } ?: ""
         consoleLog.add(
             "🧬 PATTERN: dominant=$dominant conf=${aimiFmt2(patternSnapshot.dominantConfidence)} " +
                 "cap=${patternSnapshot.smbCapU?.let { aimiFmt2(it) + "U" } ?: "none"}" +
-                "${patternSnapshot.smbCapKind?.let { "/$it" } ?: ""} " +
+                "${patternSnapshot.smbCapKind?.let { "/$it" } ?: ""}$bindingText " +
                 "mealSupp=${patternSnapshot.suppressMealInterpretation} " +
                 "hyperSupp=${patternSnapshot.suppressHyperRelease} | ${patternSnapshot.reasonSummary}",
         )

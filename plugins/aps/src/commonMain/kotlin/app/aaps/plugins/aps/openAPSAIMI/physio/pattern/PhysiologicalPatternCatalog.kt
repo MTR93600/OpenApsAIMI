@@ -2,6 +2,21 @@ package app.aaps.plugins.aps.openAPSAIMI.physio.pattern
 
 /**
  * Static metadata and policy hints for each [PhysiologicalPatternId].
+ *
+ * ## Reading `capKind`
+ *
+ * [PatternCapKind.SOFT] is a proposal. The other two both bind, and the difference between them is
+ * what the cap means, not what it does today:
+ *
+ *  - [PatternCapKind.PROTECTIVE] - a guard answering a measured state that makes insulin dangerous
+ *    now: exercise, IOB surveillance, post-hypo rebound, a compression artefact. `RecursiveBelief
+ *    Resolver` re-binds the cap after every lift for these.
+ *  - [PatternCapKind.HARD] - a standing belief about the patient: endocrine, recovery, context, and
+ *    the meal shapes that are not proposals. It is also the default, which is how beliefs came to
+ *    hold a guard's authority without anyone choosing it.
+ *
+ * Keep a new pattern's kind honest. A slow belief marked PROTECTIVE will survive every meal lift,
+ * which is a real dosing decision and not a label.
  */
 object PhysiologicalPatternCatalog {
 
@@ -122,6 +137,7 @@ object PhysiologicalPatternCatalog {
             dominantScaleMinutes = 15,
             suppressHyperRelease = true,
             smbCapFraction = 0.25,
+            capKind = PatternCapKind.PROTECTIVE,
         ),
         PatternDefinition(
             id = PhysiologicalPatternId.POST_EXERCISE_SENSITIVITY,
@@ -129,6 +145,7 @@ object PhysiologicalPatternCatalog {
             dominantScaleMinutes = 180,
             suppressHyperRelease = true,
             smbCapFraction = 0.343,
+            capKind = PatternCapKind.PROTECTIVE,
         ),
         PatternDefinition(
             id = PhysiologicalPatternId.SEDENTARY_DAY,
@@ -142,6 +159,7 @@ object PhysiologicalPatternCatalog {
             dominantScaleMinutes = 480,
             suppressHyperRelease = true,
             smbCapFraction = 0.218,
+            capKind = PatternCapKind.PROTECTIVE,
         ),
         PatternDefinition(
             id = PhysiologicalPatternId.IOB_STACKING_SURVEILLANCE,
@@ -150,6 +168,7 @@ object PhysiologicalPatternCatalog {
             suppressHyperRelease = true,
             smbCapFraction = 0.312,
             hyperLeafCredScale = 0.40,
+            capKind = PatternCapKind.PROTECTIVE,
         ),
         PatternDefinition(
             id = PhysiologicalPatternId.POST_HYPO_REBOUND,
@@ -162,6 +181,7 @@ object PhysiologicalPatternCatalog {
             mealLeafCredScale = 0.15,
             hyperLeafCredScale = 0.35,
             waveletCredScale = 0.20,
+            capKind = PatternCapKind.PROTECTIVE,
         ),
         PatternDefinition(
             id = PhysiologicalPatternId.HYPER_INSTALLED,
@@ -174,6 +194,7 @@ object PhysiologicalPatternCatalog {
             dominantScaleMinutes = 15,
             suppressHyperRelease = true,
             mealLeafCredScale = 0.20,
+            capKind = PatternCapKind.PROTECTIVE,
         ),
         PatternDefinition(
             id = PhysiologicalPatternId.CONTEXT_ILLNESS,
@@ -195,6 +216,7 @@ object PhysiologicalPatternCatalog {
             dominantScaleMinutes = 480,
             suppressHyperRelease = true,
             smbCapFraction = 0.281,
+            capKind = PatternCapKind.PROTECTIVE,
         ),
     ).associateBy { it.id }
 

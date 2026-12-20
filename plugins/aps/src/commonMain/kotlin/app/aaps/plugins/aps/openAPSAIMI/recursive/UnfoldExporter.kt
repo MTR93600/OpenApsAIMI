@@ -76,6 +76,7 @@ internal object UnfoldExporter {
                 hypoMinPredIgnored = snapshot.resolutions.hypoMinPredIgnored,
                 reasonCodes = snapshot.resolutions.reasonCodes,
                 basalFirstChannel = snapshot.resolutions.basalFirstChannel.name,
+                waveLiftReboundU = snapshot.resolutions.waveLiftReboundU,
                 t3cBasalFirst = snapshot.resolutions.t3cBasalFirst?.let {
                     T3cBasalFirstExport(
                         active = it.active,
@@ -215,6 +216,7 @@ internal object UnfoldExporter {
             put("hypo_min_pred_ignored", export.resolution.hypoMinPredIgnored)
             put("reason_codes", JsonArray(export.resolution.reasonCodes.map { JsonPrimitive(it) }))
             put("basal_first_channel", export.resolution.basalFirstChannel)
+            export.resolution.waveLiftReboundU?.let { put("wave_lift_rebound_u", it) }
             export.resolution.t3cBasalFirst?.let { t3c ->
                 put("t3c_basal_first", buildJsonObject {
                     put("active", t3c.active)

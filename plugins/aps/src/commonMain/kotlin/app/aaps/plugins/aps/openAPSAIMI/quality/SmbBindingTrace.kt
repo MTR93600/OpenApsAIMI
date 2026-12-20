@@ -240,7 +240,7 @@ internal data class SmbBindingTrace(
          * Isolates only the pattern-cap counterfactual. The returned value is deliberately not a
          * terminal dose prediction: SafetyNet, PKPD, refractory, throttle and Red Carpet are absent.
          *
-         * Soft meal proposals do not bind — only [PatternCapKind.HARD] applies min().
+         * Soft meal proposals do not bind — see [PatternCapKind.bindsMin].
          */
         fun replayCapsBeforeTerminalProtections(
             timestampMs: Long,
@@ -249,7 +249,7 @@ internal data class SmbBindingTrace(
             patternCapKind: PatternCapKind? = PatternCapKind.HARD,
         ): SmbBeforeTerminalProtectionsReplay {
             val request = autodriveRequestU.coerceAtLeast(0.0)
-            val binds = patternCapU != null && patternCapKind == PatternCapKind.HARD
+            val binds = patternCapU != null && patternCapKind?.bindsMin == true
             val afterPatternCap = if (binds) {
                 min(request, patternCapU!!.coerceAtLeast(0.0))
             } else {

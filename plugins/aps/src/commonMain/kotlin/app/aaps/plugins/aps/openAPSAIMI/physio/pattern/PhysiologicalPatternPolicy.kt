@@ -43,7 +43,7 @@ object PhysiologicalPatternPolicy {
             if (def.suppressHyperRelease && reading.confidence >= 0.40) suppressHyper = true
             if (def.suppressWaveletBoost && reading.confidence >= 0.40) suppressWavelet = true
             // Only HARD protective caps participate in the binding restrictive min().
-            if (def.capKind == PatternCapKind.HARD) {
+            if (def.capKind.bindsMin) {
                 def.capU(maxSmbHbU)?.let { cap ->
                     restrictiveHardCap = restrictiveHardCap?.let { min(it, cap) } ?: cap
                 }

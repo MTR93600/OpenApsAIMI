@@ -168,6 +168,8 @@ data class DoseChannelResolution(
     val harmoniaBasalFirst: HarmoniaBasalFirstResolution? = null,
     val harmoniaSmb: HarmoniaSmbResolution? = null,
     val loadGovernorExport: LoadGovernorExport? = null,
+    /** See `SmbDemandResult.waveLiftReboundU`: the part of a meal wave floor a cap took back. */
+    val waveLiftReboundU: Double? = null,
 )
 
 data class RecursiveBeliefSnapshot(
@@ -248,6 +250,14 @@ data class ResolutionExport(
     val t3cBasalFirst: T3cBasalFirstExport? = null,
     val harmoniaBasalFirst: HarmoniaBasalFirstExport? = null,
     val harmoniaSmb: HarmoniaSmbExport? = null,
+    /**
+     * How much of a meal wave floor a binding pattern cap took back on the same tick, in U.
+     *
+     * Null when no wave floor fired, zero when one fired and the cap left it alone. It makes the
+     * `FIRST_WAVE` / `SECOND_WAVE` reason code readable: the code alone says a lift happened, not
+     * whether it survived.
+     */
+    val waveLiftReboundU: Double? = null,
 )
 
 data class WaveletExport(

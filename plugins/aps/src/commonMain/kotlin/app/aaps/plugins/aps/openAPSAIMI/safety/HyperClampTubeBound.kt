@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.safety
 
+import app.aaps.plugins.aps.openAPSAIMI.DegenerateState
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.AdvancedPredictionEngine
 import kotlin.math.abs
 import kotlin.math.max
@@ -55,6 +56,22 @@ object HyperClampTubeBound {
          * cautious; this value shows how much a less cautious choice would have released.
          */
         val physicalMinDoseIsfMgdl: Double? = null,
+        /**
+         * Whether [physicalMinMgdl] may be read as a glucose at all.
+         *
+         * `BG − IOB × ISF` is a straight line with no floor, no liver output and no counter
+         * regulation, so it leaves the representable range often. Measured on one phone over
+         * 2026-11-11 to 2026-12-20, on the 523 ticks where the clamp was detected: the bound was
+         * **below zero on 82.4 %** of them, median −130.7 mg/dL, and it said the stack could reach
+         * the floor on 520 of 523. Against the glucose that really followed it is out by a median
+         * **+215 mg/dL over six hours**, and it sits under the realised trough on 99.4 % of ticks.
+         *
+         * A negative glucose is not a cautious bound, it is a model outside its domain, and the
+         * feasibility test it feeds can then never pass whatever the dose. This field says so
+         * instead of letting a reader take −130 for a forecast. **Nothing on the dose path reads it
+         * yet**: the veto behaves exactly as before.
+         */
+        val boundState: DegenerateState = DegenerateState.USABLE,
     )
 
     /**
@@ -103,6 +120,20 @@ object HyperClampTubeBound {
             physicalMinDoseIsfMgdl = doseIsfMgdlPerU
                 ?.takeIf { it.isFinite() && it > 0.0 }
                 ?.let { bgMgdl - max(iobU, 0.0) * it },
+            boundState = boundState(physicalMin),
         )
+    }
+
+    /**
+     * Labels [Verdict.physicalMinMgdl] against the range a glucose can take.
+     *
+     * Below zero the straight line has left physiology, not merely reached a low forecast. At or
+     * under the prediction engine's own floor the real value is at or beyond it and is not known.
+     */
+    private fun boundState(physicalMinMgdl: Double): DegenerateState = when {
+        !physicalMinMgdl.isFinite()                                        -> DegenerateState.OUT_OF_DOMAIN
+        physicalMinMgdl < 0.0                                              -> DegenerateState.OUT_OF_DOMAIN
+        physicalMinMgdl <= AdvancedPredictionEngine.NUMERIC_FLOOR_MGDL      -> DegenerateState.ON_A_RAIL
+        else                                                               -> DegenerateState.USABLE
     }
 }

@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.safety
 
+import app.aaps.plugins.aps.openAPSAIMI.DegenerateState
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -79,5 +80,45 @@ class HyperClampTubeBoundTest {
     @Test
     fun negativeIobCountsAsZero() {
         assertEquals(200.0, eval(bg = 200.0, iob = -0.8).minPredForTubeMgdl)
+    }
+
+    /**
+     * The bound must say when it has left the range a glucose can take.
+     *
+     * `BG − IOB × ISF` has no floor, so with a real stack in hyperglycaemia it goes negative.
+     * Measured on one phone over 2026-11-11 to 2026-12-20, on the 523 ticks where the clamp was
+     * detected: below zero on 82.4 %, median −130.7 mg/dL. That number is not a low forecast, and a
+     * reader must be able to tell.
+     */
+    @Test
+    fun a_bound_below_zero_says_it_is_out_of_domain() {
+        val v = eval(bg = 191.0, iob = 6.9, tubeIsf = 47.0, doseIsf = 47.0, floor = 70.0)
+        assertTrue(v.minPredForTubeMgdl < 0.0)
+        assertEquals(DegenerateState.OUT_OF_DOMAIN, v.boundState)
+        // The dose path is untouched: the veto still rests on the same number as before.
+        assertEquals(true, v.stackCanBreachFloor)
+    }
+
+    @Test
+    fun a_bound_inside_the_range_stays_usable() {
+        val v = eval(bg = 174.0, iob = 1.0, tubeIsf = 25.0, doseIsf = 25.0)
+        assertEquals(DegenerateState.USABLE, v.boundState)
+    }
+
+    @Test
+    fun a_bound_at_or_under_the_prediction_floor_is_on_a_rail() {
+        // 174 − 4.0 × 34.0 = 38.0, under the engine's own 39 mg/dL floor but still a glucose.
+        val v = eval(bg = 174.0, iob = 4.0, tubeIsf = 34.0, doseIsf = 34.0, floor = 70.0)
+        assertTrue(v.minPredForTubeMgdl in 0.0..39.0)
+        assertEquals(DegenerateState.ON_A_RAIL, v.boundState)
+    }
+
+    /** No clamp detected means no bound, so there is nothing to label. */
+    @Test
+    fun an_undetected_clamp_reports_a_usable_state_and_no_bound() {
+        val v = eval(minPred = 120.0)
+        assertFalse(v.clampDetected)
+        assertEquals(DegenerateState.USABLE, v.boundState)
+        assertEquals(null, v.physicalMinMgdl)
     }
 }

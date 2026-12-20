@@ -87,6 +87,17 @@ object RecursiveBeliefResolver {
         val basalFirstChannel: BasalFirstChannel,
         val harmoniaSmb: HarmoniaSmbResolution?,
         val codes: List<String>,
+        /**
+         * How much of a meal wave floor a binding pattern cap took back on this same tick, in U.
+         *
+         * The wave floors raise the demand for a meal, and the binding cap is re-applied right after
+         * them on purpose, so the two work against each other. Measured on one phone over
+         * 2026-11-11 to 2026-12-20: a wave floor lifted the dose on 1741 ticks and a cap took it
+         * back on 1401 of them (80.5 %). Nothing said so, because both only wrote a reason code.
+         *
+         * Null when no wave floor fired. Zero when one fired and the cap left it alone.
+         */
+        val waveLiftReboundU: Double? = null,
     )
 
     private data class LoadGovernorBlock(
@@ -244,6 +255,7 @@ object RecursiveBeliefResolver {
             harmoniaBasalFirst = harmoniaBasalFirst,
             harmoniaSmb = harmoniaSmb,
             loadGovernorExport = lgResult.export,
+            waveLiftReboundU = smbResult.waveLiftReboundU,
         )
     }
 
@@ -395,6 +407,7 @@ object RecursiveBeliefResolver {
         ctx.physiologicalPatterns?.softProposedCapU()?.let {
             codes += "PATTERN_SMB_SOFT_PROPOSAL"
         }
+        val beforeWaveU = smbU
         if (ctx.mealAbsorption?.phase == MealAbsorptionPhase.SECOND_WAVE && ctx.deltaMgdlPer5 > 0 &&
             mealHyp.mealWaveBoostAllowed && ctx.behavioralRisk?.capsHtrRelease() != true
         ) {
@@ -405,6 +418,8 @@ object RecursiveBeliefResolver {
         ) {
             smbU = max(smbU, 1.2); codes += "FIRST_WAVE"
         }
+        val waveLiftU = smbU - beforeWaveU
+        val afterWaveU = smbU
         // HARD catalog caps re-bind after wave floors so first/second-wave boosts cannot mute them.
         ctx.physiologicalPatterns?.hardBindingCapU()?.let { cap ->
             if (smbU > cap + 1e-6) {
@@ -412,6 +427,8 @@ object RecursiveBeliefResolver {
                 codes += "PATTERN_SMB_CAP_HARD"
             }
         }
+        // What the cap took back out of the lift, so the two can be counted instead of inferred.
+        val waveLiftReboundU = if (waveLiftU > 1e-9) min(waveLiftU, afterWaveU - smbU) else null
 
         var basalFirstChannel = selectBasalFirstChannel(t3cBasalFirst, harmoniaBasalFirst, authority)
         // Harmonia SMB arbiter after MPC/HTR demand + soft proposals, before finalize clamps.
@@ -450,7 +467,7 @@ object RecursiveBeliefResolver {
         if (shouldSuppressRbtSmbDemand(ctx.extended, t3cBasalFirst, basalFirstChannel)) {
             smbU = 0.0; codes += "POST_HYPO_SMB_ARBITER"
         }
-        return SmbDemandResult(smbU, basalFirstChannel, harmoniaSmb, codes)
+        return SmbDemandResult(smbU, basalFirstChannel, harmoniaSmb, codes, waveLiftReboundU)
     }
 
     /**

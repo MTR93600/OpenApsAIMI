@@ -3790,9 +3790,22 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 } else {
                     "AutodriveV3"
                 },
-                hyperReleaseFloorU = if (effectiveHtr.active) {
-                    UndeclaredEvidenceCap.capSmb(effectiveHtr.smbFloorU, lastEvidenceLimits)
-                } else 0.0,
+                // No finalize floor on this path: the floor is already inside `proposedUnits`.
+                // `HyperTrajectoryReleaseEvaluator` builds `v3SmbAfterU = max(v3SmbBeforeU, smbFloorU)`
+                // and reports `active` only when `smbFloorU > v3SmbBeforeU + 0.02`, so whenever a floor
+                // exists here the proposal IS that floor. Passing it again applied it a second time,
+                // after the guards, where `RBT_FINALIZE_FLOOR` restored the proposal and threw away
+                // every reduction the chain had made.
+                //
+                // Measured on one phone over 2026-11-11 to 2026-12-20: the restore fired on 118 of
+                // 11331 ticks and put back 53.9 U. It was not doing hyperglycaemia work - 90 of those
+                // ticks (43.2 U) were at BG 100-140 and 98 % were on a rise, against 12 ticks (3.7 U)
+                // above 180. What it undid was the PKPD guard (112 ticks) and the PKPD throttle (121).
+                //
+                // The other callers of [finalizeAndCapSMB] keep their floor: their proposal comes from
+                // the classic insulin-request path, which has never seen it, so there it is a first
+                // application and not a second one.
+                hyperReleaseFloorU = 0.0,
             )
         } else if (effectiveHtr.active) {
             work.consoleLog.add("🚀 HTR active but lifted SMB=0 (IOB/headroom); floor=${aimiFmt2(effectiveHtr.smbFloorU)}U")
@@ -9550,6 +9563,13 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 v.isfUsedMgdlPerU?.let { put("hyper_clamp_isf_mgdl_per_u", it) }
                 v.stackCanBreachFloor?.let { put("hyper_clamp_stack_can_breach", it) }
                 v.physicalMinDoseIsfMgdl?.let { put("hyper_clamp_physical_min_dose_isf_mgdl", it) }
+                // Can `hyper_clamp_physical_min_mgdl` be read as a glucose at all? It was below zero
+                // on 82 % of the clamped ticks of the 2026-12-20 package. Nothing on the dose path
+                // reads this: it stops a reader taking -130 mg/dL for a forecast.
+                put("hyper_clamp_bound_state", v.boundState.name)
+                // The floor-artefact lift needs `!hyper_clamp_applied`, so a clamped tick can never
+                // be lifted however the key is set. Counted here instead of inferred from two fields.
+                put("veto_lift_blocked_by_clamp", v.applied && work.lastTubeFloorArtefactStrict)
             }
             put("hypo_floor_mgdl", outcome.hypoFloorMgdl)
             put("kappa_mgdl_per_u", outcome.kappaMgdlPerU)

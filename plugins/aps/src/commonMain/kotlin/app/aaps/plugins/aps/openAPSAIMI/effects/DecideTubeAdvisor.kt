@@ -129,9 +129,18 @@ internal fun decideApplyTubeAdvisorFromDoseSnapshot(
         // Is this veto resting on a railed prediction (a curve that hit its own 39 mg/dL floor)?
         // `strict` keeps the 160 mg/dL plateau band and is the only one the opt-in key can act on.
         // `wide` drops the band and is only exported. See TubeFloorArtefactRule.
+        //
+        // It reads the snapshot min-pred, NOT `tubeOut.minPredUsedMgdl`. The rule asks whether the
+        // CURVE hit its own floor, and the tube may have been handed the hyper-clamp bound instead,
+        // which is a different number for a different reason. Reading the post-clamp value made the
+        // rule answer about the clamp: on one phone over 2026-11-11 to 2026-12-20 `strict` was true
+        // on 348 ticks and the clamp had been applied on all 348, while the 2073 ticks whose curve
+        // really sat on the 39 rail never reached it. It also made the lift below unreachable, since
+        // that lift needs `!hyperClamp.applied` — the two conditions could not hold together, so an
+        // armed key could never fire.
         val floorArtefact = TubeFloorArtefactRule.evaluate(
             feasible = tubeOut.feasible,
-            minPredUsedMgdl = tubeOut.minPredUsedMgdl ?: snap.minPredMgdl,
+            minPredUsedMgdl = snap.minPredMgdl,
             bgMgdl = calls.bg(),
             deltaMgdl5m = calls.delta(),
             sportActive = calls.sportActive(),

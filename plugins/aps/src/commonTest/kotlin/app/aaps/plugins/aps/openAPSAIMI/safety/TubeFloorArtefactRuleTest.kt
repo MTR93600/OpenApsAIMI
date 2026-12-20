@@ -103,4 +103,44 @@ class TubeFloorArtefactRuleTest {
             }
         }
     }
+
+    /**
+     * The rule must be fed the min-pred of the CURVE, never the hyper-clamp replacement.
+     *
+     * `DecideTubeAdvisor` used to pass `tubeOut.minPredUsedMgdl`, which is the clamp bound when the
+     * clamp applied. The rule then answered about the clamp instead of the curve. Measured on one
+     * phone over 2026-11-11 to 2026-12-20: `strict` was true on 348 ticks and the clamp had applied
+     * on all 348, while the 2073 ticks whose curve really sat on the 39 rail never reached it. It
+     * also made the opt-in lift unreachable, because that lift needs `!hyperClamp.applied`.
+     *
+     * This test pins the difference the two inputs make, so the caller cannot drift back.
+     */
+    @Test
+    fun the_clamp_value_and_the_clamp_bound_answer_differently_from_a_railed_curve() {
+        // What the snapshot holds when the hyper reversion clamp is active: a flat 80, well above
+        // the near-floor band, so there is no artefact to report.
+        val clampValue = TubeFloorArtefactRule.evaluate(
+            feasible = false, minPredUsedMgdl = 80.0, bgMgdl = 191.0,
+            deltaMgdl5m = 0.0, sportActive = false, postHypoActive = false,
+        )
+        assertFalse(clampValue.strict)
+        assertFalse(clampValue.wide)
+
+        // What the tube was handed instead: the clamp bound, far below the floor, which reads as a
+        // railed curve although no curve was involved.
+        val clampBound = TubeFloorArtefactRule.evaluate(
+            feasible = false, minPredUsedMgdl = -131.0, bgMgdl = 191.0,
+            deltaMgdl5m = 0.0, sportActive = false, postHypoActive = false,
+        )
+        assertTrue(clampBound.strict)
+
+        // And the case the rule was written for: a curve on its own 39 mg/dL floor at a glucose that
+        // is nowhere near it. Below the plateau band, so wide only - which is why it stays shadow.
+        val railedCurve = TubeFloorArtefactRule.evaluate(
+            feasible = false, minPredUsedMgdl = 39.0, bgMgdl = 130.0,
+            deltaMgdl5m = 0.0, sportActive = false, postHypoActive = false,
+        )
+        assertFalse(railedCurve.strict)
+        assertTrue(railedCurve.wide)
+    }
 }

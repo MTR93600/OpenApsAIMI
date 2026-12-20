@@ -7,12 +7,43 @@ import app.aaps.plugins.aps.openAPSAIMI.physio.PhysiologicalPhaseClassifier
 import app.aaps.plugins.aps.openAPSAIMI.recursive.BeliefLeafId
 
 /**
- * Soft catalog caps are proposals for Harmonia arbitration; hard caps bind via min().
+ * Soft catalog caps are proposals for Harmonia arbitration; the others bind via min().
  * See `docs/AIMI_HARMONIA_SMB_ARBITRATION.md`.
+ *
+ * ## Why [PROTECTIVE] is separate from [HARD]
+ *
+ * `RecursiveBeliefResolver` re-applies the binding cap four times, each one placed after something
+ * that could have raised the dose, with comments such as *"HARD catalog caps re-bind after wave
+ * floors so first/second-wave boosts cannot mute them"*. That mechanism was written for guards that
+ * answer a measured state which makes insulin dangerous **now**: exercise, IOB surveillance,
+ * post-hypo rebound.
+ *
+ * [HARD] is also the default of `PatternDefinition.capKind`, so slow beliefs about the patient -
+ * night growth, dawn cortisol, sleep debt - inherited the same authority without anyone choosing
+ * it. One flag carried two meanings and nothing could tell them apart.
+ *
+ * Measured on one phone over 2026-11-11 to 2026-12-20: a wave floor raised the dose on 1741 ticks
+ * and a binding cap took it back on the same tick on **1401 of them (80.5 %)**, with
+ * `NGR_NIGHT_GROWTH` as the re-binder 480 times.
+ *
+ * **This split changes no dose.** [bindsMin] is true for both, so every min() path behaves exactly
+ * as before. It only writes down which of the two meanings each pattern carries, so a later change
+ * can treat them differently - and so the export says which kind held the ceiling.
  */
 enum class PatternCapKind {
+
+    /** A proposal for Harmonia. Never binds a min(). */
     SOFT,
+
+    /** A standing belief about the patient: endocrine, recovery, context, meal shape. Binds. */
     HARD,
+
+    /** A guard answering a measured state that makes insulin dangerous now. Binds. */
+    PROTECTIVE,
+    ;
+
+    /** True when this cap takes part in the binding min(). Only [SOFT] stays out. */
+    val bindsMin: Boolean get() = this != SOFT
 }
 
 /**
@@ -28,6 +59,17 @@ data class PhysiologicalPatternReading(
     val id: PhysiologicalPatternId,
     val confidence: Double,
     val reason: String,
+)
+
+/**
+ * The SMB ceiling the active patterns really apply, and which pattern set it.
+ *
+ * @param units the lowest HARD cap, in units.
+ * @param patternId the pattern that holds it, or null when it came from the snapshot's own cap.
+ */
+data class HardBindingCap(
+    val units: Double,
+    val patternId: PhysiologicalPatternId?,
 )
 
 /**
@@ -59,19 +101,36 @@ data class PhysiologicalPatternSnapshot(
      * Binding cap for min() paths.
      * Soft meal proposals never bind here, but any active HARD protective pattern still does —
      * including when a meal soft proposal is the primary [smbCapU] (exercise, stacking, post-hypo…).
-     * Null [smbCapKind] on a bare [smbCapU] is treated as HARD (legacy).
+     * Null [smbCapKind] on a bare [smbCapU] is treated as binding (legacy).
      */
-    fun hardBindingCapU(): Double? {
-        var hard: Double? = null
+    fun hardBindingCapU(): Double? = hardBindingCap()?.units
+
+    /**
+     * The binding cap **and the pattern that set it**.
+     *
+     * The dominant pattern is not always the one that binds: a slow endocrine pattern can hold a
+     * tight HARD cap while a fast meal pattern is dominant with a wide SOFT one. On 2026-12-20 at
+     * 22:04 the log said `cap=0.75U/SOFT` (the dominant `MEAL_UNDECLARED_FAST`) while the ceiling
+     * really applied was 0.7025 U from `NGR_NIGHT_GROWTH`, so the printed number was not the number
+     * used and the run of equal doses had no visible cause.
+     *
+     * @return the lowest HARD cap over the active readings, with its pattern, or null when no
+     *   active pattern holds one. [patternId] is null when the cap came from the snapshot's own
+     *   [smbCapU] rather than from a catalogue definition.
+     */
+    fun hardBindingCap(): HardBindingCap? {
+        var hard: HardBindingCap? = null
         for (reading in active) {
             if (reading.confidence < 0.35) continue
             val def = PhysiologicalPatternCatalog.definitionOf(reading.id)
-            if (def.capKind != PatternCapKind.HARD) continue
+            if (!def.capKind.bindsMin) continue
             val cap = def.capU(maxSmbHbU) ?: continue
-            hard = hard?.let { minOf(it, cap) } ?: cap
+            if (hard == null || cap < hard.units) hard = HardBindingCap(cap, reading.id)
         }
-        if (smbCapKind == null || smbCapKind == PatternCapKind.HARD) {
-            smbCapU?.let { cap -> hard = hard?.let { minOf(it, cap) } ?: cap }
+        if (smbCapKind == null || smbCapKind.bindsMin) {
+            smbCapU?.let { cap ->
+                if (hard == null || cap < hard.units) hard = HardBindingCap(cap, null)
+            }
         }
         return hard
     }

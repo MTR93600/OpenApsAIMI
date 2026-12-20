@@ -32,7 +32,7 @@ class PatternCapHold(private val holdTicks: Int = DEFAULT_HOLD_TICKS) {
         rising: Boolean,
         rawKind: PatternCapKind? = PatternCapKind.HARD,
     ): Double? {
-        if (rawCapU != null && rawKind == PatternCapKind.HARD) {
+        if (rawCapU != null && rawKind?.bindsMin == true) {
             heldHardCapU = rawCapU
             ticksLeft = holdTicks
             holding = false
