@@ -20,6 +20,25 @@ object AdvancedPredictionEngine {
     // Freeze Constants.PREDICTION_GRAPH_MIN_MINUTES (2 h). kmp Constants dropped the AIMI graph keys.
     private const val PREDICTION_GRAPH_MIN_MINUTES = 120
 
+    /**
+     * How far ahead the curves are integrated, in minutes.
+     *
+     * It was 240. Measured on a 24 h export of a small child (profile ISF 250 to 400 mg/dL per
+     * unit), the insulin-only path ran past the numeric floor on 36 % of ticks and below zero on
+     * 13 %; the first step under the floor arrived at about minute 90 at the median and minute 35
+     * at the p90. Every step after that is an absorbing clip, so the tail of a 240 minute horizon
+     * was mostly floor rather than forecast.
+     *
+     * 180 matches `MpcController.horizonMinutes`, which is the window the controller already
+     * weighs, so the dose and the curve now look equally far ahead.
+     *
+     * This does **not** fix the dive. It shortens the part of the horizon that is made of clipped
+     * steps. The fix is to carry the value the path reached - see
+     * [AdvancedPredictionCurves.floorReachedMgdl] - so a reader can tell a low forecast from a
+     * model that left its domain.
+     */
+    const val DEFAULT_HORIZON_MINUTES = 180
+
     // 🩸 Réversion endogène anti-absorbante (EGP). Sans ce terme, les courbes déclinent jusqu'au
     // plancher absorbant 39 et y restent alors que le BG réel ne touche pas l'hypo.
     // Wave4 H3: même physique sur IOB/COB/UAM/ZT **et** hybrid (une vérité graphe + path-min + dose).
@@ -64,7 +83,7 @@ object AdvancedPredictionEngine {
         cobG: Double,
         profile: OapsProfileAimi,
         delta: Double = 0.0,
-        horizonMinutes: Int = 240,
+        horizonMinutes: Int = DEFAULT_HORIZON_MINUTES,
         modulation: PredictionPhysioModulation = PredictionPhysioModulation(),
     ): List<Double> =
         predictCurves(
@@ -88,7 +107,7 @@ object AdvancedPredictionEngine {
         cobG: Double,
         profile: OapsProfileAimi,
         delta: Double = 0.0,
-        horizonMinutes: Int = 240,
+        horizonMinutes: Int = DEFAULT_HORIZON_MINUTES,
         modulation: PredictionPhysioModulation = PredictionPhysioModulation(),
         endogenousReversionEnabled: Boolean = false,
         hyperReversionEnabled: Boolean = false,
@@ -156,6 +175,7 @@ object AdvancedPredictionEngine {
         var unclippedIob = currentBG
         var unclippedInsulinPathMin = Double.POSITIVE_INFINITY
         var numericFloorClippedSteps = 0
+        var floorReached = Double.POSITIVE_INFINITY
         var numericCeilingClippedSteps = 0
         var hybridUnclipped = Double.NEGATIVE_INFINITY
 
@@ -197,12 +217,20 @@ object AdvancedPredictionEngine {
             unclippedIob -= insulinImpact
             unclippedInsulinPathMin = min(unclippedInsulinPathMin, unclippedIob)
             val iobBeforeClip = lastIob - insulinImpact
-            if (iobBeforeClip < NUMERIC_FLOOR) numericFloorClippedSteps++
+            val cobBeforeClip = lastCob - insulinImpact + carbImpact
+            val uamBeforeClip = lastUam - insulinImpact * iobDampingFactor + uamMomentum
+            // The floor is counted on every curve that can reach it, not on the insulin-only one
+            // alone, and the value it reached is kept. The ceiling already did both (see the
+            // hybrid below); the floor only counted, and only on IOB, so a curve held at 39 read
+            // like a forecast of 39 to everything downstream. See [floorReachedMgdl].
+            if (iobBeforeClip < NUMERIC_FLOOR || cobBeforeClip < NUMERIC_FLOOR || uamBeforeClip < NUMERIC_FLOOR) {
+                numericFloorClippedSteps++
+                floorReached = min(floorReached, min(iobBeforeClip, min(cobBeforeClip, uamBeforeClip)))
+            }
 
             lastIob = iobBeforeClip.coerceIn(NUMERIC_FLOOR, NUMERIC_CEILING)
-            lastCob = (lastCob - insulinImpact + carbImpact).coerceIn(NUMERIC_FLOOR, NUMERIC_CEILING)
-            lastUam = (lastUam - insulinImpact * iobDampingFactor + uamMomentum)
-                .coerceIn(NUMERIC_FLOOR, NUMERIC_CEILING)
+            lastCob = cobBeforeClip.coerceIn(NUMERIC_FLOOR, NUMERIC_CEILING)
+            lastUam = uamBeforeClip.coerceIn(NUMERIC_FLOOR, NUMERIC_CEILING)
             uamMomentum *= momentumDecay
 
             // Pre-EGP insulin-only path-min (study / raw JSON).
@@ -244,6 +272,10 @@ object AdvancedPredictionEngine {
                 numericCeilingClippedSteps++
                 hybridUnclipped = max(hybridUnclipped, hybridBeforeClip)
             }
+            if (hybridBeforeClip < NUMERIC_FLOOR) {
+                numericFloorClippedSteps++
+                floorReached = min(floorReached, hybridBeforeClip)
+            }
             lastHybrid = hybridBeforeClip.coerceIn(NUMERIC_FLOOR, NUMERIC_CEILING)
             if (endoActive && clearHyperContext) {
                 lastHybrid = max(lastHybrid, endoBaseline)
@@ -275,6 +307,7 @@ object AdvancedPredictionEngine {
             endogenousReversionSuppressedByTrend = endoSuppressedByFallingTrend,
             insulinPathMinUnclippedMgdl = unclippedInsulinPathMin.takeIf { it.isFinite() },
             numericFloorClippedSteps = numericFloorClippedSteps,
+            floorReachedMgdl = floorReached.takeIf { it.isFinite() },
             numericCeilingClippedSteps = numericCeilingClippedSteps,
             hybridTerminalUnclippedMgdl = hybridUnclipped.takeIf { it.isFinite() },
             effectiveSensitivityUsedMgdlPerU = effectiveSensitivity.takeIf { it.isFinite() },

@@ -37,8 +37,32 @@ data class AdvancedPredictionCurves(
      * This value is diagnostic only. Nothing doses on it.
      */
     val insulinPathMinUnclippedMgdl: Double? = null,
-    /** How many horizon steps were clipped at the numeric floor. 0 means the published min is real. */
+    /**
+     * How many horizon steps were clipped at the numeric floor, on any of the four curves that can
+     * reach it. 0 means the published min is real.
+     *
+     * It used to count only `IOB`. The same subtraction of `insulinImpact` drives IOB, COB, UAM and
+     * the hybrid, so a run that clips clips several of them, and counting one was counting a part.
+     */
     val numericFloorClippedSteps: Int = 0,
+    /**
+     * The lowest value any curve reached **before** the floor clipped it, null when none did.
+     *
+     * The twin of [hybridTerminalUnclippedMgdl], and it exists for the same reason: the ceiling
+     * already kept what it reached, while the floor threw it away. A curve held at 39 therefore
+     * read like a forecast of 39, whether the arithmetic had reached 38 or -68.
+     *
+     * The difference between those two is not academic. A value below zero is not a low glucose,
+     * it is a model that has left its domain: the insulin term alone has taken the path further
+     * than any glucose can fall. Measured on one 24 h export of a small child (profile ISF 250 to
+     * 400 mg/dL per unit), the raw path ran below zero on 13 % of ticks and below the floor on
+     * 36 %. The same export from an adult at ISF ~65 shows far less, because the term that drives
+     * the dive is proportional to the sensitivity.
+     *
+     * Diagnostic only. Nothing doses on it. It exists so that a consumer **can** tell the two
+     * apart, which today nothing can.
+     */
+    val floorReachedMgdl: Double? = null,
     /**
      * How many horizon steps of the hybrid curve were clipped at the numeric ceiling, and the value
      * the curve reached before any clipping.

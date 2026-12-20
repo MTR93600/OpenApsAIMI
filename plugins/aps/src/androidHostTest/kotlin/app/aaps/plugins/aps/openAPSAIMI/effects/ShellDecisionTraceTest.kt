@@ -1584,7 +1584,7 @@ class ShellDecisionTraceTest {
             threshold = prep.javaClass.getDeclaredField("threshold").apply { isAccessible = true }.get(prep) as Double
             invokeSafetyHalt(profile, ctx, rT, glucose, scenario)
         }.replace(Regex("ts=\\d+"), "ts=<clock>")
-        assertEquals(43.78040816326531, best, 1e-6)
+        assertEquals(43.748108108108106, best, 1e-6)
         assertEquals(39.0, floorT, 1e-9)
         assertEquals(70.0, threshold, 1e-9)
         assertEquals(LOW_PREDICTION_TBR_TRACE, trace)
@@ -5585,7 +5585,7 @@ class ShellDecisionTraceTest {
             Debug: computePkpdPredictions called with delta=0.0
             PKPD_PRED_MOD: src=fallback sens=50.00 ins=1.00 carb=1.00 uam=1.00 hyb=0.96 decay=1.03 meal=0.00 nonMeal=0.00 suppress=false
             PKPD_SOFT_FLOOR: raw=180 soft=180 hybT=180 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            PKPD predictions → eventual=180 mg/dL from 49 steps uamT=180 pathMinRaw=180 pathMinClamp=180
+            PKPD predictions → eventual=180 mg/dL from 37 steps uamT=180 pathMinRaw=180 pathMinClamp=180
             MAX_IOB_STATIC: Pref=10.0 (Dynamic disabled by request)
             MAXSMB_STANDARD BG=180 -> 0.40U
             CORRECTION_AGGRESSION: tier=MODERATE mealFull=false postHypo=NONE bg=180.0 tgt=100.0 minBg75=200 d5=+0.0 combD=0.00 cob=0.0 uam=0.00 ra=0.40 allowHyper=false allowRocketBasal=false allowRocketHypo=false scaleCap=3.0 tag=moderate_rise
@@ -5606,7 +5606,7 @@ class ShellDecisionTraceTest {
             RISK_EARLY: compositeMin=173 hypoTh=106 predT=180 evT=173 pathRaw=n/a pathClamp=180
             RISK_SAFETY_EARLY: compositeMin=180 predT=180 evT=180 bestT=173 floorT=180 mealRise=false suppressed=true
             CORRECTION_AGGRESSION: tier=MODERATE mealFull=false postHypo=NONE bg=180.0 tgt=100.0 minBg75=200 d5=+0.0 combD=0.00 cob=0.0 uam=0.00 ra=0.40 allowHyper=false allowRocketBasal=false allowRocketHypo=false scaleCap=3.0 tag=moderate_rise
-            PRED_AUTHORITY: src=SCENARIO_CONSENSUS predT=180 evT=180 pkpd=180 best=173 mealSupp=true uplift=false scenario_consensus lead=-6.3 [pre_rbt]
+            PRED_AUTHORITY: src=SCENARIO_CONSENSUS predT=180 evT=180 pkpd=180 best=173 mealSupp=true uplift=false scenario_consensus lead=-6.2 [pre_rbt]
             DOSE_TERMINAL_SNAPSHOT: ev=180 minPred=180 src=PKPD_RAW auth=false clamp=false plateauLift=false curves=false [pre_rbt]
             🌅 PHYSIO_FUSE: phase=HYPER_INSTALLED SMB×1.000 react×1.000 basal×1.000 (hyperInstalled tier/dwell)
             TREE_DEPLOYED trunk=SENSOR_UNCERTAIN conf=0.90 risk=CRITICAL kinetics=TAIL tailHeavy
@@ -5616,7 +5616,7 @@ class ShellDecisionTraceTest {
             🧠 ATTN_MASK: auto=0.17 inflam=0.00 hormonal=0.00
             🧠 LATENT: meal=0.00 endo=0.00 siCirc=1.00 resist=0.12 sleep=0.00 sensor=0.11
             🧘 [AUTODRIVE V3] Command not safe — HTR may still lift SMB (null)
-            PRED_AUTHORITY: src=SCENARIO_CONSENSUS predT=180 evT=180 pkpd=180 best=173 mealSupp=true uplift=false scenario_consensus lead=-6.3 [pre_v3_rbt]
+            PRED_AUTHORITY: src=SCENARIO_CONSENSUS predT=180 evT=180 pkpd=180 best=173 mealSupp=true uplift=false scenario_consensus lead=-6.2 [pre_v3_rbt]
             DOSE_TERMINAL_SNAPSHOT: ev=180 minPred=180 src=PKPD_RAW auth=false clamp=false plateauLift=false curves=false [pre_v3_rbt]
             😴 SLEEP_LIVE: wearable steps15=0 hr=72/rhr=60 conf=0.57 conf=0.57
             TREE_DEPLOYED trunk=SENSOR_UNCERTAIN conf=0.90 risk=CRITICAL kinetics=TAIL tailHeavy
@@ -5645,7 +5645,7 @@ class ShellDecisionTraceTest {
             DECISION_FINAL[DRIFT_TERMINATOR]: smb=0.00U tbr=0.00U/h dur=0m bg=180 Δ=0.0 reason=phrasephrase🧹 Drift Terminator: Plateau detected (Δ0.0 Avg0.0 Dev999) -> ENGAGED | → Drift Terminator (Trigger +15.0): Micro-Tap 0.3U | phrase | 
             📦 CACHE TDD24H=MISSING reason=tdd24h_not_ready
             🧭 BASAL_GOV[FINAL]: action=KEEP conf=0.00 n=0 hypo=0.00 hypoG=0.00 hypoAdj=0.00 ant=0.00 wMean=1.00 high=0.00 mae=0.0 latch=false floorB=- floorA=- wBolus=0.18U wCob=0g reason=trace
-            TICK ts=<clock> bg=180 d=0.0 iob=1.00 act=0.000 th=0.188 cob=0.0 mode=None autodriveState=ENGAGED pred=Y(sz=49 ev=180) safety=SafetyPass ref=NO maxIOB=10.00 maxSMB=0.40 smb=0.30->0.18->0.18 tbr=0.00 src=DriftTerminator
+            TICK ts=<clock> bg=180 d=0.0 iob=1.00 act=0.000 th=0.188 cob=0.0 mode=None autodriveState=ENGAGED pred=Y(sz=37 ev=180) safety=SafetyPass ref=NO maxIOB=10.00 maxSMB=0.40 smb=0.30->0.18->0.18 tbr=0.00 src=DriftTerminator
             --
 
             🔮 SCENARIO: floor=180 best=173 Δ=-6
@@ -5955,7 +5955,7 @@ class ShellDecisionTraceTest {
             Debug: computePkpdPredictions called with delta=0.0
             PKPD_PRED_MOD: src=fallback sens=50.00 ins=1.00 carb=1.00 uam=1.00 hyb=0.96 decay=1.03 meal=0.00 nonMeal=0.00 suppress=false
             PKPD_SOFT_FLOOR: raw=180 soft=180 hybT=180 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            PKPD predictions → eventual=180 mg/dL from 49 steps uamT=180 pathMinRaw=180 pathMinClamp=180
+            PKPD predictions → eventual=180 mg/dL from 37 steps uamT=180 pathMinRaw=180 pathMinClamp=180
             MAX_IOB_STATIC: Pref=10.0 (Dynamic disabled by request)
             MAXSMB_STANDARD BG=180 -> 0.40U
             CORRECTION_AGGRESSION: tier=MODERATE mealFull=false postHypo=NONE bg=180.0 tgt=100.0 minBg75=200 d5=+0.0 combD=0.00 cob=0.0 uam=0.00 ra=0.40 allowHyper=false allowRocketBasal=false allowRocketHypo=false scaleCap=3.0 tag=moderate_rise
@@ -5975,7 +5975,7 @@ class ShellDecisionTraceTest {
             RISK_EARLY: compositeMin=173 hypoTh=106 predT=180 evT=173 pathRaw=n/a pathClamp=180
             RISK_SAFETY_EARLY: compositeMin=180 predT=180 evT=180 bestT=173 floorT=180 mealRise=false suppressed=true
             CORRECTION_AGGRESSION: tier=MODERATE mealFull=false postHypo=NONE bg=180.0 tgt=100.0 minBg75=200 d5=+0.0 combD=0.00 cob=0.0 uam=0.00 ra=0.40 allowHyper=false allowRocketBasal=false allowRocketHypo=false scaleCap=3.0 tag=moderate_rise
-            PRED_AUTHORITY: src=SCENARIO_CONSENSUS predT=180 evT=180 pkpd=180 best=173 mealSupp=true uplift=false scenario_consensus lead=-6.3 [pre_rbt]
+            PRED_AUTHORITY: src=SCENARIO_CONSENSUS predT=180 evT=180 pkpd=180 best=173 mealSupp=true uplift=false scenario_consensus lead=-6.2 [pre_rbt]
             DOSE_TERMINAL_SNAPSHOT: ev=180 minPred=180 src=PKPD_RAW auth=false clamp=false plateauLift=false curves=false [pre_rbt]
             🌅 PHYSIO_FUSE: phase=HYPER_INSTALLED SMB×1.000 react×1.000 basal×1.000 (hyperInstalled tier/dwell)
             TREE_DEPLOYED trunk=SENSOR_UNCERTAIN conf=0.90 risk=CRITICAL kinetics=TAIL tailHeavy
@@ -5985,7 +5985,7 @@ class ShellDecisionTraceTest {
             🧠 ATTN_MASK: auto=0.17 inflam=0.00 hormonal=0.00
             🧠 LATENT: meal=0.00 endo=0.00 siCirc=1.00 resist=0.12 sleep=0.00 sensor=0.11
             🧘 [AUTODRIVE V3] Command not safe — HTR may still lift SMB (null)
-            PRED_AUTHORITY: src=SCENARIO_CONSENSUS predT=180 evT=180 pkpd=180 best=173 mealSupp=true uplift=false scenario_consensus lead=-6.3 [pre_v3_rbt]
+            PRED_AUTHORITY: src=SCENARIO_CONSENSUS predT=180 evT=180 pkpd=180 best=173 mealSupp=true uplift=false scenario_consensus lead=-6.2 [pre_v3_rbt]
             DOSE_TERMINAL_SNAPSHOT: ev=180 minPred=180 src=PKPD_RAW auth=false clamp=false plateauLift=false curves=false [pre_v3_rbt]
             😴 SLEEP_LIVE: wearable steps15=0 hr=72/rhr=60 conf=0.65 conf=0.65
             TREE_DEPLOYED trunk=SENSOR_UNCERTAIN conf=0.90 risk=CRITICAL kinetics=TAIL tailHeavy
@@ -6005,9 +6005,9 @@ class ShellDecisionTraceTest {
             Debug: computePkpdPredictions called with delta=0.0
             PKPD_PRED_MOD: src=fallback sens=50.00 ins=1.00 carb=0.97 uam=0.85 hyb=0.89 decay=0.98 meal=0.00 nonMeal=0.20 suppress=false
             PKPD_SOFT_FLOOR: raw=180 soft=180 hybT=180 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            PKPD predictions → eventual=180 mg/dL from 49 steps uamT=180 pathMinRaw=180 pathMinClamp=180
+            PKPD predictions → eventual=180 mg/dL from 37 steps uamT=180 pathMinRaw=180 pathMinClamp=180
             PRED_DIVERGENCE: bg=180 evPkpd=180 bestScn=174 Δ=-6 phase=HYPER_INSTALLED meal=NONE clampPkpd=false clampScn=false
-            PRED_AUTHORITY: src=SCENARIO_CONSENSUS predT=180 evT=180 pkpd=180 best=173 mealSupp=true uplift=false scenario_consensus lead=-6.3 [late_pkpd]
+            PRED_AUTHORITY: src=SCENARIO_CONSENSUS predT=180 evT=180 pkpd=180 best=173 mealSupp=true uplift=false scenario_consensus lead=-6.2 [late_pkpd]
             DOSE_TERMINAL_SNAPSHOT: ev=180 minPred=180 src=PKPD_RAW auth=false clamp=false plateauLift=false curves=false [late_pkpd]
             🪜 RBT_GATE: req=NONE eff=NONE score=0.16 blend=0.00 reasons=PREF_OFF
             RISK_DECISION: compositeMin=180 hypoTh=110 predT=180 evT=180 pathRaw=180 pathClamp=180 mealSupp=1 iob=1.00→1.00(AAPS_DEFAULT) src=SCENARIO_CONSENSUS pkpd=180 best=174
@@ -6216,7 +6216,7 @@ class ShellDecisionTraceTest {
             Debug: computePkpdPredictions called with delta=2.0
             PKPD_PRED_MOD: src=fallback sens=50.00 ins=1.00 carb=1.00 uam=1.00 hyb=0.96 decay=1.03 meal=0.00 nonMeal=0.00 suppress=false
             PKPD_SOFT_FLOOR: raw=160 soft=160 hybT=175 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            PKPD predictions → eventual=175 mg/dL from 49 steps uamT=176 pathMinRaw=160 pathMinClamp=160
+            PKPD predictions → eventual=175 mg/dL from 37 steps uamT=176 pathMinRaw=160 pathMinClamp=160
             MAX_IOB_STATIC: Pref=10.0 (Dynamic disabled by request)
             MAXSMB_SLOPE_HIGH BG=160 slope=999.00 Δ=1.0 -> maxSMBHB=0.00U (confirmed rise)
             CORRECTION_AGGRESSION: tier=FULL mealFull=true postHypo=NONE bg=160.0 tgt=100.0 minBg75=200 d5=+2.0 combD=1.00 cob=0.0 uam=0.00 ra=0.40 allowHyper=true allowRocketBasal=true allowRocketHypo=true scaleCap=10.0 tag=meal_or_hyper_full
@@ -6247,7 +6247,7 @@ class ShellDecisionTraceTest {
             DECISION_FINAL[MEAL_ADVISOR]: smb=0.00U tbr=0.00U/h dur=0m bg=160 Δ=2.0 reason=phrase📸 Meal Advisor: 40g -> 3.30U + TBR 2.0U/hphrase | 
             📦 CACHE TDD24H=MISSING reason=tdd24h_not_ready
             🧭 BASAL_GOV[FINAL]: action=KEEP conf=0.00 n=0 hypo=0.00 hypoG=0.00 hypoAdj=0.00 ant=0.00 wMean=1.00 high=0.00 mae=0.0 latch=false floorB=- floorA=- wBolus=3.30U wCob=0g reason=trace
-            TICK ts=<clock> bg=160 d=2.0 iob=1.00 act=0.000 th=0.188 cob=0.0 mode=None autodriveState=IDLE pred=Y(sz=49 ev=175) safety=SafetyPass ref=YES maxIOB=10.00 maxSMB=0.00 smb=0.00->3.30->3.30 tbr=0.00 src=AIMI
+            TICK ts=<clock> bg=160 d=2.0 iob=1.00 act=0.000 th=0.188 cob=0.0 mode=None autodriveState=IDLE pred=Y(sz=37 ev=175) safety=SafetyPass ref=YES maxIOB=10.00 maxSMB=0.00 smb=0.00->3.30->3.30 tbr=0.00 src=AIMI
             --
 
             🔮 SCENARIO: floor=160 best=195 Δ=35
@@ -6396,8 +6396,8 @@ class ShellDecisionTraceTest {
             PKPD Debug: Config ENABLED is FALSE. Check OApsAIMIPkpdEnabled preference.
             Debug: computePkpdPredictions called with delta=-2.0
             PKPD_PRED_MOD: src=fallback sens=50.00 ins=1.00 carb=1.00 uam=1.00 hyb=0.96 decay=1.03 meal=0.00 nonMeal=0.00 suppress=false
-            PKPD_SOFT_FLOOR: raw=63 soft=63 hybT=64 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            PKPD predictions → eventual=65 mg/dL from 49 steps uamT=64 pathMinRaw=65 pathMinClamp=64
+            PKPD_SOFT_FLOOR: raw=64 soft=64 hybT=64 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
+            PKPD predictions → eventual=65 mg/dL from 37 steps uamT=64 pathMinRaw=65 pathMinClamp=64
             MAX_IOB_STATIC: Pref=10.0 (Dynamic disabled by request)
             MAXSMB_STANDARD BG=80 -> 0.00U
             CORRECTION_AGGRESSION: tier=MODERATE mealFull=false postHypo=NONE bg=80.0 tgt=100.0 minBg75=200 d5=-2.0 combD=-1.00 cob=0.0 uam=0.00 ra=0.40 allowHyper=false allowRocketBasal=false allowRocketHypo=false scaleCap=3.0 tag=moderate_rise
@@ -6421,7 +6421,7 @@ class ShellDecisionTraceTest {
             DECISION_FINAL[HARD_BRAKE]: smb=0.00U tbr=0.00U/h dur=0m bg=80 Δ=-2.0 reason=phrase🛑 Hard Brake: Falling Fast & Decelerating -> Zero Basal | 
             📦 CACHE TDD24H=MISSING reason=tdd24h_not_ready
             🧭 BASAL_GOV[FINAL]: action=KEEP conf=0.00 n=0 hypo=0.00 hypoG=0.00 hypoAdj=0.00 ant=0.00 wMean=1.00 high=0.00 mae=0.0 latch=false floorB=- floorA=- wBolus=0.00U wCob=0g reason=trace
-            TICK ts=<clock> bg=80 d=-2.0 iob=1.00 act=0.000 th=0.188 cob=0.0 mode=None autodriveState=IDLE pred=Y(sz=49 ev=65) safety=HardBrake ref=YES maxIOB=10.00 maxSMB=0.00 smb=0.00->0.00->0.00 tbr=0.00 src=AIMI
+            TICK ts=<clock> bg=80 d=-2.0 iob=1.00 act=0.000 th=0.188 cob=0.0 mode=None autodriveState=IDLE pred=Y(sz=37 ev=65) safety=HardBrake ref=YES maxIOB=10.00 maxSMB=0.00 smb=0.00->0.00->0.00 tbr=0.00 src=AIMI
             --
 
             🔮 SCENARIO: floor=80 best=71 Δ=-8
@@ -6500,7 +6500,7 @@ class ShellDecisionTraceTest {
             Debug: computePkpdPredictions called with delta=0.0
             PKPD_PRED_MOD: src=fallback sens=50.00 ins=1.00 carb=1.00 uam=1.00 hyb=0.96 decay=1.03 meal=0.00 nonMeal=0.00 suppress=false
             PKPD_SOFT_FLOOR: raw=100 soft=100 hybT=100 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            PKPD predictions → eventual=100 mg/dL from 49 steps uamT=100 pathMinRaw=100 pathMinClamp=100
+            PKPD predictions → eventual=100 mg/dL from 37 steps uamT=100 pathMinRaw=100 pathMinClamp=100
             MAX_IOB_STATIC: Pref=0.0 (Dynamic disabled by request)
             MAXSMB_STANDARD BG=100 -> 0.00U
             🏃 EXERCISE_LOCKOUT[therapy]: SMB off (sportTime=true aimiActivity=false) | basale autorisée seulement si BG>220 (T3c PI ou flux standard)
@@ -6508,7 +6508,7 @@ class ShellDecisionTraceTest {
             DECISION_FINAL[EXERCISE_LOCKOUT]: smb=0.00U tbr=0.00U/h dur=0m bg=100 Δ=0.0 reason=phrase🏃 Sport / contexte AIMI activité : basale & SMB arrêtés (BG≤220). | 
             📦 CACHE TDD24H=MISSING reason=tdd24h_missing
             🧭 BASAL_GOV[FINAL]: action=KEEP conf=0.00 n=0 hypo=0.00 hypoG=0.00 hypoAdj=0.00 ant=0.00 wMean=1.00 high=0.00 mae=0.0 latch=false floorB=- floorA=- wBolus=0.00U wCob=0g reason=trace
-            TICK ts=<clock> bg=100 d=0.0 iob=1.00 act=0.000 th=0.188 cob=0.0 mode=None autodriveState=IDLE pred=Y(sz=49 ev=100) safety=NONE ref=NO maxIOB=0.00 maxSMB=0.00 smb=0.00->0.00->0.00 tbr=0.00 src=AIMI
+            TICK ts=<clock> bg=100 d=0.0 iob=1.00 act=0.000 th=0.188 cob=0.0 mode=None autodriveState=IDLE pred=Y(sz=37 ev=100) safety=NONE ref=NO maxIOB=0.00 maxSMB=0.00 smb=0.00->0.00->0.00 tbr=0.00 src=AIMI
             --
         """.trimIndent()
 
@@ -6662,7 +6662,7 @@ class ShellDecisionTraceTest {
             Debug: computePkpdPredictions called with delta=0.0
             PKPD_PRED_MOD: src=fallback sens=50.00 ins=1.00 carb=1.00 uam=1.00 hyb=0.96 decay=1.03 meal=0.00 nonMeal=0.00 suppress=false
             PKPD_SOFT_FLOOR: raw=180 soft=180 hybT=180 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            PKPD predictions → eventual=180 mg/dL from 49 steps uamT=180 pathMinRaw=180 pathMinClamp=180
+            PKPD predictions → eventual=180 mg/dL from 37 steps uamT=180 pathMinRaw=180 pathMinClamp=180
             MAX_IOB_STATIC: Pref=10.0 (Dynamic disabled by request)
             MAXSMB_SLOPE_HIGH BG=180 slope=999.00 Δ=2.0 -> maxSMBHB=0.00U (confirmed rise)
             CORRECTION_AGGRESSION: tier=FULL mealFull=true postHypo=NONE bg=180.0 tgt=100.0 minBg75=200 d5=+0.0 combD=2.00 cob=0.0 uam=0.00 ra=0.40 allowHyper=true allowRocketBasal=true allowRocketHypo=true scaleCap=10.0 tag=meal_or_hyper_full
@@ -6673,7 +6673,7 @@ class ShellDecisionTraceTest {
             Harmonia sim: blocked SENSOR_UNCERTAIN | sensor_uncertain,critical_risk
             👻 [T3c_SHADOW] DataLake tick fired for V3 ML continuity.
             PKPD_SOFT_FLOOR: raw=180 soft=180 hybT=180 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            PRED_SET size=49 eventual=180 min=180 uamT=180 source=AdvancedCurves
+            PRED_SET size=37 eventual=180 min=180 uamT=180 source=AdvancedCurves
             Prédiction avancée avec ISF final de 12.5 (Avancé)
             🌀 Trajectory: ⏸ Disabled
             🛡️ T3c predict+traj: min=180 ev=180 LGS=70 traj=— E=—
@@ -6683,7 +6683,7 @@ class ShellDecisionTraceTest {
             --
 
             🔮 PREDICT INIT: BG=180.0 Delta=0.0 Sens=12.5 IOB=1.0
-            🔮 PREDICT GRAPH: IOB=49 COB=49 UAM=49
+            🔮 PREDICT GRAPH: IOB=37 COB=37 UAM=37
             minGuardBG 180 IOBpredBG 180 UAMterm=180
             Failed to save AIMI Decision JSON: lateinit property appendCap has not been initialized
         """.trimIndent()
@@ -6804,7 +6804,7 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             LOG PKPD_SOFT_FLOOR: raw=150 soft=150 hybT=198 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            LOG PRED_SET size=49 eventual=198 min=150 uamT=163 source=AdvancedCurves
+            LOG PRED_SET size=37 eventual=198 min=150 uamT=163 source=AdvancedCurves
             LOG Prédiction avancée avec ISF final de 40.0 (Avancé)
         """.trimIndent()
 
@@ -6821,7 +6821,7 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             LOG PKPD_SOFT_FLOOR: raw=150 soft=150 hybT=169 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            LOG PRED_SET size=49 eventual=170 min=150 uamT=170 source=AdvancedCurves
+            LOG PRED_SET size=37 eventual=170 min=150 uamT=170 source=AdvancedCurves
             LOG Prédiction avancée avec ISF final de 40.0 (Avancé)
         """.trimIndent()
 
@@ -6834,7 +6834,7 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             LOG PKPD_SOFT_FLOOR: raw=146 soft=146 hybT=321 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            LOG PRED_SET size=49 eventual=322 min=180 uamT=147 source=AdvancedCurves
+            LOG PRED_SET size=37 eventual=322 min=180 uamT=147 source=AdvancedCurves
             LOG Prédiction avancée avec ISF final de 50.0 (Avancé)
         """.trimIndent()
 
@@ -7081,13 +7081,13 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
-            LOG PKPD_SOFT_FLOOR: raw=180 soft=180 hybT=229 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            LOG PRED_SET size=49 eventual=229 min=180 uamT=229 source=AdvancedCurves
+            LOG PKPD_SOFT_FLOOR: raw=180 soft=180 hybT=227 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
+            LOG PRED_SET size=37 eventual=228 min=180 uamT=228 source=AdvancedCurves
             LOG Prédiction avancée avec ISF final de 12.5 (Avancé)
             READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             LOG 🌀 Trajectory: ⏸ Disabled
             READ key=BooleanKey.OApsAIMIT3cCfrdMode value=false
-            LOG 🛡️ T3c predict+traj: min=180 ev=229 LGS=70 traj=— E=—
+            LOG 🛡️ T3c predict+traj: min=180 ev=228 LGS=70 traj=— E=—
             READ key=BooleanKey.OApsAIMIT3cAutodriveBasalAuthority value=false
             READ key=DoubleKey.OApsAIMIT3cActivationThreshold value=140.00
             READ key=DoubleKey.autodriveMaxBasal value=3.00
@@ -7219,7 +7219,7 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             LOG PKPD_SOFT_FLOOR: raw=180 soft=180 hybT=195 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            LOG PKPD predictions → eventual=195 mg/dL from 49 steps uamT=196 pathMinRaw=180 pathMinClamp=180
+            LOG PKPD predictions → eventual=195 mg/dL from 37 steps uamT=196 pathMinRaw=180 pathMinClamp=180
             LOG PRED_DIVERGENCE: bg=180 evPkpd=195 bestScn=- Δ=- phase=- meal=- clampPkpd=false clampScn=-
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=BooleanKey.OApsAIMIPredictionAuthorityShadow value=false
@@ -7333,8 +7333,8 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
-            LOG PKPD_SOFT_FLOOR: raw=160 soft=160 hybT=227 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            LOG PKPD predictions → eventual=228 mg/dL from 49 steps uamT=231 pathMinRaw=160 pathMinClamp=160
+            LOG PKPD_SOFT_FLOOR: raw=160 soft=160 hybT=222 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
+            LOG PKPD predictions → eventual=223 mg/dL from 37 steps uamT=225 pathMinRaw=160 pathMinClamp=160
             LOG 🏥 PHYSIO APPLIED: MaxSMB=1.08 MaxBasal=1.00
         """.trimIndent()
 
@@ -7403,7 +7403,7 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             LOG PKPD_SOFT_FLOOR: raw=110 soft=110 hybT=110 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            LOG PKPD predictions → eventual=110 mg/dL from 49 steps uamT=110 pathMinRaw=110 pathMinClamp=110
+            LOG PKPD predictions → eventual=110 mg/dL from 37 steps uamT=110 pathMinRaw=110 pathMinClamp=110
         """.trimIndent()
 
         private val TICK_CLOCK_TRACE = """

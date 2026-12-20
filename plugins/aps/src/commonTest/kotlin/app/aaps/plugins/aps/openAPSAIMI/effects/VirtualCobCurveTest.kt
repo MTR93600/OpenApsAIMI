@@ -127,14 +127,14 @@ class VirtualCobCurveTest {
         val NINE_GRAM_CURVE = """
             🍽️ VIRTUAL_COB: g=9.0 raw=11.3 cap=25.0 gated=false reason=ra_meal_estimate
             PKPD_SOFT_FLOOR: raw=150 soft=150 hybT=198 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            PRED_SET size=49 eventual=198 min=150 uamT=163 source=AdvancedCurves
+            PRED_SET size=37 eventual=198 min=150 uamT=163 source=AdvancedCurves
             Prédiction avancée avec ISF final de 40.0 (Avancé)
         """.trimIndent()
 
         val HEART_RATE_GATE_CURVE = """
             🍽️ VIRTUAL_COB: g=0.0 raw=0.0 cap=0.0 gated=true reason=hr_inflammation
             PKPD_SOFT_FLOOR: raw=150 soft=150 hybT=169 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            PRED_SET size=49 eventual=170 min=150 uamT=170 source=AdvancedCurves
+            PRED_SET size=37 eventual=170 min=150 uamT=170 source=AdvancedCurves
             Prédiction avancée avec ISF final de 40.0 (Avancé)
         """.trimIndent()
     }

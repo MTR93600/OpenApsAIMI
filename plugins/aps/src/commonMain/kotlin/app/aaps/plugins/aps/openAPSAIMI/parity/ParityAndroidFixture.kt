@@ -48,7 +48,7 @@ object ParityAndroidFixture {
         tbrRate=43747ae147ae147b
         tbrMinutes=30
         smb=absent
-        eventual=4070900000000000
+        eventual=4070300000000000
         isf=403e000000000000
         virtualCob=0000000000000000
         modelWord0=3f9eea89

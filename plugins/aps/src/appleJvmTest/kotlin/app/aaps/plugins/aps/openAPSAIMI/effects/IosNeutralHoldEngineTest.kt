@@ -528,7 +528,7 @@ class IosNeutralHoldEngineTest {
         assertEquals("3.30", aimiFmt2(smb.insulinU))
         assertEquals("2.00", aimiFmt2(tbr.rateUPerHour))
         assertEquals(9.0, nine.virtualCobGrams)
-        assertCurve(nine, "PRED_SET size=49 eventual=198 min=150 uamT=163 source=AdvancedCurves")
+        assertCurve(nine, "PRED_SET size=37 eventual=198 min=150 uamT=163 source=AdvancedCurves")
         assertTrue(
             nine.portLog.contains(
                 "🍽️ VIRTUAL_COB: g=9.0 raw=11.3 cap=25.0 gated=false reason=ra_meal_estimate",
@@ -541,7 +541,7 @@ class IosNeutralHoldEngineTest {
             signals = nineGramSignals(),
         )
         assertEquals(0.0, inflamed.virtualCobGrams)
-        assertCurve(inflamed, "PRED_SET size=49 eventual=170 min=150 uamT=170 source=AdvancedCurves")
+        assertCurve(inflamed, "PRED_SET size=37 eventual=170 min=150 uamT=170 source=AdvancedCurves")
         assertTrue(
             inflamed.portLog.contains(
                 "🍽️ VIRTUAL_COB: g=0.0 raw=0.0 cap=0.0 gated=true reason=hr_inflammation",
