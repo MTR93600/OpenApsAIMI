@@ -5,12 +5,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +66,7 @@ fun AimiSupportPackageScreen(
     var issue by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val generatingMessage = stringResource(ApsStrings.aimi_diag_generating)
+    val generateLabel = stringResource(ApsStrings.aimi_adv_generate_btn)
     val invalidMessage = stringResource(ApsStrings.aimi_adv_support_invalid)
     val emptyMessage = stringResource(ApsStrings.aimi_diag_empty)
     val errorPrefix = stringResource(ApsStrings.aimi_adv_error_gen)
@@ -75,13 +80,28 @@ fun AimiSupportPackageScreen(
         }
     }
 
+    /**
+     * Builds the package, then shares it or says why it could not.
+     *
+     * Two things here are not free style:
+     *
+     * - **The work does not wait for a snackbar.** `showSnackbar` suspends until the message is
+     *   dismissed, so calling it in this coroutine before the build meant the build only started
+     *   once the message had gone. On a screen where the message is never dismissed, the build
+     *   never started at all and the button looked dead. The progress now lives on the button
+     *   itself, which is where a "working" state belongs; a snackbar is for a result.
+     * - **`busy` is cleared in a `finally`.** Without it a single throw left the flag true, the
+     *   button stayed disabled, and only leaving the screen could bring it back.
+     */
     fun onGenerate() {
         if (busy) return
         busy = true
         scope.launch {
-            snackbarHostState.showSnackbar(generatingMessage)
-            val result = withContext(aapsIoDispatcher) { buildPackage(issue) }
-            busy = false
+            val result = try {
+                withContext(aapsIoDispatcher) { buildPackage(issue) }
+            } finally {
+                busy = false
+            }
             when (result) {
                 is AimiSupportPackageResult.Ready -> sharePackage(result.zip, issue)
                 AimiSupportPackageResult.Empty -> snackbarHostState.showSnackbar(emptyMessage)
@@ -154,7 +174,15 @@ fun AimiSupportPackageScreen(
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(stringResource(ApsStrings.aimi_adv_generate_btn))
+                        if (busy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(AapsSpacing.buttonSpinnerSize),
+                                strokeWidth = AapsSpacing.buttonSpinnerStrokeWidth,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                            Spacer(Modifier.width(AapsSpacing.small))
+                        }
+                        Text(if (busy) generatingMessage else generateLabel)
                     }
                 }
             }
