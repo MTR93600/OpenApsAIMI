@@ -66,9 +66,35 @@ object AimiUamHandler {
         rh: TextResolver,
     ): Float {
         return try {
-            predictor.predict(features, reason, rh).coerceAtLeast(0f)
+            val raw = predictor.predict(features, reason, rh).coerceAtLeast(0f)
+            lastState = (predictor as? StatefulUamPredictor)?.lastState ?: DegenerateState.USABLE
+            raw
         } catch (_: Throwable) {
+            // The predictor threw. That is an absence of opinion, not a decision to give nothing.
+            lastState = DegenerateState.NO_INPUT
             0f
         }
     }
+
+    /** A predictor that can say why its answer may mean nothing. */
+    interface StatefulUamPredictor : AimiUamPredictor {
+
+        val lastState: DegenerateState
+    }
+
+    /**
+     * Why the last [predictSmbUam] answer may carry no information.
+     *
+     * [predictSmbUam] must keep returning a bare `Float`: every caller reads it that way. So the
+     * reason travels beside it. A `0` means one of four things - the features had the wrong size,
+     * the arithmetic left the range, the answer was above 30 U and not believed, or the model
+     * really asked for nothing - and only the last is a decision. Reading the `0` alone takes
+     * "no opinion" for "no insulin needed", which is the dangerous half.
+     *
+     * A predictor that does not implement [StatefulUamPredictor] reports
+     * [DegenerateState.USABLE], so nothing changes for it.
+     */
+    @Volatile
+    var lastState: DegenerateState = DegenerateState.USABLE
+        private set
 }

@@ -59,7 +59,6 @@ internal interface AimiT9State {
     fun pkpdRuntime(): PkPdRuntime?
     fun setEventualBg(value: Double)
     fun setPredictedBg(value: Float)
-    fun setVariableSensitivity(value: Float)
     fun maxSmb(): Double
     fun setMaxSmb(value: Double)
     fun maxSmbHb(): Double
@@ -139,7 +138,15 @@ internal fun decideT9PhysioEarlyPkpd(
     state.setPredictedBg(eventual.toFloat())
     rT.eventualBG = eventual
     if (!multipliers.isNeutral()) {
-        state.setVariableSensitivity((earlySens * multipliers.isfFactor).toFloat())
+        // No sensitivity is written here. `runTddRatesAndIsfFusionAfterContext` assigns the working
+        // sensitivity from `min(fusedIsf, variable_sens)` a few stages later without reading what is
+        // there, so a value written now is overwritten and never read. The physiology factor is not
+        // lost by that: `applyIsfBoundsAndPhysioMultipliersAfterEndoActivity` applies the **same**
+        // `multipliers.isfFactor` after the fusion, through `WorkingIsf.finalize`. Measured on 39
+        // traced ticks of 2026-12-20, the two factors matched to four decimals on 39 of 39.
+        //
+        // The basal and SMB lines below are a different matter: nothing overwrites them, so they do
+        // reach the dose. Writing the sensitivity next to them read as though all three counted.
         profile.max_daily_basal = profile.max_daily_basal * multipliers.basalFactor
         state.setMaxSmb((state.maxSmb() * multipliers.smbFactor).coerceAtLeast(0.1))
         consoleLog.add("🏥 PHYSIO APPLIED: MaxSMB=${aimiFmt2(state.maxSmb())} MaxBasal=${aimiFmt2(profile.max_daily_basal)}")

@@ -126,6 +126,64 @@ class SmbTrainingRowBufferTest {
         assertEquals("GlobalAIMI", cols[enrichedHeaders.indexOf("smbOriginOwner")])
     }
 
+    /**
+     * The origin arrives before the row on a tick that decided no dose.
+     *
+     * The row is queued from two places: early by the SMB executor, and only when it runs, or late
+     * by the catch-up in `stageAndFlushSmbTrainingRow`, which runs **after** the point that knows
+     * the origin. The stamp used to find nothing there and return in silence, and that silence fell
+     * exactly on the ticks that decided no dose - where glucose is high and the model is quiet. On
+     * one phone, 657 of the 1618 corpus rows above 180 mg/dL carried no origin at all.
+     */
+    @Test
+    fun `an origin stamped before the row is applied when the row arrives`() {
+        val buffer = SmbTrainingRowBuffer()
+        val t0 = 9_000_000L
+        // The export point knows the origin first: this tick queued no row yet.
+        buffer.stampOrigin(
+            tickKey = t0,
+            smbModelU = 0.0,
+            smbFloorU = 0.0,
+            bindingStage = "SAFETY_PRECAUTIONS_PKPD",
+            originOwner = "AutodriveV3",
+            smbMpcRequestedU = 0.34,
+        )
+        buffer.enqueue(timestampMs = t0, valuesHead = legacyHead, valuesTail = legacyTail)
+
+        val cols = buffer.drainWritableRows(t0 + SmbTrainingRowBuffer.OUTCOME_HORIZON_MAX_MS + 1)
+            .single()
+            .split(",")
+
+        assertEquals(0.34, cols[enrichedHeaders.indexOf("smbMpcRequestedU")].toDouble(), 1e-9)
+        assertEquals("AutodriveV3", cols[enrichedHeaders.indexOf("smbOriginOwner")])
+        assertEquals("SAFETY_PRECAUTIONS_PKPD", cols[enrichedHeaders.indexOf("smbBindingStage")])
+    }
+
+    /** A held origin belongs to its own tick and must never land on the next one. */
+    @Test
+    fun `a held origin is not applied to another tick`() {
+        val buffer = SmbTrainingRowBuffer()
+        val t0 = 10_000_000L
+        buffer.stampOrigin(
+            tickKey = t0,
+            smbModelU = 1.0,
+            smbFloorU = 0.0,
+            bindingStage = "STAGE_OF_T0",
+            originOwner = "OWNER_OF_T0",
+            smbMpcRequestedU = 1.0,
+        )
+        // The row of t0 never came; the next tick queues its own.
+        val t1 = t0 + 300_000L
+        buffer.enqueue(timestampMs = t1, valuesHead = legacyHead, valuesTail = legacyTail)
+
+        val cols = buffer.drainWritableRows(t1 + SmbTrainingRowBuffer.OUTCOME_HORIZON_MAX_MS + 1)
+            .single()
+            .split(",")
+
+        assertNotEquals("OWNER_OF_T0", cols[enrichedHeaders.indexOf("smbOriginOwner")])
+        assertTrue(cols[enrichedHeaders.indexOf("smbBindingStage")].isEmpty())
+    }
+
     @Test
     fun `the pre-barrier request is kept apart from the post-barrier model output`() {
         val buffer = SmbTrainingRowBuffer()
@@ -249,9 +307,14 @@ class SmbTrainingRowBufferTest {
 
     @Test
     fun `the new column is added last so existing column indexes do not move`() {
-        assertEquals("smbMpcRequestedU", SmbTrainingRowBuffer.ADDED_COLUMN_NAMES.last())
+        // The newest column is last, whatever it is: the rule is the position, not the name.
+        assertEquals("smbRefusedBy", SmbTrainingRowBuffer.ADDED_COLUMN_NAMES.last())
         assertEquals(legacyHeaders.size, enrichedHeaders.indexOf("smbModelU"))
         assertEquals(legacyHeaders.size + 4, enrichedHeaders.indexOf("bgRealisedAfter"))
+        // What the chain refused, appended after the request, so no earlier index moves.
+        assertEquals(legacyHeaders.size + 5, enrichedHeaders.indexOf("smbMpcRequestedU"))
+        assertEquals(legacyHeaders.size + 6, enrichedHeaders.indexOf("smbRefusedU"))
+        assertEquals(legacyHeaders.size + 7, enrichedHeaders.indexOf("smbRefusedBy"))
     }
 
     @Test

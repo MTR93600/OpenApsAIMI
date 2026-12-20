@@ -767,6 +767,8 @@
     <string name="pref_summary_oaps_aimi_sleep_factor_percent">Percent of the SMB that AIMI calculates while sleep mode is on. 100 = the full SMB, 60 (the default) = a little more than half, 50 = half. What AIMI learned about your reactivity is applied on top, and the max SMB limits still apply.</string>
     <string name="pref_title_oaps_aimi_meal_prebolus">AIMI meal prebolus</string>
     <string name="pref_title_oaps_aimi_autodrive_prebolus">AIMI autodrive prebolus</string>
+    <string name="pref_title_oaps_aimi_hyper_fallback_correction">Correct when the model says nothing and glucose is high</string>
+    <string name="pref_summary_oaps_aimi_hyper_fallback_correction">Above 180 mg/dL the model often gives no answer, and the loop then has nothing to dose with. This asks for a quarter of the usual correction in that case only, never when the model has answered. The request goes through every safety limit like any other, so it can be reduced or refused. Off by default. This changes your doses when it is on.</string>
     <string name="pref_title_oaps_aimi_autodrivesmall_prebolus">AIMI autodrive small prebolus</string>
     <string name="pref_title_oaps_aimi_combined_delta">AIMI combined delta</string>
     <string name="pref_title_oaps_aimi_autodrive_acceleration">AIMI autodrive acceleration</string>

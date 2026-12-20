@@ -1925,7 +1925,7 @@ class ShellDecisionTraceTest {
         assertTrue("the request to move the old corpus aside comes before the rows", archive in 0 until rows.first().index)
         val lines = rows.map { (_, effect) -> ((effect as AimiTickEffect.Record).payload.getValue(AimiTickRecords.LINE) as JsonPrimitive).content }
         // Head, the label (none: the tick gave no result), tail, then the six late fields, all empty.
-        assertEquals(listOf("first-head,,first-tail,,,,,,", "second-head,,second-tail,,,,,,"), lines)
+        assertEquals(listOf("first-head,,first-tail,,,,,,,,", "second-head,,second-tail,,,,,,,,"), lines)
         // The rows left the buffer: a later tick does not give them a second time.
         assertTrue(buffer.drainWritableRows(now).isEmpty())
     }
@@ -6018,6 +6018,7 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIMealHyperBypassEnabled value=false
             READ key=BooleanKey.OApsAIMITreeMealRiseFrontLoad value=false
             READ key=BooleanKey.OApsAIMIIntelligenceSnapshotExport value=false
+            READ key=BooleanKey.OApsAIMIHyperFallbackCorrection value=false
             --
             ═══════════════════════════════
             🛡️ AIMI LEARNERS HEALTH
@@ -6656,6 +6657,7 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIMealHyperBypassEnabled value=false
             READ key=BooleanKey.OApsAIMITreeMealRiseFrontLoad value=false
             READ key=BooleanKey.OApsAIMIIntelligenceSnapshotExport value=false
+            READ key=BooleanKey.OApsAIMIHyperFallbackCorrection value=false
             --
             ═══════════════════════════════
             🛡️ AIMI LEARNERS HEALTH

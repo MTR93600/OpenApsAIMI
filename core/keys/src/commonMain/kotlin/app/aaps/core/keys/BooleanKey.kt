@@ -370,6 +370,18 @@ enum class BooleanKey(
      * as a floor on top of the model SMB. Always re-bounded by V3 safety (post-hypo, maxSMB, IOB,
      * correction aggression). Absorbs the former classic-autodrive aggressive-rise SMB.
      */
+    /**
+     * Opt-in: propose a conventional correction when the producer of the tick has no opinion and
+     * glucose is above 180 mg/dL. See `HyperFallbackCorrection`.
+     *
+     * Off by default. With the key off the proposal is still computed and exported, so its size can
+     * be read from real data before anyone arms it.
+     */
+    OApsAIMIHyperFallbackCorrection(
+        "key_aimi_hyper_fallback_correction", false,
+        title = KeysStrings.pref_title_oaps_aimi_hyper_fallback_correction,
+        summary = KeysStrings.pref_summary_oaps_aimi_hyper_fallback_correction,
+    ),
     OApsAIMIautodriveAggressiveSmbFloor(
         key = "key_aimi_autodrive_aggressive_smb_floor",
         defaultValue = false,

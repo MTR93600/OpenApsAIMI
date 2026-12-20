@@ -177,8 +177,15 @@ internal class IsfCascadeTrace {
         /** The auditor's ISF factor, when its key is on. */
         const val STAGE_AUDITOR: String = "AUDITOR"
 
-        /** The T9 physiology stage. */
-        const val STAGE_T9: String = "T9_PHYSIO"
+        /**
+         * `HeartRateTrendIsf`, which scales the working sensitivity by a factor.
+         *
+         * It is the step the KDoc of `applyIsfBoundsAndPhysioMultipliersAfterEndoActivity` calls
+         * "the trend", between the fusion and the physiology factors. It had no name here and
+         * showed up as [STAGE_UNNAMED] on 30 of the first 48 traced ticks, which is what the
+         * unnamed counter is for.
+         */
+        const val STAGE_HEART_RATE_TREND: String = "HEART_RATE_TREND"
 
         /** The basal decision stage. */
         const val STAGE_BASAL_DECISION: String = "BASAL_DECISION"

@@ -614,6 +614,7 @@ internal object AimiSettingsScreens {
             AimiSettingsSectionId.AutodriveGestures, AimiSettingsContentId.CardAutodrive, AimiSettingsLevel.ADVANCED,
             BooleanKey.OApsAIMIMealConfirmedEarlyRelease, DoubleKey.OApsAIMIHyperEstablishedDevMgdl, DoubleKey.OApsAIMIHyperDeepDevMgdl,
             DoubleKey.OApsAIMIMpcInsulinUPerKgPerStep, BooleanKey.OApsAIMIautodriveAggressiveSmbFloor, BooleanKey.OApsAIMIRiseCeilingGuard,
+            BooleanKey.OApsAIMIHyperFallbackCorrection,
             DoubleKey.OApsAIMIautodrivesmallPrebolus, DoubleKey.OApsAIMIautodrivePrebolus,
         ),
         // The two weights of the glucose delta. The Autodrive BG and deviation keys are not here:

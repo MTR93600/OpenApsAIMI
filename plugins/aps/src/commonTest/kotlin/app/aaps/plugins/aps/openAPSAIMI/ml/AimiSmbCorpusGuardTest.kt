@@ -77,10 +77,11 @@ class AimiSmbCorpusGuardTest {
             "familyMealLevel, familyStabilityLevel, familyPhysioLevel, familyAutonomyLevel, " +
             "eventMemoryPostHyperExhaustionScore, eventMemoryCorrectionFragilityScore, " +
             "decisionConflictFlags, predictedSMB, smbGiven, dynamicPeak, adjustedDia, smbModelU, " +
-            "smbFloorU, smbBindingStage, smbOriginOwner, bgRealisedAfter, smbMpcRequestedU"
+            "smbFloorU, smbBindingStage, smbOriginOwner, bgRealisedAfter, smbMpcRequestedU, " +
+            "smbRefusedU, smbRefusedBy"
 
         assertEquals(expected, SmbRefinementFeatureSchema.trainingCsvHeaderLine())
-        assertEquals(39, currentHeader.size)
+        assertEquals(41, currentHeader.size)
         assertEquals(30, SmbRefinementFeatureSchema.targetColumnIndex)
     }
 

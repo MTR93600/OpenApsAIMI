@@ -66,4 +66,27 @@ internal object AimiUamInference {
         val result = if (isPlausibleAnswer(raw)) round4(raw) else 0f
         return if (isUsable(result)) maxOf(0f, result) else 0f
     }
+
+    /**
+     * Why the dose of [doseFromRaw] may mean nothing, for a caller that wants to ask.
+     *
+     * [doseFromRaw] answers `0` for four different reasons and the number cannot tell them apart:
+     * the inputs could not be read, the arithmetic left the range, the answer was too large to be
+     * believed, or the model really asked for nothing. The first three are "no opinion"; only the
+     * fourth is a decision. A caller that treats them alike takes the dangerous reading, because
+     * "no opinion" then becomes "no insulin needed".
+     *
+     * @param raw the raw model output, before [doseFromRaw].
+     * @param inputsReadable false when the feature vector had the wrong size, so the model never ran.
+     */
+    fun stateOfRaw(raw: Float, inputsReadable: Boolean = true): DegenerateState = when {
+        !inputsReadable      -> DegenerateState.NO_INPUT
+        !isUsable(raw)       -> DegenerateState.OUT_OF_DOMAIN
+        !isPlausibleAnswer(raw) -> DegenerateState.NOT_BELIEVED
+        else                 -> DegenerateState.USABLE
+    }
+
+    /** The dose and the reason it may mean nothing, in one value. The dose is unchanged. */
+    fun interpretableDose(raw: Float, inputsReadable: Boolean = true): Interpretable =
+        Interpretable(doseFromRaw(raw).toDouble(), stateOfRaw(raw, inputsReadable))
 }

@@ -407,6 +407,7 @@ import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.AuditorVerdict
 import app.aaps.plugins.aps.openAPSAIMI.advisor.gestation.GestationalAutopilot
 import app.aaps.plugins.aps.openAPSAIMI.advisor.auditor.TickSafety
 import app.aaps.plugins.aps.openAPSAIMI.smb.RiseCeilingGuard
+import app.aaps.plugins.aps.openAPSAIMI.smb.HyperFallbackCorrection
 import app.aaps.plugins.aps.openAPSAIMI.smb.MaxSmbLadder
 import app.aaps.plugins.aps.openAPSAIMI.smb.SmbIntervalPolicy
 import app.aaps.plugins.aps.openAPSAIMI.smb.SmbMpcPiBlend
@@ -2117,10 +2118,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             override fun pkpdRuntime() = cachedPkpdRuntime
             override fun setEventualBg(value: Double) { work.eventualBG = value }
             override fun setPredictedBg(value: Float) { predictedBg = value }
-            override fun setVariableSensitivity(value: Float) {
-                isfCascade.stage(IsfCascadeTrace.STAGE_T9)
-                variableSensitivity = value
-            }
             override fun maxSmb() = work.maxSMB
             override fun setMaxSmb(value: Double) { work.maxSMB = value }
             override fun maxSmbHb() = work.maxSMBHB
@@ -4739,6 +4736,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         override fun baselineReal() = heartRateBaselineIsReal
         override fun delta() = this@DetermineBasalaimiSMB2.delta
         override fun scaleVariableSensitivity(factor: Float) {
+            isfCascade.stage(IsfCascadeTrace.STAGE_HEART_RATE_TREND)
             variableSensitivity *= factor
         }
     }
@@ -8037,6 +8035,55 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 originOwner = bindingTrace.originOwner,
                 smbMpcRequestedU = bindingTrace.mpcRequestedU,
             )
+            // Observation only — what the chain refused, and the stage that took it. The label of
+            // the row stays the delivered dose; this says how far that is from what was decided.
+            // See `SmbTrainingRowBuffer.PendingRow.smbRefusedU`.
+            val decided = bindingTrace.stages.maxOfOrNull { maxOf(it.beforeU, it.afterU) }
+            val taker = bindingTrace.stages
+                .filter { it.beforeU > it.afterU + SmbTrainingRowBuffer.REFUSAL_EPSILON_U }
+                .maxByOrNull { it.beforeU - it.afterU }
+                ?.name
+            smbTrainingRowBuffer.stampRefusal(
+                tickKey = smbTrainingRowTickKey,
+                decidedU = decided,
+                deliveredU = bindingFinalU,
+                stage = taker,
+            )
+        }
+
+        // Observation only — what `HyperFallbackCorrection` would ask on this tick. It is computed
+        // even with the key off, so its size can be read from real data before anyone arms it, and
+        // so the training rows carry the hyperglycaemic intervals the loop currently never doses in.
+        // Nothing here reaches the pump: the proposal is exported and, when the key is on, offered
+        // to the chain as a demand like any other.
+        runCatching {
+            val producerU = bindingTrace.modelOutputU ?: 0.0
+            val proposal = HyperFallbackCorrection.propose(
+                producerUnits = producerU,
+                // The real reason the producer may have said nothing, carried from the predictor
+                // through `AimiUamHandler.lastState`. A producer that answered usably and said
+                // zero is believed, and the fallback refuses to arm on it.
+                producerState = if (producerU > 0.0) DegenerateState.USABLE else AimiUamHandler.lastState,
+                bgMgdl = bg.toDouble(),
+                targetBgMgdl = targetBg.toDouble(),
+                isfMgdlPerU = variableSensitivity.toDouble(),
+                maxSmbU = work.maxSMB,
+                iobHeadroomU = (work.maxIob - work.iob).coerceAtLeast(0.0),
+                deltaMgdlPer5min = shortAvgDelta.toDouble(),
+            )
+            decisionCtx.adjustments.hyper_fallback = JsonObj()
+                .put("armed", proposal.armed)
+                .put("units", proposal.units)
+                .put("reason", proposal.reason)
+                .put("key_on", preferences.get(BooleanKey.OApsAIMIHyperFallbackCorrection))
+                .put("producer_state", (if (producerU > 0.0) DegenerateState.USABLE else AimiUamHandler.lastState).name)
+                .build()
+            if (proposal.armed) {
+                work.consoleLog.add(
+                    "🩹 ${HyperFallbackCorrection.STAGE_NAME}: would ask ${aimiFmt2(proposal.units)} U " +
+                        "(shadow, key " + (if (preferences.get(BooleanKey.OApsAIMIHyperFallbackCorrection)) "on" else "off") + ")"
+                )
+            }
         }
 
         // Observation only — running share of the delivered insulin the model really asked for.

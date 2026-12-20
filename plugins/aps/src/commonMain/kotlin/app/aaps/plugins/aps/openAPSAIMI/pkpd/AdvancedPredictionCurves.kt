@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.pkpd
 
+import app.aaps.plugins.aps.openAPSAIMI.Interpretable
 /**
  * Distinct IOB / COB / UAM / ZT prediction paths for graphing and safety composite (Phase 4A).
  * [hybrid] matches legacy [AdvancedPredictionEngine.predict] — insulin + COB + UAM momentum combined.
@@ -82,4 +83,38 @@ data class AdvancedPredictionCurves(
     val uamTerminal: Double? get() = uam.lastOrNull()?.takeIf { it.isFinite() }
     val cobTerminal: Double? get() = cob.lastOrNull()?.takeIf { it.isFinite() }
     val hybridTerminal: Double? get() = hybrid.lastOrNull()?.takeIf { it.isFinite() }
+
+    /**
+     * The dosing terminal with the reason it may mean nothing.
+     *
+     * [hybridTerminal] is a bare number, and on this corpus it sat on the 401 ceiling on 6.7 % of
+     * ticks carrying 36.4 % of the insulin. A reader of the number alone cannot tell a forecast of
+     * 401 from a computation that left the range at 401 and stopped. See [Interpretable].
+     *
+     * Nothing doses on this yet: the existing callers read [hybridTerminal] and are untouched.
+     */
+    val hybridTerminalInterpretable: Interpretable?
+        get() = hybridTerminal?.let {
+            Interpretable.glucoseFromCurve(
+                clipped = it,
+                reached = hybridTerminalUnclippedMgdl ?: floorReachedMgdl,
+                floor = AdvancedPredictionEngine.NUMERIC_FLOOR_MGDL,
+                ceiling = AdvancedPredictionEngine.NUMERIC_CEILING_MGDL,
+            )
+        }
+
+    /**
+     * The path minimum with the reason it may mean nothing. This is the one that matters for a hypo
+     * guard: the raw path ran below zero on 35.5 % of ticks, and the clipped value says 39 either
+     * way.
+     */
+    val pathMinInterpretable: Interpretable?
+        get() = insulinPathMinSoftMgdl?.let {
+            Interpretable.glucoseFromCurve(
+                clipped = it,
+                reached = floorReachedMgdl ?: insulinPathMinUnclippedMgdl,
+                floor = AdvancedPredictionEngine.NUMERIC_FLOOR_MGDL,
+                ceiling = AdvancedPredictionEngine.NUMERIC_CEILING_MGDL,
+            )
+        }
 }

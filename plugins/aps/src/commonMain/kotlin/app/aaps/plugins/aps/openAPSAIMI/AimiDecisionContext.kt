@@ -519,6 +519,8 @@ internal data class AimiDecisionContext(
         var pkpd_soft_floor: JsonObject? = null,
         /** Every step that moved the dose-facing sensitivity. See `IsfCascadeTrace`. */
         var isf_cascade: JsonObject? = null,
+        /** What `HyperFallbackCorrection` would ask on this tick. Shadow unless its key is on. */
+        var hyper_fallback: JsonObject? = null,
         /**
          * What the MPC asked for before the control barrier, and the barrier's own terms.
          *
@@ -1057,6 +1059,9 @@ internal data class AimiDecisionContext(
             }
             adjustments.isf_cascade?.let { cascade ->
                 adj.put("isf_cascade", cascade)
+            }
+            adjustments.hyper_fallback?.let { fb ->
+                adj.put("hyper_fallback", fb)
             }
             adjustments.basal_terminal?.let { terminal ->
                 adj.put("basal_terminal", terminal)

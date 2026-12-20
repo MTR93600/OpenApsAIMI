@@ -12,7 +12,13 @@ import kotlin.math.min
 object AdvancedPredictionEngine {
 
     private const val NUMERIC_FLOOR = 39.0
+
+    /** [NUMERIC_FLOOR] for a reader outside this file. A value here is a rail, not a forecast. */
+    const val NUMERIC_FLOOR_MGDL: Double = NUMERIC_FLOOR
     private const val NUMERIC_CEILING = 401.0
+
+    /** [NUMERIC_CEILING] for a reader outside this file. A value here is a rail, not a forecast. */
+    const val NUMERIC_CEILING_MGDL: Double = NUMERIC_CEILING
     private const val CARB_ABSORPTION_MINUTES = 180.0
     private const val STEP_MINUTES = 5
 
