@@ -70,4 +70,14 @@ enum class MlStringKey(
 
     /** Spec 7 D7-19: the last automatic stop of a trial, `<epoch ms>|<code>|<detail>`; empty for none. Display only. */
     AimiTrialLastStop("aimi_ml_aimi_trial_last_stop", ""),
+
+    /**
+     * Spec 7 D7-19: the insulin the trial added over the reference in the last hour,
+     * `<epoch ms>:<U>,<epoch ms>:<U>...`; empty when there is none.
+     *
+     * Stop (a) needs it. It was kept in memory only, so for one hour after every restart of the app
+     * the stop could not see the insulin the trial had already added, and a low did not end the
+     * trial. Not exportable: the insulin of one phone says nothing on another.
+     */
+    AimiTrialAdded("aimi_ml_aimi_trial_added", ""),
 }

@@ -22,6 +22,9 @@ interface AimiTrialStore {
     var baseline: String
     var lastStop: String
     var stops: Long
+
+    /** The window of stop (a), `<epoch ms>:<U>,...`. See [MlAimiTrial.encodeAdded]. */
+    var added: String
 }
 
 /** [AimiTrialStore] over the not-exported keys of the plugin. */
@@ -42,6 +45,9 @@ class PreferenceAimiTrialStore(private val preferences: Preferences) : AimiTrial
     override var stops: Long
         get() = preferences.get(MlLongKey.AimiTrialStops)
         set(value) = preferences.put(MlLongKey.AimiTrialStops, value)
+    override var added: String
+        get() = preferences.get(MlStringKey.AimiTrialAdded)
+        set(value) = preferences.put(MlStringKey.AimiTrialAdded, value)
 }
 
 /** What the status screen shows about the direct trial. */
@@ -88,8 +94,15 @@ class MlAimiTrial(
 
     private val lock = AapsLock()
 
-    /** Tick time to "trial dose minus reference", in U, for stop (a). Kept for [AimiTrialRules.ADDED_WINDOW_MS]. */
+    /**
+     * Tick time to "trial dose minus reference", in U, for stop (a). Kept for
+     * [AimiTrialRules.ADDED_WINDOW_MS], and in the store, so a restart of the app does not leave
+     * stop (a) blind for an hour.
+     */
     private val added = ArrayDeque<Pair<Long, Double>>()
+
+    /** True once [added] holds what the store had. */
+    private var addedRestored = false
 
     /** The last direct answer: tick time and dose, to pair with the reference of the same tick. */
     private var lastDirect: Pair<Long, Double>? = null
@@ -118,7 +131,7 @@ class MlAimiTrial(
             store.baseline = baseline.encode()
             store.startMs = nowMs
             store.modelId = id
-            added.clear()
+            clearAddedLocked()
             previousLowMs = null
             lastDirect = null
         }
@@ -142,9 +155,26 @@ class MlAimiTrial(
         if (referenceU == null || !referenceU.isFinite()) return
         lock.withLock {
             val direct = lastDirect?.takeIf { it.first == tickMs } ?: return
+            restoreAddedLocked()
             added.addLast(tickMs to (direct.second - referenceU))
-            while (added.isNotEmpty() && added.first().first < tickMs - AimiTrialRules.ADDED_WINDOW_MS) added.removeFirst()
+            dropOldAndStoreLocked(tickMs)
         }
+    }
+
+    /** Reads the window of stop (a) back from the store, once. */
+    private fun restoreAddedLocked() {
+        if (addedRestored) return
+        addedRestored = true
+        val stored = decodeAdded(store.added)
+        if (stored.isEmpty()) return
+        // Keep the order of the ticks: a store written by an older version may not be in order.
+        stored.sortedBy { it.first }.forEach { added.addLast(it) }
+    }
+
+    /** Drops what left the window and writes what is left to the store. */
+    private fun dropOldAndStoreLocked(nowMs: Long) {
+        while (added.isNotEmpty() && added.first().first < nowMs - AimiTrialRules.ADDED_WINDOW_MS) added.removeFirst()
+        store.added = encodeAdded(added)
     }
 
     /**
@@ -154,6 +184,9 @@ class MlAimiTrial(
     fun onTick(bgMgdl: Double, nowMs: Long) {
         if (modelId() == null) return
         val low = lock.withLock {
+            restoreAddedLocked()
+            // Insulin older than the window must not end a trial after a restart either.
+            dropOldAndStoreLocked(nowMs)
             val previous = previousLowMs
             // Remember this reading before the rule reads the earlier one, so a run of two ends the
             // trial and a single one does not.
@@ -245,9 +278,15 @@ class MlAimiTrial(
         store.modelId = ""
         store.startMs = 0L
         store.baseline = ""
-        added.clear()
+        clearAddedLocked()
         previousLowMs = null
         lastDirect = null
+    }
+
+    private fun clearAddedLocked() {
+        added.clear()
+        addedRestored = true
+        store.added = ""
     }
 
     companion object {
@@ -256,6 +295,20 @@ class MlAimiTrial(
         const val CHECK_EVERY_MS = 30 * 60_000L
 
         private const val DAY_MS = 24L * 60L * 60_000L
+
+        /** The window of stop (a) as text: `<epoch ms>:<U>,<epoch ms>:<U>...`. */
+        fun encodeAdded(window: Collection<Pair<Long, Double>>): String =
+            window.filter { it.second.isFinite() }.joinToString(",") { "${it.first}:${it.second}" }
+
+        /** [encodeAdded] read back. A pair that cannot be read is left out; it must never throw on the tick. */
+        fun decodeAdded(text: String): List<Pair<Long, Double>> =
+            text.split(',').mapNotNull { part ->
+                val at = part.indexOf(':')
+                if (at <= 0) return@mapNotNull null
+                val ms = part.substring(0, at).toLongOrNull() ?: return@mapNotNull null
+                val units = part.substring(at + 1).toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@mapNotNull null
+                ms to units
+            }
 
         /** The numbers of [stop], stored after its code. */
         fun detailOf(stop: AimiTrialRules.Stop): String = when (stop) {

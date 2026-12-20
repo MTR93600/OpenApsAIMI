@@ -234,7 +234,7 @@ class MlAimiPathTest {
         assertNull(s.path.answer(request(clock - 5 * minute), clock - 5 * minute).value)
         runCurrent()
 
-        val answer = s.path.answer(request(clock, tfliteU = 0.0), clock)
+        val answer = s.path.answer(request(clock, uamModelU = 0.0), clock)
 
         assertNull(answer.value)
         assertEquals(MlAimiPath.OUTCOME_BASELINE_ZERO, s.path.lastOutcome())

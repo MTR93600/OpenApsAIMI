@@ -28,6 +28,7 @@ class MlAimiTrialTest {
         override var baseline = ""
         override var lastStop = ""
         override var stops = 0L
+        override var added = ""
     }
 
     private class FakeHistory : MlHistorySource {
@@ -110,6 +111,63 @@ class MlAimiTrialTest {
         assertEquals(AimiTrialRules.CODE_LOW, status.lastStopCode)
         assertEquals("52.0", status.lastStopDetail)
         assertEquals(tick + 20 * minute, status.lastStopMs)
+    }
+
+    /**
+     * The insulin the trial added was kept in memory only, so for one hour after a restart of the
+     * app stop (a) saw nothing and a low did not end the trial.
+     */
+    @Test
+    fun the_added_insulin_survives_a_restart_of_the_app() = runTest {
+        val s = setup()
+        s.history.glucose = twoWeeks()
+        s.trial.start("m1")
+        val tick = clock + 5 * minute
+        s.trial.recordDirect(tick, 0.8)
+        s.trial.recordReference(tick, 0.5)
+
+        // The app starts again: another object, the same store.
+        val stops = mutableListOf<AimiTrialRules.Stop>()
+        val restarted = MlAimiTrial(
+            s.store, s.history, this, now = { clock }, isAllowed = { true }, outcomeStopsOn = { true },
+            notify = { stops += it }, log = {}, logError = {},
+        )
+        restarted.onTick(52.0, tick + 15 * minute)
+        restarted.onTick(52.0, tick + 20 * minute)
+
+        assertNull(restarted.modelId())
+        assertEquals(listOf<AimiTrialRules.Stop>(AimiTrialRules.Stop.Low(52.0)), stops)
+    }
+
+    @Test
+    fun insulin_older_than_the_window_does_not_survive_a_restart() = runTest {
+        val s = setup()
+        s.history.glucose = twoWeeks()
+        s.trial.start("m1")
+        val tick = clock + 5 * minute
+        s.trial.recordDirect(tick, 0.8)
+        s.trial.recordReference(tick, 0.5)
+
+        val stops = mutableListOf<AimiTrialRules.Stop>()
+        val restarted = MlAimiTrial(
+            s.store, s.history, this, now = { clock }, isAllowed = { true }, outcomeStopsOn = { true },
+            notify = { stops += it }, log = {}, logError = {},
+        )
+        val late = tick + AimiTrialRules.ADDED_WINDOW_MS + minute
+        restarted.onTick(52.0, late)
+        restarted.onTick(52.0, late + 5 * minute)
+
+        assertEquals("m1", restarted.modelId())
+        assertTrue(stops.isEmpty())
+        assertEquals("", s.store.added)
+    }
+
+    @Test
+    fun the_added_window_is_written_and_read_back() {
+        val window = listOf(10L to 0.25, 20L to -0.5)
+        assertEquals(window, MlAimiTrial.decodeAdded(MlAimiTrial.encodeAdded(window)))
+        assertEquals(emptyList(), MlAimiTrial.decodeAdded(""))
+        assertEquals(emptyList(), MlAimiTrial.decodeAdded("bad,:1.0,2:,3"))
     }
 
     @Test
