@@ -75,6 +75,7 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.AimiSingleFlightCache
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiSmbActionType
 import app.aaps.plugins.aps.openAPSAIMI.effects.LegacyMealTickState
 import app.aaps.plugins.aps.openAPSAIMI.effects.LegacyPrebolusLatch
+import app.aaps.plugins.aps.openAPSAIMI.effects.LegacyPrebolusStandDown
 import app.aaps.plugins.aps.openAPSAIMI.effects.applyLegacyMealModes as decideLegacyMealModes
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiNightGrowthConfig
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiPhysioTick
@@ -1675,6 +1676,11 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     work.lastDecisionPredictionAuthority = null
                     lastIntelligenceSnapshot = null
                     work.lastPredictionAuthorityApplyResult = null
+                    // The meal modes run before the prediction stage of their own tick. Keep the
+                    // terminal of the tick before, so the prebolus has one prediction to look at.
+                    lastDoseTerminalSnapshot?.eventualMgdl?.takeIf { it.isFinite() }?.let { mgdl ->
+                        previousTickDoseTerminal = LegacyPrebolusStandDown.Previous(mgdl, lastDoseTerminalAtMs)
+                    }
                     lastDoseTerminalSnapshot = null
                     lastPkpdSoftFloorTelemetry = null
                     work.tubeDoseBaseline = null
@@ -9279,6 +9285,16 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     /** Cascade D4 / C1 — single dose terminal pair for the tick (post-Authority + thin Clamp). */
     private var lastDoseTerminalSnapshot: DoseTerminalSnapshot? = null
 
+    /** The time of the tick that wrote [lastDoseTerminalSnapshot]. */
+    private var lastDoseTerminalAtMs: Long = 0L
+
+    /**
+     * The dose-facing terminal of the tick before, kept across the reset of the tick scratch. The
+     * legacy meal modes run before the prediction stage of their own tick, so this is the only
+     * prediction their prebolus can see. See [LegacyPrebolusStandDown].
+     */
+    private var previousTickDoseTerminal: LegacyPrebolusStandDown.Previous? = null
+
     private fun predictionAuthorityEnabled(): Boolean =
         preferences.get(BooleanKey.OApsAIMIPredictionAuthorityEnabled)
 
@@ -9529,6 +9545,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             override fun sportTime() = work.sportTime
             override fun setSnapshot(value: DoseTerminalSnapshot) {
                 lastDoseTerminalSnapshot = value
+                lastDoseTerminalAtMs = tickMsOrDateUtil()
             }
             override fun applyTube(
                 profile: OapsProfileAimi,
@@ -13491,6 +13508,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             delta = delta.toDouble(),
             hasHypoRecovery = work.lastContextSnapshot?.hasHypoRecovery == true,
             postHypo = work.lastPostHypoDeliveryAuthority,
+            previousTerminal = previousTickDoseTerminal,
             lastBolusSmbUnit = work.lastBolusSMBUnit,
             lastSmbCapped = work.lastSmbCapped,
             lastSmbFinal = work.lastSmbFinal,

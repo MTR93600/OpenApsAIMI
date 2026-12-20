@@ -319,6 +319,7 @@ class AdvancedPredictionEngineTest {
             profile = profile,
             delta = 15.0,
             horizonMinutes = 240,
+            nowMs = aimiWallClockMs(),
         )
 
         assertTrue(curves.numericCeilingClippedSteps > 0, "the curve reached the ceiling")
@@ -342,6 +343,7 @@ class AdvancedPredictionEngineTest {
             profile = profile,
             delta = 0.0,
             horizonMinutes = 240,
+            nowMs = aimiWallClockMs(),
         )
 
         assertEquals(0, curves.numericCeilingClippedSteps)
