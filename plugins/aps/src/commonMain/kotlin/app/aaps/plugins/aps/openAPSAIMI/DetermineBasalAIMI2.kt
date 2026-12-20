@@ -375,6 +375,7 @@ import app.aaps.plugins.aps.openAPSAIMI.autodrive.models.AutoDriveState
 import app.aaps.plugins.aps.openAPSAIMI.carbs.CarbsAdvisor
 import app.aaps.plugins.aps.openAPS.DeltaCalculator
 import app.aaps.plugins.aps.openAPSAIMI.ISF.HeartRateTrendIsf
+import app.aaps.plugins.aps.openAPSAIMI.ISF.IsfCascadeTrace
 import app.aaps.plugins.aps.openAPSAIMI.ISF.ObservedSensitivityMeter
 import app.aaps.plugins.aps.openAPSAIMI.ISF.SensitivityRatioEstimator
 import app.aaps.plugins.aps.openAPSAIMI.ISF.WorkingIsf
@@ -1662,6 +1663,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     work.consoleLog.add("Loop pulse failed ($typeName): $message — pulse skipped")
                 }
                 override fun resetEarlyScratch(ctx: AimiTickContext) {
+                    isfCascade.reset(ctx.profile.sens)
                     work.exerciseInsulinLockoutActive = false
                     work.exerciseHyperBasalOverrideActive = false
                     work.aimiContextActivityActive = false
@@ -2115,7 +2117,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             override fun pkpdRuntime() = cachedPkpdRuntime
             override fun setEventualBg(value: Double) { work.eventualBG = value }
             override fun setPredictedBg(value: Float) { predictedBg = value }
-            override fun setVariableSensitivity(value: Float) { variableSensitivity = value }
+            override fun setVariableSensitivity(value: Float) {
+                isfCascade.stage(IsfCascadeTrace.STAGE_T9)
+                variableSensitivity = value
+            }
             override fun maxSmb() = work.maxSMB
             override fun setMaxSmb(value: Double) { work.maxSMB = value }
             override fun maxSmbHb() = work.maxSMBHB
@@ -4846,7 +4851,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun aimiLimit() = work.aimilimit
                 override fun setAimiLimit(value: Float) { work.aimilimit = value }
                 override fun adaptiveMult() = this@DetermineBasalaimiSMB2.causalState.adaptiveMult
-                override fun setVariableSensitivity(value: Float) { variableSensitivity = value }
+                override fun setVariableSensitivity(value: Float) {
+                    isfCascade.stage(IsfCascadeTrace.STAGE_BASAL_DECISION)
+                    variableSensitivity = value
+                }
             },
             smooth = AimiSmoothBasalRate { tddRecent, tddPrevious, currentBasalRate ->
                 basalDecisionEngine.smoothBasalRate(tddRecent, tddPrevious, currentBasalRate)
@@ -4883,6 +4891,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         physioMultipliers: PhysioMultipliersMTR,
         exerciseInsulinLockoutActive: Boolean,
     ): Double {
+        isfCascade.stage(IsfCascadeTrace.STAGE_PHYSIO_AND_STRESS_FLOOR)
         this.variableSensitivity = WorkingIsf.finalize(
             workingIsfMgdlPerU = this.variableSensitivity.toDouble(),
             physioIsfFactor = physioMultipliers.isfFactor,
@@ -4935,6 +4944,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             else AuditorProfileFactorCodes.PATH_SHADOW
         if (!floored.applied) return
         auditorProfileTick.isfAppliedFactor = floored.effective
+        isfCascade.stage(IsfCascadeTrace.STAGE_AUDITOR)
         this.variableSensitivity = (floored.workingAdjustedMgdl ?: raw.workingMgdl).toFloat()
         work.consoleLog.add(
             "🧪 AUDITOR_ISF ${aimiFmt1(raw.workingMgdl)} -> ${aimiFmt1(this.variableSensitivity.toDouble())} (x${aimiFmt3(floored.effective)}, floor ${aimiFmt1(floored.lowerBoundMgdl ?: 0.0)})"
@@ -7964,6 +7974,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         decisionCtx.adjustments.dose_terminal_snapshot = lastDoseTerminalSnapshot?.toJsonObject()
         decisionCtx.adjustments.tube_advisor = lastTubeAdvisorTrace
         decisionCtx.adjustments.pkpd_soft_floor = lastPkpdSoftFloorTelemetry?.toJsonObject()
+        decisionCtx.adjustments.isf_cascade = isfCascade.toJsonObject()
+        isfCascade.consoleLines().forEach { work.consoleLog.add(it) }
         decisionCtx.adjustments.basal_terminal = lastBasalTerminalTelemetry
         decisionCtx.adjustments.traj_bridge = buildTrajBridgeTelemetry()
         decisionCtx.adjustments.adaptive_basal = lastAdaptiveBasalTrace
@@ -8481,6 +8493,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         // First of the two applications of the stress floor — see this function's KDoc. Idempotent,
         // and inert when the key is off (`stress_floor_isf_mgdl` is null then).
         sens = WorkingIsf.raiseToStressFloor(sens, profile.stress_floor_isf_mgdl)
+        isfCascade.stage(IsfCascadeTrace.STAGE_FUSION)
         variableSensitivity = sens.toFloat()
 
         if (fusedSensitivity != null) {
@@ -9219,7 +9232,25 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         }
     }
     private val pkpdIntegration = PkPdIntegration(preferences, pkPdLearnedState, behaviorProfileSource)
-    private var variableSensitivity = 0.0f
+    /** Records every write to [variableSensitivity]. Observation only, see [IsfCascadeTrace]. */
+    private val isfCascade = IsfCascadeTrace()
+
+    /**
+     * The sensitivity the dose really reads, mg/dL per unit.
+     *
+     * Every write passes through [IsfCascadeTrace.note], so the export can say which step of the
+     * chain moved it. The setter changes no value.
+     *
+     * It keeps Kotlin's own backing field rather than a second property, so the field is still
+     * named `variableSensitivity` and the shell trace tests can still set it by reflection. Such a
+     * write goes straight to the field and is not recorded, which is right: a value a test injects
+     * is not a step of the cascade.
+     */
+    private var variableSensitivity: Float = 0.0f
+        set(value) {
+            isfCascade.note(field, value)
+            field = value
+        }
     private var averageBeatsPerMinute = 0.0
     private var averageBeatsPerMinute10 = 0.0
     private var averageBeatsPerMinute60 = 0.0
