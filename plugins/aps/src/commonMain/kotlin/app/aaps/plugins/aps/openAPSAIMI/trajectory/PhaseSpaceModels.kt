@@ -130,7 +130,22 @@ data class TrajectoryMetrics(
     val coherence: Double,              // ρ: Insulin-glucose response correlation (-1 to 1, >0.6=good)
     val energyBalance: Double,          // E: Insulin injected vs BG corrected (>0=accumulating, <0=under-acting)
     val openness: Double,               // Θ: How open the trajectory is (0=closed loop, 1=wide open)
-    
+
+    /**
+     * Where the glucose sits relative to the target, in mg/dL: positive above, negative below.
+     *
+     * [convergenceVelocity] is built from an UNSIGNED distance in phase space, so moving away from
+     * the target upward and moving away from it downward give the same number. Every "diverging,
+     * act harder" answer in the catalogue assumes the first case. Measured on one phone on
+     * 2026-12-21 between 17:09 and 17:34, glucose fell from 114 to 81 mg/dL with a target near 100
+     * and the guard asked for a 1.40x bolus on 4 of those 5 ticks. This field is what makes the
+     * direction readable; see [isDivergingDownward].
+     *
+     * It defaults to 0.0 so an older caller keeps the previous behaviour: no direction known means
+     * no direction-based decision.
+     */
+    val targetDeviation: Double = 0.0,
+
     // Derived indicators
     val isConverging: Boolean = convergenceVelocity > 0,
     val isDiverging: Boolean = convergenceVelocity < -0.3,
@@ -138,6 +153,22 @@ data class TrajectoryMetrics(
     val hasLowCoherence: Boolean = coherence < 0.3,
     val isStable: Boolean = openness < 0.3 && abs(convergenceVelocity) < 0.2
 ) {
+
+    /**
+     * The trajectory is moving away from the target, downward: glucose is below target and still
+     * getting further from it.
+     *
+     * Every catalogue answer that RAISES insulin - `OPEN_DIVERGING` 1.25 to 1.40, `SLOW_DRIFT`
+     * 1.15, `HOVERING` 1.05 - is written for the upward case. When this is true that reading is
+     * the wrong way round, so the raise must not be applied. See [targetDeviation].
+     *
+     * The threshold matches the one the classifier uses for "diverging" (-0.2), so this is true on
+     * exactly the diverging ticks that are below target, and never on a tick the classifier calls
+     * converging or stable.
+     */
+    val isDivergingDownward: Boolean
+        get() = convergenceVelocity < -0.2 && targetDeviation < 0.0
+
     /**
      * Overall trajectory health score (0-1, 1=excellent)
      */

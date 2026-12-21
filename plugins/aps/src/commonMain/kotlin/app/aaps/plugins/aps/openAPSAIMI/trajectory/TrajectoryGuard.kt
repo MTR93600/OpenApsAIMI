@@ -74,6 +74,9 @@ class TrajectoryGuard @Inject constructor(
         const val CURVATURE_HIGH = 0.3          // Tight spiral warning
         const val CONVERGENCE_SLOW = -0.5       // Diverging threshold
         const val COHERENCE_LOW = 0.3           // Poor insulin response
+
+        /** `basalPreference` value that favours neither channel. */
+        const val BASAL_PREFERENCE_NEUTRAL = 0.5
         const val ENERGY_STACKING = 2.0         // Accumulation risk
         const val OPENNESS_DIVERGING = 0.7      // Wide open trajectory
         
@@ -220,7 +223,19 @@ class TrajectoryGuard @Inject constructor(
                     else -> 1.25                              // Moderately open
                 }
                 
-                TrajectoryModulation(
+                // Below target and still falling: "diverging" then means the glucose is running
+                // away downward, and a stronger bolus is the opposite of what that asks for.
+                // See TrajectoryMetrics.isDivergingDownward.
+                if (metrics.isDivergingDownward) {
+                    TrajectoryModulation(
+                        smbDamping = 1.0,
+                        intervalStretch = 1.0,
+                        basalPreference = BASAL_PREFERENCE_NEUTRAL,
+                        safetyMarginExpand = 1.0,
+                        relevanceScore = 1.0,
+                        reason = "Diverging DOWNWARD (${aimiFmt0(metrics.targetDeviation)} mg/dL under target) - no boost"
+                    )
+                } else TrajectoryModulation(
                     smbDamping = dampingBoost,
                     intervalStretch = 1.0,          // No delay needed
                     basalPreference = 0.2,          // Prefer bolus for acute action
@@ -231,9 +246,10 @@ class TrajectoryGuard @Inject constructor(
             }
             
             TrajectoryType.SLOW_DRIFT -> {
-                // Drifting away slowly - gentle correction needed
+                // Drifting away slowly - gentle correction needed, but only when the drift is
+                // upward. Drifting away below target is a fall, not a case for +15 % of bolus.
                 TrajectoryModulation(
-                    smbDamping = 1.15,               // +15% SMB strength
+                    smbDamping = if (metrics.isDivergingDownward) 1.0 else 1.15,
                     intervalStretch = 1.1,           // Slight wait to observe effect
                     basalPreference = 0.4,           // Slight preference for SMB
                     safetyMarginExpand = 1.0,
@@ -291,17 +307,22 @@ class TrajectoryGuard @Inject constructor(
             }
             
             TrajectoryType.HOVERING -> {
-                // Stable but off-target. If high, we want basal/SMB.
-                // If low, we want less insulin.
-                // But generally "Hovering" implies stuck high/low.
-                // Assuming safety checks handle lows, we focus on stuck high.
+                // Stable but off-target. Stuck HIGH is the case this answer was written for: a
+                // small boost and a preference for the basal. Stuck LOW asks for the opposite, and
+                // the old comment said "assuming safety checks handle lows" - they do, but that is
+                // no reason for this guard to push the wrong way while they work.
+                val stuckLow = metrics.targetDeviation < 0.0
                 TrajectoryModulation(
-                    smbDamping = 1.05,               // Neutral/Slight boost
+                    smbDamping = if (stuckLow) 1.0 else 1.05,
                     intervalStretch = 1.0,
-                    basalPreference = 0.8,           // PREFER BASAL to nudge it down smoothly
+                    basalPreference = if (stuckLow) BASAL_PREFERENCE_NEUTRAL else 0.8,
                     safetyMarginExpand = 1.0,
                     relevanceScore = 0.1,            // Low relevance
-                    reason = "Hovering off-target - prefer basal"
+                    reason = if (stuckLow) {
+                        "Hovering ${aimiFmt0(-metrics.targetDeviation)} mg/dL under target - no boost"
+                    } else {
+                        "Hovering off-target - prefer basal"
+                    }
                 )
             }
             

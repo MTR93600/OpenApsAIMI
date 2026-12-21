@@ -39,6 +39,8 @@ object TrajectoryMetricsCalculator {
         return TrajectoryMetrics(
             curvature = curvature,
             convergenceVelocity = convergenceVelocity,
+            // The sign the distance-based velocity throws away. See TrajectoryMetrics.targetDeviation.
+            targetDeviation = history.last().bg - stableOrbit.targetBg,
             coherence = coherence,
             energyBalance = energyBalance,
             openness = openness
