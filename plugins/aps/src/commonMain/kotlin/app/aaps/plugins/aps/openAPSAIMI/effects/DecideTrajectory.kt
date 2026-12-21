@@ -113,7 +113,18 @@ internal fun decideTrajectoryAnalysis(
                 val statusEmoji = analysis.classification.emoji()
                 val typeDesc = analysis.classification.description()
 
-                consoleLog.add("🌀 Trajectory: $statusEmoji $typeDesc | κ=${aimiFmt2(analysis.metrics.curvature)} conv=${aimiFmt1(analysis.metrics.convergenceVelocity)} health=${aimiFmt0(analysis.metrics.healthScore * 100)}%")
+                // `target` is the value THIS stage used to build the orbit, which is not always the
+                // one the tick's summary prints: `targetBg` is a var and is rewritten later in the
+                // tick. Measured on 2026-12-21 it moved between 80 and 110 mg/dL from one 5-minute
+                // tick to the next, and the whole classification is anchored to it, so it has to be
+                // readable here. `dev` and `down` are what the direction rule actually decided on.
+                consoleLog.add(
+                    "🌀 Trajectory: $statusEmoji $typeDesc | κ=${aimiFmt2(analysis.metrics.curvature)} " +
+                        "conv=${aimiFmt1(analysis.metrics.convergenceVelocity)} " +
+                        "health=${aimiFmt0(analysis.metrics.healthScore * 100)}% " +
+                        "target=${aimiFmt0(targetBg)} dev=${aimiFmt0(analysis.metrics.targetDeviation)} " +
+                        "down=${analysis.metrics.isDivergingDownward}"
+                )
 
                 val artLines = analysis.classification.asciiArt().split("\n")
                 artLines.forEach { line -> consoleLog.add("  $line") }
