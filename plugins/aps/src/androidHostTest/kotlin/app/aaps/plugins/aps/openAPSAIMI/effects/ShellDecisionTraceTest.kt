@@ -5549,6 +5549,7 @@ class ShellDecisionTraceTest {
             WRITE key=BooleanNonKey.OApsAIMIPkpdPaceMigrated value=true
             READ key=BooleanKey.OApsAIMIPkpdEnabled value=false
             READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
+            READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             READ key=BooleanKey.OApsAIMIContextEnabled value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
@@ -5837,6 +5838,7 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.OApsAIMIPkpdMaxPeakChangePerDayMin value=null
             WRITE key=BooleanNonKey.OApsAIMIPkpdPaceMigrated value=true
             READ key=BooleanKey.OApsAIMIPkpdEnabled value=false
+            READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             READ key=BooleanKey.OApsAIMIContextEnabled value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
@@ -6213,6 +6215,7 @@ class ShellDecisionTraceTest {
             WRITE key=BooleanNonKey.OApsAIMIPkpdPaceMigrated value=true
             READ key=BooleanKey.OApsAIMIPkpdEnabled value=false
             READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
+            READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             READ key=BooleanKey.OApsAIMIContextEnabled value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
@@ -6373,6 +6376,7 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.OApsAIMIPkpdMaxPeakChangePerDayMin value=null
             WRITE key=BooleanNonKey.OApsAIMIPkpdPaceMigrated value=true
             READ key=BooleanKey.OApsAIMIPkpdEnabled value=false
+            READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             READ key=BooleanKey.OApsAIMIContextEnabled value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
@@ -6626,6 +6630,7 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
+            READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             READ key=BooleanKey.OApsAIMIT3cCfrdMode value=false
             READ key=BooleanKey.OApsAIMIT3cAutodriveBasalAuthority value=false
             READ key=DoubleKey.OApsAIMIT3cActivationThreshold value=140.00
@@ -6703,6 +6708,7 @@ class ShellDecisionTraceTest {
         private val TRAJECTORY_PREP_MICROBOLUS_TRACE = """
             READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             LOG 🌀 Trajectory: ⏸ Disabled
+            READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             READ key=BooleanKey.OApsAIMIautoDriveActive value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
             READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
@@ -7073,6 +7079,7 @@ class ShellDecisionTraceTest {
             LOG Prédiction avancée avec ISF final de 12.5 (Avancé)
             READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             LOG 🌀 Trajectory: ⏸ Disabled
+            READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             READ key=BooleanKey.OApsAIMIT3cCfrdMode value=false
             LOG 🛡️ T3c predict+traj: min=180 ev=228 LGS=70 traj=— E=—
             READ key=BooleanKey.OApsAIMIT3cAutodriveBasalAuthority value=false
@@ -7177,6 +7184,7 @@ class ShellDecisionTraceTest {
             LOG   📊 Metrics: Coherence=0.00 Energy=0.0U Openness=0.00
             LOG   🎛 Modulation: SMB×0.50 Int×1.00 (damped)
             LOG     → SMB: 2.00U → 1.00U
+            READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=true
         """.trimIndent()
 
         private val SIGNAL_PREP_TRACE = """

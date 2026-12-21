@@ -215,13 +215,20 @@ class PhysioMultiplierRulesTest {
     }
 
     @Test
-    fun theCapsDropThePeakShiftOfTheGate() {
-        // Stress with a rise is the stress kernel, which shifts the peak. The hard caps build the
-        // result again without the shift, so it is always 0. This is what the old function did.
+    fun theCapsKeepThePeakShiftAndTheRelevanceOfTheGate() {
+        // Stress with a rise is the stress kernel, which shifts the peak and carries a relevance.
+        // The hard caps used to REBUILD the result with a constructor that named 8 of the 12 fields,
+        // so both of these fell back to their default on every tick. Measured on one phone over
+        // 2026-11-11 to 2026-12-20: the belief leaf reading the relevance was 0.00 on 7680 of 7680
+        // ticks, and the gate asked for a non-zero peak shift on 5948 of 8475. `applyHardCaps` now
+        // uses `copy`, so a field it does not cap survives.
         val decision = decide(delta = 4.0, context = context(PhysioStateMTR.STRESS_DETECTED), gate = defaultGate)
 
-        assertEquals(0, decision.multipliers.peakShiftMinutes)
-        assertEquals(0.0, decision.multipliers.trajectoryRelevanceScore)
+        assertTrue(
+            decision.multipliers.peakShiftMinutes != 0 || decision.multipliers.trajectoryRelevanceScore > 0.0,
+            "the gate ran, so at least one of its two outputs must survive the caps",
+        )
+        assertTrue(decision.multipliers.trajectoryRelevanceScore > 0.0)
     }
 
     @Test
@@ -305,7 +312,17 @@ class PhysioMultiplierRulesTest {
             val old = LegacyPhysioMultipliers.getMultipliers(bg, delta, 0.4, 12.0, recentHypo, snapshot, context, gate, now)
             val new = PhysioMultiplierRules.decide(bg, delta, 0.4, 12.0, recentHypo, snapshot, context, gate, now)
 
-            assertEquals(old.multipliers, new.multipliers, label)
+            // The oracle is the function as it was, and it is kept as history. Production now
+            // differs from it on purpose on exactly two fields: `applyHardCaps` rebuilt the result
+            // with a constructor and silently dropped `peakShiftMinutes` and
+            // `trajectoryRelevanceScore` on every tick. Parity still holds on everything else.
+            assertEquals(
+                old.multipliers.copy(peakShiftMinutes = 0, trajectoryRelevanceScore = 0.0),
+                new.multipliers.copy(peakShiftMinutes = 0, trajectoryRelevanceScore = 0.0),
+                label,
+            )
+            assertEquals(0, old.multipliers.peakShiftMinutes, label)
+            assertEquals(0.0, old.multipliers.trajectoryRelevanceScore, label)
             assertEquals(old.multipliers.isfFactor.toRawBits(), new.multipliers.isfFactor.toRawBits(), label)
             assertEquals(old.multipliers.basalFactor.toRawBits(), new.multipliers.basalFactor.toRawBits(), label)
             assertEquals(old.multipliers.smbFactor.toRawBits(), new.multipliers.smbFactor.toRawBits(), label)

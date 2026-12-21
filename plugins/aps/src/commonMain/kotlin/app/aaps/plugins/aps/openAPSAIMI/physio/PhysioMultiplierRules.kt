@@ -389,15 +389,22 @@ object PhysioMultiplierRules {
             )
         }
 
-        return PhysioMultipliersMTR(
+        // `copy`, NOT a constructor. This used to rebuild the object and name 8 of its 12 fields, so
+        // every field it did not name fell back to its default on every tick, capped or not:
+        //  - `trajectoryRelevanceScore` went to 0.0. The cosine gate computes a median 0.48, and the
+        //    belief leaf that reads it measured **0.00 on 7680 of 7680 ticks** of the 2026-12-20
+        //    package. `TRAJ_GEOM` then entered the tree floored at the minimum credibility 0.15, and
+        //    the scenario engine's `relevanceScore > 0.25` and `> 0.4` gates could never open.
+        //  - `peakShiftMinutes` went to 0. The gate asks for a non-zero shift on 5948 of 8475 ticks
+        //    (70 %), up to 7 minutes, so `TapPeakGovernor` could never take its PHYSIO branch.
+        // `physiologicalPhase` and `phaseConfidence` were lost here too, but the phase fusion writes
+        // them again right after with its own `copy`, so only the two above reached nothing.
+        return multipliers.copy(
             isfFactor = cappedISF,
             basalFactor = cappedBasal,
             smbFactor = cappedSMB,
             reactivityFactor = cappedReactivity,
-            confidence = multipliers.confidence,
             appliedCaps = if (wasCapped) "${multipliers.appliedCaps} + CAPPED" else multipliers.appliedCaps,
-            source = multipliers.source,
-            detailedReason = multipliers.detailedReason
         )
     }
 

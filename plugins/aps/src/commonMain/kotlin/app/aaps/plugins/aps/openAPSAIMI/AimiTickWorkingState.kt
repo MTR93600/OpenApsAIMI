@@ -40,6 +40,7 @@ import app.aaps.plugins.aps.openAPSAIMI.risk.SafetyPredictionTerminals
 import app.aaps.plugins.aps.openAPSAIMI.safety.CorrectionAggressionBasalCap
 import app.aaps.plugins.aps.openAPSAIMI.safety.CorrectionAggressionGate
 import app.aaps.plugins.aps.openAPSAIMI.safety.HyperClampTubeBound
+import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryModulationApply
 import app.aaps.plugins.aps.openAPSAIMI.safety.InsulinStackingStance
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoDeliveryAuthority
 import app.aaps.plugins.aps.openAPSAIMI.wcycle.WCycleInfo
@@ -374,6 +375,24 @@ internal class AimiTickWorkingState {
 
     /** This tick's `HyperClampTubeBound` verdict, exported in `tube_advisor`. Reset at tick start. */
     var lastHyperClampVerdict: HyperClampTubeBound.Verdict? = null
+
+    /**
+     * This tick's trajectory modulation, resolved once and read by the four places that apply it:
+     * the SMB proposal, the SMB interval, the IOB ceiling and the temporary-basal demand.
+     *
+     * It is [TrajectoryModulationApply.Applied.OFF] while the trajectory guard key is off, so every
+     * factor is 1.0 and the dose path behaves exactly as before.
+     */
+    var lastTrajectoryModulation: TrajectoryModulationApply.Applied = TrajectoryModulationApply.Applied.OFF
+
+    /**
+     * Units this tick's trajectory damping took off the bolus and that the basal may carry instead.
+     *
+     * Reset to 0.0 at tick start and written only by the SMB finalize, so the basal can never give
+     * back insulin that was not actually withheld earlier in the same tick. See
+     * `TrajectoryModulationApply.transferableUnits`.
+     */
+    var trajectoryTransferableU: Double = 0.0
     var lastInflammationResult: InflammationAdjuster.InflammationResult? = null
     var tickInsulinActionState: InsulinActionState? = null
     var tickEffectiveDiaHours: Double? = null
