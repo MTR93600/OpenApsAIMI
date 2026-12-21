@@ -218,10 +218,11 @@ class PhysioMultiplierRulesTest {
     fun theCapsKeepThePeakShiftAndTheRelevanceOfTheGate() {
         // Stress with a rise is the stress kernel, which shifts the peak and carries a relevance.
         // The hard caps used to REBUILD the result with a constructor that named 8 of the 12 fields,
-        // so both of these fell back to their default on every tick. Measured on one phone over
-        // 2026-11-11 to 2026-12-20: the belief leaf reading the relevance was 0.00 on 7680 of 7680
-        // ticks, and the gate asked for a non-zero peak shift on 5948 of 8475. `applyHardCaps` now
-        // uses `copy`, so a field it does not cap survives.
+        // so both of these fell back to their default here. `applyHardCaps` now uses `copy`, so a
+        // field it does not cap survives. This is a defect in the function itself - naming a subset
+        // of a data class's fields - and not the cause of any measured outage: the belief leaf that
+        // reads the relevance is gated by the trajectory guard's own key, which the 2026-12-21
+        // export shows directly.
         val decision = decide(delta = 4.0, context = context(PhysioStateMTR.STRESS_DETECTED), gate = defaultGate)
 
         assertTrue(
@@ -314,8 +315,8 @@ class PhysioMultiplierRulesTest {
 
             // The oracle is the function as it was, and it is kept as history. Production now
             // differs from it on purpose on exactly two fields: `applyHardCaps` rebuilt the result
-            // with a constructor and silently dropped `peakShiftMinutes` and
-            // `trajectoryRelevanceScore` on every tick. Parity still holds on everything else.
+            // with a constructor and dropped `peakShiftMinutes` and `trajectoryRelevanceScore`
+            // there. Parity still holds on everything else.
             assertEquals(
                 old.multipliers.copy(peakShiftMinutes = 0, trajectoryRelevanceScore = 0.0),
                 new.multipliers.copy(peakShiftMinutes = 0, trajectoryRelevanceScore = 0.0),

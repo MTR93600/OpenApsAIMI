@@ -390,15 +390,17 @@ object PhysioMultiplierRules {
         }
 
         // `copy`, NOT a constructor. This used to rebuild the object and name 8 of its 12 fields, so
-        // every field it did not name fell back to its default on every tick, capped or not:
-        //  - `trajectoryRelevanceScore` went to 0.0. The cosine gate computes a median 0.48, and the
-        //    belief leaf that reads it measured **0.00 on 7680 of 7680 ticks** of the 2026-12-20
-        //    package. `TRAJ_GEOM` then entered the tree floored at the minimum credibility 0.15, and
-        //    the scenario engine's `relevanceScore > 0.25` and `> 0.4` gates could never open.
-        //  - `peakShiftMinutes` went to 0. The gate asks for a non-zero shift on 5948 of 8475 ticks
-        //    (70 %), up to 7 minutes, so `TapPeakGovernor` could never take its PHYSIO branch.
-        // `physiologicalPhase` and `phaseConfidence` were lost here too, but the phase fusion writes
-        // them again right after with its own `copy`, so only the two above reached nothing.
+        // every field it did not name - `peakShiftMinutes`, `trajectoryRelevanceScore`,
+        // `physiologicalPhase`, `phaseConfidence` - fell back to its default here, capped or not.
+        //
+        // This is a latent trap, not a measured outage: a field added to `PhysioMultipliersMTR`
+        // tomorrow would be silently dropped by a function whose job is only to clamp four numbers.
+        // An earlier note here claimed it was why the belief leaf reading the relevance was zero.
+        // That was wrong, and the 2026-12-21 export says so: with the trajectory guard off the leaf
+        // is 0.00 on 151 of 151 ticks, and with it on the same build - without this `copy` - the leaf
+        // carries 0.42, 0.48, 0.63, 0.74 and so on. The guard's own key gates that value, not this
+        // function. Keep the `copy` because naming a subset of a data class's fields is a defect in
+        // itself; do not credit it with a behaviour change it does not make.
         return multipliers.copy(
             isfFactor = cappedISF,
             basalFactor = cappedBasal,
