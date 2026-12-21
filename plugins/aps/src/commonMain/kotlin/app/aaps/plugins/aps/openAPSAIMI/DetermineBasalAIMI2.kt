@@ -1924,7 +1924,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         // holdTicks every loop and made 15–20 min holds dead on arrival. reset() belongs in
         // tests / plugin restart only.
         work.pendingTrajSpiralBasal = null
-        work.trajectoryTransferableU = 0.0
         // What the Traj-Bridge asked for belongs to this tick only. A null here is the honest answer
         // for a tick where the bridge never fired, and it keeps the survival rule in setTempBasal inert.
         work.lastTrajBridgeRequest = null
@@ -3906,22 +3905,14 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             return
         }
         val tbrFrac = work.lastRecursiveBeliefSnapshot?.resolutions?.tbrDemandFraction ?: 1.0
-        // The trajectory guard's `basalPreference`, as a transfer: the basal carries what the bolus
-        // damping took off earlier in THIS tick, and nothing more. `trajectoryTransferableU` is 0.0
-        // when the finalize has not run or took nothing, so this can never create insulin.
-        val transferRateUph = TrajectoryModulationApply.transferRateUph(
-            unitsToMove = work.trajectoryTransferableU,
-            durationMinutes = pending.durationMin,
-        )
-        val baseRateUph = pending.proactiveBasalUph * tbrFrac
-        rT.rate = baseRateUph + transferRateUph
-        if (transferRateUph > 0.0) {
-            work.consoleLog.add(
-                "\uD83C\uDF00 TRAJ_TRANSFER ${aimiFmt2(work.trajectoryTransferableU)} U moved from the bolus " +
-                    "-> basal ${aimiFmt2(baseRateUph)} + ${aimiFmt2(transferRateUph)} U/h over ${pending.durationMin} min " +
-                    "(${aimiFmt0(100.0 * work.lastTrajectoryModulation.transferShare)} % of what the damping removed)",
-            )
-        }
+        // The guard's `basalPreference` was wired here as a transfer: the basal was to carry what
+        // the bolus damping took off in the same tick. It cannot work at this point. The bridge
+        // writes its rate early, and the survival rule in setTempBasal only protects it against a
+        // LOWER later rate. On a meal the later rate is far higher - measured 1.04 U/h written here
+        // against 9.39 U/h enacted on 2026-12-21 - so the moved units were dropped every time and
+        // the damping was a pure loss. A transfer that only fires when the basal happens to be low
+        // is not a transfer, so there is none: the damping now simply lowers the bolus.
+        rT.rate = pending.proactiveBasalUph * tbrFrac
         // Keep the request for the end of setTempBasal, where the basal schedule can no longer write
         // over it. Only a finite request is kept: a broken number must never reach a rate decision.
         work.lastTrajBridgeRequest = rT.rate?.takeIf { it.isFinite() && it >= 0.0 }?.let { requested ->
@@ -11899,17 +11890,12 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             recordSmbActionType("none")
             return
         }
-        // The trajectory's soft factors, applied to the proposal and to this tick's IOB ceiling
-        // BEFORE the chain, so every guard below still sees and can still cut the result. A raise
-        // is therefore a request, not a bypass. See `TrajectoryModulationApply`.
+        // The trajectory damping, applied to the proposal BEFORE the chain, so every guard below
+        // still sees and can still cut the result. A raise is therefore a request, not a bypass.
+        // The IOB ceiling is NOT touched here: the trajectory stage already applied the same factor
+        // to it, with a floor of half `ApsSmbMaxIob`. See `TrajectoryModulationApply`.
         val trajectoryMod = work.lastTrajectoryModulation
         val trajectoryProposedUnits = if (trajectoryMod.neutral) proposedUnits else proposedUnits * trajectoryMod.smbFactor
-        val trajectoryMaxIob = if (trajectoryMod.neutral) work.maxIob else work.maxIob * trajectoryMod.maxIobFactor
-        work.trajectoryTransferableU = TrajectoryModulationApply.transferableUnits(
-            applied = trajectoryMod,
-            proposedSmbU = proposedUnits,
-            deliveredSmbU = trajectoryProposedUnits,
-        )
         if (!trajectoryMod.neutral && proposedUnits > 0.0) {
             work.lastSmbBindingTraceDraft = work.lastSmbBindingTraceDraft.appendStage(
                 "TRAJECTORY_MODULATION",
@@ -11920,8 +11906,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             )
             work.consoleLog.add(
                 "\uD83C\uDF00 TRAJ_SMB ${aimiFmt2(proposedUnits)} -> ${aimiFmt2(trajectoryProposedUnits)} U " +
-                    "(\u00D7${aimiFmt2(trajectoryMod.smbFactor)} ${trajectoryMod.classification}) " +
-                    "maxIOB ${aimiFmt2(work.maxIob)} -> ${aimiFmt2(trajectoryMaxIob)} U",
+                    "(\u00D7${aimiFmt2(trajectoryMod.smbFactor)} ${trajectoryMod.classification})",
             )
         }
         val side = decideFinalizeAndCapSmb(
@@ -11944,7 +11929,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             shortAvgDelta = shortAvgDelta,
             targetBg = targetBg,
             iob = work.iob,
-            maxIob = trajectoryMaxIob,
+            maxIob = work.maxIob,
             maxSmb = work.maxSMB,
             maxSmbHb = work.maxSMBHB,
             memberEventualBg = work.eventualBG,
@@ -12693,14 +12678,17 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         )
         out.logs.forEach { work.consoleLog.add(it) }
         // The trajectory's `intervalStretch`, applied last so every rule above keeps its own answer.
-        // It can only lengthen the wait (see `TrajectoryModulationApply.INTERVAL_FACTOR_MIN`), so a
-        // tick can never be allowed to dose sooner than the safety rules already said.
+        // This is the ONLY live path to the refractory window: the stage writes `intervalsmb`, but
+        // nothing here reads that field and the SMB execution writes its own answer back over it.
+        // The factor is the stage's effective one (relax included), never the raw catalogue 1.80,
+        // and it can only lengthen the wait, so a tick can never dose sooner than the rules above
+        // already said.
         val trajectoryInterval = work.lastTrajectoryModulation
-        if (!trajectoryInterval.neutral && trajectoryInterval.intervalFactor > 1.0) {
+        if (trajectoryInterval.armed && trajectoryInterval.intervalFactor > 1.0) {
             val stretched = ceil(out.minutes * trajectoryInterval.intervalFactor).toInt()
             work.consoleLog.add(
-                "\uD83C\uDF00 TRAJ_INTERVAL ${out.minutes} -> $stretched min " +
-                    "(\u00D7${aimiFmt2(trajectoryInterval.intervalFactor)} ${trajectoryInterval.classification})",
+                "🌀 TRAJ_INTERVAL ${out.minutes} -> $stretched min " +
+                    "(×${aimiFmt2(trajectoryInterval.intervalFactor)} ${trajectoryInterval.classification})",
             )
             return stretched
         }
@@ -14032,7 +14020,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         rT: RT, uiInteraction: UiInteraction,
         relevanceScore: Double = 0.0 // 🌀 Relevance from Cosine Gate
     ) {
-        decideTrajectoryAnalysis(
+        val stageOutcome = decideTrajectoryAnalysis(
             currentTime = currentTime,
             bg = bg,
             delta = delta,
@@ -14099,18 +14087,17 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 }
             },
         )
-        // Resolve the soft factors once, here, so the four places that apply them all read the same
-        // numbers. See `TrajectoryModulationApply`: the guard produced five factors every tick and
-        // four of them reached nothing before this.
+        // The stage's OWN decision, relax included, never the catalogue's raw numbers. The stage
+        // keeps the SMB interval and the IOB ceiling; only the SMB proposal is read from here.
+        // See `TrajectoryModulationApply`.
         work.lastTrajectoryModulation = TrajectoryModulationApply.resolve(
             enabled = preferences.get(BooleanKey.OApsAIMITrajectoryGuardEnabled),
-            analysis = trajectoryGuard.getLastAnalysis(tickMsOrWallClock()),
+            outcome = stageOutcome,
         )
         work.lastTrajectoryModulation.takeIf { !it.neutral }?.let { mod ->
             work.consoleLog.add(
-                "\uD83C\uDF00 TRAJ_MOD [${mod.classification}] rel=${aimiFmt2(mod.relevance)} " +
-                    "SMB\u00D7${aimiFmt2(mod.smbFactor)} interval\u00D7${aimiFmt2(mod.intervalFactor)} " +
-                    "maxIOB\u00D7${aimiFmt2(mod.maxIobFactor)} transfer=${aimiFmt0(100.0 * mod.transferShare)}% | ${mod.reason}",
+                "\uD83C\uDF00 TRAJ_MOD [${mod.classification}] rel=${aimiFmt2(mod.gateRelevance)} " +
+                    "SMB\u00D7${aimiFmt2(mod.smbFactor)} interval\u00D7${aimiFmt2(mod.intervalFactor)} | ${mod.reason}",
             )
         }
     }

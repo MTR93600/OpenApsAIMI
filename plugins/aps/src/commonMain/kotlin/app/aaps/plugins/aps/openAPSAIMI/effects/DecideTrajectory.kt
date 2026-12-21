@@ -12,6 +12,7 @@ import app.aaps.plugins.aps.openAPSAIMI.pkpd.InsulinActionState
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.PhaseSpaceState
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.StableOrbit
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryAnalysis
+import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryStageOutcome
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.WarningSeverity
 import kotlin.math.abs
 import kotlin.math.max
@@ -77,7 +78,8 @@ internal fun decideTrajectoryAnalysis(
     preferences: Preferences,
     consoleLog: MutableList<String>,
     calls: AimiTrajectoryCalls,
-) {
+): TrajectoryStageOutcome? {
+    var outcome: TrajectoryStageOutcome? = null
     val trajectoryFlagEnabled = preferences.get(BooleanKey.OApsAIMITrajectoryGuardEnabled)
 
     rT.trajectoryRelevanceScore = relevanceScore
@@ -142,6 +144,16 @@ internal fun decideTrajectoryAnalysis(
                         )
                     }
                     consoleLog.add("  🎛 Modulation: SMB×${aimiFmt2(effectiveSmbDamping)} Int×${aimiFmt2(effectiveIntervalStretch)} (${mod.reason})")
+                    // What the stage really decided, relax included. The dose path reads THIS, never
+                    // the catalogue's raw `mod.smbDamping`. See `TrajectoryModulationApply`.
+                    outcome = TrajectoryStageOutcome(
+                        armed = true,
+                        smbDamping = effectiveSmbDamping,
+                        intervalStretch = effectiveIntervalStretch,
+                        gateRelevance = relevanceScore,
+                        classification = analysis.classification.name,
+                        reason = mod.reason,
+                    )
 
                     if (abs(effectiveSmbDamping - 1.0) > 0.05) {
                         val orig = calls.maxSmb()
@@ -194,6 +206,8 @@ internal fun decideTrajectoryAnalysis(
             calls.logTrajectoryFailure(e)
             calls.recordAnalysis(null)
             rT.trajectoryEnabled = false
+            // A half-finished stage must not steer the dose path.
+            outcome = null
         }
     } else {
         consoleLog.add("🌀 Trajectory: ⏸ Disabled")
@@ -201,4 +215,5 @@ internal fun decideTrajectoryAnalysis(
         calls.recordAnalysis(null)
         rT.trajectoryEnabled = false
     }
+    return outcome
 }

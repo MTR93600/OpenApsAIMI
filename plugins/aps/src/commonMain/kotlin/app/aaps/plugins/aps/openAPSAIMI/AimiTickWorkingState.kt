@@ -385,14 +385,6 @@ internal class AimiTickWorkingState {
      */
     var lastTrajectoryModulation: TrajectoryModulationApply.Applied = TrajectoryModulationApply.Applied.OFF
 
-    /**
-     * Units this tick's trajectory damping took off the bolus and that the basal may carry instead.
-     *
-     * Reset to 0.0 at tick start and written only by the SMB finalize, so the basal can never give
-     * back insulin that was not actually withheld earlier in the same tick. See
-     * `TrajectoryModulationApply.transferableUnits`.
-     */
-    var trajectoryTransferableU: Double = 0.0
     var lastInflammationResult: InflammationAdjuster.InflammationResult? = null
     var tickInsulinActionState: InsulinActionState? = null
     var tickEffectiveDiaHours: Double? = null

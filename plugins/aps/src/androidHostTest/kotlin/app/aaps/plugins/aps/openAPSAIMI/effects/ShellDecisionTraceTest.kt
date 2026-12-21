@@ -7185,6 +7185,7 @@ class ShellDecisionTraceTest {
             LOG   🎛 Modulation: SMB×0.50 Int×1.00 (damped)
             LOG     → SMB: 2.00U → 1.00U
             READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=true
+            LOG 🌀 TRAJ_MOD [STABLE_ORBIT] rel=1.00 SMB×0.50 interval×1.00 | damped
         """.trimIndent()
 
         private val SIGNAL_PREP_TRACE = """
