@@ -296,6 +296,7 @@ jobs:
             :plugins:automation:iosSimulatorArm64Test \
             :plugins:source:iosSimulatorArm64Test \
             :plugins:dexcom_oneplus:iosSimulatorArm64Test \
+            :plugins:dexcom_g6:iosSimulatorArm64Test \
             :plugins:libre3:iosSimulatorArm64Test \
             :pump:medtrum:iosSimulatorArm64Test \
             :plugins:ml:iosSimulatorArm64Test \
@@ -341,6 +342,10 @@ jobs:
           check ":plugins:automation" plugins/automation
           check ":plugins:source" plugins/source
           check ":plugins:dexcom_oneplus" plugins/dexcom_oneplus
+          # :plugins:dexcom_g6 has commonTest only - the session machine, the command queue, the
+          # message encoding. The step below finds modules by their ios*Test folder, so it can
+          # never see this one: without this line the whole G6 protocol runs on no Apple machine.
+          check ":plugins:dexcom_g6" plugins/dexcom_g6
           check ":plugins:libre3" plugins/libre3
           check ":pump:medtrum" pump/medtrum
           check ":plugins:ml" plugins/ml
