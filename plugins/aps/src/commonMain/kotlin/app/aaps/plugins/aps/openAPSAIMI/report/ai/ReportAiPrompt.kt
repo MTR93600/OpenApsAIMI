@@ -85,7 +85,7 @@ No generic question: every discussion point and every question quotes at least o
 ## RULES
 1. Use only numbers that are in INPUT. You may round them, write 100 minus a per cent, or give a mg/dL value in mmol/L. Do not compute any other number: no differences, no ratios, no sums. INPUT.derived already has the computed numbers.
 2. evidence_value is a number of INPUT and evidence_path is where it is, keys joined with dots, a list item as name[0]. Example: "highlights[0].count".
-3. Write numbers with the digits 0-9 only, never with words (not "half", "two thirds", "moitié", "deux"), never with other digits or fraction signs (not "٤", "½"). At most one decimal (two for a key ending in _ratio), no thousands separator.
+3. Write numbers with the digits 0-9 only, never with words (not "half", "two thirds", "moitié", "deux", "double", "doublé", "triple", "triplé", "dozen", "douzaine", "dizaine", "vingtaine", "centaine", "hundreds", "thousands"), never with other digits or fraction signs (not "٤", "½"). At most one decimal (two for a key ending in _ratio), no thousands separator.
 4. Hours of the day only when they are in INPUT (keys ending in _hour). A number followed by h, am, pm, heures or hours is read as an hour of the day.
 5. Never tell the person what to do with the treatment: none of these words (${ReportPrescriptionGuard.VERBS.joinToString(", ")}), no amount of insulin or carbs (no number followed by U, units, g or grams).
 6. Every discussion point and every question ends with "?".
@@ -133,6 +133,20 @@ No generic question: every discussion point and every question quotes at least o
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    /**
+     * The evidence path as the resolver understands it: without the `INPUT.` prefix.
+     *
+     * The prompt writes paths both ways. The CONTRACT example has no prefix, while the PLAN lines
+     * write `INPUT.derived.x`, and `ReportNumberGuard.valueAt` resolves the first segment against
+     * the root of the input, which has no `INPUT` key. A prefixed path could therefore never
+     * resolve, `ReportPlanGuard.section` read `INPUT` as the section of all of them, and the
+     * refusal text of `ReportPlanGuard` told the model to keep that spelling on the retry.
+     *
+     * Stripping it changes nothing about what is allowed: the path must still resolve to a real
+     * number of the input, and `checkEvidence` still compares `evidence_value` to that number.
+     */
+    fun normalizePath(raw: String): String = raw.trim().removePrefix("INPUT.")
+
     /** Reads [answer]: the JSON object between the first `{` and the last `}`, so a code fence around it is fine. */
     fun parse(answer: String): Parsed {
         val body = outermostObject(answer) ?: return bad("the answer has no JSON object")
@@ -144,7 +158,17 @@ No generic question: every discussion point and every question quotes at least o
         val causes = list(root, "causes", MAX_CAUSES, issues).mapIndexedNotNull { i, element ->
             val cause = element as? JsonObject
             val text = (cause?.get("text") as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
-            val path = (cause?.get("evidence_path") as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim().orEmpty()
+            // `INPUT.` is stripped here, at the single place a path enters the code. The prompt
+            // writes paths both ways - the CONTRACT example has none, the PLAN lines have the
+            // prefix - and `ReportNumberGuard.valueAt` resolves the first segment against the root
+            // of the input, which has no `INPUT` key. A prefixed path could therefore never
+            // resolve, and `ReportPlanGuard.section` read `INPUT` as the section of every one of
+            // them, so two correct causes also collided. Worse, the refusal text of
+            // `ReportPlanGuard` tells the model to write `INPUT.body.<x>`, so the second and last
+            // attempt was ordered to use the one spelling that can never work.
+            // Stripping it changes nothing about what is allowed: the path must still resolve to a
+            // real number of the input, and `checkEvidence` still compares `evidence_value` to it.
+            val path = normalizePath((cause?.get("evidence_path") as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty())
             val value = (cause?.get("evidence_value") as? JsonPrimitive)?.let { it.doubleOrNull ?: it.content.trim().replace(',', '.').toDoubleOrNull() }
             if (text.isEmpty() || path.isEmpty() || value == null || !value.isFinite()) {
                 issues += format("causes[$i] needs text, evidence_value (a number) and evidence_path")

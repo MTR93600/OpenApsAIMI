@@ -46,6 +46,15 @@ class ReportAiInterpreter(
     private val cache = mutableMapOf<CacheKey, ReportAiResult>()
 
     /**
+     * The refusals of the last press of "ask again", by report.
+     *
+     * Cleared as soon as an answer passes. Without this the first attempt of every press sent the
+     * very same prompt as the first press ever, so two API calls were paid for an answer that
+     * could not improve.
+     */
+    private val lastIssues = mutableMapOf<CacheKey, List<ReportAiIssue>>()
+
+    /**
      * Interprets [report], answering in [language]: the language of the report texts.
      *
      * @param includeConditions true only when the person ticked the option to send the cycle and condition numbers
@@ -57,7 +66,10 @@ class ReportAiInterpreter(
         val key = CacheKey(inputText, service.provider, service.model, language)
         mutex.withLock { cache[key] }?.let { return ReportAiOutcome.Validated(it) }
 
-        var issues = emptyList<ReportAiIssue>()
+        // Kept across presses of "ask again": the first attempt of the second press used to send a
+        // prompt identical byte for byte to the very first one, so the same answer came back and
+        // the card never recovered. The refusals of the previous press now go into the prompt.
+        var issues = mutex.withLock { lastIssues[key] }.orEmpty()
         repeat(MAX_REQUESTS) { attempt ->
             val answer = when (val reply = service.ask(ReportAiPrompt.build(inputText, language, issues))) {
                 is LlmTextResult.Error -> return ReportAiOutcome.Failed(reply.kind)
@@ -66,10 +78,14 @@ class ReportAiInterpreter(
             val checked = check(answer, input, language)
             if (checked is Checked.Passed) {
                 val result = ReportAiResult(checked.interpretation, service.provider, service.model, now(), language, ReportLlmInput.hasConditions(input))
-                mutex.withLock { cache[key] = result }
+                mutex.withLock {
+                    cache[key] = result
+                    lastIssues.remove(key)
+                }
                 return ReportAiOutcome.Validated(result)
             }
             issues = (checked as Checked.Refused).issues
+            mutex.withLock { lastIssues[key] = issues }
             log("AIMI report AI answer ${attempt + 1} refused: ${issues.joinToString("; ") { it.detail }}")
         }
         return ReportAiOutcome.Rejected(issues)

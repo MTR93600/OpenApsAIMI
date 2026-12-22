@@ -57,7 +57,15 @@ object ReportNumberGuard {
         internal val values: List<Double>,
         internal val hours: Set<Int>,
         internal val percents: List<Double>,
-        internal val integers: Set<Long>
+        internal val integers: Set<Long>,
+        /**
+         * Counts of hours that the input really holds, such as `stress_hours_above_180`.
+         *
+         * They are not hours of the day, so they are kept apart from [hours]. Without them a true
+         * sentence like "7 hours out of 12 above 180" was refused with "the number '7' is not in
+         * the input", while 7 was in the input. See [HOUR_WORDS].
+         */
+        internal val hourCounts: List<Double> = emptyList()
     ) {
 
         fun allows(value: Double): Boolean = values.any { matches(value, it) }
@@ -77,6 +85,7 @@ object ReportNumberGuard {
         val hours = mutableSetOf<Int>()
         val percents = mutableListOf<Double>()
         val integers = mutableSetOf<Long>()
+        val hourCounts = mutableListOf<Double>()
         numbersOf(input).forEach { (key, v) ->
             values += roundings(v)
             if (key.endsWith("_pct")) {
@@ -85,9 +94,10 @@ object ReportNumberGuard {
             }
             if (key.endsWith("_mgdl")) MGDL_PER_MMOL.forEach { values += roundings(v / it) }
             if (key.endsWith("_hour") && v == round(v) && v in 0.0..23.0) hours += v.toInt()
+            if (isHourCountKey(key)) hourCounts += v
             if (v == round(v)) integers += v.toLong()
         }
-        return AllowedNumbers(values.distinct(), hours, percents, integers)
+        return AllowedNumbers(values.distinct(), hours, percents, integers, hourCounts.distinct())
     }
 
     /**
@@ -130,7 +140,9 @@ object ReportNumberGuard {
         tokens(text).forEach { token ->
             val ok = when (token.kind) {
                 NumberToken.Kind.VALUE   -> allowed.allows(token.value)
-                NumberToken.Kind.HOUR    -> token.value == round(token.value) && (token.value.toInt() in allowed.hours || token.value == WHOLE_DAY_HOURS)
+                NumberToken.Kind.HOUR    ->
+                    (token.value == round(token.value) && (token.value.toInt() in allowed.hours || token.value == WHOLE_DAY_HOURS)) ||
+                        allowed.hourCounts.any { matches(token.value, it) }
                 NumberToken.Kind.MINUTES -> token.value == 0.0
             }
             if (!ok) add(ReportAiIssue(ReportAiIssue.Kind.NUMBER, "$place: the number '${token.text}' is not in the input"))
@@ -322,8 +334,20 @@ object ReportNumberGuard {
     /** Spaces that may stand between a number and its unit. */
     private val UNIT_SPACES: Set<Char> = setOf(' ', '\u00A0', '\u2009', '\u202F')
 
-    /** Units that make a number an hour of the day. "hours" is read the same way: the input has no durations in hours. */
+    /**
+     * Units that read a number as an hour of the day.
+     *
+     * The old comment here said the input has no durations in hours. It does: `ReportLlmInput`
+     * sends `stress_hours`, `stress_hours_above_180`, `hours_above_180`, `hours_checked` and
+     * `possible_stress_hours`. Those go to [AllowedNumbers.hourCounts], so a count of hours the
+     * input really holds is accepted after this unit, and only such a count. A number that is
+     * neither an hour of the day of the input nor one of those counts is still refused.
+     */
     private val HOUR_WORDS: Set<String> = setOf("h", "hr", "hrs", "hour", "hours", "heure", "heures", "am", "pm")
+
+    /** Keys whose value is a number of hours, not an hour of the day. See [HOUR_WORDS]. */
+    private fun isHourCountKey(key: String): Boolean =
+        !key.endsWith("_pct") && (key == "hours_checked" || key.contains("hours"))
 
     /** The only names where digits glued after a letter are not a value. Lower case, the whole word. */
     val GLUED_NAMES: Set<String> = setOf("hba1c", "a1c", "t1d", "t2d", "dt1", "dt2", "p5", "p10", "p25", "p50", "p75", "p90", "p95")
