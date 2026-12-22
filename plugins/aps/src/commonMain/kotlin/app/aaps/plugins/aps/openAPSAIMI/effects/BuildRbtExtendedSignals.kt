@@ -96,7 +96,6 @@ internal class RbtExtendedTickState(
     val lastPostHypoDeliveryAuthority: PostHypoDeliveryAuthority.Decision,
     val lastHarmoniaDecision: HarmoniaDecision?,
     val lastPhysiologicalTreeSnapshot: PhysiologicalTreeSnapshot?,
-    val lastTubeAdvisorSmbCapScale: Double?,
     val tickInsulinActionState: InsulinActionState?,
     val correctionAggressionDecision: CorrectionAggressionGate.Decision?,
     val lastInflammationResult: InflammationAdjuster.InflammationResult?,
@@ -378,7 +377,6 @@ internal fun buildRbtExtendedSignals(
         else -> null
     }
     return RbtExtendedSignals(
-        tubeAdvisorCapScale = state.lastTubeAdvisorSmbCapScale,
         insulinActivityStageOrdinal = state.tickInsulinActionState?.activityStage?.ordinal
             ?: pkpd?.activity?.stage?.ordinal,
         pkpdTailFactor = pkpd?.tailFraction,

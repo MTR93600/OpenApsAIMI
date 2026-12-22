@@ -67,7 +67,6 @@ class IosNeutralPortsTest {
         assertFalse(scratch.isConfirmedHighRiseThisTick)
         assertNull(scratch.correctionAggressionDecision)
         assertFalse(scratch.mealAdvisorOneShotThisTick)
-        assertNull(scratch.lastTubeAdvisorSmbCapScale)
         assertNull(scratch.lastTubeAdvisorTrace)
         assertNull(scratch.lastInflammationResult)
         assertNull(scratch.tickInsulinActionState)

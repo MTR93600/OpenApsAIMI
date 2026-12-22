@@ -52,6 +52,7 @@ internal enum class AimiSettingsContentId {
     ExpertFamilies,
     PreferencesAdaptiveBasal,
     PreferencesTrajectory,
+
     PreferencesAiAuditor,
     ContextEditor,
 
@@ -159,7 +160,6 @@ internal enum class AimiSettingsSectionId {
     AdaptiveBasalLimits,
     TrajectoryGuards,
     TrajectoryPredictionGuards,
-    TubeAdvancedTunables,
     AuditorProfileFactors,
     AuditorSettings,
     ContextModuleEnable,
@@ -654,19 +654,13 @@ internal object AimiSettingsScreens {
         fields(AimiSettingsSectionId.AdaptiveBasalLimits, AimiSettingsContentId.PreferencesAdaptiveBasal, AimiSettingsLevel.SIMPLE, DoubleKey.OApsAIMIMaxMultiplier),
         fields(
             AimiSettingsSectionId.TrajectoryGuards, AimiSettingsContentId.PreferencesTrajectory, AimiSettingsLevel.EXPERT,
-            BooleanKey.OApsAIMITrajectoryGuardEnabled, BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled,
-            BooleanKey.OApsAIMITubeVetoIgnoreFloorArtefact, BooleanKey.OApsAIMITubeHyperClampPhysicalBound,
+            BooleanKey.OApsAIMITrajectoryGuardEnabled,
         ),
         // Expert flags of the PK/PD prediction curves (step P3: moved off the PK/PD screen).
         fields(
             AimiSettingsSectionId.TrajectoryPredictionGuards, AimiSettingsContentId.PreferencesTrajectory, AimiSettingsLevel.EXPERT,
             BooleanKey.OApsAIMIPkpdEndogenousReversion, BooleanKey.OApsAIMIPkpdHyperReversion, BooleanKey.OApsAIMIPkpdStackAwareGuardB,
             BooleanKey.OApsAIMIPkpdFclMealMomentum,
-        ),
-        fields(
-            AimiSettingsSectionId.TubeAdvancedTunables, AimiSettingsContentId.PreferencesTrajectory, AimiSettingsLevel.EXPERT,
-            DoubleKey.AimiTubeHypoFloorMgdl, DoubleKey.AimiTubeHyperBandMgdl, DoubleKey.AimiTubeAggressiveness,
-            DoubleKey.AimiTubeBasalTrimMax, DoubleKey.AimiTubeKappaSafetyMargin,
         ),
         fields(AimiSettingsSectionId.AuditorProfileFactors, AimiSettingsContentId.PreferencesAiAuditor, AimiSettingsLevel.EXPERT, BooleanKey.OApsAIMIAuditorProfileFactors),
         fields(

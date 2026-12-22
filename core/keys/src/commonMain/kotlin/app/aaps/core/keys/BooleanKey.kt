@@ -726,13 +726,6 @@ enum class BooleanKey(
         dependency = OApsAIMIReportAiInterpretation,
     ),
     OApsAIMITrajectoryGuardEnabled("key_aimi_trajectory_guard_enabled", false, title = KeysStrings.pref_title_oaps_aimi_trajectory_guard_enabled), // 🌀 Phase-Space Trajectory Control
-    /** Discrete tube + straight-command regularizer on max SMB (uses PKPD min-pred curve). Off by default. */
-    OApsAIMIStraightLineTubeAdvisorEnabled(
-        key = "key_aimi_straight_line_tube_enabled",
-        defaultValue = false,
-        title = KeysStrings.pref_title_aimi_straight_line_tube,
-        summary = KeysStrings.pref_summary_aimi_straight_line_tube,
-    ),
     OApsAIMIContextEnabled("key_aimi_context_enabled", false, title = KeysStrings.pref_title_oaps_aimi_context_enabled), // 🎯 Context Module
     // 🩸 Anti-whiplash: limit upward basal rate-of-change per tick
     OApsAIMIBasalSlewLimitEnabled(
@@ -880,36 +873,6 @@ enum class BooleanKey(
         "key_aimi_traj_bridge_basal_survives", false,
         title = KeysStrings.pref_title_aimi_traj_bridge_basal_survives,
         summary = KeysStrings.pref_summary_aimi_traj_bridge_basal_survives,
-    ),
-    /**
-     * Stop the straight-line tube advisor from vetoing on a railed prediction (opt-in, off by default).
-     *
-     * The advisor refuses every dose rung when the predicted minimum sits under the hypoglycaemia
-     * floor. That minimum comes from curves clamped at 39 mg/dL, so a curve that hit its own floor
-     * reads as "a low is coming". Measured on 2026-10-02 between 21:09 and 21:19: glucose 142, 140 and
-     * 144 mg/dL, flat, predicted minimum 40.97, 40.22 and 39.00, and the bolus channel was held at
-     * 0.05 U for fifteen minutes.
-     *
-     * **This is the one gesture here that can RAISE a dose.** When ON, the bolus cap is released only
-     * while glucose is high and flat, never during sport, never after a low, and never on a fall — the
-     * same conditions the plateau floor-artefact lift already uses, including its 160 mg/dL band. The
-     * basal trim the advisor asked for is kept. When OFF, nothing changes, and both the strict case and
-     * the wider case below that band are written to `AIMI_Decisions.jsonl` so the frequency can be
-     * measured before anyone arms this.
-     */
-    OApsAIMITubeVetoIgnoreFloorArtefact(
-        "key_aimi_tube_veto_ignore_floor_artefact", false,
-        title = KeysStrings.pref_title_aimi_tube_veto_ignore_floor_artefact,
-        summary = KeysStrings.pref_summary_aimi_tube_veto_ignore_floor_artefact,
-    ),
-    /** 📐 Tube: replace the hyper-reversion clamp (min-pred exactly 80 at BG ≥ 160) by `BG − IOB × ISF`.
-     *  The clamp ignores insulin on board: too strict on a low-IOB meal rise, too permissive with a big
-     *  stack (VETO ↔ GRADED flips on BG 159.9 ↔ 160.4 at 9–11 U). ON by default; the bound and what it
-     *  changed are exported in `tube_advisor.hyper_clamp_*` for review. See `HyperClampTubeBound`. */
-    OApsAIMITubeHyperClampPhysicalBound(
-        "key_aimi_tube_hyper_clamp_physical_bound", true,
-        title = KeysStrings.pref_title_aimi_tube_hyper_clamp_physical_bound,
-        summary = KeysStrings.pref_summary_aimi_tube_hyper_clamp_physical_bound,
     ),
     OApsAIMIContextLLMEnabled("key_aimi_context_llm_enabled", false, title = KeysStrings.pref_title_oaps_aimi_context_llm_enabled), // 🤖 LLM-powered context parsing
     OApsAIMIT3cBrittleMode("key_aimi_t3c_brittle_mode", false, title = KeysStrings.pref_title_oaps_aimi_t3c_brittle_mode),

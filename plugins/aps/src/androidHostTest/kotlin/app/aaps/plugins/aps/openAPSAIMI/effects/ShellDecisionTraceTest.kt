@@ -119,7 +119,6 @@ import app.aaps.plugins.aps.openAPSAIMI.scenario.ScenarioProjectionCurve
 import app.aaps.plugins.aps.openAPSAIMI.scenario.ScenarioProjectionKind
 import app.aaps.plugins.aps.openAPSAIMI.scenario.ScenarioProjectionPair
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiAutonomyMode
-import app.aaps.plugins.aps.openAPSAIMI.control.StraightLineTubeAdvisor
 import app.aaps.plugins.aps.openAPSAIMI.compose.AimiBehaviorRuntimeProfile
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiAuditor
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiTpo
@@ -152,6 +151,7 @@ import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryAnalysis
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryGuard
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryMetrics
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryModulation
+import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryModulationApply
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryType
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryWarning
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.WarningSeverity
@@ -1899,6 +1899,77 @@ class ShellDecisionTraceTest {
     }
 
     /**
+     * The trajectory's `intervalStretch` must not reach the refractory window any more.
+     *
+     * It was the channel that really mattered - 18 minutes of extra SMB lock-out over 7 ticks on
+     * 2026-12-22, 166 minutes over 63 ticks the day before - and it was driven by a class that
+     * changed on 58 % of consecutive ticks. Nothing failed when the multiplication was removed,
+     * because nothing covered it. This test is that cover: a factor of 1.80 must leave the wait
+     * exactly as the safety rules set it, and must only be written to the log.
+     */
+    @Test
+    fun theTrajectoryStretchNoLongerChangesTheSmbInterval() {
+        val prefs = recordingPreferences(doubles = emptyMap(), bools = mapOf(BooleanKey.OApsAIMITrajectoryGuardEnabled to true))
+        setField(tick, "preferences", prefs)
+        // A non-zero base, so a stretched answer would differ from the honest one by more than
+        // rounding. Without it every interval in this fixture is 0 and the test proves nothing.
+        setField(tick, "pkpdThrottleIntervalAdd", 10)
+
+        setField(tick, "lastTrajectoryModulation", TrajectoryModulationApply.Applied.OFF)
+        val withoutStretch = invokeNamed("calculateSMBInterval", emptyList()) as Int
+
+        val stretching = TrajectoryModulationApply.Applied(
+            armed = true,
+            smbFactor = 1.0,
+            intervalFactor = 1.80,
+            gateRelevance = 1.0,
+            classification = "TIGHT_SPIRAL",
+            reason = "insulin piling up",
+        )
+        setField(tick, "lastTrajectoryModulation", stretching)
+        var withStretch = -1
+        val trace = capture { withStretch = invokeNamed("calculateSMBInterval", emptyList()) as Int }
+
+        assertTrue("the fixture must give a base wait to compare against", withoutStretch > 0)
+        assertEquals(trace, withoutStretch, withStretch)
+        assertTrue(trace, trace.contains("TRAJ_INTERVAL_SHADOW"))
+        assertFalse(trace, trace.contains("TRAJ_INTERVAL $withoutStretch ->"))
+    }
+
+    /**
+     * The other cut channel: `smbDamping` must not multiply the SMB proposal any more.
+     *
+     * The proposal is kept well under the scene's SMB ceiling on purpose. With a proposal that the
+     * chain caps anyway, a damped and an undamped run give the same answer and the test would pass
+     * even if the multiplication came back.
+     */
+    @Test
+    fun theTrajectoryFactorNoLongerChangesTheSmbProposal() {
+        val damping = TrajectoryModulationApply.Applied(
+            armed = true,
+            smbFactor = 0.50,
+            intervalFactor = 1.0,
+            gateRelevance = 1.0,
+            classification = "TIGHT_SPIRAL",
+            reason = "damped",
+        )
+
+        armFinalizeCapScene()
+        setField(tick, "lastTrajectoryModulation", TrajectoryModulationApply.Applied.OFF)
+        val honest = RT(runningDynamicIsf = false)
+        invokeFinalize(honest, proposedUnits = 0.10)
+
+        armFinalizeCapScene()
+        setField(tick, "lastTrajectoryModulation", damping)
+        val damped = RT(runningDynamicIsf = false)
+        val trace = capture { invokeFinalize(damped, proposedUnits = 0.10) }
+
+        assertTrue("the scene must give a dose to compare against", (honest.units ?: 0.0) > 0.0)
+        assertEquals(trace, honest.units ?: -1.0, damped.units ?: -2.0, 1e-9)
+        assertTrue(trace, trace.contains("TRAJ_SMB_SHADOW"))
+    }
+
+    /**
      * A tick that throws in the middle still gives back the training rows that were ready: the tail
      * of the tick runs in a `finally`, and the rows it takes out of the buffer are records in the
      * list of effects, which the shell also gets from a failed tick (`AimiTickOutcome.effects`).
@@ -2935,251 +3006,6 @@ class ShellDecisionTraceTest {
         assertEquals(1.25, getField(tick, "maxSMB") as Double, 1e-9)
         assertEquals(1.25, getField(tick, "maxSMBHB") as Double, 1e-9)
         assertEquals(PHYSIO_LATENT_SMB_CEILING_TRACE, trace)
-    }
-
-    @Test
-    fun tubeAdvisorHalvesTheSmbCeiling() {
-        val prefs = recordingPreferences(
-            doubles = emptyMap(),
-            bools = mapOf(BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled to true),
-        )
-        tick = newTick(prefs)
-        armShell()
-        setField(tick, "bg", 180.0)
-        setField(tick, "delta", 0.0f)
-        setField(tick, "iob", 1.0f)
-        setField(tick, "maxSMB", 2.0)
-        setField(tick, "maxSMBHB", 2.0)
-        setField(tick, "variableSensitivity", 50.0f)
-        setField(tick, "tickEffectiveDiaHours", 5.0)
-        setField(
-            tick,
-            "lastDoseTerminalSnapshot",
-            DoseTerminalSnapshot(
-                eventualMgdl = 180.0,
-                minPredMgdl = 160.0,
-                source = "trace",
-                authorityApplied = true,
-                clampReconciled = false,
-                clampReason = null,
-                predBGsRemapped = true,
-            ),
-        )
-        val advisor = mock(StraightLineTubeAdvisor::class.java)
-        whenever(advisor.advise(any())).thenReturn(
-            StraightLineTubeAdvisor.Outcome(
-                smbCapScale = 0.5,
-                basalCapScale = 1.0,
-                feasible = true,
-                chosenCost = 0.0,
-                reason = "graded",
-            ),
-        )
-        setField(tick, "straightLineTubeAdvisor", advisor)
-        val profile = profileStub()
-        val trace = capture {
-            invokeNamed(
-                "applyTubeAdvisorFromDoseSnapshot",
-                listOf(profile, MealData(mealCOB = 0.0), 100.0, "pre_rbt"),
-            )
-        }
-        assertEquals(1.0, getField(tick, "maxSMB") as Double, 1e-9)
-        assertEquals(1.0, getField(tick, "maxSMBHB") as Double, 1e-9)
-        assertEquals(TUBE_ADVISOR_HALF_CAP_TRACE, trace)
-    }
-
-    @Test
-    fun duringAManualBoostTheTubeGradedCapIsNotApplied() {
-        val scene = runTubeScene(
-            bg = 168.0,
-            delta = 15.0f,
-            iob = 0.3f,
-            snapshotMinPred = 168.0,
-            advisorOutcome = StraightLineTubeAdvisor.Outcome(
-                smbCapScale = 0.7,
-                basalCapScale = 0.955,
-                feasible = true,
-                chosenCost = 0.0,
-                reason = "graded",
-            ),
-            bools = emptyMap(),
-            manualBoost = true,
-        )
-        assertEquals(2.0, scene.maxSmb, 1e-9)
-        assertEquals(2.0, scene.maxSmbHb, 1e-9)
-    }
-
-    @Test
-    fun duringAManualBoostTheTubeVetoStays() {
-        val scene = runTubeScene(
-            bg = 90.0,
-            delta = -4.0f,
-            iob = 3.0f,
-            snapshotMinPred = 60.0,
-            advisorOutcome = StraightLineTubeAdvisor.Outcome(
-                smbCapScale = 0.0,
-                basalCapScale = 0.5,
-                feasible = false,
-                chosenCost = Double.POSITIVE_INFINITY,
-                reason = "VETO",
-            ),
-            bools = emptyMap(),
-            manualBoost = true,
-        )
-        assertEquals(0.05, scene.maxSmb, 1e-9)
-        assertEquals(0.05, scene.maxSmbHb, 1e-9)
-    }
-
-    // --- Tube safety rules wired into the shell: HyperClampTubeBound and TubeFloorArtefactRule ---
-
-    /** What the tube advisor was handed and what the shell did with the answer. */
-    private class TubeSceneResult(
-        val minPredHandedToAdvisor: Double,
-        val maxSmb: Double,
-        val maxSmbHb: Double,
-        val trace: JsonObject?,
-    )
-
-    private fun runTubeScene(
-        bg: Double,
-        delta: Float,
-        iob: Float,
-        snapshotMinPred: Double,
-        advisorOutcome: StraightLineTubeAdvisor.Outcome,
-        bools: Map<BooleanKey, Boolean>,
-        manualBoost: Boolean = false,
-    ): TubeSceneResult {
-        val prefs = recordingPreferences(
-            doubles = mapOf(DoubleKey.AimiTubeHypoFloorMgdl to 72.0),
-            bools = mapOf(BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled to true) + bools,
-        )
-        tick = newTick(prefs)
-        armShell()
-        setField(tick, "bg", bg)
-        setField(tick, "delta", delta)
-        setField(tick, "iob", iob)
-        setField(tick, "maxSMB", 2.0)
-        setField(tick, "maxSMBHB", 2.0)
-        setField(tick, "variableSensitivity", 50.0f)
-        setField(tick, "tickEffectiveDiaHours", 5.0)
-        setField(tick, "manualBoostActive", manualBoost)
-        setField(
-            tick,
-            "lastDoseTerminalSnapshot",
-            DoseTerminalSnapshot(
-                eventualMgdl = 200.0,
-                minPredMgdl = snapshotMinPred,
-                source = "trace",
-                authorityApplied = true,
-                clampReconciled = false,
-                clampReason = null,
-                predBGsRemapped = true,
-            ),
-        )
-        val advisor = mock(StraightLineTubeAdvisor::class.java)
-        val seen = mutableListOf<StraightLineTubeAdvisor.Input>()
-        whenever(advisor.advise(any())).thenAnswer { inv ->
-            seen += inv.getArgument<StraightLineTubeAdvisor.Input>(0)
-            advisorOutcome
-        }
-        setField(tick, "straightLineTubeAdvisor", advisor)
-        invokeNamed(
-            "applyTubeAdvisorFromDoseSnapshot",
-            listOf(profileStub(), MealData(mealCOB = 0.0), 100.0, "pre_rbt"),
-        )
-        return TubeSceneResult(
-            minPredHandedToAdvisor = seen.single().minPredictedBg!!,
-            maxSmb = getField(tick, "maxSMB") as Double,
-            maxSmbHb = getField(tick, "maxSMBHB") as Double,
-            trace = getField(tick, "lastTubeAdvisorTrace") as JsonObject?,
-        )
-    }
-
-    private fun clampScene(armed: Boolean) = runTubeScene(
-        bg = 200.0,
-        delta = 0.0f,
-        iob = 5.0f,
-        snapshotMinPred = 80.0,
-        advisorOutcome = StraightLineTubeAdvisor.Outcome(
-            smbCapScale = 1.0,
-            basalCapScale = 1.0,
-            feasible = true,
-            chosenCost = 0.0,
-            reason = "graded",
-        ),
-        bools = mapOf(
-            BooleanKey.OApsAIMIPkpdEndogenousReversion to true,
-            BooleanKey.OApsAIMIPkpdHyperReversion to true,
-            BooleanKey.OApsAIMITubeHyperClampPhysicalBound to armed,
-        ),
-    )
-
-    @Test
-    fun hyperClampBoundReachesTheAdvisorWhenTheKeyIsOn() {
-        // BG 200, IOB 5 U, ISF 50: the physical minimum is 200 - 5 * 50 = -50, not the clamp value 80.
-        val result = clampScene(armed = true)
-        assertEquals(-50.0, result.minPredHandedToAdvisor, 1e-9)
-        val trace = result.trace!!
-        assertEquals("true", trace["hyper_clamp_detected"].toString())
-        assertEquals("true", trace["hyper_clamp_applied"].toString())
-        assertEquals("true", trace["hyper_clamp_key_armed"].toString())
-        assertEquals(-50.0, trace["hyper_clamp_physical_min_mgdl"]!!.jsonPrimitive.double, 1e-9)
-        assertEquals(50.0, trace["hyper_clamp_isf_mgdl_per_u"]!!.jsonPrimitive.double, 1e-9)
-        assertEquals("true", trace["hyper_clamp_stack_can_breach"].toString())
-        assertEquals(80.0, trace["snapshot_min_pred_mgdl"]!!.jsonPrimitive.double, 1e-9)
-    }
-
-    @Test
-    fun hyperClampBoundIsOnlyExportedWhenTheKeyIsOff() {
-        val result = clampScene(armed = false)
-        assertEquals(80.0, result.minPredHandedToAdvisor, 1e-9)
-        val trace = result.trace!!
-        assertEquals("true", trace["hyper_clamp_detected"].toString())
-        assertEquals("false", trace["hyper_clamp_applied"].toString())
-        assertEquals("false", trace["hyper_clamp_key_armed"].toString())
-        assertEquals(-50.0, trace["hyper_clamp_physical_min_mgdl"]!!.jsonPrimitive.double, 1e-9)
-    }
-
-    private fun floorArtefactScene(liftKey: Boolean, hyperClampArmed: Boolean = true) = runTubeScene(
-        bg = 200.0,
-        delta = 0.0f,
-        iob = 1.0f,
-        snapshotMinPred = 40.0,
-        advisorOutcome = StraightLineTubeAdvisor.Outcome(
-            smbCapScale = 0.0,
-            basalCapScale = 1.0,
-            feasible = false,
-            chosenCost = 0.0,
-            reason = "veto",
-            minPredUsedMgdl = 40.0,
-        ),
-        bools = mapOf(
-            BooleanKey.OApsAIMITubeVetoIgnoreFloorArtefact to liftKey,
-            BooleanKey.OApsAIMITubeHyperClampPhysicalBound to hyperClampArmed,
-        ),
-    )
-
-    @Test
-    fun floorArtefactVetoIsLiftedWhenTheKeyIsOn() {
-        val result = floorArtefactScene(liftKey = true)
-        // The SMB cap goes back to the baseline instead of the 0.05 veto cap.
-        assertEquals(2.0, result.maxSmb, 1e-9)
-        assertEquals(2.0, result.maxSmbHb, 1e-9)
-        val trace = result.trace!!
-        assertEquals("true", trace["veto_on_floor_artefact_strict"].toString())
-        assertEquals("true", trace["veto_on_floor_artefact_wide"].toString())
-        assertEquals("true", trace["veto_lift_key_armed"].toString())
-    }
-
-    @Test
-    fun floorArtefactVetoStaysWhenTheKeyIsOffButIsStillExported() {
-        val result = floorArtefactScene(liftKey = false)
-        assertEquals(0.05, result.maxSmb, 1e-9)
-        assertEquals(0.05, result.maxSmbHb, 1e-9)
-        val trace = result.trace!!
-        assertEquals("true", trace["veto_on_floor_artefact_strict"].toString())
-        assertEquals("true", trace["veto_on_floor_artefact_wide"].toString())
-        assertEquals("false", trace["veto_lift_key_armed"].toString())
     }
 
     // --- TrajBridgeSurvival wired into setTempBasal ---
@@ -5584,7 +5410,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=BooleanKey.OApsAIMIPredictionAuthorityShadow value=false
             READ key=BooleanKey.OApsAIMIMealConfirmedEarlyRelease value=false
-            READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=false
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
@@ -5615,7 +5440,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=BooleanKey.OApsAIMIPredictionAuthorityShadow value=false
             READ key=BooleanKey.OApsAIMIMealConfirmedEarlyRelease value=false
-            READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=false
             READ key=BooleanKey.OApsAIMIRecursiveBeliefAuthority value=false
             READ key=BooleanKey.OApsAIMIRecursiveBeliefWavelet value=false
             READ key=BooleanKey.OApsAIMIMealHyperBypassEnabled value=false
@@ -5874,7 +5698,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=BooleanKey.OApsAIMIPredictionAuthorityShadow value=false
             READ key=BooleanKey.OApsAIMIMealConfirmedEarlyRelease value=false
-            READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=false
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
@@ -5905,7 +5728,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=BooleanKey.OApsAIMIPredictionAuthorityShadow value=false
             READ key=BooleanKey.OApsAIMIMealConfirmedEarlyRelease value=false
-            READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=false
             READ key=BooleanKey.OApsAIMIRecursiveBeliefAuthority value=false
             READ key=BooleanKey.OApsAIMIRecursiveBeliefWavelet value=false
             READ key=BooleanKey.OApsAIMIMealHyperBypassEnabled value=false
@@ -5962,7 +5784,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=BooleanKey.OApsAIMIPredictionAuthorityShadow value=false
             READ key=BooleanKey.OApsAIMIMealConfirmedEarlyRelease value=false
-            READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=false
             READ key=BooleanKey.OApsAIMIIobSurveillanceGuard value=false
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.ApsSmbMaxIob value=10.00
@@ -6847,16 +6668,6 @@ class ShellDecisionTraceTest {
             LOG Prédiction avancée avec ISF final de 50.0 (Avancé)
         """.trimIndent()
 
-        private val TUBE_ADVISOR_HALF_CAP_TRACE = """
-            READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=true
-            READ key=DoubleKey.AimiTubeHypoFloorMgdl value=0.00
-            READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
-            READ key=BooleanKey.OApsAIMITubeHyperClampPhysicalBound value=false
-            LOG 📐 TUBE-LINE-D4[pre_rbt]: maxSMB=1.00 basal×1.000 | graded
-            READ key=BooleanKey.OApsAIMITubeVetoIgnoreFloorArtefact value=false
-            READ key=BooleanKey.OApsAIMITubeHyperClampPhysicalBound value=false
-        """.trimIndent()
-
         private val PHYSIO_LATENT_SMB_CEILING_TRACE = """
             READ key=BooleanKey.OApsAIMISensorConfidenceCgmFirst value=false
             READ key=BooleanKey.OApsAIMIEffortActivityProtection value=false
@@ -6911,7 +6722,6 @@ class ShellDecisionTraceTest {
             LOG PRED_AUTHORITY: src=SCENARIO_MEAL_UPLIFT predT=120 evT=180 pkpd=140 best=180 mealSupp=false uplift=true meal_evidence phase=NONE mealCert=NONE trunk=NONE lead=40.0 cause=UNKNOWN [pre_rbt]
             LOG PRED_AUTHORITY_C1[pre_rbt]: eventual=180 predT=120 curves=true src=SCENARIO_MEAL_UPLIFT
             LOG DOSE_TERMINAL_SNAPSHOT: ev=180 minPred=160 src=SCENARIO_MEAL_UPLIFT auth=true clamp=false plateauLift=false curves=true [pre_rbt]
-            READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=false
         """.trimIndent()
 
         private val THERAPY_EXERCISE_LOCKOUT_TRACE = """
@@ -7218,7 +7028,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIMealConfirmedEarlyRelease value=false
             LOG PRED_AUTHORITY: src=PKPD_ONLY predT=195 evT=195 pkpd=195 best=- mealSupp=false uplift=false no_scenario_projection [late_pkpd]
             LOG DOSE_TERMINAL_SNAPSHOT: ev=195 minPred=180 src=PKPD_RAW auth=false clamp=false plateauLift=false curves=false [late_pkpd]
-            READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=false
             LOG RISK_DECISION: compositeMin=180 hypoTh=110 predT=195 evT=195 pathRaw=180 pathClamp=180 iob=1.00→1.00(AAPS_DEFAULT) src=PKPD_ONLY pkpd=195
             LOG phrase
             LOG phrase
@@ -7639,7 +7448,6 @@ READ key=BooleanKey.OApsAIMIPredictionAuthorityShadow value=false
 READ key=BooleanKey.OApsAIMIMealConfirmedEarlyRelease value=false
 LOG PRED_AUTHORITY: src=PKPD_ONLY predT=54 evT=54 pkpd=54 best=- mealSupp=true uplift=false no_scenario_projection [pre_v3_rbt]
 LOG DOSE_TERMINAL_SNAPSHOT: ev=54 minPred=54 src=PKPD_RAW auth=false clamp=false plateauLift=false curves=false [pre_v3_rbt]
-READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=false
 READ key=BooleanKey.OApsAIMIRecursiveBeliefAuthority value=false
 READ key=BooleanKey.OApsAIMIRecursiveBeliefWavelet value=false
 READ key=BooleanKey.OApsAIMIMealHyperBypassEnabled value=false
@@ -7746,7 +7554,6 @@ READ key=BooleanKey.OApsAIMIPredictionAuthorityShadow value=false
 READ key=BooleanKey.OApsAIMIMealConfirmedEarlyRelease value=false
 LOG PRED_AUTHORITY: src=PKPD_ONLY predT=160 evT=160 pkpd=160 best=- mealSupp=false uplift=false no_scenario_projection [pre_v3_rbt]
 LOG DOSE_TERMINAL_SNAPSHOT: ev=160 minPred=160 src=PKPD_RAW auth=false clamp=false plateauLift=false curves=false [pre_v3_rbt]
-READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=false
 READ key=BooleanKey.OApsAIMIRecursiveBeliefAuthority value=false
 READ key=BooleanKey.OApsAIMIRecursiveBeliefWavelet value=false
 READ key=BooleanKey.OApsAIMIMealHyperBypassEnabled value=false
@@ -7853,7 +7660,6 @@ READ key=BooleanKey.OApsAIMIPredictionAuthorityShadow value=false
 READ key=BooleanKey.OApsAIMIMealConfirmedEarlyRelease value=false
 LOG PRED_AUTHORITY: src=PKPD_ONLY predT=160 evT=160 pkpd=160 best=- mealSupp=false uplift=false no_scenario_projection [pre_v3_rbt]
 LOG DOSE_TERMINAL_SNAPSHOT: ev=160 minPred=160 src=PKPD_RAW auth=false clamp=false plateauLift=false curves=false [pre_v3_rbt]
-READ key=BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled value=false
 READ key=BooleanKey.OApsAIMIRecursiveBeliefAuthority value=false
 READ key=BooleanKey.OApsAIMIRecursiveBeliefWavelet value=false
 READ key=BooleanKey.OApsAIMIMealHyperBypassEnabled value=false

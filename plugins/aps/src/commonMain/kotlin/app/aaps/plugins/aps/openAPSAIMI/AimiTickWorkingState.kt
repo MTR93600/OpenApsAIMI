@@ -39,7 +39,6 @@ import app.aaps.plugins.aps.openAPSAIMI.risk.DecisionPredictionAuthority
 import app.aaps.plugins.aps.openAPSAIMI.risk.SafetyPredictionTerminals
 import app.aaps.plugins.aps.openAPSAIMI.safety.CorrectionAggressionBasalCap
 import app.aaps.plugins.aps.openAPSAIMI.safety.CorrectionAggressionGate
-import app.aaps.plugins.aps.openAPSAIMI.safety.HyperClampTubeBound
 import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryModulationApply
 import app.aaps.plugins.aps.openAPSAIMI.safety.InsulinStackingStance
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoDeliveryAuthority
@@ -123,8 +122,6 @@ internal class AimiTickWorkingState {
     var tags0to60minAgo = ""
     var lastDecisionPredictionAuthority: DecisionPredictionAuthority? = null
     var lastPredictionAuthorityApplyResult: PredictionAuthorityApplyResult? = null
-    var tubeDoseBaseline: DetermineBasalaimiSMB2.TubeDoseBaseline? = null
-    var tubeAppliedFromDoseSnapshotThisTick: Boolean = false
     var lastAdvancedPredictionCurves: AdvancedPredictionCurves? = null
 
     /**
@@ -365,16 +362,9 @@ internal class AimiTickWorkingState {
     var lastEffortSmbBeforeU: Double? = null
     var lastEffortSmbAfterU: Double? = null
     var mealAdvisorOneShotThisTick: Boolean = false
-    var lastTubeAdvisorSmbCapScale: Double? = null
 
-    /** True when the tube veto fired on a railed min-pred AND the plateau band accepted the tick. */
-    var lastTubeFloorArtefactStrict: Boolean = false
 
-    /** Same test without the 160 mg/dL plateau band. Exported only, never applied. */
-    var lastTubeFloorArtefactWide: Boolean = false
 
-    /** This tick's `HyperClampTubeBound` verdict, exported in `tube_advisor`. Reset at tick start. */
-    var lastHyperClampVerdict: HyperClampTubeBound.Verdict? = null
 
     /**
      * This tick's trajectory modulation, resolved once and read by the four places that apply it:

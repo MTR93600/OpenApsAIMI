@@ -321,10 +321,6 @@ internal object AimiSettingsManifest {
         AimiSettingEntry(BooleanKey.OApsAIMIUnifiedReactivityEnabled, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Autonomy, AimiSettingsWriter.USER),
         AimiSettingEntry(BooleanKey.OApsAIMIAuditorProfileFactors, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Autonomy, AimiSettingsWriter.USER),
         AimiSettingEntry(BooleanKey.OApsAIMITrajectoryGuardEnabled, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Stability, AimiSettingsWriter.USER),
-        AimiSettingEntry(
-            BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Stability,
-            AimiSettingsWriter.USER, AimiSettingsWriter.LOOP,
-        ),
         AimiSettingEntry(BooleanKey.OApsAIMIContextEnabled, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Physio, AimiSettingsWriter.USER),
         AimiSettingEntry(BooleanKey.OApsAIMIBasalSlewLimitEnabled, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Stability, AimiSettingsWriter.USER),
         AimiSettingEntry(BooleanKey.OApsAIMIPkpdEndogenousReversion, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Stability, AimiSettingsWriter.USER),
@@ -340,8 +336,6 @@ internal object AimiSettingsManifest {
         AimiSettingEntry(BooleanKey.OApsAIMIEngineHyperRateBound, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Stability, AimiSettingsWriter.USER),
         AimiSettingEntry(BooleanKey.OApsAIMIBasalTerminalInvariants, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Protection, AimiSettingsWriter.USER),
         AimiSettingEntry(BooleanKey.OApsAIMITrajBridgeBasalSurvives, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Protection, AimiSettingsWriter.USER),
-        AimiSettingEntry(BooleanKey.OApsAIMITubeVetoIgnoreFloorArtefact, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Stability, AimiSettingsWriter.USER),
-        AimiSettingEntry(BooleanKey.OApsAIMITubeHyperClampPhysicalBound, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Stability, AimiSettingsWriter.USER),
         AimiSettingEntry(BooleanKey.OApsAIMIContextLLMEnabled, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Physio, AimiSettingsWriter.USER),
         AimiSettingEntry(BooleanKey.OApsAIMIT3cBrittleMode, AimiSettingsLevel.ADVANCED, AimiBehaviorFamilyId.Stability, AimiSettingsWriter.USER),
         AimiSettingEntry(BooleanKey.OApsAIMIT3cAutodriveBasalAuthority, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Autonomy, AimiSettingsWriter.USER),
@@ -527,18 +521,7 @@ internal object AimiSettingsManifest {
         AimiSettingEntry(DoubleKey.AimiCosineGateMinSensitivity, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Stability, AimiSettingsWriter.USER),
         AimiSettingEntry(DoubleKey.AimiCosineGateMaxSensitivity, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Stability, AimiSettingsWriter.USER),
         // Also rewritten by the transient preference overlay: `tpo/TpoPreferenceKeys.kt`.
-        AimiSettingEntry(
-            DoubleKey.AimiTubeHypoFloorMgdl, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Stability,
-            AimiSettingsWriter.USER, AimiSettingsWriter.LOOP,
-        ),
-        AimiSettingEntry(DoubleKey.AimiTubeHyperBandMgdl, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Stability, AimiSettingsWriter.USER),
         // Also rewritten by the transient preference overlay: `tpo/TpoPreferenceKeys.kt`.
-        AimiSettingEntry(
-            DoubleKey.AimiTubeAggressiveness, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Stability,
-            AimiSettingsWriter.USER, AimiSettingsWriter.LOOP,
-        ),
-        AimiSettingEntry(DoubleKey.AimiTubeBasalTrimMax, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Stability, AimiSettingsWriter.USER),
-        AimiSettingEntry(DoubleKey.AimiTubeKappaSafetyMargin, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Stability, AimiSettingsWriter.USER),
         AimiSettingEntry(IntKey.AimiAuditorMaxPerHour, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Autonomy, AimiSettingsWriter.USER),
         AimiSettingEntry(IntKey.AimiAuditorTimeoutSeconds, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Autonomy, AimiSettingsWriter.USER),
         AimiSettingEntry(IntKey.AimiAuditorMinConfidence, AimiSettingsLevel.EXPERT, AimiBehaviorFamilyId.Autonomy, AimiSettingsWriter.USER),

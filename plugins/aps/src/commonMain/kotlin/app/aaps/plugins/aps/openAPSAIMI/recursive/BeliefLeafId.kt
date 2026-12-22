@@ -21,7 +21,6 @@ enum class BeliefLeafId {
     LOCAL_SENTINEL,
     DECISION_MOD,
     HIGH_BG_OVR,
-    TUBE_ADVISOR,
     IOB_CONSENSUS,
     REALTIME_IOB,
     STEPS_15M,
@@ -135,7 +134,7 @@ enum class BeliefLeafId {
             "DELTA_NOW", "DELTA_SHORT", "DELTA_COMBINED", "ACCEL", "BG_DERIV",
             "INSULIN_STAGE", "PKPD_TAIL", "STACK_SURV", "STACK_SIGNALS",
             "HYPO_GUARD", "COMPRESSION", "MEAL_PHASE", "MEAL_AGGR",
-            "LOCAL_SENTINEL", "DECISION_MOD", "HIGH_BG_OVR", "TUBE_ADVISOR",
+            "LOCAL_SENTINEL", "DECISION_MOD", "HIGH_BG_OVR",
             "IOB_CONSENSUS", "REALTIME_IOB", "STEPS_15M", "ACTIVITY_INT", "UAM_CONF",
         )
         private val MESO_NAMES = setOf(

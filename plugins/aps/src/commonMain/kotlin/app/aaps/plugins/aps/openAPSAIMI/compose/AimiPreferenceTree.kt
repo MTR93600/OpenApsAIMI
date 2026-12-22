@@ -253,13 +253,6 @@ internal class AimiPreferenceTree(
                         items = shown(AimiSettingsSectionId.TrajectoryPredictionGuards),
                     )
                 )
-                add(
-                    PreferenceSubScreenDef(
-                        key = "aimi_compose_tube_mpc",
-                        title = KeysStrings.aimi_tube_advanced_title,
-                        items = shown(AimiSettingsSectionId.TubeAdvancedTunables),
-                    )
-                )
             },
         )
 

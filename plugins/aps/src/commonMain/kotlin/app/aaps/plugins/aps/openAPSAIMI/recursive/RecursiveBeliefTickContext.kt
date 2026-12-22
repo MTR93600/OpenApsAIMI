@@ -60,7 +60,6 @@ data class RecursiveBeliefTickContext(
     val minPredictedBgMgdl: Double?,
     val dwellAboveHighBgMinutes: Int,
     val trajBridgePending: Boolean,
-    val tubeAdvisorCapScale: Double?,
     // Late-tick (Autodrive path) — optional until MPC runs
     val v3SmbU: Double? = null,
     /**

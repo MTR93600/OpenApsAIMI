@@ -82,11 +82,13 @@ class TpoLadderStepTest {
 
     @Test
     fun stepUpAboveTheLadderNeverLowersTheValue() {
-        // The old code moved a hypo floor of 90 to the top rung 88 and so lowered it.
+        // The old code moved a value above the top rung down onto it, and so lowered it. The tube
+        // hypo floor this used to be written with was deleted on 2026-12-22; the meal factor ladder
+        // shows the same rule.
         val target = TpoLadderSupport.stepUpLadder(
-            prefs(DoubleKey.AimiTubeHypoFloorMgdl to 90.0),
-            DoubleKey.AimiTubeHypoFloorMgdl,
-            TpoLadderSupport.TUBE_HYPO_FLOOR_LADDER,
+            prefs(DoubleKey.OApsAIMILunchFactor to 140.0),
+            DoubleKey.OApsAIMILunchFactor,
+            TpoLadderSupport.MEAL_FACTOR_LADDER,
             1,
         )
         assertNull(target)
@@ -95,27 +97,27 @@ class TpoLadderStepTest {
     @Test
     fun stepUpBetweenTwoRungsMovesToTheNextRungAboveOnly() {
         val target = TpoLadderSupport.stepUpLadder(
-            prefs(DoubleKey.AimiTubeHypoFloorMgdl to 79.0),
-            DoubleKey.AimiTubeHypoFloorMgdl,
-            TpoLadderSupport.TUBE_HYPO_FLOOR_LADDER,
+            prefs(DoubleKey.OApsAIMILunchFactor to 99.0),
+            DoubleKey.OApsAIMILunchFactor,
+            TpoLadderSupport.MEAL_FACTOR_LADDER,
             1,
         )
-        assertEquals(80.0, assertNotNull(target), 1e-9)
+        assertEquals(100.0, assertNotNull(target), 1e-9)
     }
 
-    private fun stepUpHypoFloor(value: Double, steps: Int): Double? =
+    private fun stepUpMealFactor(value: Double, steps: Int): Double? =
         TpoLadderSupport.stepUpLadder(
-            prefs(DoubleKey.AimiTubeHypoFloorMgdl to value),
-            DoubleKey.AimiTubeHypoFloorMgdl,
-            TpoLadderSupport.TUBE_HYPO_FLOOR_LADDER,
+            prefs(DoubleKey.OApsAIMILunchFactor to value),
+            DoubleKey.OApsAIMILunchFactor,
+            TpoLadderSupport.MEAL_FACTOR_LADDER,
             steps,
         )
 
     @Test
     fun stepUpBelowTheLadderFirstGoesToTheLowestRungWithoutUsingAStep() {
         // Same size as before step T1: 70 goes to the lowest rung (72), then 2 rungs up to 80.
-        assertEquals(80.0, assertNotNull(stepUpHypoFloor(70.0, steps = 2)), 1e-9)
-        assertEquals(76.0, assertNotNull(stepUpHypoFloor(70.0, steps = 1)), 1e-9)
+        assertEquals(100.0, assertNotNull(stepUpMealFactor(70.0, steps = 2)), 1e-9)
+        assertEquals(85.0, assertNotNull(stepUpMealFactor(70.0, steps = 1)), 1e-9)
     }
 
     @Test

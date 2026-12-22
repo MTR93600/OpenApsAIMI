@@ -32,9 +32,6 @@ class TpoDeltaBuilderPostHypoTest {
         whenever(preferences.get(DoubleKey.OApsAIMILunchFactor)).thenReturn(100.0)
         whenever(preferences.get(DoubleKey.OApsAIMIDinnerFactor)).thenReturn(100.0)
         whenever(preferences.get(BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled)).thenReturn(true)
-        whenever(preferences.get(BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled)).thenReturn(false)
-        whenever(preferences.get(DoubleKey.AimiTubeAggressiveness)).thenReturn(1.0)
-        whenever(preferences.get(DoubleKey.AimiTubeHypoFloorMgdl)).thenReturn(80.0)
 
         val plan = TpoDeltaBuilder.buildPlan(
             proposal = TpoProposal(

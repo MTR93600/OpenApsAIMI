@@ -124,9 +124,6 @@ object BeliefLeafAdapterRegistry {
                 if (ext.highBgOverrideActive) 0.85 else 0.4,
                 "highBgOvr=${ext.highBgOverrideActive}",
             )
-            BeliefLeafId.TUBE_ADVISOR -> (ext.tubeAdvisorCapScale ?: ctx.tubeAdvisorCapScale)?.let {
-                leaf(id, it, 0.7, 0.65, "tubeCap=${fmt2(it)}")
-            }
             BeliefLeafId.IOB_CONSENSUS -> {
                 val delta = ext.iobConsensusDelta ?: 0.0
                 leaf(id, ctx.iobU + delta, 0.8, if (ext.iobConsensusDelta != null) 0.85 else 0.6, "consensus=${fmt2(ctx.iobU + delta)}U")

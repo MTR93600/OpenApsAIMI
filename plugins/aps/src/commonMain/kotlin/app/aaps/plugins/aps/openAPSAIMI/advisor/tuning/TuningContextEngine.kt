@@ -14,7 +14,7 @@ import kotlin.math.roundToInt
  *
  * Bidirectional model:
  * - Hyper contexts increase aggression (with hypo guardrails).
- * - [AimiTuningContext.HYPO_GUARD] decreases aggression and can disable tube / relief when lows are frequent.
+ * - [AimiTuningContext.HYPO_GUARD] decreases aggression and can disable relief when lows are frequent.
  * - [AimiTuningContext.MIXED_BALANCE] (Auto) applies hypo reductions first, then limited hyper tweaks on non-conflicting keys.
  */
 object TuningContextEngine {
@@ -176,7 +176,6 @@ object TuningContextEngine {
         val out = mutableListOf<TuningChange>()
         val smbStep = step(cappedTier, micro = 0.05, moderate = 0.10, strong = 0.20)
         val highBgStep = step(cappedTier, micro = 0.05, moderate = 0.12, strong = 0.25)
-        val tubeAggStep = step(cappedTier, micro = 0.08, moderate = 0.15, strong = 0.25)
         val reliefStep = step(cappedTier, micro = 0.03, moderate = 0.05, strong = 0.08)
         val maxIobFactorStep = step(cappedTier, micro = 0.04, moderate = 0.08, strong = 0.12)
         val maxIobExtraStep = step(cappedTier, micro = 0.25, moderate = 0.50, strong = 1.0)
@@ -228,17 +227,6 @@ object TuningContextEngine {
             )
         } else {
             appendMealFactorReductions(out, preferences, hypoTier(hypo))
-        }
-
-        if (!moderateHypoRisk && hyper >= 0.18 && hypo < 0.04) {
-            proposeBoolean(
-                out, preferences, BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled, true, cappedTier,
-                "Enable straight-line tube for trajectory-aware meal corrections.",
-            )
-            proposeDoubleIncrease(
-                out, preferences, DoubleKey.AimiTubeAggressiveness, tubeAggStep, cappedTier,
-                "Increase tube aggressiveness for faster meal rise control.",
-            )
         }
 
         if (!t3cBrittle && !moderateHypoRisk) {
@@ -341,8 +329,6 @@ object TuningContextEngine {
         val reliefStep = step(tier, micro = 0.03, moderate = 0.05, strong = 0.08)
         val maxIobFactorStep = step(tier, micro = 0.04, moderate = 0.08, strong = 0.12)
         val maxIobExtraStep = step(tier, micro = 0.25, moderate = 0.50, strong = 1.0)
-        val tubeAggStep = step(tier, micro = 0.08, moderate = 0.12, strong = 0.20)
-        val floorStep = step(tier, micro = 2.0, moderate = 4.0, strong = 6.0)
 
         proposeDoubleDecrease(
             out, preferences, DoubleKey.OApsAIMIMaxSMB, smbStep, tier,
@@ -377,16 +363,6 @@ object TuningContextEngine {
             )
         }
 
-        if (preferences.get(BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled)) {
-            proposeDoubleDecrease(
-                out, preferences, DoubleKey.AimiTubeAggressiveness, tubeAggStep, tier,
-                "Reduce tube aggressiveness while hypos are frequent.",
-            )
-            proposeDoubleIncrease(
-                out, preferences, DoubleKey.AimiTubeHypoFloorMgdl, floorStep, tier,
-                "Raise tube hypo floor for safer trajectory control.",
-            )
-        }
     }
 
     private fun appendMealFactorReductions(
@@ -412,12 +388,6 @@ object TuningContextEngine {
         hypo: Double,
         tier: TuningStepTier,
     ) {
-        if (hypo >= 0.045 && preferences.get(BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled)) {
-            proposeBoolean(
-                out, preferences, BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled, false, tier,
-                "Disable straight-line tube while hypo burden is elevated.",
-            )
-        }
         if (hypo >= 0.055 && preferences.get(BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled)) {
             proposeBoolean(
                 out, preferences, BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled, false, tier,

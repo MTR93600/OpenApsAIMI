@@ -17,10 +17,7 @@ internal object TpoPreferenceKeys {
         put(DoubleKey.OApsAIMISmbLateFatDamping.key, DoubleKey.OApsAIMISmbLateFatDamping)
         put(DoubleKey.OApsAIMILunchFactor.key, DoubleKey.OApsAIMILunchFactor)
         put(DoubleKey.OApsAIMIDinnerFactor.key, DoubleKey.OApsAIMIDinnerFactor)
-        put(DoubleKey.AimiTubeAggressiveness.key, DoubleKey.AimiTubeAggressiveness)
-        put(DoubleKey.AimiTubeHypoFloorMgdl.key, DoubleKey.AimiTubeHypoFloorMgdl)
         put(BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled.key, BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled)
-        put(BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled.key, BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled)
         // The manual Boost only (TpoBoostPlan): max SMB in hyper is already above, these two are its basal ceilings.
         put(DoubleKey.ApsMaxBasal.key, DoubleKey.ApsMaxBasal)
         put(DoubleKey.autodriveMaxBasal.key, DoubleKey.autodriveMaxBasal)

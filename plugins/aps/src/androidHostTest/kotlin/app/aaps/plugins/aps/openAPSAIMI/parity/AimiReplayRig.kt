@@ -79,7 +79,6 @@ import app.aaps.plugins.aps.openAPSAIMI.compose.AimiBehaviorRuntimeProfile
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextInfluenceEngine
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextManager
 import app.aaps.plugins.aps.openAPSAIMI.context.ContextParser
-import app.aaps.plugins.aps.openAPSAIMI.control.StraightLineTubeAdvisor
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiLoopIntervalHold
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiSingleFlightCache
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTickEffect
@@ -639,7 +638,6 @@ internal object AimiReplayRig {
         engine.trajectoryHistoryProvider = TrajectoryHistoryProvider(persistenceLayer, iobCobCalculator, logger)
         engine.contextManager = ContextManager(fake(AimiContextLlm::class.java), ContextParser(logger), preferences, logger, persistenceLayer, dateUtil)
         engine.contextInfluenceEngine = ContextInfluenceEngine(logger)
-        engine.straightLineTubeAdvisor = StraightLineTubeAdvisor(preferences, logger)
         engine.sensitivityRatioEstimator = SensitivityRatioEstimator(storage)
         engine.continuousStateEstimator = continuousStateEstimator
         val aiServiceCalls = Collections.synchronizedList(mutableListOf<String>())

@@ -19,10 +19,7 @@ object TuningPreferenceLabels {
             DoubleKey.OApsAIMIPriorityMaxIobFactor -> "Priority MaxIOB factor"
             DoubleKey.OApsAIMIPriorityMaxIobExtraU -> "Priority MaxIOB extra U"
             DoubleKey.OApsAIMISmbTailDamping -> "SMB tail damping"
-            DoubleKey.AimiTubeAggressiveness -> "Tube aggressiveness"
-            DoubleKey.AimiTubeHypoFloorMgdl -> "Tube hypo floor"
             BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled -> "PKPD pragmatic relief"
-            BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled -> "Straight-line tube"
             else -> key.key
         }
 

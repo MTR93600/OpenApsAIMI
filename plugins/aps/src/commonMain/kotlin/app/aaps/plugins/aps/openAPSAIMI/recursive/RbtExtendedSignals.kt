@@ -4,7 +4,6 @@ package app.aaps.plugins.aps.openAPSAIMI.recursive
  * Optional tick-local signals for full §15 leaf coverage — assembled once per RBT resolve.
  */
 data class RbtExtendedSignals(
-    val tubeAdvisorCapScale: Double? = null,
     val insulinActivityStageOrdinal: Int? = null,
     val pkpdTailFactor: Double? = null,
     val compressionImpossibleRise: Boolean = false,

@@ -17,7 +17,6 @@ internal object TpoLadderSupport {
     val RED_CARPET_RESTORE_LADDER = listOf(0.60, 0.68, 0.75, 0.82, 0.90)
     /** The meal factor keys are percent (100 = neutral), so this ladder is percent too. */
     val MEAL_FACTOR_LADDER = listOf(70.0, 85.0, 100.0, 115.0, 130.0)
-    val TUBE_HYPO_FLOOR_LADDER = listOf(72.0, 76.0, 80.0, 84.0, 88.0)
 
     /**
      * One step down of a value below its ladder keeps this share of the value (a 15 % cut, the size
@@ -133,12 +132,6 @@ internal object TpoLadderSupport {
      */
     fun strengthenLateFatDamping(preferences: Preferences, steps: Int): Double? =
         capSmbMultiplier(preferences.get(DoubleKey.OApsAIMISmbLateFatDamping), LATE_FAT_DAMPING_CEILING, steps)
-
-    fun scaleTubeAggressiveness(preferences: Preferences, factor: Double): Double? {
-        val current = preferences.get(DoubleKey.AimiTubeAggressiveness)
-        val target = (current * factor).coerceIn(DoubleKey.AimiTubeAggressiveness.min, DoubleKey.AimiTubeAggressiveness.max)
-        return target.takeIf { abs(target - current) >= 0.0001 }
-    }
 
     private fun capSmbMultiplier(current: Double, ceiling: Double, steps: Int): Double? =
         ceiling.takeIf { steps > 0 && current > ceiling + EPS }

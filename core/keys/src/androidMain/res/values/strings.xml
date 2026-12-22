@@ -546,8 +546,6 @@
     <string name="pref_summary_aimi_dyn_isf_trajectory_tuning">Uses the same short-horizon CGM features as AutoISF (deltas, parabolic projection, acceleration) only when quality gates pass. Bounded change per tick; skips when physio already tightens ISF strongly. Requires dynamic sensitivity. Off by default.</string>
     <string name="pref_title_aimi_dyn_isf_trajectory_shadow">DynISF trajectory: shadow only</string>
     <string name="pref_summary_aimi_dyn_isf_trajectory_shadow">When on, logs the would-be ISF multiplier but does not change displayed DynISF. Turn off after you trust the signal in logs.</string>
-    <string name="pref_title_aimi_straight_line_tube">Straight-line tube advisor (SMB caps)</string>
-    <string name="pref_summary_aimi_straight_line_tube">Discrete short-horizon control on max SMB: keeps predicted minimum BG above a floor using the PKPD min curve, favors larger caps when eventual BG is high, penalizes zig-zag SMB sizing. Does not replace PKPD or safety nets. Off by default.</string>
     <string name="pref_title_aimi_basal_slew_limit">Basal anti-whiplash (slew limit)</string>
     <string name="pref_summary_aimi_basal_slew_limit">Limit how fast the basal rate can rise each cycle to smooth out over-corrections. Basal cuts stay instant for hypo safety; meal and forced-boost paths are exempt.</string>
     <string name="pref_title_aimi_pkpd_endo_reversion">Prediction: endogenous reversion</string>
@@ -568,10 +566,6 @@
     <string name="pref_summary_aimi_basal_terminal_invariants">Re-check three limits on the temp basal after every multiplier has been applied, instead of before them: hold at profile basal when both glucose and the prediction are below target, while post-hypo recovery is active, or when insulin on board is negative without a rise. Can only lower the rate, never raise it. Manual meal modes are exempt.</string>
     <string name="pref_title_aimi_traj_bridge_basal_survives">Basal channel: keep the trajectory bridge cut</string>
     <string name="pref_summary_aimi_traj_bridge_basal_survives">When the trajectory safety bridge asks for a lower temp basal, apply that request again after the basal schedule has run, so the schedule can no longer write over it. Can only lower the rate, never raise it, and does nothing on a loop run where the bridge did not ask for anything. Off by default; the request is recorded either way.</string>
-    <string name="pref_title_aimi_tube_veto_ignore_floor_artefact">Bolus channel: ignore a veto built on a floored prediction</string>
-    <string name="pref_summary_aimi_tube_veto_ignore_floor_artefact">The dose feasibility check refuses every bolus when the predicted lowest glucose sits under the hypo floor. That prediction cannot go below 39 mg/dL, so a curve that reached its own limit looks like a coming low. With this on, the bolus limit is released only while glucose is high and flat, never during exercise, never after a low and never while glucose is falling. This is the only setting here that can raise a dose. Off by default; the case is recorded either way, so you can count how often it happens first.</string>
-    <string name="pref_title_aimi_tube_hyper_clamp_physical_bound">Bolus channel: judge high glucose with insulin on board</string>
-    <string name="pref_summary_aimi_tube_hyper_clamp_physical_bound">Above 160 mg/dL the prediction is held at 80 mg/dL, whatever insulin is on board. With this on, the dose check uses instead the glucose that the insulin on board would reach by itself. With little insulin on board, a rising glucose can get more SMB. With a lot of insulin on board, the SMB is blocked. ON by default; every case is recorded so it can be reviewed.</string>
     <string name="pref_title_aimi_t3c_autodrive_basal_authority">T3C: Autodrive basal authority</string>
     <string name="pref_summary_aimi_t3c_autodrive_basal_authority">Under T3C brittle mode, fuse Autodrive’s temporary basal demand with the T3C PI controller. SMB from Autodrive is never delivered (basal-only). The physiological tree can unlock a higher basal ceiling and faster ramp on a confirmed rise. Off disables fusion (PI-only + shadow Autodrive).</string>
     <string name="pref_title_aimi_t3c_hyper_basal_floor">T3C: Hyper basal floor</string>
@@ -604,17 +598,6 @@
     <string name="pref_summary_aimi_hyper_established_dev">0 = TDD-scaled default (~80). Deviation above target for ESTABLISHED tier.</string>
     <string name="pref_title_aimi_hyper_deep_dev">HTR deep deviation (mg/dL above target)</string>
     <string name="pref_summary_aimi_hyper_deep_dev">0 = TDD-scaled default (~120). Deviation above target for DEEP plateau tier.</string>
-    <string name="aimi_tube_advanced_title">Straight-line tube (tuning)</string>
-    <string name="aimi_tube_hypo_floor_title">Tube: minimum predicted BG floor (mg/dL)</string>
-    <string name="aimi_tube_hypo_floor_summary">Robust hypo constraint: SMB cap scale is only allowed if min predicted BG minus estimated SMB effect stays at or above this value.</string>
-    <string name="aimi_tube_hyper_band_title">Tube: hyper band above target (mg/dL)</string>
-    <string name="aimi_tube_hyper_band_summary">Eventual BG above target + this band triggers stronger pull toward larger SMB caps (within the hypo tube).</string>
-    <string name="aimi_tube_aggressiveness_title">Tube: aggressiveness</string>
-    <string name="aimi_tube_aggressiveness_summary">1.0 = default. Higher = more correction appetite (stronger hyper pull, less command smoothing). Lower = gentler caps.</string>
-    <string name="aimi_tube_basal_trim_title">Tube: max basal trim (fraction)</string>
-    <string name="aimi_tube_basal_trim_summary">When SMB caps are reduced, also scale profile basal and max daily basal by up to this fraction (0 = off). Floor 0.88 applied internally.</string>
-    <string name="aimi_tube_kappa_margin_title">Tube: kappa safety margin</string>
-    <string name="aimi_tube_kappa_margin_summary">Inflates estimated BG drop per unit SMB (0 = nominal). Use 0.05–0.15 if you want a more conservative tube.</string>
     <string name="pref_title_aimi_t3c_cfrd_lgs_floor">T3C CFRD: LGS safety floor</string>
     <string name="pref_summary_aimi_t3c_cfrd_lgs_floor">Minimum LGS threshold (mg/dL) used by T3C anticipation when CFRD mode is on. Impaired counter-regulation needs a higher floor than typical T1D. Range 70–95.</string>
     <string name="pref_title_aimi_t3c_cfrd_cob_delay">T3C CFRD: COB absorption delay</string>

@@ -514,7 +514,6 @@ internal data class AimiDecisionContext(
          * the caps, so the exported snapshot is **not** the input the tube used. This block carries
          * the inputs of the stage that actually decided, so the two can be compared.
          */
-        var tube_advisor: JsonObject? = null,
         /** Wave4 H3 — soft-floor/EGP path-min (production curves + study JSON raw/soft). */
         var pkpd_soft_floor: JsonObject? = null,
         /** Every step that moved the dose-facing sensitivity. See `IsfCascadeTrace`. */
@@ -1050,9 +1049,6 @@ internal data class AimiDecisionContext(
             }
             adjustments.control_barrier?.let { cb ->
                 adj.put("control_barrier", cb)
-            }
-            adjustments.tube_advisor?.let { tube ->
-                adj.put("tube_advisor", tube)
             }
             adjustments.pkpd_soft_floor?.let { softFloor ->
                 adj.put("pkpd_soft_floor", softFloor)

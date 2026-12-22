@@ -112,7 +112,6 @@ class AimiPreferenceTreeTest {
         val reachable = reachableKeys(withoutLinks(tree(allPlatformItems)))
         assertFalse(BooleanKey.OApsAIMIwcycle.key in reachable)
         assertFalse(DoubleKey.OApsAIMIMaxSMB.key in reachable)
-        assertFalse(DoubleKey.AimiTubeHypoFloorMgdl.key in reachable)
     }
 
     @Test
@@ -123,8 +122,6 @@ class AimiPreferenceTreeTest {
             BooleanKey.OApsAIMIDynamicBasalStackCap.key,
             BooleanKey.OApsAIMIEngineHyperRateBound.key,
             DoubleKey.OApsAIMIHighBg.key,
-            BooleanKey.OApsAIMITubeVetoIgnoreFloorArtefact.key,
-            BooleanKey.OApsAIMITubeHyperClampPhysicalBound.key,
             BooleanKey.AimiHrvBaselinePerNight.key,
             ApsIntentKey.AimiSettingsAudit.key,
         ).forEach { key -> assertTrue(key in reachable, key) }

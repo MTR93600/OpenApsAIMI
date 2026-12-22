@@ -28,7 +28,6 @@ import app.aaps.plugins.aps.openAPSAIMI.trajectory.TrajectoryAnalysis
 /**
  * Android reads of the dose-terminal publish.
  * Each method is the call that already existed at that line.
- * `applyTubeAdvisorFromDoseSnapshot` is the Android shell of `decideApplyTubeAdvisorFromDoseSnapshot`.
  */
 internal interface AimiPublishDoseTerminalCalls {
     fun bg(): Double
@@ -55,7 +54,6 @@ internal interface AimiPublishDoseTerminalCalls {
     fun delta(): Double
     fun sportTime(): Boolean
     fun setSnapshot(value: DoseTerminalSnapshot)
-    fun applyTube(profile: OapsProfileAimi, mealData: MealData, targetBgMgdl: Double, stageTag: String)
 }
 
 /** Clamp digestion arm: tree / absorption / meal-priority only — not MealCertainty alone. */
@@ -189,5 +187,4 @@ internal fun decidePublishDoseTerminalAuthorityAndSnapshot(
                 "ev=${doseSnapshot.eventualMgdl.toInt()}",
         )
     }
-    calls.applyTube(profile, mealData, targetBgMgdl, stageTag)
 }

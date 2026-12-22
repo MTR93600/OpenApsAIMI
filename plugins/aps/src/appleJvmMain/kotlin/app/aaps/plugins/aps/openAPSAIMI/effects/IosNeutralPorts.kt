@@ -124,7 +124,6 @@ class IosEarlyTickScratch {
     var isConfirmedHighRiseThisTick: Boolean = true
     var correctionAggressionDecision: Any? = STALE
     var mealAdvisorOneShotThisTick: Boolean = true
-    var lastTubeAdvisorSmbCapScale: Any? = STALE
     var lastTubeAdvisorTrace: Any? = STALE
     var lastInflammationResult: Any? = STALE
     var tickInsulinActionState: Any? = STALE
@@ -174,7 +173,6 @@ class IosEarlyTickScratch {
         writes += 1
         mealAdvisorOneShotThisTick = false
         writes += 1
-        lastTubeAdvisorSmbCapScale = null
         writes += 1
         lastTubeAdvisorTrace = null
         writes += 1

@@ -1,7 +1,30 @@
 package app.aaps.plugins.aps.openAPSAIMI.trajectory
 
 /**
- * Turns the trajectory stage's decision into the one multiplier the dose path applies.
+ * Turns the trajectory stage's decision into the multipliers the dose path **used to** apply.
+ *
+ * ## The dose channels are cut (2026-12-22)
+ *
+ * Neither multiplier reaches a dose any more. Both consumers only write a shadow line now:
+ * `TRAJ_SMB_SHADOW` in `DetermineBasalaimiSMB2.finalizeAndCapSMB` and `TRAJ_INTERVAL_SHADOW` in
+ * `calculateSMBInterval`. Everything below still describes how the factors are built, because the
+ * shadow keeps measuring them.
+ *
+ * The reason is the classification itself, not the plumbing. Measured over 55 ticks on
+ * 2026-12-22: the class changed between two consecutive ticks **58 %** of the time, and 20 of 25
+ * of those changes happened while the glucose the classifier uses kept moving the same way. During
+ * one walk the glucose rose strictly from 94 to 111 over nine ticks and the class changed five
+ * times; the same rise was read as `CLOSING_CONVERGING` (x0.90, and a longer SMB wait) at 12:39 and
+ * as `OPEN_DIVERGING` (x1.30) at 12:49. Both answers cannot be right.
+ *
+ * Hysteresis does not fix it: the median jump of `convergenceVelocity` at a spurious flip was 0.80,
+ * against a dead zone of 0.30 between the two thresholds, while the two genuine reversals in the
+ * window jumped only 0.6 and 0.2. The noise is larger than the signal, so no threshold separates
+ * them. The fix is upstream, in
+ * [TrajectoryMetricsCalculator.calculateConvergenceVelocity]: it derives from an unsigned norm that
+ * also carries the CGM delta and the insulin activity, so it moves when the glucose does not.
+ *
+ * Re-arm only after that is rebuilt and the shadow shows a class that holds on a monotone glucose.
  *
  * ## What this fixes
  *

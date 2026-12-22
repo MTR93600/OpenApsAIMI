@@ -64,8 +64,6 @@ internal object TpoDeltaBuilder {
         if (tier == TuningStepTier.STRONG || hypoLoad >= 0.35) {
             appendMealFactorDown(out, preferences, steps = 1, tier)
             appendBooleanIfTrue(out, preferences, BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled, false, tier)
-            appendBooleanIfTrue(out, preferences, BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled, false, tier)
-            appendTubeProtection(out, preferences, aggressivenessFactor = 0.85, hypoFloorSteps = 1, tier)
         }
         return out
     }
@@ -130,8 +128,6 @@ internal object TpoDeltaBuilder {
         }
         appendMealFactorDown(out, preferences, steps = 1, tier)
         appendBooleanIfTrue(out, preferences, BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled, false, tier)
-        appendBooleanIfTrue(out, preferences, BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled, false, tier)
-        appendTubeProtection(out, preferences, aggressivenessFactor = 0.72, hypoFloorSteps = 2, tier)
         return out
     }
 
@@ -245,37 +241,6 @@ internal object TpoDeltaBuilder {
             ),
             tier,
             "TPO lower dinner factor during recovery",
-        )
-    }
-
-    private fun appendTubeProtection(
-        out: MutableList<TuningChange>,
-        preferences: Preferences,
-        aggressivenessFactor: Double,
-        hypoFloorSteps: Int,
-        tier: TuningStepTier,
-    ) {
-        if (!preferences.get(BooleanKey.OApsAIMIStraightLineTubeAdvisorEnabled)) return
-        appendDoubleChange(
-            out,
-            preferences,
-            DoubleKey.AimiTubeAggressiveness,
-            TpoLadderSupport.scaleTubeAggressiveness(preferences, aggressivenessFactor),
-            tier,
-            "TPO reduce tube aggressiveness",
-        )
-        appendDoubleChange(
-            out,
-            preferences,
-            DoubleKey.AimiTubeHypoFloorMgdl,
-            TpoLadderSupport.stepUpLadder(
-                preferences,
-                DoubleKey.AimiTubeHypoFloorMgdl,
-                TpoLadderSupport.TUBE_HYPO_FLOOR_LADDER,
-                hypoFloorSteps,
-            ),
-            tier,
-            "TPO raise tube hypo floor",
         )
     }
 

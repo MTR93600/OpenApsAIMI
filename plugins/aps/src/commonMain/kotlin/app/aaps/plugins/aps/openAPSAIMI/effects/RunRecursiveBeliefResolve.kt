@@ -392,7 +392,6 @@ internal fun decideRecursiveBeliefResolve(
         minPredictedBgMgdl = rawMinPred,
         dwellAboveHighBgMinutes = dwell.minutes(),
         trajBridgePending = fields.trajBridgePending(),
-        tubeAdvisorCapScale = extended.tubeAdvisorCapScale,
         v3SmbU = v3SmbU,
         htrResult = htr,
         htrClassification = htrClass,

@@ -97,14 +97,12 @@ class AimiSettingsAuditTest {
         // USER only.
         whenever(preferences.getIfExists(BooleanKey.OApsAIMIMLtraining)).thenReturn(true)
         // USER and LOOP together: LOOP must still win the wording.
-        whenever(preferences.getIfExists(DoubleKey.AimiTubeHypoFloorMgdl)).thenReturn(60.0)
 
         val rows = build().rows.associateBy { it.keyString }
 
         assertEquals(AimiSettingsAuditChangedBy.LOOP, rows.getValue(BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled.key).changedBy)
         assertEquals(AimiSettingsAuditChangedBy.SLIDER, rows.getValue(DoubleKey.OApsAIMIPkpdMaxDiaChangePerDayH.key).changedBy)
         assertEquals(AimiSettingsAuditChangedBy.USER, rows.getValue(BooleanKey.OApsAIMIMLtraining.key).changedBy)
-        assertEquals(AimiSettingsAuditChangedBy.LOOP, rows.getValue(DoubleKey.AimiTubeHypoFloorMgdl.key).changedBy)
     }
 
     @Test

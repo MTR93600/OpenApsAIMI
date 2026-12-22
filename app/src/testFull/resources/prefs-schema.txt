@@ -524,7 +524,6 @@ key_aimi_report_ai_interpretation|BooleanKey|true
 key_aimi_rise_ceiling_guard|BooleanKey|true
 key_aimi_sensor_confidence_cgm_first|BooleanKey|true
 key_aimi_smb_comparator_enabled|BooleanKey|true
-key_aimi_straight_line_tube_enabled|BooleanKey|true
 key_aimi_stress_isf_floor|BooleanKey|true
 key_aimi_t3c_activation_threshold|DoubleKey|true
 key_aimi_t3c_aggressiveness|DoubleKey|true
@@ -550,13 +549,6 @@ key_aimi_tpo_notify_on_apply|BooleanKey|true
 key_aimi_traj_bridge_basal_survives|BooleanKey|true
 key_aimi_trajectory_guard_enabled|BooleanKey|true
 key_aimi_tree_meal_rise_frontload|BooleanKey|true
-key_aimi_tube_aggressiveness|DoubleKey|true
-key_aimi_tube_basal_trim_max|DoubleKey|true
-key_aimi_tube_hyper_band_mgdl|DoubleKey|true
-key_aimi_tube_hyper_clamp_physical_bound|BooleanKey|true
-key_aimi_tube_hypo_floor_mgdl|DoubleKey|true
-key_aimi_tube_kappa_margin|DoubleKey|true
-key_aimi_tube_veto_ignore_floor_artefact|BooleanKey|true
 key_aimi_undeclared_cob_enabled|BooleanKey|true
 key_aimi_undeclared_cob_max_g|DoubleKey|true
 key_aimiweight|DoubleKey|true

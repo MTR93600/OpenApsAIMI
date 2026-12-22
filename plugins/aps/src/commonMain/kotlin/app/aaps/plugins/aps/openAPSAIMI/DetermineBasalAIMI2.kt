@@ -281,12 +281,8 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.AimiPkpdSoftFloorWrite
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideRecordPkpdSoftFloor
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiContextModuleCalls
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiPhysioLatentCalls
-import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTubeAdvisorCalls
-import app.aaps.plugins.aps.openAPSAIMI.safety.HyperClampTubeBound
 import app.aaps.plugins.aps.openAPSAIMI.safety.TrajBridgeSurvival
 import app.aaps.plugins.aps.openAPSAIMI.safety.PostHypoThreshold
-import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTubeDoseBaseline
-import app.aaps.plugins.aps.openAPSAIMI.effects.decideApplyTubeAdvisorFromDoseSnapshot
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiAdvancedPredictionCalls
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideApplyAdvancedPredictions
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiMealAbsorptionCalls
@@ -557,7 +553,6 @@ import app.aaps.plugins.aps.openAPSAIMI.safety.signalEventualDrop
 import app.aaps.plugins.aps.openAPSAIMI.safety.signalMinPredDrop
 import app.aaps.plugins.aps.openAPSAIMI.safety.capSmbDose
 import app.aaps.plugins.aps.openAPSAIMI.safety.clampSmbToMaxSmbAndMaxIob
-import app.aaps.plugins.aps.openAPSAIMI.control.StraightLineTubeAdvisor
 import app.aaps.plugins.aps.openAPSAIMI.safety.signalTrajectoryStack
 import app.aaps.plugins.aps.openAPSAIMI.safety.HypoThresholdMath
 import app.aaps.plugins.aps.openAPSAIMI.safety.InsulinLoadGovernor
@@ -1076,7 +1071,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         }
         return held
     }
-    @Inject lateinit var straightLineTubeAdvisor: StraightLineTubeAdvisor  // 📐 MPC-lite hypo tube + SMB-cap smoothing
     /**
      * Passive reference instrument. It measures the sensitivity the outcomes imply and writes it to
      * `baseline_state` only. It is a plain private field on purpose: not @Inject, not @Singleton, so
@@ -1688,18 +1682,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                     }
                     lastDoseTerminalSnapshot = null
                     lastPkpdSoftFloorTelemetry = null
-                    work.tubeDoseBaseline = null
-                    work.tubeAppliedFromDoseSnapshotThisTick = false
                     work.isConfirmedHighRiseThisTick = false
                     work.correctionAggressionDecision = null
                     work.mealAdvisorOneShotThisTick = false
-                    work.lastTubeAdvisorSmbCapScale = null
                     // A floor-artefact or hyper-clamp verdict belongs to the tick that made it. Without
-                    // this a tick whose tube advisor never ran would export the previous tick's answer.
-                    work.lastTubeFloorArtefactStrict = false
-                    work.lastTubeFloorArtefactWide = false
-                    work.lastHyperClampVerdict = null
-                    lastTubeAdvisorTrace = null
                     work.lastInflammationResult = null
                     work.tickInsulinActionState = null
                     work.tickEffectiveDiaHours = ctx.effectiveDiaHours
@@ -2093,11 +2079,12 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * mutations, TAP-G peak governor echo (prefs).
      * Same effect order as historical inline block. **Not** BYODA combinedΔ — that is [runCombinedDeltaByodaAndDynamicPeak].
      *
-     * This function does **not** run the straight-line tube advisor, and the `effectiveDiaH` local it
-     * computes reaches nothing: it is written and never read. The tube runs once per tick from
-     * `publishDoseTerminalAuthorityAndSnapshot`, after the gated dose terminals exist, and it takes
-     * its DIA from the `tickEffectiveDiaHours` member, not from that local. See the note above the
-     * return statement below.
+     * The `effectiveDiaH` local it computes reaches nothing: it is written and never read. DIA comes
+     * from the `tickEffectiveDiaHours` member, not from that local. See the note above the return
+     * statement below.
+     *
+     * The straight-line tube advisor this stage is still named after was deleted on 2026-12-22. The
+     * name is kept only because it is the T9 stage tag; nothing here runs a tube.
      *
      * @return Pump age from [pumpAgeDaysCached] and [physioMultipliers] for the rest of the tick (trajectory / caps).
      */
@@ -3423,7 +3410,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             lastPostHypoDeliveryAuthority = work.lastPostHypoDeliveryAuthority,
             lastHarmoniaDecision = work.lastHarmoniaDecision,
             lastPhysiologicalTreeSnapshot = work.lastPhysiologicalTreeSnapshot,
-            lastTubeAdvisorSmbCapScale = work.lastTubeAdvisorSmbCapScale,
             tickInsulinActionState = work.tickInsulinActionState,
             correctionAggressionDecision = work.correctionAggressionDecision,
             lastInflammationResult = work.lastInflammationResult,
@@ -7992,7 +7978,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         }
         decisionCtx.adjustments.meal_certainty = work.lastMealCertainty?.toJsonObject()
         decisionCtx.adjustments.dose_terminal_snapshot = lastDoseTerminalSnapshot?.toJsonObject()
-        decisionCtx.adjustments.tube_advisor = lastTubeAdvisorTrace
         decisionCtx.adjustments.pkpd_soft_floor = lastPkpdSoftFloorTelemetry?.toJsonObject()
         decisionCtx.adjustments.isf_cascade = isfCascade.toJsonObject()
         isfCascade.consoleLines().forEach { work.consoleLog.add(it) }
@@ -9439,163 +9424,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         return doseMinPred to ignoreMinPredictedCurve
     }
 
-    internal data class TubeDoseBaseline(
-        val maxSmb: Double,
-        val maxSmbHb: Double,
-        val currentBasal: Double,
-        val maxDailyBasal: Double,
-    )
-
-    /** True after Tube has been applied from a pre-delivery snapshot this tick. */
-
     /**
-     * Tube advise driven by [lastDoseTerminalSnapshot].
-     * - Applied on pre-delivery publishes (`pre_rbt`, `pre_v3_rbt`) from a frozen baseline.
-     * - Skipped on `late_pkpd` so mid-tick SMB/basal caps are not wiped after V3/RBT delivery.
-     */
-    private fun applyTubeAdvisorFromDoseSnapshot(
-        profile: OapsProfileAimi,
-        mealData: MealData,
-        targetBgMgdl: Double,
-        stageTag: String,
-    ) = decideApplyTubeAdvisorFromDoseSnapshot(
-        profile = profile,
-        mealData = mealData,
-        targetBgMgdl = targetBgMgdl,
-        stageTag = stageTag,
-        preferences = preferences,
-        consoleLog = work.consoleLog,
-        calls = object : AimiTubeAdvisorCalls {
-            override fun snapshot() = lastDoseTerminalSnapshot
-            override fun manualBoostActive() = work.manualBoostActive
-            override fun diaHours() = work.tickEffectiveDiaHours
-            override fun isf() = variableSensitivity.toDouble()
-            override fun baseline() = work.tubeDoseBaseline?.let {
-                AimiTubeDoseBaseline(it.maxSmb, it.maxSmbHb, it.currentBasal, it.maxDailyBasal)
-            }
-            override fun writeBaseline(value: AimiTubeDoseBaseline) {
-                work.tubeDoseBaseline = TubeDoseBaseline(value.maxSmb, value.maxSmbHb, value.currentBasal, value.maxDailyBasal)
-            }
-            override fun maxSmb() = work.maxSMB
-            override fun maxSmbHb() = work.maxSMBHB
-            override fun writeMaxSmb(value: Double) {
-                work.maxSMB = value
-            }
-            override fun writeMaxSmbHb(value: Double) {
-                work.maxSMBHB = value
-            }
-            override fun writeScale(value: Double?) {
-                work.lastTubeAdvisorSmbCapScale = value
-            }
-            override fun bg() = this@DetermineBasalaimiSMB2.bg
-            override fun delta() = this@DetermineBasalaimiSMB2.delta.toDouble()
-            override fun iob() = work.iob.toDouble()
-            override fun doseIsf() = cachedPkpdRuntime?.fusedIsf
-            override fun sportActive() = work.sportTime
-            override fun postHypoActive() = work.lastPostHypoDeliveryAuthority.active
-            override fun writeHyperClamp(verdict: HyperClampTubeBound.Verdict) {
-                work.lastHyperClampVerdict = verdict
-            }
-            override fun writeFloorArtefact(strict: Boolean, wide: Boolean) {
-                work.lastTubeFloorArtefactStrict = strict
-                work.lastTubeFloorArtefactWide = wide
-            }
-            override fun advise(input: StraightLineTubeAdvisor.Input) = straightLineTubeAdvisor.advise(input)
-            override fun noteTrace(
-                outcome: StraightLineTubeAdvisor.Outcome,
-                snapshot: DoseTerminalSnapshot,
-                stageTag: String,
-                baseline: AimiTubeDoseBaseline,
-            ) {
-                noteTubeAdvisorTrace(
-                    outcome,
-                    snapshot,
-                    stageTag,
-                    TubeDoseBaseline(baseline.maxSmb, baseline.maxSmbHb, baseline.currentBasal, baseline.maxDailyBasal),
-                )
-            }
-            override fun markApplied() {
-                work.tubeAppliedFromDoseSnapshotThisTick = true
-            }
-            override fun logError(message: String) {
-                work.consoleError.add(message)
-            }
-        },
-    )
-
-    /**
-     * Record what the tube actually decided from, so the next support package can settle it by
-     * measurement instead of inference.
-     *
-     * Why this is needed: the tube runs on the `pre_rbt` and `pre_v3_rbt` snapshots and is skipped on
-     * `late_pkpd`, but `dose_terminal_snapshot` is exported **after** the `late_pkpd` republish. So the
-     * exported `min_pred_mgdl` can be a very different, and better, number than the one that set the
-     * ceiling. Measured on the 2026-08-13 package: on 6 of 81 zero-cap ticks the exported snapshot
-     * says the tube should have allowed a scale of 0.10 to 1.00, which is only explicable if the
-     * deciding snapshot was an earlier and worse one. Nothing exported could confirm that.
-     *
-     * Called once per applied stage; the last stage to run wins, because its caps are the ones that
-     * survive into `finalizeAndCapSMB`.
-     */
-    private fun noteTubeAdvisorTrace(
-        outcome: StraightLineTubeAdvisor.Outcome,
-        snapshot: DoseTerminalSnapshot,
-        stageTag: String,
-        baseline: TubeDoseBaseline,
-    ) {
-        lastTubeAdvisorTrace = JsonObj().apply {
-            put("deciding_stage", stageTag)
-            put("branch", outcome.branch.name)
-            put("feasible", outcome.feasible)
-            put("smb_cap_scale", outcome.smbCapScale)
-            put("basal_cap_scale", outcome.basalCapScale)
-            // The deciding input. Compare with adjustments.dose_terminal_snapshot.min_pred_mgdl:
-            // a difference means the late republish moved the prediction after the caps were frozen.
-            outcome.minPredUsedMgdl?.let { put("min_pred_used_mgdl", it) }
-            put("eventual_used_mgdl", snapshot.eventualMgdl)
-            put("snapshot_source_used", snapshot.source)
-            // Was this veto resting on a prediction that hit its own 39 mg/dL floor? `_strict` keeps
-            // the 160 mg/dL plateau band and is the only one the opt-in key can act on; `_wide` drops
-            // that band and is exported only. See `OApsAIMITubeVetoIgnoreFloorArtefact`.
-            put("veto_on_floor_artefact_strict", work.lastTubeFloorArtefactStrict)
-            put("veto_on_floor_artefact_wide", work.lastTubeFloorArtefactWide)
-            put("veto_lift_key_armed", preferences.get(BooleanKey.OApsAIMITubeVetoIgnoreFloorArtefact))
-            // Hyper-clamp bound (HyperClampTubeBound). Written on every tube tick so it can be reviewed:
-            // `_detected` = the snapshot min-pred was the 80 clamp, `_applied` = the tube used the bound.
-            // Compare `snapshot_min_pred_mgdl` with `min_pred_used_mgdl` to see what it changed.
-            work.lastHyperClampVerdict?.let { v ->
-                put("snapshot_min_pred_mgdl", snapshot.minPredMgdl)
-                put("hyper_clamp_detected", v.clampDetected)
-                put("hyper_clamp_applied", v.applied)
-                put("hyper_clamp_key_armed", preferences.get(BooleanKey.OApsAIMITubeHyperClampPhysicalBound))
-                v.physicalMinMgdl?.let { put("hyper_clamp_physical_min_mgdl", it) }
-                v.isfUsedMgdlPerU?.let { put("hyper_clamp_isf_mgdl_per_u", it) }
-                v.stackCanBreachFloor?.let { put("hyper_clamp_stack_can_breach", it) }
-                v.physicalMinDoseIsfMgdl?.let { put("hyper_clamp_physical_min_dose_isf_mgdl", it) }
-                // Can `hyper_clamp_physical_min_mgdl` be read as a glucose at all? It was below zero
-                // on 82 % of the clamped ticks of the 2026-12-20 package. Nothing on the dose path
-                // reads this: it stops a reader taking -130 mg/dL for a forecast.
-                put("hyper_clamp_bound_state", v.boundState.name)
-                // The floor-artefact lift needs `!hyper_clamp_applied`, so a clamped tick can never
-                // be lifted however the key is set. Counted here instead of inferred from two fields.
-                put("veto_lift_blocked_by_clamp", v.applied && work.lastTubeFloorArtefactStrict)
-            }
-            put("hypo_floor_mgdl", outcome.hypoFloorMgdl)
-            put("kappa_mgdl_per_u", outcome.kappaMgdlPerU)
-            // The dose-facing sensitivity the tube reasoned with. kappa cannot stand in for it: the
-            // kappa curve saturates at 45 for every sensitivity at or below ~29.7 mg/dL/U.
-            put("isf_used_mgdl_per_u", outcome.isfUsedMgdlPerU)
-            put("max_smb_in_u", outcome.maxSmbU)
-            put("s_max_feasible", outcome.sMaxFeasible)
-            put("hyper_excess_mgdl", outcome.hyperExcessMgdl)
-            put("max_smb_baseline_u", baseline.maxSmb)
-            put("max_smb_after_u", work.maxSMB)
-            put("max_smb_hb_after_u", work.maxSMBHB)
-        }.build()
-    }
-
-    /**
-     * Resolve Authority + Applicator + DoseTerminalSnapshot (+ optional Tube).
+     * Resolve Authority + Applicator + DoseTerminalSnapshot.
      * Must run **before** RBT/V3 so stacking/HTR see gated terminals, then again after full PKPD.
      */
     private fun publishDoseTerminalAuthorityAndSnapshot(
@@ -9654,12 +9484,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 lastDoseTerminalSnapshot = value
                 lastDoseTerminalAtMs = tickMsOrDateUtil()
             }
-            override fun applyTube(
-                profile: OapsProfileAimi,
-                mealData: MealData,
-                targetBgMgdl: Double,
-                stageTag: String,
-            ) = applyTubeAdvisorFromDoseSnapshot(profile, mealData, targetBgMgdl, stageTag)
         },
     )
 
@@ -10046,11 +9870,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      */
     private var mcerTailLatch = MealConfirmedEarlyReleaseLatch.State()
 
-    /**
-     * Inputs and branch of the tube call that set this tick's SMB ceiling. See
-     * `AimiDecisionContext.Adjustments.tube_advisor`. Written by `noteTubeAdvisorTrace`, per tick.
-     */
-    private var lastTubeAdvisorTrace: JsonObject? = null
     /** Diagnostic-only immutable SMB cap chain, replaced at every tick bootstrap. */
 
     /**
@@ -11890,28 +11709,27 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             recordSmbActionType("none")
             return
         }
-        // The trajectory damping, applied to the proposal BEFORE the chain, so every guard below
-        // still sees and can still cut the result. A raise is therefore a request, not a bypass.
-        // The IOB ceiling is NOT touched here: the trajectory stage already applied the same factor
-        // to it, with a floor of half `ApsSmbMaxIob`. See `TrajectoryModulationApply`.
+        // The trajectory factor is NOT applied to the dose. Measured on 2026-12-22 over 55 ticks:
+        // the class changed between two consecutive ticks 58 % of the time, and 20 of 25 of those
+        // changes happened while the glucose the classifier itself uses kept moving the same way.
+        // One rising hour was read as CLOSING_CONVERGING (x0.90) and then as OPEN_DIVERGING (x1.30)
+        // ten minutes apart on the same strictly rising glucose, so the two answers cannot both be
+        // right. The measured net effect on the proposal was +0.03 U over 22 h, so removing it
+        // changes no insulin. The factor is still resolved and written to the log, so the shadow
+        // keeps measuring what it would have done. Re-arm only when
+        // `TrajectoryMetricsCalculator.calculateConvergenceVelocity` gives a signal that does not
+        // change sign on a monotone glucose.
         val trajectoryMod = work.lastTrajectoryModulation
-        val trajectoryProposedUnits = if (trajectoryMod.neutral) proposedUnits else proposedUnits * trajectoryMod.smbFactor
         if (!trajectoryMod.neutral && proposedUnits > 0.0) {
-            work.lastSmbBindingTraceDraft = work.lastSmbBindingTraceDraft.appendStage(
-                "TRAJECTORY_MODULATION",
-                proposedUnits,
-                trajectoryProposedUnits,
-                phase = "AUTODRIVE_PRE_TERMINAL",
-                kind = if (trajectoryProposedUnits > proposedUnits) "LIFT" else "DAMPEN",
-            )
             work.consoleLog.add(
-                "\uD83C\uDF00 TRAJ_SMB ${aimiFmt2(proposedUnits)} -> ${aimiFmt2(trajectoryProposedUnits)} U " +
-                    "(\u00D7${aimiFmt2(trajectoryMod.smbFactor)} ${trajectoryMod.classification})",
+                "\uD83C\uDF00 TRAJ_SMB_SHADOW ${aimiFmt2(proposedUnits)} would be " +
+                    "${aimiFmt2(proposedUnits * trajectoryMod.smbFactor)} U " +
+                    "(\u00D7${aimiFmt2(trajectoryMod.smbFactor)} ${trajectoryMod.classification}) not applied",
             )
         }
         val side = decideFinalizeAndCapSmb(
             rT = rT,
-            proposedUnits = trajectoryProposedUnits,
+            proposedUnits = proposedUnits,
             reasonHeader = reasonHeader,
             mealData = mealData,
             hypoThreshold = hypoThreshold,
@@ -12677,20 +12495,20 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             ),
         )
         out.logs.forEach { work.consoleLog.add(it) }
-        // The trajectory's `intervalStretch`, applied last so every rule above keeps its own answer.
-        // This is the ONLY live path to the refractory window: the stage writes `intervalsmb`, but
-        // nothing here reads that field and the SMB execution writes its own answer back over it.
-        // The factor is the stage's effective one (relax included), never the raw catalogue 1.80,
-        // and it can only lengthen the wait, so a tick can never dose sooner than the rules above
-        // already said.
+        // The trajectory's `intervalStretch` is NOT applied; the rules above own the wait alone.
+        // This used to be the only live path to the refractory window, and it was the channel that
+        // really mattered: it added 18 min of lock-out over 7 ticks on 2026-12-22 and 166 min over
+        // 63 ticks the day before, every one of them on a rising glucose. It was driven by the same
+        // classification that changes 58 % of the time, and it has no activity input of its own,
+        // while the rules above already read `recentSteps5/30/180`. See the note in
+        // `finalizeAndCapSMB` for the measurement and for what must hold before this is re-armed.
         val trajectoryInterval = work.lastTrajectoryModulation
         if (trajectoryInterval.armed && trajectoryInterval.intervalFactor > 1.0) {
-            val stretched = ceil(out.minutes * trajectoryInterval.intervalFactor).toInt()
             work.consoleLog.add(
-                "🌀 TRAJ_INTERVAL ${out.minutes} -> $stretched min " +
-                    "(×${aimiFmt2(trajectoryInterval.intervalFactor)} ${trajectoryInterval.classification})",
+                "🌀 TRAJ_INTERVAL_SHADOW ${out.minutes} would be " +
+                    "${ceil(out.minutes * trajectoryInterval.intervalFactor).toInt()} min " +
+                    "(×${aimiFmt2(trajectoryInterval.intervalFactor)} ${trajectoryInterval.classification}) not applied",
             )
-            return stretched
         }
         return out.minutes
     }
