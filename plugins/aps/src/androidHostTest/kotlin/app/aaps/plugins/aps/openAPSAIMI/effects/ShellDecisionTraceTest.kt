@@ -7177,7 +7177,7 @@ class ShellDecisionTraceTest {
 
         private val TRAJECTORY_SMB_TRACE = """
             READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=true
-            LOG 🌀 Trajectory: ⭕ Stable orbit maintained | κ=0.00 conv=0.0 health=70% target=100 dev=0 down=false
+            LOG 🌀 Trajectory: ⭕ Stable orbit maintained | κ=0.00 conv=0.0 health=70% target=100 dev=0 down=false age=-1m last=-1 now=120
             LOG     ●●●
             LOG    ●   ●  (orbit)
             LOG     ●●●

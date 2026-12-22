@@ -14090,12 +14090,23 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         // The stage's OWN decision, relax included, never the catalogue's raw numbers. The stage
         // keeps the SMB interval and the IOB ceiling; only the SMB proposal is read from here.
         // See `TrajectoryModulationApply`.
+        val trajectoryGuardOn = preferences.get(BooleanKey.OApsAIMITrajectoryGuardEnabled)
         work.lastTrajectoryModulation = TrajectoryModulationApply.resolve(
-            enabled = preferences.get(BooleanKey.OApsAIMITrajectoryGuardEnabled),
+            enabled = trajectoryGuardOn,
             outcome = stageOutcome,
         )
-        work.lastTrajectoryModulation.takeIf { !it.neutral }?.let { mod ->
-            work.consoleLog.add(
+        // Written also when the result changes nothing. Without this a tick the stage neutralised
+        // and a tick the stage never produced look the same in the log: both print nothing. The
+        // direction rule (`isDivergingDownward`) can only ever give a neutral result, so it could
+        // not be told apart from a refusal. Nothing is written while the key is off.
+        val mod = work.lastTrajectoryModulation
+        when {
+            !trajectoryGuardOn -> Unit
+            !mod.armed         -> work.consoleLog.add("\uD83C\uDF00 TRAJ_MOD none (stage gave no outcome)")
+            mod.neutral        -> work.consoleLog.add(
+                "\uD83C\uDF00 TRAJ_MOD [${mod.classification}] neutral rel=${aimiFmt2(mod.gateRelevance)} | ${mod.reason}",
+            )
+            else               -> work.consoleLog.add(
                 "\uD83C\uDF00 TRAJ_MOD [${mod.classification}] rel=${aimiFmt2(mod.gateRelevance)} " +
                     "SMB\u00D7${aimiFmt2(mod.smbFactor)} interval\u00D7${aimiFmt2(mod.intervalFactor)} | ${mod.reason}",
             )

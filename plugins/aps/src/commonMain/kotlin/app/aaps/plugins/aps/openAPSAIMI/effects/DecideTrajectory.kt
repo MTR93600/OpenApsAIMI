@@ -100,13 +100,27 @@ internal fun decideTrajectoryAnalysis(
                 profile = profile,
             )
 
+            // How old the newest point of the history is. The provider appends the current state
+            // last, so this should read 0. It does not: the history comes from a read-ahead cache
+            // that never waits (`AimiSingleFlightCache`), so the tick classifies a position that
+            // is already some minutes old. Measured on 2026-12-22 at 10 minutes. The number is
+            // logged rather than assumed, because every class and every factor hangs on it.
+            val historyAgeMin = trajectoryHistory.lastOrNull()
+                ?.let { ((currentTime - it.timestamp) / 60_000L).toInt() }
+                ?: -1
+
+            // The glucose the classification is really built on, next to the glucose of this tick.
+            // Both are printed because the difference was read from `dev` by inverse arithmetic
+            // before, and the two methods did not agree. Two numbers side by side need no method.
+            val historyLastBg = trajectoryHistory.lastOrNull()?.bg ?: -1.0
+
             val stableOrbit = StableOrbit.fromProfile(targetBg, profile.current_basal)
             val traj = calls.analyze(trajectoryHistory, stableOrbit)
             // This run's result replaces the old one, also when it is null (warming up).
             calls.recordAnalysis(traj)
 
             if (traj == null) {
-                consoleLog.add("🌀 Trajectory: ⏳ Warming up (${trajectoryHistory.size}/4 states, need 20min)")
+                consoleLog.add("🌀 Trajectory: ⏳ Warming up (${trajectoryHistory.size}/4 states, need 20min, age=${historyAgeMin}m)")
                 rT.trajectoryEnabled = false
             } else {
                 val analysis = traj
@@ -123,7 +137,8 @@ internal fun decideTrajectoryAnalysis(
                         "conv=${aimiFmt1(analysis.metrics.convergenceVelocity)} " +
                         "health=${aimiFmt0(analysis.metrics.healthScore * 100)}% " +
                         "target=${aimiFmt0(targetBg)} dev=${aimiFmt0(analysis.metrics.targetDeviation)} " +
-                        "down=${analysis.metrics.isDivergingDownward}"
+                        "down=${analysis.metrics.isDivergingDownward} " +
+                        "age=${historyAgeMin}m last=${aimiFmt0(historyLastBg)} now=${aimiFmt0(bg)}"
                 )
 
                 val artLines = analysis.classification.asciiArt().split("\n")
