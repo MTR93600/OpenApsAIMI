@@ -248,7 +248,11 @@ class G6SessionMachine(
 
     private fun afterTime(): G6Turn {
         val dequeued = queue.dequeue(nowMs())
-        val dropped = dequeued.second.map { _ ->
+        val dropped = dequeued.second.map { gone ->
+            // An event, not only a log line. Without it the caller keeps the Queued it wrote when
+            // the person pressed, so the screen says "waiting" for a command that is now gone, and
+            // the entry is never removed from the store either.
+            commandEvents += G6CommandEvent.NotSent(gone.command.kind(), G6CommandWaitReason.FINGERSTICK_TOO_OLD, keptInQueue = false)
             note(G6LogMarkers.ERROR, G6DialogueOutcome.FAIL, "calibration expired", continued = true)
         }
         val command = dequeued.first
@@ -283,7 +287,7 @@ class G6SessionMachine(
         val resolved = if (stamp == G6Command.AT_SEND_TIME) clock else stamp
         if (resolved == null) {
             queue.enqueue(command, nowMs(), notifyIfUndelivered = true)
-            commandEvents += G6CommandEvent.NotSent(command.kind(), NO_TRANSMITTER_CLOCK, keptInQueue = true)
+            commandEvents += G6CommandEvent.NotSent(command.kind(), G6CommandWaitReason.NO_TRANSMITTER_CLOCK, keptInQueue = true)
             return after(
                 listOf(note(G6LogMarkers.SESSION, G6DialogueOutcome.FAIL, "command ${command.word()} not sent: $NO_TRANSMITTER_CLOCK", continued = true)),
                 sendBattery(),
@@ -346,11 +350,28 @@ class G6SessionMachine(
                 if (!G6Messages.parseCalibrateRx(payload)) {
                     return fail(G6LogMarkers.ERROR, "calibration response did not parse", control = true)
                 }
-                note(G6LogMarkers.SESSION, G6DialogueOutcome.OK, "calibration accepted")
+                // The frame is well formed and the CRC holds, so the transmitter DID answer. This
+                // app does not decode what the answer byte means, so `accepted` says only that,
+                // and the byte is carried up so a caller can word it without inventing a meaning.
+                commandEvents += G6CommandEvent.Answered(
+                    kind = G6CommandKind.CALIBRATE,
+                    received = payload[1].toInt() and 0xff,
+                    accepted = true,
+                    sessionStartDexSeconds = null,
+                    transmitterTimeDexSeconds = null,
+                )
+                note(G6LogMarkers.SESSION, G6DialogueOutcome.OK, "calibration answered received=${payload[1].toInt() and 0xff}")
             }
             G6Opcode.RESET_RX -> {
                 val reset = G6Messages.parseResetRx(payload)
                     ?: return fail(G6LogMarkers.ERROR, "reset did not parse", control = true)
+                commandEvents += G6CommandEvent.Answered(
+                    kind = G6CommandKind.RESET,
+                    received = reset.status,
+                    accepted = true,
+                    sessionStartDexSeconds = null,
+                    transmitterTimeDexSeconds = null,
+                )
                 note(G6LogMarkers.SESSION, G6DialogueOutcome.OK, "reset status=${reset.status}")
             }
             else -> return fail(G6LogMarkers.ERROR, "command response ${opcode}", control = true)
@@ -706,5 +727,6 @@ class G6SessionMachine(
 
         /** Why a command was not sent: the cycle had no transmitter clock to stamp it with. */
         const val NO_TRANSMITTER_CLOCK: String = "no transmitter clock"
+
     }
 }

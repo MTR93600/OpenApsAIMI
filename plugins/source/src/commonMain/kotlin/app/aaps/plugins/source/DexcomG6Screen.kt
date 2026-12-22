@@ -3,8 +3,10 @@ package app.aaps.plugins.source
 import app.aaps.core.data.model.TrendArrow
 import app.aaps.plugins.dexcomg6.G6SessionPhase
 import app.aaps.plugins.dexcomg6.G6CommandKind
+import app.aaps.plugins.dexcomg6.G6CommandQueue
 import app.aaps.plugins.dexcomg6.G6CommandOutcome
 import app.aaps.plugins.dexcomg6.G6StatusSnapshot
+import app.aaps.plugins.dexcomg6.parse.G6SessionStartResponse
 import app.aaps.plugins.dexcomg6.G6TransmitterModel
 import app.aaps.plugins.source.compose.CgmWarmupInfo
 import app.aaps.plugins.source.compose.CgmWarmupPhase
@@ -68,6 +70,13 @@ data class DexcomG6ScreenState(
     val pendingCommandKind: G6CommandKind? = null,
     /** Phone time of the last snapshot that carried a transmitter clock. Null when never heard. */
     val lastHeardAtMs: Long? = null,
+    /**
+     * True only when the transmitter itself reports the session we asked for.
+     *
+     * Never set from our own record of asking: see [dexcomG6StartConfirmed] for why an accepted
+     * answer is not a started session.
+     */
+    val startConfirmed: Boolean = false,
 )
 
 /** The two commands a person can ask for from the screen. */
@@ -87,6 +96,14 @@ enum class DexcomG6CommandRefusal {
     RADIO_OFF,
     /** The transmitter has not been heard yet, so the cycle has no clock to stamp with. */
     NO_CONTACT_YET,
+    /**
+     * The transmitter has been heard, but not recently enough to act on.
+     *
+     * Without this, one reading hours ago kept every button live for ever, and the card answered
+     * a press with "waiting for the transmitter, it shows itself every five minutes" about a
+     * transmitter that was flat, out of range, or held by the Dexcom app.
+     */
+    NO_RECENT_CONTACT,
     /** The pairing is deferred. On an iPhone it cannot be repaired from the app. */
     BOND_DEFERRED,
     /** Stop was asked for while no session is running. */
@@ -104,15 +121,76 @@ enum class DexcomG6CommandRefusal {
 fun dexcomG6CommandRefusal(
     state: DexcomG6ScreenState,
     action: DexcomG6CommandAction,
-): DexcomG6CommandRefusal? = when {
-    state.idMissing                      -> DexcomG6CommandRefusal.NO_TRANSMITTER_ID
-    state.listenOnly                     -> DexcomG6CommandRefusal.LISTEN_ONLY
-    !state.radioRunning                  -> DexcomG6CommandRefusal.RADIO_OFF
-    state.bondDeferred                   -> DexcomG6CommandRefusal.BOND_DEFERRED
-    state.lastHeardAtMs == null          -> DexcomG6CommandRefusal.NO_CONTACT_YET
-    state.pendingCommandKind != null     -> DexcomG6CommandRefusal.ALREADY_WAITING
-    action == DexcomG6CommandAction.STOP && !state.sessionUp -> DexcomG6CommandRefusal.NO_SESSION_TO_STOP
-    else                                 -> null
+    nowMs: Long,
+): DexcomG6CommandRefusal? {
+    val heard = state.lastHeardAtMs
+    return when {
+        state.idMissing                       -> DexcomG6CommandRefusal.NO_TRANSMITTER_ID
+        state.listenOnly                      -> DexcomG6CommandRefusal.LISTEN_ONLY
+        !state.radioRunning                   -> DexcomG6CommandRefusal.RADIO_OFF
+        state.bondDeferred                    -> DexcomG6CommandRefusal.BOND_DEFERRED
+        heard == null                         -> DexcomG6CommandRefusal.NO_CONTACT_YET
+        nowMs - heard > DEXCOM_G6_RECENT_CONTACT_MS -> DexcomG6CommandRefusal.NO_RECENT_CONTACT
+        state.pendingCommandKind != null      -> DexcomG6CommandRefusal.ALREADY_WAITING
+        action == DexcomG6CommandAction.STOP && !state.sessionUp -> DexcomG6CommandRefusal.NO_SESSION_TO_STOP
+        else                                  -> null
+    }
+}
+
+/**
+ * How long a transmitter may be silent and still be worth sending a command to.
+ *
+ * The transmitter shows itself about every five minutes, so this is two missed windows. The ONE+
+ * plugin bounds its own calibration the same way, at eleven minutes.
+ */
+const val DEXCOM_G6_RECENT_CONTACT_MS: Long = 11L * 60L * 1000L
+
+/**
+ * The lowest and highest fingerstick the transmitter is given, in mg/dL.
+ *
+ * The Dexcom applications use the same window. A value outside it is almost always a typing slip
+ * or a unit mix-up, and the transmitter keeps a calibration for the life of the sensor, so a wrong
+ * one cannot be taken back.
+ */
+const val DEXCOM_G6_CALIBRATION_MIN_MGDL: Int = 40
+const val DEXCOM_G6_CALIBRATION_MAX_MGDL: Int = 400
+
+/**
+ * Why a fingerstick cannot be handed over, on top of the reasons a stop also has.
+ *
+ * These are the checks `dexcomG6CommandRefusal` cannot make, because they are about the VALUE and
+ * the TIME of the prick rather than about the state of the radio.
+ */
+enum class DexcomG6CalibrationRefusal {
+    /** Outside [DEXCOM_G6_CALIBRATION_MIN_MGDL]..[DEXCOM_G6_CALIBRATION_MAX_MGDL]. */
+    OUT_OF_RANGE,
+    /** Older than the queue will send. `G6CommandQueue` would throw it away without sending. */
+    FINGERSTICK_TOO_OLD,
+    /** Stamped in the future, so the phone clock moved. The queue throws these away too. */
+    FINGERSTICK_IN_FUTURE,
+    /** The sensor is still warming up and has no fit yet for a calibration to correct. */
+    IN_WARMUP,
+}
+
+/**
+ * Whether this fingerstick may be handed to the transmitter, or why not.
+ *
+ * The age limits are the queue's own, so the screen refuses exactly what the driver would throw
+ * away. Telling someone a calibration went out and letting it expire silently is the failure this
+ * rule exists to prevent.
+ */
+fun dexcomG6CalibrationRefusal(
+    state: DexcomG6ScreenState,
+    glucoseMgdl: Int,
+    bloodAtMs: Long,
+    nowMs: Long,
+): DexcomG6CalibrationRefusal? = when {
+    state.calibration == DexcomG6CalibrationUi.WARMUP                      -> DexcomG6CalibrationRefusal.IN_WARMUP
+    glucoseMgdl < DEXCOM_G6_CALIBRATION_MIN_MGDL                           -> DexcomG6CalibrationRefusal.OUT_OF_RANGE
+    glucoseMgdl > DEXCOM_G6_CALIBRATION_MAX_MGDL                           -> DexcomG6CalibrationRefusal.OUT_OF_RANGE
+    bloodAtMs - nowMs > G6CommandQueue.CLOCK_SET_BACK_MS                   -> DexcomG6CalibrationRefusal.FINGERSTICK_IN_FUTURE
+    nowMs - bloodAtMs > G6CommandQueue.STALE_CALIBRATION_MS                -> DexcomG6CalibrationRefusal.FINGERSTICK_TOO_OLD
+    else                                                                   -> null
 }
 
 /** What the screen got back from the gesture itself, before any radio answer. */
@@ -128,25 +206,41 @@ sealed interface DexcomG6CommandRequest {
 /**
  * Whether a start is proved by the transmitter itself, not by our own record of asking.
  *
- * An `Accepted` answer is not enough: `ALREADY_IN_PROGRESS` is "accepted" too, and an `Unknown`
- * means the bytes went out with no answer at all. The proof is a LATER snapshot that shows a
- * session running whose start is at or after the one we asked for.
+ * Two answers look like a yes and are not. `ALREADY_IN_PROGRESS` and `AUTO_CALIBRATION_IN_PROGRESS`
+ * both count as "accepted", and both carry the start time of the session that was ALREADY running:
+ * taking that as the proof would confirm a start the transmitter said it did not make. Only
+ * `STARTED` can confirm an answer.
  *
- * The snapshot of the same cycle never counts: `sendTime()` runs BEFORE `sendCommand()`, so the
- * fields of that cycle describe the transmitter as it was before the start.
+ * An `Unknown` is proved differently, and it CAN be proved: the bytes went out stamped with a
+ * transmitter clock, so a session that begins at or after that stamp is the one we asked for, and
+ * an older one is not. Without the stamp this used to accept any session at all, which turned the
+ * sentence "the connection ended before an answer" into a false confirmation on the next line.
+ *
+ * The snapshot of the same cycle never counts: the transmitter time is read BEFORE the command is
+ * sent, so the fields of that cycle describe the transmitter as it was before the start.
  */
 fun dexcomG6StartConfirmed(
     outcome: G6CommandOutcome,
     snapshot: G6StatusSnapshot?,
 ): Boolean {
-    val askedFor = when (outcome) {
-        is G6CommandOutcome.Accepted -> outcome.takeIf { it.kind == G6CommandKind.START }?.sessionStartDexSeconds
-        is G6CommandOutcome.Unknown  -> if (outcome.kind == G6CommandKind.START) 0L else null
-        else                         -> null
-    } ?: return false
     if (snapshot?.hasSensorSession != true) return false
     val running = snapshot.sessionStartDexSeconds ?: return false
-    return running >= askedFor
+    return when (outcome) {
+        is G6CommandOutcome.Accepted -> {
+            val answered = outcome.sessionStartDexSeconds
+            outcome.kind == G6CommandKind.START &&
+                G6SessionStartResponse.of(outcome.received) == G6SessionStartResponse.STARTED &&
+                answered != null &&
+                running >= answered
+        }
+
+        is G6CommandOutcome.Unknown  -> {
+            val stamp = outcome.stampDexSeconds
+            outcome.kind == G6CommandKind.START && stamp != null && running >= stamp
+        }
+
+        else                         -> false
+    }
 }
 
 /** The six-character id the radio and the AES key use. Lower case is the same transmitter. */
@@ -298,5 +392,6 @@ fun dexcomG6Screen(
         commandOutcome = commandOutcome,
         pendingCommandKind = pendingCommandKind,
         lastHeardAtMs = lastHeardAtMs,
+        startConfirmed = dexcomG6StartConfirmed(commandOutcome, shown),
     )
 }

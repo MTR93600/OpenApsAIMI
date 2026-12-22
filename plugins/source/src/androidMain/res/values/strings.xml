@@ -77,6 +77,57 @@
     <string name="description_source_dexcom_g6_native">Direct Bluetooth connection to a Dexcom G6 or Dexcom ONE transmitter. It stays off until you turn it on. A transmitter talks to one app at a time, so stop the Dexcom app before you use this.</string>
     <string name="dexcom_g6_plugin_summary">Bluetooth to a G6 or ONE transmitter</string>
     <string name="dexcom_g6_transmitter_id">Transmitter ID</string>
+
+    <!-- G6 sensor session: the two buttons, their dialogues, and one sentence per answer. -->
+    <string name="dexcom_g6_session_card">Sensor session</string>
+    <string name="dexcom_g6_start_sensor">Start sensor</string>
+    <string name="dexcom_g6_stop_sensor">Stop sensor</string>
+    <string name="dexcom_g6_start_title">Start a sensor</string>
+    <string name="dexcom_g6_start_code_label">Sensor code (4 digits)</string>
+    <string name="dexcom_g6_start_code_hint">The code is printed on the applicator you used. Leave it empty if you do not have it.</string>
+    <string name="dexcom_g6_start_code_invalid">This is not a Dexcom sensor code. Check the four digits on the applicator.</string>
+    <string name="dexcom_g6_start_no_code_warning">Without the code the transmitter starts the session with no factory parameters. It then sends no glucose at all until you give it two fingerstick calibrations. Ask your care team how to do that for your sensor.</string>
+    <string name="dexcom_g6_stop_confirm">Stop the session on the transmitter? The official Dexcom app may not be able to take this sensor back afterwards.</string>
+    <string name="dexcom_g6_calibrate_out_of_range">The value must be between 40 mg/dL (2.2 mmol/L) and 400 mg/dL (22.2 mmol/L).</string>
+    <string name="dexcom_g6_calibrate_too_old">This fingerstick is more than five minutes old. The transmitter would not take it. Measure again.</string>
+    <string name="dexcom_g6_calibrate_in_future">This fingerstick is stamped in the future. Check the clock of the phone.</string>
+    <string name="dexcom_g6_calibrate_in_warmup">The sensor is still warming up. Wait until it gives readings before you calibrate.</string>
+
+    <!-- Why a button cannot be pressed. Shown under the button, never left silent. -->
+    <string name="dexcom_g6_refused_listen_only">Listen-only is on, so AAPS never writes to the transmitter. Turn it off first.</string>
+    <string name="dexcom_g6_refused_no_id">Enter the transmitter ID first.</string>
+    <string name="dexcom_g6_refused_radio_off">The transmitter connection is not running.</string>
+    <string name="dexcom_g6_refused_no_contact">The transmitter has not been heard yet. Wait for the next reading.</string>
+    <string name="dexcom_g6_refused_bond_deferred">The transmitter is waiting to be paired. On iPhone, forget it in Settings, Bluetooth, then wait for the pairing request.</string>
+    <string name="dexcom_g6_refused_no_session">No session is running on this transmitter.</string>
+    <string name="dexcom_g6_refused_already_waiting">A command is already waiting to go out.</string>
+    <string name="dexcom_g6_refused_no_recent_contact">The transmitter has not been heard for more than ten minutes. Wait until a new reading arrives.</string>
+
+    <!-- What happened to the command. Sent is not started, and unknown is not refused. -->
+    <string name="dexcom_g6_command_queued">Waiting for the transmitter. It shows itself every five minutes.</string>
+    <string name="dexcom_g6_command_queued_reason" comment="%1$s=why it has not gone out yet">Waiting for the transmitter: %1$s</string>
+    <string name="dexcom_g6_command_sent">Sent to the transmitter. Waiting for its answer.</string>
+    <string name="dexcom_g6_command_unknown">The command was sent and the connection ended before an answer. Do not ask again yet: it may already have acted. The next reading will say.</string>
+    <string name="dexcom_g6_command_not_sent" comment="%1$s=why it was not sent">Not sent: %1$s. Nothing reached the transmitter.</string>
+    <string name="dexcom_g6_command_cancel">Cancel</string>
+    <string name="dexcom_g6_wait_no_clock">the transmitter clock has not been read yet</string>
+    <string name="dexcom_g6_wait_fingerstick_old">the fingerstick was too old to send</string>
+    <string name="dexcom_g6_wait_listen_only">listen-only is on, so AAPS never writes to the transmitter</string>
+    <string name="dexcom_g6_row_last_heard">Last heard</string>
+
+    <!-- One sentence per answer of the transmitter. "Accepted" covers three different things. -->
+    <string name="dexcom_g6_start_started">The transmitter started a new session.</string>
+    <string name="dexcom_g6_start_already">A session was already running. The transmitter did not start a new one.</string>
+    <string name="dexcom_g6_start_auto_calibration">The transmitter is calibrating itself and did not start a new session.</string>
+    <string name="dexcom_g6_start_stale">The transmitter refused the start: the time it was given was too old.</string>
+    <string name="dexcom_g6_start_error">The transmitter refused the start.</string>
+    <string name="dexcom_g6_start_end_of_life">This transmitter has reached the end of its life and cannot start a session.</string>
+    <string name="dexcom_g6_stop_stopped">The transmitter stopped the session.</string>
+    <string name="dexcom_g6_stop_no_session">The transmitter had no session to stop.</string>
+    <string name="dexcom_g6_stop_stale">The transmitter refused the stop: the time it was given was too old.</string>
+    <string name="dexcom_g6_answer_unknown" comment="%1$s=the answer byte in hexadecimal, for example 0x09">The transmitter answered something this app does not know (%1$s).</string>
+    <string name="dexcom_g6_calibrate_answered">The transmitter answered the calibration. AAPS cannot read whether it was used: the next readings will say.</string>
+    <string name="dexcom_g6_session_started_confirmed">The transmitter reports that the session is running.</string>
     <string name="dexcom_g6_transmitter_id_summary">The 6 characters printed on the transmitter, for example 8ABCDE. The phone does not look for a transmitter until this is saved and this source is on.</string>
     <string name="dexcom_g6_tab_status">Status</string>
     <string name="dexcom_g6_tab_readings">Readings</string>
@@ -122,7 +173,7 @@
     <string name="dexcom_g6_log_note_file">These are the lines of this driver in the app log file. They are kept when the app restarts.</string>
     <string name="dexcom_g6_log_note_memory">These are the lines of this driver from the last 24 hours. This phone keeps them only while the app runs, so they are gone after a restart.</string>
     <string name="dexcom_g6_listen_only">Listen only (Dexcom app also connected)</string>
-    <string name="dexcom_g6_listen_only_summary">Turn on only when the official Dexcom app runs on this phone and keeps the transmitter paired. AAPS then only listens and never sends anything. What is lost: no missed readings are fetched (no backfill), and no pairing. AAPS cannot start or stop a sensor on this transmitter either way: use the Dexcom app for that. If the Dexcom app stops, AAPS gets no glucose.</string>
+    <string name="dexcom_g6_listen_only_summary">Turn on only when the official Dexcom app runs on this phone and keeps the transmitter paired. AAPS then only listens and never sends anything. What is lost: no missed readings are fetched (no backfill), no pairing, and no sensor start, stop or calibration from AAPS. Use the Dexcom app for those. If the Dexcom app stops, AAPS gets no glucose.</string>
     <string name="dexcom_g6_listen_only_on">Listen only: AAPS reads what the transmitter sends to the Dexcom app. No backfill, no commands, no pairing.</string>
     <string name="dexcom_g6_bluetooth_permission">Dexcom G6 needs the Bluetooth permission (Nearby devices). Open AAPS and allow it, or the glucose will stop.</string>
     <string name="dexcom_oneplus_plugin_summary">Calibration, pre-soak sensor and watch</string>

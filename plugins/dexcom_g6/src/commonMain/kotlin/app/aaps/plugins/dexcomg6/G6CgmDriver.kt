@@ -11,6 +11,7 @@ import app.aaps.plugins.dexcomg6.radio.G6ScanHit
 import app.aaps.plugins.dexcomg6.radio.g6IsAdvertisement
 import app.aaps.plugins.dexcomg6.store.G6SessionStore
 import app.aaps.plugins.dexcomg6.store.newG6AuthToken
+import app.aaps.plugins.dexcomg6.store.storeWord
 import kotlin.concurrent.Volatile
 
 /**
@@ -155,11 +156,16 @@ class G6CgmDriver(
      * caller must never blur.
      */
     private fun rememberCommands(events: List<G6CommandEvent>) {
+        if (events.isEmpty()) return
         var sent: G6CommandEvent.Sent? = null
         for (event in events) when (event) {
             is G6CommandEvent.Sent     -> {
                 sent = event
-                outcome = G6CommandOutcome.Sent(event.kind, nowMs())
+                outcome = G6CommandOutcome.Sent(event.kind, nowMs(), event.stampDexSeconds)
+                // The bytes went out, so the command leaves the store. This used to be decided by
+                // searching the text of a log line for "command start", which also matched the
+                // line "command start not sent: ...", and so deleted a command that was kept.
+                store.removeKind(event.kind.storeWord())
             }
             is G6CommandEvent.Answered -> {
                 sent = null
@@ -174,12 +180,15 @@ class G6CgmDriver(
                 outcome = if (event.keptInQueue) {
                     G6CommandOutcome.Queued(event.kind, nowMs(), event.reason)
                 } else {
+                    // Thrown away, so it must leave the store too. Otherwise it is read back on
+                    // every later cycle, dropped again, and blocks every new command for ever.
+                    store.removeKind(event.kind.storeWord())
                     G6CommandOutcome.NotSent(event.kind, event.reason, nowMs())
                 }
             }
         }
         // Written, then the link ended with no answer.
-        sent?.let { outcome = G6CommandOutcome.Unknown(it.kind, nowMs()) }
+        sent?.let { outcome = G6CommandOutcome.Unknown(it.kind, nowMs(), it.stampDexSeconds) }
     }
 
     /**
@@ -366,7 +375,6 @@ class G6CgmDriver(
                 for (write in turn.writes) {
                     gatt.write(write.characteristic, write.bytes)
                 }
-                noteSentCommands(turn)
                 when (turn.phase) {
                     G6SessionPhase.CLOSED,
                     G6SessionPhase.FAILED,
@@ -398,7 +406,6 @@ class G6CgmDriver(
                             }
                             note("ERROR", G6LogMarkers.ERROR, why)
                             remember(machine.snapshot)
-                            rememberCommands(machine.drainCommandEvents())
                             return G6CycleResult.Failed(why, retrySoon = true, snapshot = machine.snapshot)
                         }
                         turn = machine.accept(packet.characteristic, packet.bytes)
@@ -408,7 +415,6 @@ class G6CgmDriver(
                 }
             }
             remember(machine.snapshot)
-            rememberCommands(machine.drainCommandEvents())
             repairBondIfRejected(machine.snapshot)
             return resultOf(machine)
         } catch (timeout: PendingConnectTimeout) {
@@ -421,6 +427,10 @@ class G6CgmDriver(
                 snapshot = lastSnapshot,
             )
         } finally {
+            // Here, and nowhere else. A stop asked for mid-cycle and a radio error both leave this
+            // function without passing the normal end, and the events of a command whose bytes had
+            // already gone out were lost on both paths, so the screen kept saying "waiting".
+            rememberCommands(machine.drainCommandEvents())
             try {
                 gatt.disconnect()
             } catch (_: Exception) {
@@ -438,6 +448,20 @@ class G6CgmDriver(
         listener: G6ReadingListener,
         connect: () -> Unit,
     ): G6CycleResult {
+        // Listen-only never writes, so a command queued before the mode was switched on would
+        // sit at "waiting for the transmitter" for ever. Say so instead. It stays in the queue:
+        // switching the mode off again is what the person would expect to send it.
+        store.pending().firstOrNull()?.let { waiting ->
+            rememberCommands(
+                listOf(
+                    G6CommandEvent.NotSent(
+                        kind = waiting.command.kind(),
+                        reason = G6CommandWaitReason.LISTEN_ONLY,
+                        keptInQueue = true,
+                    ),
+                ),
+            )
+        }
         val session = G6ListenSession(
             transmitterId = identity.id,
             nowMs = nowMs,
@@ -573,17 +597,6 @@ class G6CgmDriver(
                 "ERROR" -> G6Log.e(event.text)
                 "WARN" -> G6Log.w(event.text)
                 else -> G6Log.i(event.text)
-            }
-        }
-    }
-
-    private fun noteSentCommands(turn: G6Turn) {
-        for (event in turn.events) {
-            when {
-                "command start" in event.text -> store.removeKind("start")
-                "command stop" in event.text -> store.removeKind("stop")
-                "command calibrate" in event.text -> store.removeKind("calibrate")
-                "command reset" in event.text -> store.removeKind("reset")
             }
         }
     }

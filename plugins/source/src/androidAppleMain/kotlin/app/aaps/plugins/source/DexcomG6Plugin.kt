@@ -22,6 +22,10 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.plugins.dexcomg6.G6GlucosePoint
 import app.aaps.plugins.dexcomg6.G6ReadingListener
+import app.aaps.core.interfaces.source.SensorCalibrationResult
+import app.aaps.plugins.dexcomg6.G6Command
+import app.aaps.plugins.dexcomg6.G6CommandOutcome
+import app.aaps.plugins.dexcomg6.G6SensorCode
 import app.aaps.plugins.dexcomg6.G6StatusSnapshot
 import app.aaps.plugins.source.compose.DexcomG6ComposeContent
 import app.aaps.plugins.source.keys.DexcomG6BooleanKey
@@ -98,6 +102,12 @@ class DexcomG6Plugin(
     @Volatile
     private var lastSnapshot: G6StatusSnapshot? = null
 
+    /** Phone time of the last snapshot that carried a transmitter clock. Null when never heard. */
+    private var lastHeardAtMs: Long? = null
+
+    /** The outcome already announced, so one command never raises two notifications. */
+    private var lastAnnouncedOutcome: G6CommandOutcome? = null
+
     @Volatile
     private var transmitterId: String = ""
 
@@ -121,6 +131,10 @@ class DexcomG6Plugin(
     private val listener = object : G6ReadingListener {
         override fun onStatus(snapshot: G6StatusSnapshot) {
             lastSnapshot = snapshot
+            // The phone time of the last snapshot that carried a transmitter clock. A command can
+            // only be stamped from that clock, so this is the honest answer to "why is it still
+            // waiting", and the screen shows it before the person presses.
+            if (snapshot.transmitterTimeDexSeconds != null) lastHeardAtMs = Clock.System.now().toEpochMilliseconds()
             publishScreen()
         }
 
@@ -168,6 +182,7 @@ class DexcomG6Plugin(
     /** ⚠️ ASYNC IMPACT: stops the driver and joins the worker before this returns. */
     override suspend fun onStop() {
         life.withLock { stopped = true }
+        lastHeardAtMs = null
         idJob?.cancel()
         idJob = null
         val finished = session?.stop() ?: true
@@ -239,6 +254,7 @@ class DexcomG6Plugin(
             session?.stop()
             host.setSessionServiceWanted(false)
             lastSnapshot = null
+            lastHeardAtMs = null
         }
         val replacing = restartId
         if (replacing != null) {
@@ -248,6 +264,9 @@ class DexcomG6Plugin(
             } else if (!stopped) {
                 aapsLogger.info(LTag.BGSOURCE, "DEXCOM_G6_SESSION: transmitter id changed, radio starting")
                 lastSnapshot = null
+                // A new transmitter has never been heard. Keeping the old contact time would keep
+                // NO_CONTACT_YET from firing and offer a start before the phone has met it.
+                lastHeardAtMs = null
                 beforeRadioStart()
                 session().start(listener, replacing)
                 if (stopped) session?.stop()
@@ -285,6 +304,10 @@ class DexcomG6Plugin(
         openDriver = { host.openDriver { preferences.get(DexcomG6BooleanKey.ListenOnly) } },
         onCrashed = { t ->
             aapsLogger.error(LTag.BGSOURCE, "DEXCOM_G6_ERROR: driver stopped: ${t.message}", t)
+            // Without this the screen keeps radioRunning = true for ever: no callback will ever
+            // run again, so RADIO_OFF could not fire and every button stayed live for a worker
+            // that had died.
+            publishScreen()
         },
     ).also { session = it }
 
@@ -348,6 +371,129 @@ class DexcomG6Plugin(
         }
     }
 
+    /**
+     * Asks the transmitter to start a session, with [code] from the applicator.
+     *
+     * The refusal is checked AGAIN here. The person saw the state of the screen, then read a
+     * dialogue, then pressed: time has passed and the radio may have stopped meanwhile. This is
+     * the same reason `DexcomOnePlusPlugin.calibrateSensor` re-checks its own gate.
+     *
+     * The command is stamped [G6Command.AT_SEND_TIME]: only the cycle that sends it knows the
+     * transmitter clock.
+     *
+     * No SENSOR_CHANGE is written here, and none ever should be. `logSensorChangeOnce` derives it
+     * from `hasSensorSession` and `sessionStartDexSeconds` of the transmitter itself. Writing one
+     * from a button is the ONE+ shape, where the applicator starts the sensor and the plugin only
+     * records it - transposed here it would reset a sensor age for a transmitter that received
+     * nothing.
+     */
+    fun startSensor(code: G6SensorCode): DexcomG6CommandRequest =
+        request(DexcomG6CommandAction.START) {
+            G6Command.StartSensor(
+                startDexSeconds = G6Command.AT_SEND_TIME,
+                unixSeconds = Clock.System.now().toEpochMilliseconds() / 1000L,
+                sensorCode = code,
+            )
+        }
+
+    /** Asks the transmitter to stop the running session. */
+    fun stopSensor(): DexcomG6CommandRequest =
+        request(DexcomG6CommandAction.STOP) { G6Command.StopSensor(stopDexSeconds = G6Command.AT_SEND_TIME) }
+
+    /**
+     * The transmitter holds the calibrations, so AAPS can hand one over - the same contract the
+     * Dexcom ONE+ plugin implements.
+     *
+     * Only true while the radio may write: in listen-only mode nothing is ever sent, so offering a
+     * calibration the person believes went out would be worse than not offering it at all.
+     */
+    override fun calibratesInSensor(): Boolean = !preferences.get(DexcomG6BooleanKey.ListenOnly)
+
+    /**
+     * Why a calibration cannot be handed over now, already user readable, or null when it can.
+     *
+     * Both parameters are read. The shared calibration dialogue calls this BEFORE the person
+     * confirms, so an out of range value or a prick the queue would throw away is named while it
+     * can still be corrected.
+     */
+    override fun sensorCalibrationRefusal(glucoseMgdl: Int, bloodAtMs: Long): String? {
+        val state = _screen.value
+        val now = Clock.System.now().toEpochMilliseconds()
+        dexcomG6CommandRefusal(state, DexcomG6CommandAction.STOP, now)
+            ?.let { return rh.gs(DexcomG6CommandText.refusal(it)) }
+        return dexcomG6CalibrationRefusal(state, glucoseMgdl, bloodAtMs, now)
+            ?.let { rh.gs(DexcomG6CommandText.calibrationRefusal(it)) }
+    }
+
+    /**
+     * Hands a fingerstick to the transmitter's own algorithm.
+     *
+     * [bloodAtMs] is the time of the PRICK, not of the press: `G6CommandQueue` drops a calibration
+     * older than five minutes rather than send a stale one to the sensor, which would keep it for
+     * the rest of its life.
+     *
+     * The refusal is checked again here, as `DexcomOnePlusPlugin.calibrateSensor` does: time has
+     * passed since the person saw the confirmation.
+     *
+     * It is gated as a STOP, for one reason: a calibration needs a running session, exactly as a
+     * stop does. Every other stop in the way is the same for all three commands, so a third action
+     * would only duplicate the list.
+     */
+    override fun calibrateSensor(glucoseMgdl: Int, bloodAtMs: Long): SensorCalibrationResult {
+        if (!calibratesInSensor()) return SensorCalibrationResult.NotSupported
+        val state = _screen.value
+        val now = Clock.System.now().toEpochMilliseconds()
+        val refusal = dexcomG6CommandRefusal(state, DexcomG6CommandAction.STOP, now)
+        if (refusal != null) {
+            aapsLogger.debug(LTag.BGSOURCE, "DEXCOM_G6_SESSION: refused CALIBRATE ${refusal.name}")
+            return SensorCalibrationResult.Refused(rh.gs(DexcomG6CommandText.refusal(refusal)))
+        }
+        val badValue = dexcomG6CalibrationRefusal(state, glucoseMgdl, bloodAtMs, now)
+        if (badValue != null) {
+            aapsLogger.debug(LTag.BGSOURCE, "DEXCOM_G6_SESSION: refused CALIBRATE ${badValue.name}")
+            return SensorCalibrationResult.Refused(rh.gs(DexcomG6CommandText.calibrationRefusal(badValue)))
+        }
+        val queued = session?.enqueue(
+            G6Command.Calibrate(
+                glucoseMgDl = glucoseMgdl,
+                atDexSeconds = G6Command.AT_SEND_TIME,
+                measuredAtMs = bloodAtMs,
+            ),
+            notifyIfUndelivered = true,
+        ) == true
+        if (!queued) {
+            aapsLogger.debug(LTag.BGSOURCE, "DEXCOM_G6_SESSION: refused CALIBRATE no driver")
+            return SensorCalibrationResult.Refused(rh.gs(DexcomG6CommandText.refusal(DexcomG6CommandRefusal.RADIO_OFF)))
+        }
+        aapsLogger.debug(LTag.BGSOURCE, "DEXCOM_G6_SESSION: queued CALIBRATE")
+        publishScreen()
+        return SensorCalibrationResult.Queued
+    }
+
+    private fun request(action: DexcomG6CommandAction, build: () -> G6Command): DexcomG6CommandRequest {
+        // The preference, not the cached state. publishScreen only runs on a radio callback, so
+        // _screen.value can still say listen-only is off for up to a whole radio window after the
+        // person switched it on, and the command would then be written to the store and never sent.
+        if (preferences.get(DexcomG6BooleanKey.ListenOnly)) {
+            aapsLogger.debug(LTag.BGSOURCE, "DEXCOM_G6_SESSION: refused ${action.name} LISTEN_ONLY")
+            return DexcomG6CommandRequest.Refused(DexcomG6CommandRefusal.LISTEN_ONLY)
+        }
+        val refusal = dexcomG6CommandRefusal(_screen.value, action, Clock.System.now().toEpochMilliseconds())
+        if (refusal != null) {
+            aapsLogger.debug(LTag.BGSOURCE, "DEXCOM_G6_SESSION: refused ${action.name} ${refusal.name}")
+            return DexcomG6CommandRequest.Refused(refusal)
+        }
+        val command = build()
+        val queued = session?.enqueue(command, notifyIfUndelivered = true) == true
+        if (!queued) {
+            aapsLogger.debug(LTag.BGSOURCE, "DEXCOM_G6_SESSION: refused ${action.name} no driver")
+            return DexcomG6CommandRequest.Refused(DexcomG6CommandRefusal.RADIO_OFF)
+        }
+        aapsLogger.debug(LTag.BGSOURCE, "DEXCOM_G6_SESSION: queued ${command.kind().name}")
+        publishScreen()
+        return DexcomG6CommandRequest.Queued
+    }
+
     private fun publishScreen() {
         val state = dexcomG6Screen(
             snapshot = lastSnapshot,
@@ -356,11 +502,40 @@ class DexcomG6Plugin(
             previous = _screen.value,
             pluginStopped = stopped,
             listenOnly = preferences.get(DexcomG6BooleanKey.ListenOnly),
+            commandOutcome = session?.commandOutcome() ?: G6CommandOutcome.None,
+            pendingCommandKind = session?.pendingCommands()?.firstOrNull()?.kind(),
+            lastHeardAtMs = lastHeardAtMs,
         )
         _screen.value = state
         if (stopped) return
+        announceCommandEnd(state.commandOutcome)
         val notice = notices.onReading(state.warmup.phase, lastSnapshot?.sensorFailed == true)
         if (notice != null) ioScope()?.launch { announce(notice) }
+    }
+
+    /**
+     * Posts a notification when a command ends badly, once per command.
+     *
+     * The shared calibration dialogue writes "Sent to the sensor" and returns as soon as the
+     * command is queued, because that is all the app knows at the time. If the command is then
+     * thrown away, or its answer is lost, the only trace used to be one line on the driver log
+     * screen, while the user entry log still said it had been sent. A person who is told their
+     * fingerstick went to the sensor, and whose fingerstick did not, cannot know to repeat it.
+     */
+    private fun announceCommandEnd(outcome: G6CommandOutcome) {
+        if (outcome === lastAnnouncedOutcome) return
+        val text = when (outcome) {
+            is G6CommandOutcome.NotSent -> rh.gs(
+                SourceStrings.dexcom_g6_command_not_sent,
+                rh.gs(DexcomG6CommandText.waitReason(outcome.reason)),
+            )
+
+            is G6CommandOutcome.Unknown -> rh.gs(SourceStrings.dexcom_g6_command_unknown)
+            else                        -> null
+        }
+        lastAnnouncedOutcome = outcome
+        if (text == null) return
+        ioScope()?.launch { notificationManager.post(NotificationId.DEXCOM_G6_ALERT, text) }
     }
 
     private fun announce(notice: DexcomG6Notice) {

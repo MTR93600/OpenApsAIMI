@@ -44,6 +44,7 @@ import app.aaps.core.ui.compose.ComposablePluginContent
 import app.aaps.core.ui.compose.ToolbarConfig
 import app.aaps.core.ui.compose.metroViewModel
 import app.aaps.core.ui.compose.stringResource
+import app.aaps.plugins.dexcomg6.G6SensorCode
 import app.aaps.plugins.source.DexcomG6CalibrationUi
 import app.aaps.plugins.source.DexcomG6DriverLog
 import app.aaps.plugins.source.DexcomG6Host
@@ -119,7 +120,12 @@ internal class DexcomG6ComposeContent(
                         }
                         val viewModel: DexcomG6ViewModel = metroViewModel()
                         val state by viewModel.plugin.screen.collectAsState()
-                        DexcomG6StatusPane(state = state, onOpenLog = { showLog = true })
+                        DexcomG6StatusPane(
+                            state = state,
+                            onOpenLog = { showLog = true },
+                            onStart = { code -> viewModel.plugin.startSensor(code) },
+                            onStop = { viewModel.plugin.stopSensor() },
+                        )
                     }
                     DexcomG6Tab.READINGS -> readings.Render(setToolbarConfig, onNavigateBack, onSettings)
                 }
@@ -185,6 +191,8 @@ internal class DexcomG6ComposeContent(
 internal fun DexcomG6StatusPane(
     state: DexcomG6ScreenState,
     onOpenLog: () -> Unit,
+    onStart: (G6SensorCode) -> Unit,
+    onStop: () -> Unit,
 ) {
     CgmScaffold(
         title = stringResource(SourceStrings.dexcom_g6_native),
@@ -280,6 +288,9 @@ internal fun DexcomG6StatusPane(
                         Text(stringResource(SourceStrings.cgm_driver_log_open))
                     }
                 }
+            }
+            item {
+                DexcomG6CommandCard(state = state, onStart = onStart, onStop = onStop)
             }
         }
     }

@@ -13,6 +13,25 @@ package app.aaps.plugins.dexcomg6
  * different days. These events are the only honest source: each one is recorded where the thing it
  * describes actually happens.
  */
+/**
+ * Why a command has not gone out, as a value and not as a sentence.
+ *
+ * The driver writes these for the log in English. A screen must map them to its own translated
+ * text: showing a driver string to a person leaves half the sentence untranslated, which the ONE+
+ * driver learned to avoid before this one existed.
+ */
+enum class G6CommandWaitReason {
+
+    /** The cycle has not read the transmitter clock, so the command cannot be stamped. */
+    NO_TRANSMITTER_CLOCK,
+
+    /** The fingerstick is older than the queue will send, so it was thrown away. */
+    FINGERSTICK_TOO_OLD,
+
+    /** Listen-only is on. This driver never writes in that mode, so nothing will pick it up. */
+    LISTEN_ONLY,
+}
+
 sealed interface G6CommandEvent {
 
     val kind: G6CommandKind
@@ -50,7 +69,7 @@ sealed interface G6CommandEvent {
      */
     data class NotSent(
         override val kind: G6CommandKind,
-        val reason: String,
+        val reason: G6CommandWaitReason,
         val keptInQueue: Boolean,
     ) : G6CommandEvent
 }
@@ -72,11 +91,17 @@ sealed interface G6CommandOutcome {
     data class Queued(
         val kind: G6CommandKind,
         val queuedAtMs: Long,
-        val waitingReason: String? = null,
+        val waitingReason: G6CommandWaitReason? = null,
     ) : G6CommandOutcome
 
-    /** Written to the control channel. The transmitter has not answered yet. */
-    data class Sent(val kind: G6CommandKind, val sentAtMs: Long) : G6CommandOutcome
+    /**
+     * Written to the control channel. The transmitter has not answered yet.
+     *
+     * [stampDexSeconds] is the transmitter clock the command was stamped with. A session that
+     * begins at or after it is the one this command asked for; an older one is not. Without it a
+     * caller cannot tell a session it started from a session that was already running.
+     */
+    data class Sent(val kind: G6CommandKind, val sentAtMs: Long, val stampDexSeconds: Long) : G6CommandOutcome
 
     /**
      * The transmitter answered and the driver reads that answer as accepted.
@@ -94,9 +119,14 @@ sealed interface G6CommandOutcome {
     /** The transmitter answered and refused. [received] names which refusal. */
     data class Refused(val kind: G6CommandKind, val received: Int, val atMs: Long) : G6CommandOutcome
 
-    /** Written, and then the connection ended before an answer. Asking again may act twice. */
-    data class Unknown(val kind: G6CommandKind, val atMs: Long) : G6CommandOutcome
+    /**
+     * Written, and then the connection ended before an answer. Asking again may act twice.
+     *
+     * [stampDexSeconds] is kept for the same reason as in [Sent]: it is the only thing that lets a
+     * later snapshot prove whether the session now running is the one this command asked for.
+     */
+    data class Unknown(val kind: G6CommandKind, val atMs: Long, val stampDexSeconds: Long?) : G6CommandOutcome
 
     /** The cycle refused to send it. Nothing reached the transmitter, so asking again is safe. */
-    data class NotSent(val kind: G6CommandKind, val reason: String, val atMs: Long) : G6CommandOutcome
+    data class NotSent(val kind: G6CommandKind, val reason: G6CommandWaitReason, val atMs: Long) : G6CommandOutcome
 }

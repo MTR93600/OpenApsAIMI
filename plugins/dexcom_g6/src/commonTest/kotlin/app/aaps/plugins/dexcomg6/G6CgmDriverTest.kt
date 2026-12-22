@@ -394,6 +394,79 @@ class G6CgmDriverTest {
     }
 
     @Test
+    fun anAnsweredCalibrationIsAcceptedAndNotReportedAsLost() {
+        // The machine used to record an Answered event for START and STOP only. A calibration
+        // that was written, answered and CRC checked then fell through to the "Sent with no
+        // answer" line, so the person was told it may not have happened. The sentence for Unknown
+        // tells them NOT to ask again, which is the opposite of what a lost calibration needs.
+        val gatt = scripted(
+            packet(G6Characteristic.AUTHENTICATION, authRx()),
+            packet(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01)),
+            packet(G6Characteristic.CONTROL, "2500470272007cff710001000000fa1d".g6Hex()),
+            packet(G6Characteristic.CONTROL, G6Crc16.append(byteArrayOf(0x35, 0x02, 0))),
+            packet(G6Characteristic.CONTROL, "3100680a00008a715700cc0006ffc42a".g6Hex()),
+            packet(G6Characteristic.CONTROL, byteArrayOf(0)),
+        )
+        val store = store()
+        val reading = driver(gatt = gatt, store = store, readBattery = false, readVersion = false)
+        reading.enqueue(G6Command.Calibrate(120, 50L, 1_000_000L))
+        reading.runOnce()
+
+        val outcome = assertIs<G6CommandOutcome.Accepted>(reading.outcome)
+        assertEquals(G6CommandKind.CALIBRATE, outcome.kind)
+        assertEquals(0x02, outcome.received, "the raw answer byte must reach the caller")
+        assertTrue(store.pending().isEmpty(), "a sent command leaves the store")
+    }
+
+    @Test
+    fun aCalibrationTooOldToSendIsReportedAndLeavesTheStore() {
+        // The queue drops a fingerstick older than five minutes. That used to be a log line only:
+        // no event, so the screen kept the Queued it wrote when the person pressed, for ever, and
+        // the entry stayed in the store and was dropped again on every later cycle. Since every
+        // action is refused while one command is pending, that bricked the whole card.
+        val gatt = scripted(
+            packet(G6Characteristic.AUTHENTICATION, authRx()),
+            packet(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01)),
+            packet(G6Characteristic.CONTROL, "2500470272007cff710001000000fa1d".g6Hex()),
+            packet(G6Characteristic.CONTROL, "3100680a00008a715700cc0006ffc42a".g6Hex()),
+            packet(G6Characteristic.CONTROL, byteArrayOf(0)),
+        )
+        val store = store()
+        val reading = driver(gatt = gatt, store = store, readBattery = false, readVersion = false)
+        // nowMs in this harness is 1_000_000. A prick at 500_000 is eight minutes old.
+        reading.enqueue(G6Command.Calibrate(120, G6Command.AT_SEND_TIME, 500_000L))
+        assertIs<G6CommandOutcome.Queued>(reading.outcome)
+        reading.runOnce()
+
+        val outcome = assertIs<G6CommandOutcome.NotSent>(reading.outcome)
+        assertEquals(G6CommandKind.CALIBRATE, outcome.kind)
+        assertTrue(store.pending().isEmpty(), "a dropped command must not be read back for ever")
+        assertTrue(gatt.writes.none { opcode(it) == G6Opcode.CALIBRATE_GLUCOSE_TX }, "nothing was sent")
+    }
+
+    @Test
+    fun aLinkLostAfterTheBytesWentOutStillSaysWhatHappened() {
+        // A radio error leaves runSession through its catch, and that path never drained the
+        // events, so a start whose bytes had already gone out stayed on "waiting for the
+        // transmitter" for ever. The honest answer is Unknown: it may have acted, so asking again
+        // may act twice.
+        val gatt = scripted(
+            packet(G6Characteristic.AUTHENTICATION, authRx()),
+            packet(G6Characteristic.AUTHENTICATION, byteArrayOf(0x05, 0x01, 0x01)),
+            packet(G6Characteristic.CONTROL, "2500470272007cff710001000000fa1d".g6Hex()),
+        )
+        gatt.breakLinkAfterWrite = G6Opcode.SESSION_START_TX
+        val reading = driver(gatt = gatt, store = store(), readBattery = false, readVersion = false)
+        reading.enqueue(G6Command.StartSensor(G6Command.AT_SEND_TIME, 1_700_000_000L, G6SensorCode.NONE))
+        val result = reading.runOnce()
+
+        assertIs<G6CycleResult.Failed>(result)
+        assertTrue(gatt.writes.any { opcode(it) == G6Opcode.SESSION_START_TX }, "the bytes did go out")
+        val outcome = assertIs<G6CommandOutcome.Unknown>(reading.outcome)
+        assertEquals(G6CommandKind.START, outcome.kind)
+    }
+
+    @Test
     fun aMissingAdvertisementRetriesAndARadioErrorDisconnects() {
         val log = G6CommLog()
         val missed = driver(scanner = FakeScanner(emptyList()), log = log).runOnce()
@@ -655,6 +728,10 @@ private class ScriptedGatt(packets: List<G6Packet>) : G6GattClient {
     var bonded = false
     var bondAccepted = true
     var onPacket: ((G6Packet) -> Unit)? = null
+
+    /** Opcode after whose write the link breaks, the way a real radio drops mid-cycle. */
+    var breakLinkAfterWrite: Int? = null
+    private var linkBroken = false
     var openControlCalls = 0
     var writesBeforeOpenControl = -1
     var pending = false
@@ -687,9 +764,11 @@ private class ScriptedGatt(packets: List<G6Packet>) : G6GattClient {
 
     override fun write(characteristic: G6Characteristic, bytes: ByteArray) {
         writes += G6Write(characteristic, bytes.copyOf())
+        if (bytes.firstOrNull()?.toInt()?.and(0xff) == breakLinkAfterWrite) linkBroken = true
     }
 
     override fun awaitPacket(timeoutMs: Long): G6Packet? {
+        if (linkBroken) error("link lost")
         if (incoming.isEmpty()) return null
         val next = incoming.removeFirst()
         onPacket?.invoke(next)

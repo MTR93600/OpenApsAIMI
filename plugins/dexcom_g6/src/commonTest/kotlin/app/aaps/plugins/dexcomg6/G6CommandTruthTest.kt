@@ -55,8 +55,8 @@ class G6CommandTruthTest {
         // After NotSent nothing reached the transmitter and asking again is safe. After Unknown
         // bytes were written and the answer was lost, so asking again could start a second
         // session. A caller that treats them alike is the defect this type exists to prevent.
-        val notSent: G6CommandOutcome = G6CommandOutcome.NotSent(G6CommandKind.START, "no transmitter clock", 1L)
-        val unknown: G6CommandOutcome = G6CommandOutcome.Unknown(G6CommandKind.START, 1L)
+        val notSent: G6CommandOutcome = G6CommandOutcome.NotSent(G6CommandKind.START, G6CommandWaitReason.NO_TRANSMITTER_CLOCK, 1L)
+        val unknown: G6CommandOutcome = G6CommandOutcome.Unknown(G6CommandKind.START, 1L, stampDexSeconds = 100L)
 
         assertNotEquals(notSent, unknown)
         assertTrue(notSent is G6CommandOutcome.NotSent)

@@ -1,5 +1,8 @@
 package app.aaps.plugins.dexcomg6.store
 
+import app.aaps.core.interfaces.concurrent.AapsLock
+import app.aaps.core.interfaces.concurrent.withLock
+
 import app.aaps.plugins.dexcomg6.G6Command
 import app.aaps.plugins.dexcomg6.G6CommandKind
 import app.aaps.plugins.dexcomg6.G6SensorCode
@@ -81,10 +84,23 @@ class G6SessionStore(private val prefs: G6Prefs) {
         }
     }
 
+    /**
+     * Guards the pending list.
+     *
+     * [enqueue] and [removeKind] both read the whole list, change it and write it all back, and
+     * they run on different threads: a press reaches [enqueue] on the caller's thread, while the
+     * driver worker removes a command once its bytes have gone out. Interleaved without this lock
+     * they lose one command or bring a delivered one back, and a resurrected start or stop is sent
+     * to the transmitter a second time.
+     */
+    private val commandsLock = AapsLock()
+
     fun enqueue(command: G6Command, queuedAtMs: Long, notifyIfUndelivered: Boolean = false) {
-        val pending = pending().filterNot { it.command.sameKind(command) } +
-            Pending(command, queuedAtMs, notifyIfUndelivered)
-        writePending(pending)
+        commandsLock.withLock {
+            val pending = pending().filterNot { it.command.sameKind(command) } +
+                Pending(command, queuedAtMs, notifyIfUndelivered)
+            writePending(pending)
+        }
     }
 
     fun pending(): List<Pending> {
@@ -94,7 +110,9 @@ class G6SessionStore(private val prefs: G6Prefs) {
     }
 
     fun removeKind(kind: String) {
-        writePending(pending().filterNot { it.command.storeKind() == kind })
+        commandsLock.withLock {
+            writePending(pending().filterNot { it.command.storeKind() == kind })
+        }
     }
 
     private fun writePending(pending: List<Pending>) {
@@ -133,7 +151,16 @@ fun newG6AuthToken(): ByteArray = Random.nextBytes(8)
  * Derived from [G6Command.kind] so the two lists cannot drift apart. The words themselves must not
  * change: `decodePending` reads back lines written by older versions.
  */
-internal fun G6Command.storeKind(): String = when (kind()) {
+internal fun G6Command.storeKind(): String = kind().storeWord()
+
+/**
+ * The word a kind is written as in the store.
+ *
+ * The words themselves must not change: `decodePending` reads back lines written by older
+ * versions. `G6CgmDriver` removes a command by this word once its bytes have gone out, or once it
+ * has been thrown away.
+ */
+internal fun G6CommandKind.storeWord(): String = when (this) {
     G6CommandKind.START     -> "start"
     G6CommandKind.STOP      -> "stop"
     G6CommandKind.CALIBRATE -> "calibrate"

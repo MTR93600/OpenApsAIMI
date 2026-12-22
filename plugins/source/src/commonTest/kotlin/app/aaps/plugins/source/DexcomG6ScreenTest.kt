@@ -1,11 +1,14 @@
 package app.aaps.plugins.source
 
+import app.aaps.plugins.dexcomg6.G6CommandKind
+import app.aaps.plugins.dexcomg6.G6CommandOutcome
 import app.aaps.plugins.dexcomg6.G6SessionPhase
 import app.aaps.plugins.dexcomg6.G6StatusSnapshot
 import app.aaps.plugins.dexcomg6.G6TransmitterModel
 import app.aaps.plugins.source.compose.CgmWarmupPhase
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -123,6 +126,41 @@ class DexcomG6ScreenTest {
         assertNull(gate.onReading(CgmWarmupPhase.FAILED, sensorFailed = false))
         assertEquals(DexcomG6Notice.SENSOR_FAILED, gate.onReading(CgmWarmupPhase.FAILED, sensorFailed = true))
         assertNull(gate.onReading(CgmWarmupPhase.FAILED, sensorFailed = true))
+    }
+
+    @Test
+    fun the_screen_claims_a_start_only_when_the_transmitter_shows_the_session() {
+        // The card reads this flag. If it could be set from our own record of asking, the screen
+        // would say "started" for a command that is still sitting in the queue.
+        val asked = G6CommandOutcome.Accepted(
+            kind = G6CommandKind.START,
+            received = 0x01,
+            sessionStartDexSeconds = 100L,
+            atMs = 1L,
+        )
+        val noSession = dexcomG6Screen(
+            snapshot = snap(hasSession = false, sessionStart = null),
+            transmitterId = "8ABCDE",
+            running = true,
+            commandOutcome = asked,
+        )
+        assertFalse(noSession.startConfirmed, "accepted is not started")
+
+        val withSession = dexcomG6Screen(
+            snapshot = snap(hasSession = true, sessionStart = 100L),
+            transmitterId = "8ABCDE",
+            running = true,
+            commandOutcome = asked,
+        )
+        assertTrue(withSession.startConfirmed)
+
+        val queued = dexcomG6Screen(
+            snapshot = snap(hasSession = true, sessionStart = 100L),
+            transmitterId = "8ABCDE",
+            running = true,
+            commandOutcome = G6CommandOutcome.Queued(G6CommandKind.START, queuedAtMs = 1L),
+        )
+        assertFalse(queued.startConfirmed, "a queued command has reached nothing")
     }
 
     private fun snap(
