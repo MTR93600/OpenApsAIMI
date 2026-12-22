@@ -85,7 +85,6 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.AimiRecentGlucose
 import app.aaps.plugins.aps.openAPSAIMI.effects.PostHypoState
 import app.aaps.plugins.aps.openAPSAIMI.effects.RbtExtendedTickState
 import app.aaps.plugins.aps.openAPSAIMI.effects.buildRbtExtendedSignals as decideRbtExtendedSignals
-import app.aaps.plugins.aps.openAPSAIMI.effects.AimiAggressiveRiseFloor
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiAutodriveDebug
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiAutodriveGater
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiRiseConfirmation
@@ -107,7 +106,6 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.AimiPhysiologicalPhase
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiPostHypoRecovery
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiRaObservation
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiRbtLive
-import app.aaps.plugins.aps.openAPSAIMI.effects.AimiRiseFloorNote
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiTdd24h
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiUamConfidence
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiV3SmbDelivery
@@ -2780,8 +2778,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 tdd24hU = tdd24hU,
                 dwellAboveHighBgMinutes = dwellAboveHighBgMinutes(tickMsOrWallClock()),
                 trajectoryType = trajectoryGuard.getLastAnalysis(tickMsOrWallClock())?.classification,
-                establishedDevOverrideMgdl = htrPrefs.establishedDevOverrideMgdl,
-                deepDevOverrideMgdl = htrPrefs.deepDevOverrideMgdl,
                 mealAbsorptionPhase = work.lastMealAbsorptionOutput?.phase ?: MealAbsorptionPhase.NONE,
                 gapPrevMgdl = MealAbsorptionMemory.lastGapMgdl,
             ),
@@ -3848,8 +3844,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 isNight = isNight,
                 exerciseLockout = work.exerciseInsulinLockoutActive,
                 mealCobG = work.cob.toDouble(),
-                establishedDevOverrideMgdl = htrPrefs.establishedDevOverrideMgdl,
-                deepDevOverrideMgdl = htrPrefs.deepDevOverrideMgdl,
                 behavioralRisk = effectiveRisk,
                 mealAbsorptionPhase = mealOut?.phase ?: MealAbsorptionPhase.NONE,
                 gapPrevMgdl = MealAbsorptionMemory.lastGapMgdl,
@@ -3934,69 +3928,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      *
      * @param hypoThresholdMgdl same as `threshold` after [HypoThresholdMath.computeHypoThreshold] in [determine_basal] (LGS guard for MPC `lgsThreshold` cap).
      */
-    /**
-     * Opt-in absorption of the former classic-autodrive aggressive-rise SMB. Returns the user-defined
-     * Autodrive prebolus floor for the current rise (Large tier ≥5 rise & ≥3 avg, else Small tier ≥2
-     * rise), or 0.0 when the floor is disabled, BG is below 120, or the rise is too weak. The caller
-     * applies it as `max(modelSmb, floor)` and re-bounds it with all Autodrive V3 safety caps.
-     */
-    private fun aggressiveRiseSmbFloorU(bgMgdl: Double, riseSignal: Float, shortAvgDelta: Float): Double {
-        if (!preferences.get(BooleanKey.OApsAIMIautodriveAggressiveSmbFloor)) return 0.0
-        if (bgMgdl < 120.0) return 0.0
-        val largePrebolus = preferences.get(DoubleKey.OApsAIMIautodrivePrebolus)
-        val smallPrebolus = preferences.get(DoubleKey.OApsAIMIautodrivesmallPrebolus)
-        val tierFloor = when {
-            riseSignal >= 5.0f && shortAvgDelta >= 3.0f -> largePrebolus
-            riseSignal >= 2.0f                          -> smallPrebolus
-            else                                        -> 0.0
-        }.coerceAtLeast(0.0)
-        if (tierFloor <= 0.0) return 0.0
-        // No episode budget here — see [remainingRiseFloorBudgetU] for why it was removed after a
-        // measured hyperglycaemia.
-        return tierFloor
-    }
-
-    /**
-     * Removed from the dose path on 2026-08-10. Kept for the export and for the record.
-     *
-     * ## Why it was removed
-     *
-     * It capped the floor at one prebolus per rise. Measured on two consecutive undeclared lunches,
-     * same patient, no meal mode, COB 0:
-     *
-     * | | 2026-08-09, no budget | 2026-08-10, with budget |
-     * |---|---|---|
-     * | peak BG | 225 | **268.7** |
-     * | SMB at peak | 14.06 U | **6.53 U** |
-     *
-     * The design error: the floor was not only a prebolus, it was **carrying the whole meal**. The
-     * governed path was not. `harmonia_smb_authority.insulin_intent` was `PROTECTIVE` on every tick of
-     * the rise — at BG 269 with Ra 5.33 — and that branch of `HarmoniaSmbArbiter` can only accept or
-     * reduce, so `LIFT_WITHIN_ENVELOPE` was unreachable. Removing the bypass without first checking
-     * that the legitimate path could carry the load produced the hyperglycaemia.
-     *
-     * The real brake is elsewhere and is already in place: the `iobSafe < budget` guard on
-     * `ESCAPE_RISE` takes the load governor out of `FULL` at the physiological budget, which would
-     * have stopped 2026-08-09 at IOB 9.04 instead of 16.75. It bounds the accumulation without
-     * starving the start of a meal, which a per-rise budget cannot do.
-     *
-     * Do not reinstate it until Harmonia's intent switches to `MEAL_SUPPORT` on a confirmed meal —
-     * that is, until the governed path can carry a meal on its own.
-     *
-     * ## What it computed
-     *
-     * The floor is a **prebolus**: it exists to put insulin in before a rise is visible in the model.
-     * A prebolus is served once. This one had no memory, so it re-armed on every tick and, at a
-     * 1.6 U ceiling on 5-minute ticks, behaved as a **19 U/h floor** for as long as the rise held.
-     *
-     * Measured on 2026-08-09: it delivered 1.088 U per tick for six consecutive ticks starting at
-     * 14:41, while the MPC was asking for exactly 0.000 and the safety barrier was permitting exactly
-     * 0.000. Peak IOB 16.75 U against a physiological budget of 8.11. The patient needed rescue carbs.
-     *
-     * One large prebolus per rise is the whole intent. The budget re-arms only on a fresh onset —
-     * defined as the floor having been idle for [RISE_FLOOR_REARM_MS], which is long enough that a
-     * second wave of the same meal does not qualify.
-     */
     private fun remainingRiseFloorBudgetU(largePrebolusU: Double): Double {
         val now = dateUtil.now()
         val budget = largePrebolusU.coerceAtLeast(0.0)
@@ -4007,48 +3938,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         return (budget - causalState.riseFloorSpentU).coerceAtLeast(0.0)
     }
 
-    /**
-     * Records what the floor actually contributed, so the budget above can be spent down.
-     *
-     * Called with the amount by which the floor raised the dose above the model — not with the whole
-     * dose. Insulin the model asked for is not the floor's doing and must not consume its budget.
-     */
-    private fun noteRiseFloorContribution(contributedU: Double) {
-        if (contributedU <= 0.0) return
-        causalState.riseFloorSpentU += contributedU
-        causalState.lastRiseFloorContributionMs = dateUtil.now()
-    }
-
-    /**
-     * Minimal state for **observation only** — the fields [ContinuousStateEstimator] actually reads.
-     *
-     * ## Why this exists
-     *
-     * `updateAndPredict` is the only update path of the meal model, and its single call site sits
-     * inside `AutodriveEngine.tick()`, itself behind `if (gate.engage)`. Measured on 2026-08-08 over
-     * 282 ticks: `Ra` changed on 81 transitions (81 % of them with Autodrive owning the dose) and was
-     * frozen on 200 (7 %), the longest freezes running 37, 32, 23 and 21 consecutive ticks — up to
-     * three hours. An estimator that only advances when a controller engages is not an estimator, and
-     * the decay added to it could not work because the function was never called.
-     *
-     * ## Why a separate builder rather than hoisting `adState`
-     *
-     * The engaged path rebuilds physiology (`refreshPhysiologicalPhase`, `refreshMealAbsorptionPhase`,
-     * `updatePhysioLatentState`) inside the gate, but those already ran unconditionally earlier in the
-     * tick. Hoisting them would fire their persisted side effects — TPO episode ledger, circadian dawn
-     * learning, meal-absorption wave counting — on every tick instead of engaged ones. This builder
-     * reads the values they already published instead.
-     *
-     * ## Contract
-     *
-     * Returns `null` when the tick cannot be observed. It deliberately does **not** lean on
-     * `AutoDriveState.createSafe`'s catch-all, which turns any failure into `bg = 100, velocity = 0,
-     * iob = 0` — a fabricated "quiet" observation is exactly the input that would drive `Ra` to zero
-     * for no reason.
-     *
-     * Nothing here mutates learner state: `learnAndUpdate` and `applyAttention` change values that
-     * engaged ticks depend on. See `docs/adr/0008-isf-decision-architecture.md`.
-     */
     private fun buildRaObservationState(
         ctx: AimiTickContext,
         combinedDelta: Float,
@@ -4446,10 +4335,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             basalCap = AimiBasalCap { requested, basal, source ->
                 capBasalRateForCorrectionAggression(requested, basal, source)
             },
-            riseFloor = AimiAggressiveRiseFloor { bgMgdl, rise, shortAvg ->
-                aggressiveRiseSmbFloorU(bgMgdl, rise, shortAvg)
-            },
-            riseNote = AimiRiseFloorNote { contributed -> noteRiseFloorContribution(contributed) },
             patient = AimiPatientStateRefresh { nowMs, health, source, refreshSource ->
                 refreshPatientStateRuntime(
                     nowMs = nowMs,

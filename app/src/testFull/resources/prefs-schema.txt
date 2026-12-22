@@ -461,7 +461,6 @@ key_aimi_anticip_basal_floor|BooleanKey|true
 key_aimi_anticip_budget_u|DoubleKey|true
 key_aimi_anticip_meal_evidence|BooleanKey|true
 key_aimi_auditor_profile_factors|BooleanKey|true
-key_aimi_autodrive_aggressive_smb_floor|BooleanKey|true
 key_aimi_autodrive_v3_authoritative|BooleanKey|true
 key_aimi_basal_channel_safety_guards|BooleanKey|true
 key_aimi_basal_projected_error|BooleanKey|true
@@ -492,9 +491,7 @@ key_aimi_gov_hypo_bg_mgdl|DoubleKey|true
 key_aimi_gov_hypo_rate_enter|DoubleKey|true
 key_aimi_gov_hypo_rate_exit|DoubleKey|true
 key_aimi_gov_severe_hypo_bg_mgdl|DoubleKey|true
-key_aimi_hyper_deep_dev_mgdl|DoubleKey|true
 key_aimi_hyper_dropping_exempt_enabled|BooleanKey|true
-key_aimi_hyper_established_dev_mgdl|DoubleKey|true
 key_aimi_hyper_fallback_correction|BooleanKey|true
 key_aimi_hyper_trajectory_release_aggressive|BooleanKey|true
 key_aimi_hyper_trajectory_release|BooleanKey|true

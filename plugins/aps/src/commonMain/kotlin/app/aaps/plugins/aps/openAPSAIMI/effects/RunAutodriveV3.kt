@@ -117,8 +117,6 @@ internal fun runAutodriveV3MultiVariableBranch(
     hyper: AimiHyperSeverity,
     htrTerminals: AimiHtrTerminals,
     basalCap: AimiBasalCap,
-    riseFloor: AimiAggressiveRiseFloor,
-    riseNote: AimiRiseFloorNote,
     patient: AimiPatientStateRefresh,
     terminal: AimiDoseTerminal,
     rbt: AimiRbtLive,
@@ -409,50 +407,21 @@ internal fun runAutodriveV3MultiVariableBranch(
         }
 
         val v3SmbModel = if (v3CommandSafe) adCommand!!.scheduledMicroBolus ?: 0.0 else 0.0
-        val iobHeadroomForFloor = (state.maxIob - state.iob).coerceAtLeast(0.0)
-        val smbCeilingForFloor = state.maxSmb().coerceAtLeast(0.0)
-        val v3SmbFloor = if (v3CommandSafe) {
-            riseFloor.aggressiveRiseSmbFloorU(bg, combinedDelta, shortAvgDeltaAdj)
-                .coerceAtMost(minOf(smbCeilingForFloor, iobHeadroomForFloor))
-        } else {
-            0.0
-        }
-        val v3SmbRaw = UndeclaredEvidenceCap.capSmb(maxOf(v3SmbModel, v3SmbFloor), evidenceLimits)
-        riseNote.noteRiseFloorContribution(v3SmbRaw - v3SmbModel)
-        val smallPrebolusPref = preferences.get(DoubleKey.OApsAIMIautodrivesmallPrebolus)
-        val largePrebolusPref = preferences.get(DoubleKey.OApsAIMIautodrivePrebolus)
-        val v3FloorTier = when {
-            v3SmbFloor <= 0.0 -> "OFF"
-            combinedDelta >= 5.0f && shortAvgDeltaAdj >= 3.0f -> "LARGE"
-            else -> "SMALL"
-        }
+        // The aggressive-rise floor was removed on 2026-12-22. It did not modulate the model's dose,
+        // it created one: on a measured episode it wrote 1.5 U on 841 of 1460 ticks where the model
+        // asked for nothing and the safety barrier was fully suspended, and that episode ended in
+        // six lows. It also poisons the training corpus, because the learner then sees a dose the
+        // model never asked for. See `docs/removed-dose-artifices.md`.
+        val v3SmbRaw = UndeclaredEvidenceCap.capSmb(v3SmbModel, evidenceLimits)
         smbDraft = smbDraft.copy(
             originOwner = "AutodriveV3",
             modelOutputU = v3SmbModel,
             mpcOutputU = v3SmbModel,
             mpcRequestedU = engine.lastMpcRawSmbU.takeIf { it.isFinite() },
-            tier = v3FloorTier,
-            smallPrebolusPrefU = smallPrebolusPref,
-            largePrebolusPrefU = largePrebolusPref,
-            autodriveFloorU = v3SmbFloor,
             maxSmbU = state.maxSmb(),
             maxSmbHighBgU = state.maxSmbHb(),
-            iobHeadroomU = iobHeadroomForFloor,
-        ).appendStage(
-            name = "AUTODRIVE_FLOOR",
-            beforeU = v3SmbModel,
-            afterU = v3SmbRaw,
-            referenceU = v3SmbFloor,
-            phase = "AUTODRIVE_PRE_TERMINAL",
-            kind = "FLOOR",
         )
         writes.setSmbBindingDraft(smbDraft)
-        if (v3SmbFloor > v3SmbModel + 1e-6) {
-            consoleLog.add(
-                "🚀 AUTODRIVE_AGGR_SMB_FLOOR: model=${aimiFmt2(v3SmbModel)} → " +
-                    "floor=${aimiFmt2(v3SmbFloor)} U",
-            )
-        }
         // V3 refreshed meal/physio after the tick-level pre_rbt publish - rebuild MealCertainty
         // and re-publish gated terminals so RBT stacking + deliver see post-refresh evidence.
         // Done BEFORE the post-hypo cap: the patient mode can change here, and the cap must use the

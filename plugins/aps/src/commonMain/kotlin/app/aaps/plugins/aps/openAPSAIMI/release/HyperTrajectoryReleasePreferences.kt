@@ -1,40 +1,28 @@
 package app.aaps.plugins.aps.openAPSAIMI.release
 
 import app.aaps.core.keys.BooleanKey
-import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.interfaces.Preferences
 
 /**
- * Resolved HTR preferences for one tick (TDD-scaled defaults + optional overrides).
+ * Resolved HTR preferences for one tick.
+ *
+ * The two deviation overrides this class used to carry were removed on 2026-12-22, together with
+ * `establishedDevOrAuto` and `deepDevOrAuto`, which nothing called. The tier thresholds now always
+ * come from [HyperSeverityClassifier.establishedDevMgdl] and
+ * [HyperSeverityClassifier.deepDevMgdl], scaled on the person's own TDD and high-BG band.
  */
 data class HyperTrajectoryReleasePreferences(
     val masterEnabled: Boolean,
     val aggressive: Boolean,
-    val establishedDevOverrideMgdl: Double,
-    val deepDevOverrideMgdl: Double,
 ) {
-    fun establishedDevOrAuto(tdd24hU: Double, highBgBandMgdl: Double): Double {
-        if (establishedDevOverrideMgdl > 1.0) {
-            return establishedDevOverrideMgdl
-        }
-        return HyperSeverityClassifier.establishedDevMgdl(tdd24hU, highBgBandMgdl)
-    }
-
-    fun deepDevOrAuto(tdd24hU: Double, highBgBandMgdl: Double): Double {
-        if (deepDevOverrideMgdl > 1.0) {
-            return deepDevOverrideMgdl
-        }
-        return HyperSeverityClassifier.deepDevMgdl(tdd24hU, highBgBandMgdl)
-    }
 
     companion object {
+
         fun from(preferences: Preferences): HyperTrajectoryReleasePreferences =
             HyperTrajectoryReleasePreferences(
                 masterEnabled = preferences.get(BooleanKey.OApsAIMIautoDriveActive) &&
                     preferences.get(BooleanKey.OApsAIMIHyperTrajectoryRelease),
                 aggressive = preferences.get(BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive),
-                establishedDevOverrideMgdl = preferences.get(DoubleKey.OApsAIMIHyperEstablishedDevMgdl),
-                deepDevOverrideMgdl = preferences.get(DoubleKey.OApsAIMIHyperDeepDevMgdl),
             )
     }
 }

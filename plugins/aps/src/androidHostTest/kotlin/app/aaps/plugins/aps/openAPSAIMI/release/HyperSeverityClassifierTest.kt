@@ -87,12 +87,20 @@ class HyperSeverityClassifierTest {
         assertEquals(HyperSeverityTier.OFF, out.tier)
     }
 
+    /**
+     * The two user overrides of these thresholds were removed on 2026-12-22, so the tiers are always
+     * scaled on the person's own TDD and high-BG band. The test that replaced the override test
+     * checks the part that matters now: the two thresholds must stay apart, or the
+     * ESTABLISHED-by-deviation branch can never be reached. That is what an override set to the
+     * same value on both did.
+     */
     @Test
-    fun user_override_established_dev() {
-        val out = HyperSeverityClassifier.classify(
-            baseInput(bg = 200.0, bestT = 350.0, delta = 22.0).copy(establishedDevOverrideMgdl = 90.0),
+    fun the_two_tier_thresholds_can_never_be_equal() {
+        val out = HyperSeverityClassifier.classify(baseInput(bg = 200.0, bestT = 350.0, delta = 22.0))
+        assertTrue(
+            out.deepDevMgdl > out.establishedDevMgdl,
+            "deep ${out.deepDevMgdl} must stay above established ${out.establishedDevMgdl}",
         )
         assertTrue(out.tier.isReleaseEligible, "tier was ${out.tier}")
-        assertTrue(out.establishedDevMgdl >= 90.0)
     }
 }

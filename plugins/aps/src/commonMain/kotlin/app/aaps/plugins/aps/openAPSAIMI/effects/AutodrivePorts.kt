@@ -152,15 +152,7 @@ internal fun interface AimiBasalCap {
     ): Double
 }
 
-/** `aggressiveRiseSmbFloorU`. */
-internal fun interface AimiAggressiveRiseFloor {
-    fun aggressiveRiseSmbFloorU(bgMgdl: Double, riseSignal: Float, shortAvgDelta: Float): Double
-}
 
-/** `noteRiseFloorContribution`. */
-internal fun interface AimiRiseFloorNote {
-    fun noteRiseFloorContribution(contributedU: Double)
-}
 
 /** `refreshPatientStateRuntime`. */
 internal fun interface AimiPatientStateRefresh {

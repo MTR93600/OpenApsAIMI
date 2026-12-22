@@ -453,24 +453,6 @@ enum class DoubleKey(
     OApsAIMIActivityBasalCapFactor("key_aimi_activity_basal_cap_factor", 1.3, 0.5, 3.0, title = KeysStrings.pref_title_oaps_aimi_activity_basal_cap_factor),
     // --- AIMI Adaptive Basal ---
     OApsAIMIHighBg(key = "OApsAIMIHighBg", defaultValue = 180.0, min = 120.0, max = 250.0, title = KeysStrings.pref_title_oaps_aimi_high_bg), // high BG that starts plateau corrections. Min 120 (owner 2026-11-18, dev_OAPSAIMI has 140)
-    OApsAIMIHyperEstablishedDevMgdl(
-        key = "key_aimi_hyper_established_dev_mgdl",
-        defaultValue = 0.0,
-        min = 0.0,
-        max = 160.0,
-        title = KeysStrings.pref_title_aimi_hyper_established_dev,
-        summary = KeysStrings.pref_summary_aimi_hyper_established_dev,
-        dependency = BooleanKey.OApsAIMIHyperTrajectoryRelease,
-    ),
-    OApsAIMIHyperDeepDevMgdl(
-        key = "key_aimi_hyper_deep_dev_mgdl",
-        defaultValue = 0.0,
-        min = 0.0,
-        max = 200.0,
-        title = KeysStrings.pref_title_aimi_hyper_deep_dev,
-        summary = KeysStrings.pref_summary_aimi_hyper_deep_dev,
-        dependency = BooleanKey.OApsAIMIHyperTrajectoryRelease,
-    ),
     OApsAIMIMaxMultiplier(key = "OApsAIMIMaxMultiplier", defaultValue = 1.6, min = 1.0, max = 2.5, title = KeysStrings.pref_title_oaps_aimi_max_multiplier), // max basal multiplier vs profile
     AimiUamConfidence(key = "AIMI_UAM_CONFIDENCE", defaultValue = 0.5, min = 0.0, max = 1.0, title = KeysStrings.pref_title_aimi_uam_confidence),
     OApsAIMILastEstimatedCarbs(key = "OApsAIMILastEstimatedCarbs", defaultValue = 0.0, min = 0.0, max = 300.0, title = KeysStrings.pref_title_oaps_aimi_last_estimated_carbs), // Meal Advisor Estimate

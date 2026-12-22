@@ -21,8 +21,6 @@ object HyperSeverityClassifier {
         val tdd24hU: Double,
         val dwellAboveHighBgMinutes: Int,
         val trajectoryType: TrajectoryType?,
-        val establishedDevOverrideMgdl: Double = 0.0,
-        val deepDevOverrideMgdl: Double = 0.0,
         val mealAbsorptionPhase: MealAbsorptionPhase = MealAbsorptionPhase.NONE,
         val gapPrevMgdl: Double? = null,
     )
@@ -45,16 +43,12 @@ object HyperSeverityClassifier {
     fun classify(input: Input): Output {
         val target = input.targetBgMgdl
         val highBand = HyperTrajectoryHypoCredibility.highBgBandMgdl(target, input.highBgPreferenceMgdl)
-        val establishedDev = if (input.establishedDevOverrideMgdl > 1.0) {
-            input.establishedDevOverrideMgdl
-        } else {
-            establishedDevMgdl(input.tdd24hU, highBand)
-        }
-        val deepDev = if (input.deepDevOverrideMgdl > 1.0) {
-            input.deepDevOverrideMgdl
-        } else {
-            deepDevMgdl(input.tdd24hU, highBand)
-        }
+        // The two user overrides of these thresholds were removed on 2026-12-22. They let a person
+        // set both tiers to the same number, which made the ESTABLISHED-by-deviation branch below
+        // unreachable, and over 331 replayed ticks they moved 0.35 U in three days, all of it under
+        // 120 mg/dL and none of it above 180. See `docs/removed-dose-artifices.md`.
+        val establishedDev = establishedDevMgdl(input.tdd24hU, highBand)
+        val deepDev = deepDevMgdl(input.tdd24hU, highBand)
         val dev = input.bgMgdl - target
         val projectedDev = input.bestTerminalMgdl - target
         val gap = input.bestTerminalMgdl - input.floorTerminalMgdl

@@ -382,13 +382,6 @@ enum class BooleanKey(
         title = KeysStrings.pref_title_oaps_aimi_hyper_fallback_correction,
         summary = KeysStrings.pref_summary_oaps_aimi_hyper_fallback_correction,
     ),
-    OApsAIMIautodriveAggressiveSmbFloor(
-        key = "key_aimi_autodrive_aggressive_smb_floor",
-        defaultValue = false,
-        title = KeysStrings.pref_title_aimi_autodrive_aggressive_smb_floor,
-        summary = KeysStrings.pref_summary_aimi_autodrive_aggressive_smb_floor,
-        dependency = OApsAIMIautoDriveActive,
-    ),
     /**
      * Opt-in: while a stress signature holds, forbid the commanded insulin sensitivity from falling
      * under the profile sensitivity of this time of day.

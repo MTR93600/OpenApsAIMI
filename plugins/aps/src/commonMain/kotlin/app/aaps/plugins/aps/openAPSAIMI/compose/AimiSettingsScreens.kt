@@ -612,8 +612,8 @@ internal object AimiSettingsScreens {
         fields(AimiSettingsSectionId.AutodriveMaxBasal, AimiSettingsContentId.CardAutodrive, AimiSettingsLevel.SIMPLE, DoubleKey.autodriveMaxBasal),
         fields(
             AimiSettingsSectionId.AutodriveGestures, AimiSettingsContentId.CardAutodrive, AimiSettingsLevel.ADVANCED,
-            BooleanKey.OApsAIMIMealConfirmedEarlyRelease, DoubleKey.OApsAIMIHyperEstablishedDevMgdl, DoubleKey.OApsAIMIHyperDeepDevMgdl,
-            DoubleKey.OApsAIMIMpcInsulinUPerKgPerStep, BooleanKey.OApsAIMIautodriveAggressiveSmbFloor, BooleanKey.OApsAIMIRiseCeilingGuard,
+            BooleanKey.OApsAIMIMealConfirmedEarlyRelease,
+            DoubleKey.OApsAIMIMpcInsulinUPerKgPerStep, BooleanKey.OApsAIMIRiseCeilingGuard,
             BooleanKey.OApsAIMIHyperFallbackCorrection,
             DoubleKey.OApsAIMIautodrivesmallPrebolus, DoubleKey.OApsAIMIautodrivePrebolus,
         ),

@@ -512,7 +512,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 136 a42d5ac5e909
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 181 5a4cb896bcaf
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 181 0a90ce46b066
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 05cfffcea20b
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41712 3c83763848a7
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41573 7350bb9db585
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 7e705f3f5ebf
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 1125edf82bc8
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -579,7 +579,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 163 cef66de4584f
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 180 c876401fb87e
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 179 cbfb421f1fd5
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 0763494ab853
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41658 547b22c5eca8
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41519 8c980b274606
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 943e54c8e8c9
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -643,7 +643,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 162 d03c551f5a24
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 181 3b7a6f95d86c
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 181 e335807810e8
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 d36bb3046a35
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41886 bfdff1dd6b0e
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41747 95d3ad1089dd
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 f357c55b3d88
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -707,7 +707,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 164 0a9037197725
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 181 f9f1604b00fb
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 181 5beaa83efff3
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 b80f7e28bfc8
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42085 2e420c252844
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41946 6f49f2d04d71
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 076cf9f00445
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -771,7 +771,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 164 c7ec51e35fef
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 181 83f5d92cc651
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 181 1ea8680f8fca
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 fbee162ab5ae
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42236 8cffd820ae99
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42097 2339341ca9c5
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 cac27cada1dc
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -837,7 +837,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 174 eba7d975185f
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 173 f956acfe2bb9
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 8f39f33ab216
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42216 b648865515cf
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42077 9e1b6617b879
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 cbeda35dcebc
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 
@@ -901,7 +901,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 163 f32a7bceb6b9
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 162 bdf8f3dd0532
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 162 2eec6dd4b257
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 4eb659e7983a
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42069 efa8045e21bf
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41930 7e049a0f9ed6
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 890d8b18ebde
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 124 8d486a131f5f
@@ -1418,7 +1418,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 136 7d39f2c89a44
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 189 bdc3a9398d6c
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 173 d837b1fe4f04
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 189 97c53d78a293
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43943 bbe07e0038b7
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43808 2577a3f42a9d
 fileWrite[9] = append /aimi/autodrive_dataset.csv 139 785a88fea6fe
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 1125edf82bc8
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -1483,7 +1483,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 161 1289c0103ba2
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 199 e0dc2f529c66
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 171 67b463a7446b
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 198 020d80b3a6dc
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 46167 2e74bfd47e35
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 46000 b1fad5b41d87
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 d489e872233c
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -1547,7 +1547,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 160 d760571a67e4
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 214 3a7cfc7d4918
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 214 3c459d6d7036
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 0c27f530fbef
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44801 72db5da85b47
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44636 278e7ac6db09
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 d2399cf72f52
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -1611,7 +1611,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 161 254e5f5ff494
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 216 0463c68d228b
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 216 3a6e34fb7f06
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 160a4c07d13c
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45232 24e8b2f93988
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45067 91bb616f22c2
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 9541a5ced65c
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -1675,7 +1675,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 162 2c81bfe0bfee
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 215 944989fa9abd
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 215 608b9aa80fd6
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 12e3c880c2f8
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45321 1d0795f54970
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45158 bd7004359a9f
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 6dfb324cfebf
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -1741,7 +1741,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 206 24592d1ab8f9
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 206 65aa5c1b538e
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 a2aa382e4ba5
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 44771 5ad38d6d6050
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 44606 b3c4d4a5ef4d
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 3beaba2a1762
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 
@@ -1805,7 +1805,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 161 e3f3886234c7
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 204 33133b679fd1
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 204 b189669e6c09
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 bdadb5027432
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44824 66f8f818be2f
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44659 87e405f7af7c
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 846e1ac5d2e0
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 124 486843a62bd8
@@ -1871,7 +1871,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 161 964469e76818
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 204 96bc07ca83a6
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 203 ef98337ecf0e
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 6037999cae36
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44721 b30f915e631d
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44556 fc1dc0fff10f
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 39ee8db6d1b6
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 
@@ -1935,7 +1935,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 162 da43660864cb
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 180 88663e6887c8
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 180 3263db88a20c
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 829bfcbf6d2a
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44605 d58bfe9387b2
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44440 6f4a5ea96691
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 f767549be48e
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 
@@ -2134,7 +2134,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 137 49bf7fcfc3a2
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 175 ca7db3d7fde5
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 132 0630e06f576f
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 174 7a5ece063557
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44964 7a928e600bfb
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44825 ad9bbf460ce7
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 9518642f72d3
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -2196,7 +2196,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 137 33bffad75c68
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 173 ec2b2b5c3de4
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 140 530c0166d0a5
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 173 cf7317223a7b
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45075 f797f2c4c53d
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44936 f68ed392a49b
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 9b14b15bb433
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -2260,7 +2260,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 51a528692911
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 185 3824bfb4c477
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 185 f166faa0c847
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 4b2ae1d83963
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42237 5afd535382cf
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42098 d96955bdaf45
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 bffd009e0328
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -2324,7 +2324,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 efbe96d1287a
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 184 37517d3a8803
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 184 122226168e0f
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 fbee162ab5ae
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42280 c419cbb5be43
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42141 2d02c3f8fd90
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 098ee6e08744
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -2390,7 +2390,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 172 111d0fe09308
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 172 77675c9d5e97
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 8f39f33ab216
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 41776 f0abb4d28661
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 41637 0441f171b276
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 79d8751981ee
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 
@@ -2454,7 +2454,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 1e6b98af5448
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 173 94dcb1534e50
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 173 637a5655fc1f
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 4eb659e7983a
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41913 7330f0b4327c
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41774 698f4764cc79
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 2582ed8d5e19
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 124 67257a182345
@@ -2520,7 +2520,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 4b2bbf96f610
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 164 ba2924cc3b6e
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 163 7859ac421404
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 0bcbbf5de33c
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41911 e925ad8bd72a
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41772 2c4f726898ca
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 ebd3cc4ed3c1
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 
@@ -2584,7 +2584,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 f1c68d09b6ea
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 164 3855f6a31bb1
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 164 afbdf966f36f
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 cf6789e85355
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41941 1e5164c95236
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41802 7d24cd8dad20
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 369496f1423c
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 
@@ -2656,7 +2656,7 @@ fileWrite[10] = append /aimi/AIMI_Report_meal_modes_v1.jsonl 28 c3cd165ac1de
 fileWrite[11] = append /aimi/AIMI_Report_health_v1.jsonl 28 c3cd165ac1de
 fileWrite[12] = append /aimi/AIMI_Report_health_v1.jsonl 83 143a505f3bde
 fileWrite[13] = create /aimi/AIMI_Decisions.jsonl - -
-fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 38852 851ec6164696
+fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 38717 cb042c90de3e
 
 [high plateau with insulin on board | tick 1]
 result.algorithm = "AIMI"
@@ -2718,7 +2718,7 @@ fileWrite[6] = append /aimi/oapsaimi2_records.csv 392 0508037fabd4
 fileWrite[7] = append /aimi/oapsaimi2_records.csv 169 bac0111b44a2
 fileWrite[8] = append /aimi/basal_adaptive_records.csv 206 f9ad3e6f7fa8
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 bbe376e2ffc1
-fileWrite[10] = append /aimi/AIMI_Decisions.jsonl 37558 ab2340dfa99e
+fileWrite[10] = append /aimi/AIMI_Decisions.jsonl 37424 dedc005c2f5f
 
 [high plateau with insulin on board | tick 2]
 result.algorithm = "AIMI"
@@ -2778,7 +2778,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 190 053c00365936
 fileWrite[5] = append /aimi/oapsaimi2_records.csv 172 fd1d1597a074
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 206 272d3e6d2446
 fileWrite[7] = append /aimi/autodrive_dataset.csv 135 b2e3f1099434
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37834 5c75067c6ecb
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37700 d69dd571a3cf
 
 [high plateau with insulin on board | tick 3]
 result.algorithm = "AIMI"
@@ -2838,7 +2838,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 180 eda758fd1f06
 fileWrite[5] = append /aimi/oapsaimi2_records.csv 170 cd1a75acce3a
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 195 66af109be5cd
 fileWrite[7] = append /aimi/autodrive_dataset.csv 135 f8f6b9274f92
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 39480 d8684f02784c
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 39346 2785cfff9483
 
 [high plateau with insulin on board | tick 4]
 result.algorithm = "AIMI"
@@ -2899,7 +2899,7 @@ fileWrite[5] = append /aimi/oapsaimi_wcycle.csv 165 ead5eccaeb64
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 181 4b71aee5551d
 fileWrite[7] = append /aimi/oapsaimi2_records.csv 175 723e3bbef3e5
 fileWrite[8] = append /aimi/basal_adaptive_records.csv 195 933c59b330ee
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 44265 33741a2a9976
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 44096 b5dd1871aece
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 15a9c32d6d9d
 
 [high plateau with insulin on board | tick 5]
@@ -2960,7 +2960,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 165 54cddd9c9aac
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 180 c8f6ffecc419
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 175 fa68520d1a45
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 195 305e53c6818b
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45256 cc7b158f318a
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45089 fb77bfe9710a
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 635f8cf55071
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 239 be8bde6bda37
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -3025,7 +3025,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 191 65aeabd49690
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 191 4324f11efc62
 fileWrite[6] = append /aimi/autodrive_dataset.csv 136 2f260fc6d28b
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42356 6f43f7be9b9b
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42189 7e04d36bb8bc
 
 [high plateau with insulin on board | tick 7]
 result.algorithm = "AIMI"
@@ -3085,7 +3085,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 164 a4582630cfee
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 194 d10ba18d52c1
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 175 236f5a487676
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 209 db031fc6c3ca
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44819 c72b149fcf6c
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44680 771f31a61c41
 fileWrite[9] = append /aimi/autodrive_dataset.csv 136 094495722c10
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 251 43e91945c05d
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 1c95b777cc29
@@ -4337,7 +4337,7 @@ fileWrite[2] = append /aimi/oapsaimi_wcycle.csv 136 c2ef1fc8df83
 fileWrite[3] = append /aimi/basal_adaptive_records.csv 179 00e5f0d22a1c
 fileWrite[4] = append /aimi/oapsaimi2_records.csv 127 767a912e2e95
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 179 ffc2693d1a35
-fileWrite[6] = append /aimi/AIMI_Decisions.jsonl 41316 35ffe59fe7d0
+fileWrite[6] = append /aimi/AIMI_Decisions.jsonl 41163 64d338925900
 fileWrite[7] = append /aimi/autodrive_dataset.csv 135 37359c7d63b0
 fileWrite[8] = append /aimi/oapsaimiML2_records.csv 242 ba19b107c6c8
 fileWrite[9] = write /aimi/aimi_unified_reactivity.json 293 23d48f101778
@@ -4478,7 +4478,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 136 5bf8a349e288
 fileWrite[5] = append /aimi/oapsaimi2_records.csv 173 471a94a3dc1d
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 64d1c881d2e2
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 86 2ac99ecf53d6
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42223 23ec279ae277
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42088 6272f398d1ae
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 33911b07531f
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 43352dc91af1
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -4545,7 +4545,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 163 69798976dbba
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 aab038df2161
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 195 f690897582db
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 f9d1b006f7e6
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42020 b9d1457dc1ff
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41881 a080f44df39a
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 6527c8d76230
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 c54cfa87d42d
 
@@ -4609,7 +4609,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 162 5541ffcaa826
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 197 d217ab3e6c2d
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 197 37184053c1c9
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 f2569fadc36e
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42279 fc3b900333b8
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42140 8fbe226fe01f
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 d3d6cb82b77b
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 c54cfa87d42d
 
@@ -4673,7 +4673,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 164 e066959efaaa
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 5d86e9dd17d2
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 dee334413eb5
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 eb52b4b41d3b
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42459 2e3a34ee512a
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42320 b41af1831f33
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 816cfe231e15
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 a431f36e8fad
 
@@ -4737,7 +4737,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 164 e70ab54fcab6
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 033757b80f17
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 3045578a2146
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 43e8b3464bd7
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42658 c0afa68061c0
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42519 2bf71b3bfd8b
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 07babcd59c14
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 a431f36e8fad
 
@@ -4803,7 +4803,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 80d3fc7cfe15
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 195 165b37ef8d79
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 5cc40c88d17c
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 dde41a1246f7
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42622 bfe7534528c9
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42483 f743cd5ea328
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 db8d95d2d11d
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 1398cdd89656
 
@@ -4867,7 +4867,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 163 889f55982fc5
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 183 6c1d13ecc8f1
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 183 4028956a607c
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 cd4bf7393544
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42451 d449c158e9e9
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42312 b417b96796f9
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 e6af5b411173
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 1398cdd89656
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 124 c7a87e46d3f1
@@ -5054,7 +5054,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 137 39bc85e6076f
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 158 33b34f64868f
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 158 9701072f6da5
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 53d62621feed
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41523 01020057d2aa
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41384 9ca5968b4b33
 
 [raised temp target | tick 3]
 result.algorithm = "AIMI"
@@ -5112,7 +5112,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 137 17aa7c055908
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 159 7701e56df40c
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 159 c0cb83b90e3c
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 d2ed6f5a5823
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41418 1ac2774c022a
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41279 3c32da3b167b
 
 [raised temp target | tick 4]
 result.algorithm = "AIMI"
@@ -5170,7 +5170,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 136 0fac620cc2a1
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 158 b2d84ee8fe73
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 158 3633903cf73c
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 471a54ab3d52
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41485 788d72f8cd5d
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41346 c51d57142843
 
 [raised temp target | tick 5]
 result.algorithm = "AIMI"
@@ -5228,7 +5228,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 137 a739aba61c09
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 148 a6e11016e565
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 148 dc729088dddf
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 4c3008a3b236
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41322 ff395c1263e1
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41183 0ce55ac84a1d
 
 [raised temp target | tick 6]
 result.algorithm = "AIMI"
@@ -5288,7 +5288,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 148 8d46038b5511
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 147 450f747175c1
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 3aca38423577
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41295 691639250d25
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41156 3c7d44d37634
 
 [raised temp target | tick 7]
 result.algorithm = "AIMI"
@@ -5346,7 +5346,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 134 44c14bc723a3
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 149 8207d9654468
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 149 e9c485062581
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 9a3e07fd97d2
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41290 34a5092b62e1
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41151 31b2cef82847
 
 [lowered temp target | tick 0]
 result.algorithm = "AIMI"
@@ -5534,7 +5534,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 136 6b6a995238fe
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 179 53a85853b0a7
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 179 53a85853b0a7
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 b268f8b1186e
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 40420 eff51aaf3287
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 40285 3cda986faa05
 
 [lowered temp target | tick 3]
 result.algorithm = "AIMI"
@@ -5592,7 +5592,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 136 134eab6ae709
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 179 e30f9a9d9ccf
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 179 e30f9a9d9ccf
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 03495afd3fbd
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 42224 b8446b40011c
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 42057 983fb2372003
 
 [lowered temp target | tick 4]
 result.algorithm = "AIMI"
@@ -5650,7 +5650,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 136 c8ca4de27248
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 179 a2cea7e46931
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 179 a2cea7e46931
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 dc66b02adaf8
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 42210 454e47d110f9
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 42043 1758e16b9af7
 
 [lowered temp target | tick 5]
 result.algorithm = "AIMI"
@@ -5708,7 +5708,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 137 afdd1fcccafe
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 172 836d66b769dc
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 172 836d66b769dc
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 f33eac1b3b47
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41433 d1c2e0654d82
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41294 90ea82505780
 
 [lowered temp target | tick 6]
 result.algorithm = "AIMI"
@@ -5768,7 +5768,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 170 5c86268c7e19
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 170 5c86268c7e19
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 69145bd2ebe9
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41441 d21e2479cacc
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41302 b77f63d961a7
 
 [lowered temp target | tick 7]
 result.algorithm = "AIMI"
@@ -5826,7 +5826,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 137 b292c1c3e6ee
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 173 44d895ad703a
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 173 107764d5206a
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 001dd23a00ca
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41449 c2336ef4cfeb
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41310 d7ac6c53c2cc
 
 [SMB off by preference | tick 0]
 result.algorithm = "AIMI"
@@ -6023,7 +6023,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 137 49bf7fcfc3a2
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 175 ca7db3d7fde5
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 132 0630e06f576f
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 174 7a5ece063557
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 40415 5b66de944a89
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 40263 8887cc8f5663
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 9518642f72d3
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -6085,7 +6085,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 137 33bffad75c68
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 173 ec2b2b5c3de4
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 140 530c0166d0a5
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 173 cf7317223a7b
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 40524 4c7792803d1f
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 40371 bdf821957658
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 9b14b15bb433
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -6147,7 +6147,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 51a528692911
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 169 79ec5bdf9a35
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 146 358a2ac7c091
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 169 83189ff34cdc
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 38627 c254be4e6c8f
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 38476 144d64348d96
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 bffd009e0328
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 25f62a65c579
@@ -6210,7 +6210,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 efbe96d1287a
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 169 d515fe8c4132
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 149 24bfe47731a0
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 169 7cd4956e5330
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 38776 1a4262d3954b
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 38623 f8e03a8cc1b4
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 098ee6e08744
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 d98f8278d4fe
@@ -6275,7 +6275,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 157 7c6a3e0733d1
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 134 d9d03f280e0d
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 157 f9efe540076f
 fileWrite[8] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 38186 2cf4bd526b7c
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 38034 3e14d95e5b9d
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 79d8751981ee
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 48b338073657
@@ -6338,7 +6338,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 1e6b98af5448
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 158 82b7efa465ac
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 149 858f4e04ccab
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 158 48709e82c316
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 38323 289a16f6820a
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 38170 eee1c8b9417d
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 2582ed8d5e19
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 124 67257a182345
@@ -6403,7 +6403,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 4b2bbf96f610
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 149 f7b01a9ea5af
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 146 d03d17ae8cd9
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 148 5c6d7405faac
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 38321 fbfd2d2037b5
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 38168 de837596a2d1
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 ebd3cc4ed3c1
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 6df801f1c8de
@@ -6466,7 +6466,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 f1c68d09b6ea
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 149 301228dc24a1
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 146 d92e1bce4fad
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 149 b979a8e65fe1
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 38353 310c21c5df2a
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 38200 e6589f83cad6
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 369496f1423c
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 f6cd73110b17
@@ -6539,7 +6539,7 @@ fileWrite[10] = append /aimi/AIMI_Report_meal_modes_v1.jsonl 28 c3cd165ac1de
 fileWrite[11] = append /aimi/AIMI_Report_health_v1.jsonl 28 c3cd165ac1de
 fileWrite[12] = append /aimi/AIMI_Report_health_v1.jsonl 83 143a505f3bde
 fileWrite[13] = create /aimi/AIMI_Decisions.jsonl - -
-fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 36436 9f6d4335bf74
+fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 36298 36af4b353731
 
 [micro bolus not allowed | tick 1]
 result.algorithm = "AIMI"
@@ -6597,7 +6597,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 136 ea5112107cb7
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 189 6948bdfc1b71
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 189 17036b45cc85
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 72e7e381cb09
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 37214 20d7da7631b1
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 37062 7ff2fdc11f2d
 
 [micro bolus not allowed | tick 2]
 result.algorithm = "AIMI"
@@ -6655,7 +6655,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 163 17a3080766bc
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 191 cbcd43ee093a
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 191 7dcdd2f5386c
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 7a986521346f
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 37356 5202e22d5965
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 37203 964d425580ea
 
 [micro bolus not allowed | tick 3]
 result.algorithm = "AIMI"
@@ -6713,7 +6713,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 163 ff8e641cfe5f
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 190 125dd8388df8
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 190 4e7a11424d9d
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 5c62b1235b52
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 37332 c479e6156424
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 37181 a0a5bde8e66d
 
 [micro bolus not allowed | tick 4]
 result.algorithm = "AIMI"
@@ -6771,7 +6771,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 163 891bdc699b7d
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 190 8f8b5f209065
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 189 3b9f10f686a2
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 b00aceaa67dd
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 37332 f04e253afcfb
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 37179 134cce11d30d
 
 [micro bolus not allowed | tick 5]
 result.algorithm = "AIMI"
@@ -6829,7 +6829,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 163 5e5d227a07d6
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 181 6fda57053d5e
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 181 a4db4377908a
 fileWrite[6] = append /aimi/autodrive_dataset.csv 135 be65d3461050
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 36264 2cb0b11a506c
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 36111 2cddb2014694
 
 [micro bolus not allowed | tick 6]
 result.algorithm = "AIMI"
@@ -6889,7 +6889,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 195 0a5b36356b9e
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 195 bbf21b7814db
 fileWrite[6] = append /aimi/autodrive_dataset.csv 135 e65bf66b54ae
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 35863 7e00eb75bc81
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 35710 7b80193b616f
 
 [micro bolus not allowed | tick 7]
 result.algorithm = "AIMI"
@@ -6947,7 +6947,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 161 a5dea39069c9
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 169 d83ca355dafa
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 169 d4508741f482
 fileWrite[6] = append /aimi/autodrive_dataset.csv 135 fbccf5453b14
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 35777 dbe88b6f04ea
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 35626 10f70c9cde63
 
 [lunch mode by note | tick 0]
 result.algorithm = "AIMI"
@@ -7355,7 +7355,7 @@ fileWrite[6] = append /aimi/basal_adaptive_records.csv 178 c5633ce31522
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 178 60ebd42f5563
 fileWrite[8] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[9] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 86 62e3d249420c
-fileWrite[10] = append /aimi/AIMI_Decisions.jsonl 43421 df817828af65
+fileWrite[10] = append /aimi/AIMI_Decisions.jsonl 43282 3335ca9dfec8
 fileWrite[11] = write /aimi/autodrive_dataset.csv 242 31dfe0cd53a2
 fileWrite[12] = append /aimi/autodrive_dataset.csv 134 1ca1d75f8350
 
@@ -7421,7 +7421,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 155580a03120
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 178 7c925d3b8f41
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 178 bda34105c91e
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 86 fe8278ba70e8
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43719 e98c89978029
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43580 a1ae44584202
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 0d05aa01dbca
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 123f82c6c67e
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -7488,7 +7488,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 de402dbee01c
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 177 defe1eb9fbc4
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 177 2d8771310dc4
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 86 9ce1138ff7a4
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43852 d4b94974ff74
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43713 3c17a41df93c
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 f690d2197542
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 
@@ -7552,7 +7552,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 f2bc1008301c
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 176 27ecb87bad91
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 176 22d7f781a41c
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 86 c76ee5e441f6
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43997 9747f11f499e
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43858 6b655874d6d3
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 af6bf2a4fa27
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 
@@ -8141,7 +8141,7 @@ fileWrite[5] = write /aimi/basal_adaptive_records.csv 307 08399088b459
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 177 3692a181f2dd
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 177 74f534512351
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 d36bb3046a35
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43237 6569b547ba10
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43098 aff89e00d696
 fileWrite[10] = write /aimi/autodrive_dataset.csv 242 31dfe0cd53a2
 fileWrite[11] = append /aimi/autodrive_dataset.csv 134 889fbed7018a
 
@@ -8221,7 +8221,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 136 1dd6ab9e4363
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 178 cc0f7bdea275
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 178 ca2d82c4444d
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 b80f7e28bfc8
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43618 bd16b3b7ffa5
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43479 a4cbe39b7011
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 c503fedcc83f
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 64e29e511a5b
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -8304,7 +8304,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 135 98d14eb2559a
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 177 3ca0a5b90a45
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 177 edb1f6a49d24
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 fbee162ab5ae
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43763 19930aa6041f
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43624 0fa25333f599
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 73b9166a43a2
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 419c4d881386
 
@@ -8386,7 +8386,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 178 e9420c263f25
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 178 d2871774b2b6
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 8f39f33ab216
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43785 27827baef86b
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43646 c30e9bb5f5a2
 fileWrite[10] = append /aimi/autodrive_dataset.csv 134 a22e04724873
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 419c4d881386
 
@@ -8592,7 +8592,7 @@ fileWrite[5] = write /aimi/basal_adaptive_records.csv 307 08399088b459
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 178 372c4be78731
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 193 165a3fb0d8e4
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 381732090c3b
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43240 46c41c171716
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43101 e3118044cc41
 fileWrite[10] = write /aimi/autodrive_dataset.csv 242 31dfe0cd53a2
 fileWrite[11] = append /aimi/autodrive_dataset.csv 134 d35891d5e2d0
 
@@ -8672,7 +8672,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 136 a1b47be57680
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 178 7bc28b3c2a35
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 178 f34396661268
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 4aa2a57ebc38
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43450 d9787cdcecce
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43311 7c92f7d151bf
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 dc22e2979cfd
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 cfcd361b3e68
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -8755,7 +8755,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 136 87f3e7f283c8
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 178 cc0f7bdea275
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 178 ca2d82c4444d
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 b80f7e28bfc8
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43622 8d2637a54db8
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43483 518384601891
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 4e0c510948be
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 4f487a91533a
 
@@ -8835,7 +8835,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 135 98d14eb2559a
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 177 3ca0a5b90a45
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 177 edb1f6a49d24
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 fbee162ab5ae
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43774 07df7407ca85
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43635 297cd515601d
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 24119e1cfe99
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 4f487a91533a
 
@@ -9041,7 +9041,7 @@ fileWrite[5] = write /aimi/basal_adaptive_records.csv 307 08399088b459
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 178 372c4be78731
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 193 165a3fb0d8e4
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 381732090c3b
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43241 cbb55846ed8c
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43102 1bbb59d2d33a
 fileWrite[10] = write /aimi/autodrive_dataset.csv 242 31dfe0cd53a2
 fileWrite[11] = append /aimi/autodrive_dataset.csv 134 d35891d5e2d0
 
@@ -9121,7 +9121,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 136 a1b47be57680
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 178 7bc28b3c2a35
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 178 f34396661268
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 4aa2a57ebc38
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43450 d9787cdcecce
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43311 7c92f7d151bf
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 dc22e2979cfd
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 cfcd361b3e68
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -9188,7 +9188,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 136 87f3e7f283c8
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 178 cc0f7bdea275
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 178 ca2d82c4444d
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 b80f7e28bfc8
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43622 8d2637a54db8
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43483 518384601891
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 4e0c510948be
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 4f487a91533a
 
@@ -9252,7 +9252,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 135 98d14eb2559a
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 177 3ca0a5b90a45
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 177 edb1f6a49d24
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 fbee162ab5ae
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43774 07df7407ca85
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43635 297cd515601d
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 24119e1cfe99
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 4f487a91533a
 
@@ -9318,7 +9318,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 178 e9420c263f25
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 178 d2871774b2b6
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 8f39f33ab216
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43783 7398bb0ba09d
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43644 0ef04e8753a7
 fileWrite[10] = append /aimi/autodrive_dataset.csv 134 7607bc510045
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 337718637112
 
@@ -9955,7 +9955,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 066da352d5ee
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 207 3e8885618916
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 207 fe0aba11202d
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 b414fc49ac67
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42306 55e9765be929
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42139 21f1b851368d
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 12072d243e67
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 1125edf82bc8
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -10022,7 +10022,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 165 e1e8d79b13a9
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 209 500e2238f241
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 208 28d730310f24
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 25458358ce2f
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41910 44dcd6fd814c
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41769 3a4cbc8f80ff
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 01e71e4b8fa0
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -10086,7 +10086,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 166 b423425188fb
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 207 0ad02de6d944
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 207 501912691a9b
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 f87a1e0c9405
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42196 d3da39b8fa8e
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42055 49291162747c
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 8a8d52c61bc7
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -10150,7 +10150,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 165 91e818b1da30
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 207 5734389db103
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 207 9732c939cf2d
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 0ea33d1d5646
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42353 a55db496934a
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42212 ba405090d966
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 81894b46a78b
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -10214,7 +10214,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 166 06256490c6cf
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 197 9d68ac16a0ce
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 197 b3a6ce97b04d
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 bc0766456ebb
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42107 3d73b0f99bab
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41966 ac9c0e8eac2e
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 340e7ad617c2
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -10280,7 +10280,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 190 12d564b4ccb1
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 189 d2d2efbb4971
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 2d167134417e
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42029 999c8f4f2d2c
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 41888 bf81d1d6b12d
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 5a132dd37944
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 
@@ -10344,7 +10344,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 166 ee6c45736be1
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 166 3fe1ff1e5f96
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 166 6e75dd5e7258
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 40940b1e457c
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41987 3fcb985bdc02
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41846 5196034c804d
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 f470fadf3a0e
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 124 8d486a131f5f
@@ -10481,7 +10481,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 179 fec5aa016bc8
 fileWrite[5] = append /aimi/oapsaimi2_records.csv 194 0a8116e7b014
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 180 4f277113e1cc
 fileWrite[7] = append /aimi/autodrive_dataset.csv 135 4f1caec016a9
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37510 f90cfdc97d63
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37376 d7393f498a40
 
 [large adult profile | tick 2]
 result.algorithm = "AIMI"
@@ -10541,7 +10541,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 181 3ec53d27f84f
 fileWrite[5] = append /aimi/oapsaimi2_records.csv 203 420180000dc1
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 181 8c1219b38fc5
 fileWrite[7] = append /aimi/autodrive_dataset.csv 135 8ff149f7b2ca
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37588 cac96cf0b5bb
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37454 1fc0a9267db9
 
 [large adult profile | tick 3]
 result.algorithm = "AIMI"
@@ -10601,7 +10601,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 180 00e36ba744f4
 fileWrite[5] = append /aimi/oapsaimi2_records.csv 205 fe4d12ccfbfc
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 181 9265417dbf17
 fileWrite[7] = append /aimi/autodrive_dataset.csv 135 47dfc774a99f
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37734 028ad7b6c660
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37600 5c50c6bc81c6
 
 [large adult profile | tick 4]
 result.algorithm = "AIMI"
@@ -10661,7 +10661,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 180 ce5a9dc64f39
 fileWrite[5] = append /aimi/oapsaimi2_records.csv 205 a632d2688809
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 181 7c5d0e814c98
 fileWrite[7] = append /aimi/autodrive_dataset.csv 135 8aae1ceec4c4
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37823 1b70a44c85e0
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37689 da2bcae6fa2a
 
 [large adult profile | tick 5]
 result.algorithm = "AIMI"
@@ -10721,7 +10721,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 180 7b9f52143a9a
 fileWrite[5] = append /aimi/oapsaimi2_records.csv 204 98fc68f25861
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 181 702ac2e0e33f
 fileWrite[7] = append /aimi/autodrive_dataset.csv 135 63a423a451ce
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 38021 f10e8225fbab
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37887 b6ea3f4a8cf2
 
 [large adult profile | tick 6]
 result.algorithm = "AIMI"
@@ -10783,7 +10783,7 @@ fileWrite[5] = append /aimi/oapsaimi2_records.csv 204 98d5bb229454
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 174 ebf230c89e52
 fileWrite[7] = append /aimi/autodrive_dataset.csv 135 5ea82bf467fd
 fileWrite[8] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 37987 5b9dc4746c8f
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 37853 f17b6fac1c37
 
 [large adult profile | tick 7]
 result.algorithm = "AIMI"
@@ -10843,7 +10843,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 149 890b770d82b9
 fileWrite[5] = append /aimi/oapsaimi2_records.csv 188 49942818022a
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 150 c80711a9b868
 fileWrite[7] = append /aimi/autodrive_dataset.csv 135 5cbb4ddd2012
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37747 f5105e7ad5dd
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37613 16ad943cf6fa
 
 [meal advisor automatic window | tick 0]
 result.algorithm = "AIMI"
@@ -11092,7 +11092,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 137 6dc8ffe883ca
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 176 0273fb61cac8
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 177 3c032eab3e35
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 d36bb3046a35
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43383 cd378e03773b
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43244 2756107716d8
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 9bfc0b639815
 
 [meal advisor automatic window | tick 4]
@@ -11155,7 +11155,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 44ff17debe4b
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 178 4f116375edce
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 177 993d81985acb
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 b80f7e28bfc8
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43694 3e4d058d4e37
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43555 58a42b75dec4
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 f8f8a0c92045
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 64e29e511a5b
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -11222,7 +11222,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 7350f4668995
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 178 04b890939f3a
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 178 cd2d3a8ec2f4
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 fbee162ab5ae
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43642 3dcb93a2a22d
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43503 d000010db815
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 a99f14046423
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 419c4d881386
 
@@ -11288,7 +11288,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 179 bd532e37c3b2
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 179 1f04d32edc1c
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 8f39f33ab216
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43894 0ba603640d1a
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43755 c5f9d89151d5
 fileWrite[10] = append /aimi/autodrive_dataset.csv 134 94f55eeca1ca
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 419c4d881386
 
@@ -11352,7 +11352,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 cffe6532a161
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 179 246128f3d380
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 179 838de661175e
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 4eb659e7983a
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44001 bbf03aad3853
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43862 5af3bc19df4c
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 df3b71a81934
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f8fb7c83f687
 
@@ -11416,7 +11416,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 5e3b3af055ff
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 178 033f43c5e6fc
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 178 b99ecab5a70a
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 0bcbbf5de33c
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44059 7f9c4b543dda
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43920 1b49c289a84a
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 e438fa09f32b
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f8fb7c83f687
 
@@ -11480,7 +11480,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 cbdfac6e0a1e
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 178 5d27ec1c6025
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 177 cb46afa369ae
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 cf6789e85355
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44012 ad3243a870b6
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43873 179cec570e59
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 93f4b53bf177
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 48f49d92f69a
 
@@ -11544,7 +11544,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 4c6d3eb0a66a
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 179 48b7339b2c7f
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 179 327e86ff70e4
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 6256e69c8111
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44035 9974d2a3ef49
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43896 f17362cf1efa
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 1682719bfdeb
 fileWrite[10] = write /aimi/oapsaimiML2_corpus_restart_v1 29 ab1a4686c307
 fileWrite[11] = create /aimi/oapsaimiML2_records.csv - -
@@ -11614,7 +11614,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 137 b9791a564081
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 194 b16485c748b5
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 194 3f81ea599211
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 33d66108a7c7
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43725 2741d4a9bedb
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43586 b32236a8f7bc
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 f58839849705
 fileWrite[10] = append /aimi/oapsaimiML2_records.csv 171 a03424a53447
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 4f242b60b5df
@@ -11752,7 +11752,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 136 de8ddfda2c75
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 178 2896b22742eb
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 194 d5260b50e5e1
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 4cbd559fed62
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45005 6e1ea3c2b6c6
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44838 a0fc96fdb531
 fileWrite[9] = append /aimi/autodrive_dataset.csv 138 9c60ad684a8e
 
 [meal advisor explicit run then refractory | tick 2]
@@ -11815,7 +11815,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 135 a883c75247bc
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 178 f4c885d7c375
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 193 e9d64b27adda
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 36233685f943
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44918 cccfc975ca6d
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44751 ba1be1856534
 fileWrite[9] = append /aimi/autodrive_dataset.csv 138 345286f6d51c
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 5d1a880b956e
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -11940,7 +11940,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 136 2be02cf1901c
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 189 5453d9fbb8fc
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 215 256ede94d5e5
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 b80f7e28bfc8
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44146 4c658d389a6e
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44007 c43b96ec2610
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 87089d3f968b
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 ee805aa42c40
 
@@ -12004,7 +12004,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 136 03d84324510b
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 188 3e6ac3051a2f
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 216 d0b23053793a
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 fbee162ab5ae
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44262 afa4aec10f4e
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44123 38173f1b1136
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 5359ab183561
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 ee805aa42c40
 
@@ -12070,7 +12070,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 188 bd2290f2016e
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 1e18fbe487aa
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 92 6b28bad671ea
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43566 6271e1ec7a02
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43427 553717935f5f
 
 [meal advisor explicit run then refractory | tick 7]
 result.algorithm = "AIMI"
@@ -12132,7 +12132,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 178 fc03eed0d69c
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 179 699fb80baeae
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 ebff2146cef2
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 92 74b2787e5e78
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42888 7b9acb291cc4
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42749 a19fed4e203d
 
 [meal advisor stale estimate | tick 0]
 result.algorithm = "AIMI"
@@ -12705,7 +12705,7 @@ fileWrite[3] = write /aimi/aimi_basal_learner.json 151 cf7a49a5a6df
 fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 135 a883c75247bc
 fileWrite[5] = append /aimi/oapsaimi2_records.csv 136 975b631649e6
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 183 a2dbdbc3b086
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 42820 8d3f81925c18
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 42685 7399f4e32e1d
 fileWrite[8] = append /aimi/autodrive_dataset.csv 138 c9392aaf4404
 fileWrite[9] = write /aimi/aimi_unified_reactivity.json 222 5d1a880b956e
 fileWrite[10] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -12769,7 +12769,7 @@ fileWrite[3] = write /aimi/aimi_basal_learner.json 163 13dbfca350f8
 fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 134 e81e6781c217
 fileWrite[5] = append /aimi/oapsaimi2_records.csv 136 724526cb1340
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 169 84e2f2063d5e
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 42887 91eb5abaf656
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 42752 412b10b37782
 fileWrite[8] = append /aimi/autodrive_dataset.csv 138 f539c90e23fd
 fileWrite[9] = write /aimi/aimi_unified_reactivity.json 234 aafddb93a8e0
 
@@ -12829,7 +12829,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 136 a5d7131671a5
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 174 8bf6f261d9a3
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 174 8bf6f261d9a3
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 27fe5872c4bc
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 42384 907a77209cfd
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 42217 6ba8f35f889c
 
 [meal advisor trigger with a stale estimate | tick 5]
 result.algorithm = "AIMI"
@@ -12887,7 +12887,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 136 ba522b5b9e51
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 174 4390f17da5a6
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 174 4390f17da5a6
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 74b918bbc533
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 42128 9e02e4b80615
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41961 1ee6f04bdbfa
 
 [meal advisor commands written during ticks | tick 0]
 result.algorithm = "AIMI"
@@ -13384,7 +13384,7 @@ fileWrite[5] = create /aimi/oapsaimi2_records.csv - -
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 392 0508037fabd4
 fileWrite[7] = append /aimi/oapsaimi2_records.csv 171 6590fff0fbb4
 fileWrite[8] = append /aimi/basal_adaptive_records.csv 197 80baeaeff290
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 39619 680113f9378c
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 39470 2020f53ec3f8
 fileWrite[10] = write /aimi/autodrive_dataset.csv 242 31dfe0cd53a2
 fileWrite[11] = append /aimi/autodrive_dataset.csv 135 f99efdd9b562
 
@@ -13446,7 +13446,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 163 cef66de4584f
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 3b8ba9803bd0
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 173 9de8e160fed6
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 195 a42bab4c4b91
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 40039 3380312b6cac
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 39891 44521dabe8e0
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 3487f1b9690f
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 5d1a880b956e
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -13511,7 +13511,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 162 d03c551f5a24
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 197 2563910c9847
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 173 4beec99b4131
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 197 4a9951e76dfc
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 40021 8ecf19d09ecf
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 39874 c2ae03c62f46
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 3da9255c4e2b
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 aafddb93a8e0
 
@@ -13573,7 +13573,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 164 0a9037197725
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 197 efeddc932517
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 173 47020e688efd
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 197 9140e6263ce2
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 40208 92ba43636587
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 40059 49b94e966b49
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 462029993f4b
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 aafddb93a8e0
 
@@ -13638,7 +13638,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 164 c7ec51e35fef
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 e64cdf82b05f
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 894a0f809dac
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 20a5ea4658be
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42461 70bbd0208626
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42322 d22ec35d42f1
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 5d743a17a536
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 de4fe7cf4077
 
@@ -13704,7 +13704,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 182 b9e768f58d37
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 181 77eccd35ea29
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 8f39f33ab216
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 41932 83542352f76d
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 41793 63dac170078c
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 dea1dc9fcfdd
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 de4fe7cf4077
 
@@ -13768,7 +13768,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 163 f32a7bceb6b9
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 156 479b56c92584
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 156 336544a2ae47
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 4eb659e7983a
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41734 afb696dab507
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41595 8d698a5f246a
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 57383cc9db58
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 0463ad6eb618
 
@@ -13832,7 +13832,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 151 38681595447f
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 197 f86b1e8c2f89
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 197 d04c2153209a
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 0bcbbf5de33c
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41910 6217c883b9dc
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41771 94128a6c5ef0
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 1ac7a67eb0ab
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 0463ad6eb618
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 123 ae72ead209df
@@ -13898,7 +13898,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 164 2cf2403fac8c
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 6e72a22ca30c
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 d2f2012c2ec3
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 cf6789e85355
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41939 ec355af2bcb7
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41800 167614734c79
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 34a1827926f3
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 6fc606067471
 
@@ -14034,7 +14034,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 136 7d39f2c89a44
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 190 171c3c6414b2
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 188 200b6dd37590
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 190 fb7c45aaebbd
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44235 cd49499e3da0
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44100 dbe36afd612e
 fileWrite[9] = append /aimi/autodrive_dataset.csv 139 c6dbc56f36ed
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 1125edf82bc8
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -14099,7 +14099,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 161 1289c0103ba2
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 199 fe26bb269fb7
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 186 b9f79b915ffb
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 198 1601ce77cfaa
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 46637 5eb1f05b0482
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 46470 96755ccf7c14
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 9bfabe87d637
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -14161,7 +14161,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 160 d760571a67e4
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 210 92440eebd343
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 186 b91bbfcd6c08
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 195 e93ad27415f5
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 46498 172eabd1ff2a
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 46331 174149586236
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 179169371955
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -14225,7 +14225,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 161 254e5f5ff494
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 216 5f90ba9fc6c5
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 216 774c0b5c623e
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 160a4c07d13c
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45715 b7e139cef980
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45550 209726e25ca7
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 afc6c0895fe4
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -14289,7 +14289,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 162 2c81bfe0bfee
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 215 d5a13d446685
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 215 b54d3e86a6b5
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 12e3c880c2f8
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45734 d78e5aa42fcb
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45571 832b4b67a9fd
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 37380f0ed0ae
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -14355,7 +14355,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 206 74767b6a5f57
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 206 ba58a7ea191c
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 a2aa382e4ba5
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 45195 8250c10a16fb
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 45030 fc833b486bcf
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 45802860973e
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 
@@ -14419,7 +14419,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 161 e3f3886234c7
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 219 8cb2105276d1
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 204 0f1460939576
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 bdadb5027432
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45177 046063267420
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45012 f8b2979d081b
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 c6b8c5f61296
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 124 486843a62bd8
@@ -14485,7 +14485,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 161 964469e76818
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 204 53d930d85860
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 203 a30cde49d27b
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 6037999cae36
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45227 47139b12fde4
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45062 8bffefe1a5cd
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 260ec3f58cdc
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 
@@ -14549,7 +14549,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 162 da43660864cb
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 180 243b52af5e75
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 180 3eb07a7b3b57
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 47f44ad1bce4
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45160 b495bcd93c20
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44995 112e04a0d90c
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 9465f38face1
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 
@@ -15603,7 +15603,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 150 a4bdee526e26
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 35d8cdb4dccb
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 bc4ab52637b2
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 05cfffcea20b
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42240 1ea74d16749a
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42101 a97b61456e57
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 7e705f3f5ebf
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 1125edf82bc8
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -15670,7 +15670,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 176 a2ee0aa449b7
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 195 d9168afae885
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 194 aa82fdb3098c
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 0763494ab853
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42112 239c27fbe09b
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41973 6ece874af4b9
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 943e54c8e8c9
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -15734,7 +15734,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 175 8a3262267278
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 878ed8df9497
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 c8f7704c77f1
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 d36bb3046a35
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42337 837ca4a713a3
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42198 8aab58b1d3ef
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 f357c55b3d88
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -15798,7 +15798,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 177 c4706007aa02
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 efe977428cbc
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 798c948ac856
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 b80f7e28bfc8
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42502 5407c17c4a86
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42363 171590f24005
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 076cf9f00445
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -15862,7 +15862,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 177 6f174c4af359
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 7c4a2148b33f
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 e4bdfdbaa0db
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 fbee162ab5ae
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42241 046c1006f8eb
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42102 650f6948c746
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 cac27cada1dc
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -15928,7 +15928,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 191 8deddf83df7b
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 190 a8de18e3f301
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 8f39f33ab216
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42216 1442b9070244
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42077 76727533a762
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 cbeda35dcebc
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 
@@ -15992,7 +15992,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 163 f32a7bceb6b9
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 165 23c25f2c7177
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 165 6304ab54e64c
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 4eb659e7983a
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42067 7bd074820f7d
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41928 acfc8371edb8
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 890d8b18ebde
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 124 8d486a131f5f
@@ -16058,7 +16058,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 151 38681595447f
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 205 3fb6a21882c5
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 205 5065439e155f
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 0bcbbf5de33c
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42209 bed1bcd34171
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42070 255744880026
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 d81491066779
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 
@@ -16122,7 +16122,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 164 2cf2403fac8c
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 205 40f119070ca0
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 205 5407b3560149
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 cf6789e85355
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42254 bf3f56460faf
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42115 030fa47115f3
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 e59f23d3e4a6
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 
@@ -16263,7 +16263,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 136 a42d5ac5e909
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 da889b0b0170
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 b35101cd6be5
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 ee3572a945d1
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41688 97f8442b0f12
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41549 c8491abf4e1a
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 7e705f3f5ebf
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 1125edf82bc8
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -16330,7 +16330,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 163 cef66de4584f
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 195 d9168afae885
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 194 aa82fdb3098c
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 0763494ab853
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41702 9a9065bea35f
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41563 32b0a43be5b3
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 943e54c8e8c9
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -16394,7 +16394,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 162 d03c551f5a24
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 878ed8df9497
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 c8f7704c77f1
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 d36bb3046a35
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41928 0f6bae2770a0
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41789 237b559822b1
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 f357c55b3d88
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -16458,7 +16458,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 164 0a9037197725
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 efe977428cbc
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 798c948ac856
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 b80f7e28bfc8
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42127 bd7855c3c8db
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41988 a5c7a111d857
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 076cf9f00445
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -16522,7 +16522,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 164 c7ec51e35fef
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 7c4a2148b33f
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 e4bdfdbaa0db
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 fbee162ab5ae
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42282 ab0ed8ee38dd
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42143 177852f64a47
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 cac27cada1dc
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -16588,7 +16588,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 191 8deddf83df7b
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 190 a8de18e3f301
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 8f39f33ab216
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42260 61a6f6f2433d
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42121 35c412f7e9b5
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 cbeda35dcebc
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 
@@ -16652,7 +16652,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 163 f32a7bceb6b9
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 165 23c25f2c7177
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 165 6304ab54e64c
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 4eb659e7983a
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42109 c80760ce6b60
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41970 48ea7e7bcba0
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 890d8b18ebde
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 124 8d486a131f5f
@@ -16806,7 +16806,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 195 09fcfe98940d
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 338 4624d69de364
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 195 c07e326de1a5
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 cf1225651a68
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42952 57b08b3d7fb4
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42813 c2a65f91a2a2
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 7e705f3f5ebf
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 222 1125edf82bc8
 fileWrite[18] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -16880,7 +16880,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 196 72da8933ad56
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 333 c9ce326b1040
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 195 54a591a5917a
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 9b73484253d5
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42703 89f12e7d0908
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42564 db4688f1f31e
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 943e54c8e8c9
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -16951,7 +16951,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 197 3f048c29aceb
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 335 d77fb976cfca
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 197 5374f1f56bea
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 5620ed88d472
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42910 bab77e5f26a2
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42771 c5994b76345e
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 f357c55b3d88
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -17022,7 +17022,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 197 d84ccf0ca0eb
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 337 ac3c8fcf5b30
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 197 c0c2119c8e6e
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 b517a56e4b0d
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43115 023483229c45
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42976 896a3500c72f
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 076cf9f00445
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -17093,7 +17093,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 197 34f1fa33fe60
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 337 97eb73f77f9c
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 197 fa858e46a1c6
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 cc86e46a1d09
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43268 1b44e6d4c1f1
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43129 884c535e1ba6
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 cac27cada1dc
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -17166,7 +17166,7 @@ fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 339 1601c8ac5792
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 191 29852b6215ab
 fileWrite[14] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[15] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 8bd7ac97e7a0
-fileWrite[16] = append /aimi/AIMI_Decisions.jsonl 43261 3e9c0d432724
+fileWrite[16] = append /aimi/AIMI_Decisions.jsonl 43122 7f5035a77674
 fileWrite[17] = append /aimi/autodrive_dataset.csv 135 cbeda35dcebc
 fileWrite[18] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 
@@ -17237,7 +17237,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 166 c584682c92ae
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 323 fc6230ac6ad9
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 166 03656c973f59
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 c467c05b20d1
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43120 721c03fa89c6
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42981 7f42bea7ee65
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 890d8b18ebde
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWrite[18] = append /aimi/aimi_reactivity_analysis.csv 124 8d486a131f5f
@@ -17377,7 +17377,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 136 a42d5ac5e909
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 35d8cdb4dccb
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 bc4ab52637b2
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 05cfffcea20b
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41712 4227e58b9636
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41573 03af632607c6
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 7e705f3f5ebf
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 1125edf82bc8
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -17444,7 +17444,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 163 cef66de4584f
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 195 d9168afae885
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 194 aa82fdb3098c
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 0763494ab853
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41657 8a1696e98810
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41518 ae7c3b9f4a68
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 943e54c8e8c9
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -17508,7 +17508,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 162 d03c551f5a24
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 878ed8df9497
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 c8f7704c77f1
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 d36bb3046a35
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41885 e2c02a60b5ea
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41746 3bcb443bf4b6
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 f357c55b3d88
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -17572,7 +17572,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 164 0a9037197725
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 efe977428cbc
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 798c948ac856
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 b80f7e28bfc8
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42084 97b93f2e5b9c
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41945 5f63e791079a
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 076cf9f00445
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -17636,7 +17636,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 164 c7ec51e35fef
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 7c4a2148b33f
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 e4bdfdbaa0db
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 fbee162ab5ae
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42239 c59d9a959f08
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42100 1a7049acbbd8
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 cac27cada1dc
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -17702,7 +17702,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 191 8deddf83df7b
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 190 a8de18e3f301
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 8f39f33ab216
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42216 1442b9070244
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42077 76727533a762
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 cbeda35dcebc
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 
@@ -17766,7 +17766,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 163 f32a7bceb6b9
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 165 23c25f2c7177
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 165 6304ab54e64c
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 4eb659e7983a
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42067 7bd074820f7d
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41928 acfc8371edb8
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 890d8b18ebde
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 124 8d486a131f5f
@@ -17906,7 +17906,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 162 5c8751c97886
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 0dd96ccef689
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 c75636a75b66
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 dae8f7d822b4
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42215 1258a815e3b4
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42048 2c043f7bbf5e
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 b20f9c3a9f2e
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 1125edf82bc8
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -17973,7 +17973,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 190 def9feddf792
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 2f544d51a102
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 195 ea8e7f0d062b
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 6a276456470f
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42143 8fbc077181ab
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41976 6b4b82ef8025
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 531ee121368e
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -18037,7 +18037,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 189 fadbf2fb1a5a
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 197 978d2b919426
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 197 0bc3dd867432
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 fda0a4392992
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42357 eb5620d2363e
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42190 c19a719dfb40
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 f49f728115ba
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -18101,7 +18101,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 191 c68c2ca11360
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 197 68ade2c2faa9
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 197 7a95d2764919
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 07fe19509d70
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42528 4e33da3f48d3
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42361 8e543be823b7
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 cb983f59a2cc
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -18165,7 +18165,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 191 c4f8d290af4a
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 197 b74e815f72aa
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 197 550bd108d8c1
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 87308e713694
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42726 ef89d8650dbb
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42559 6589511aa1f4
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 1c52657e11aa
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -18231,7 +18231,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 192 ad28edc47169
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 191 679c4611d224
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 700fb7f9d20d
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42649 28e4353666ce
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42482 ed35bb227799
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 8932a3413609
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 
@@ -18295,7 +18295,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 190 637f15cf9b81
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 166 3076333d5245
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 166 eaac5544c442
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 1f53f3824321
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42501 0183df5ea1a7
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42334 e62cd3fc9777
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 457ae6b5cd42
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 124 8d486a131f5f
@@ -18444,7 +18444,7 @@ fileWrite[11] = append /aimi/oapsaimi_wcycle.csv 323 138c663b45af
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 309 4f02729b98a2
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 210 8142bd1be28c
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 86 f9de4ecbccb4
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43383 08966fe1c39d
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43248 7014ce94652b
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 a2664aaac0fa
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 222 d8eb0fdf533e
 fileWrite[18] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -18518,7 +18518,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 210 4ba44c818d7d
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 320 ffb713745510
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 209 9ec44baf44c9
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 76c2628220c2
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42955 342074da9cbf
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42816 1dc8f349c768
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 db993cfc7b21
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 44a79ce2242b
 
@@ -18589,7 +18589,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 211 00244b4094a5
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 318 b87d02f46a1e
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 211 2ad382000f15
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 eb3a56b37d54
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43205 42e8cd2fa2f7
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43066 5950e99e9ac1
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 647336b44527
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 44a79ce2242b
 
@@ -18660,7 +18660,7 @@ fileWrite[10] = append /aimi/oapsaimi_wcycle.csv 295 f0f0f3d5aaf5
 fileWrite[11] = append /aimi/basal_adaptive_records.csv 214 e534bf7a6895
 fileWrite[12] = append /aimi/AIMI_Report_health_v1.jsonl 83 cea0924d228d
 fileWrite[13] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 5b412e1d3c6f
-fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 43281 733d2151ebf0
+fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 43142 3f5fae9e7f46
 fileWrite[15] = append /aimi/autodrive_dataset.csv 135 19b1e0fd7f9b
 fileWrite[16] = write /aimi/aimi_unified_reactivity.json 234 2bc7c959d617
 
@@ -18729,7 +18729,7 @@ fileWrite[9] = append /aimi/basal_adaptive_records.csv 217 7a5809dc3f9e
 fileWrite[10] = append /aimi/oapsaimi_wcycle.csv 320 4c3a763f5e0b
 fileWrite[11] = append /aimi/basal_adaptive_records.csv 217 03674d3025ff
 fileWrite[12] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 a9362f4a5662
-fileWrite[13] = append /aimi/AIMI_Decisions.jsonl 43537 9b47889b21bc
+fileWrite[13] = append /aimi/AIMI_Decisions.jsonl 43398 c48e7e329249
 fileWrite[14] = append /aimi/autodrive_dataset.csv 135 f27d421e9ef2
 fileWrite[15] = write /aimi/aimi_unified_reactivity.json 234 2bc7c959d617
 
@@ -18800,7 +18800,7 @@ fileWrite[10] = append /aimi/oapsaimi_wcycle.csv 329 febb344fbdd0
 fileWrite[11] = append /aimi/basal_adaptive_records.csv 226 38ff6599121f
 fileWrite[12] = append /aimi/AIMI_Report_health_v1.jsonl 83 bc06c8ecacd5
 fileWrite[13] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 27f29a5d1457
-fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 43597 e93025340cb6
+fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 43458 dae771322b57
 fileWrite[15] = append /aimi/autodrive_dataset.csv 135 f8c65ba1f71f
 fileWrite[16] = write /aimi/aimi_unified_reactivity.json 234 403e26c324be
 
@@ -18869,7 +18869,7 @@ fileWrite[9] = append /aimi/basal_adaptive_records.csv 202 27e61e2a486c
 fileWrite[10] = append /aimi/oapsaimi_wcycle.csv 315 2ceaf59d196f
 fileWrite[11] = append /aimi/basal_adaptive_records.csv 202 f586fe2e0c6e
 fileWrite[12] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 992cc056ef5f
-fileWrite[13] = append /aimi/AIMI_Decisions.jsonl 43435 ba84a1c52d04
+fileWrite[13] = append /aimi/AIMI_Decisions.jsonl 43296 2a1bcbc042f8
 fileWrite[14] = append /aimi/autodrive_dataset.csv 135 c731f83295e9
 fileWrite[15] = write /aimi/aimi_unified_reactivity.json 234 403e26c324be
 fileWrite[16] = append /aimi/aimi_reactivity_analysis.csv 124 9817ca3b40f0
@@ -19008,7 +19008,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 162 ebcf085183fb
 fileWrite[5] = append /aimi/oapsaimi2_records.csv 175 d0bc4e24dcd9
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 211 250bea33bb31
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 17bdf2d5bf07
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42746 b2c6d3fa1700
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42611 a7503ac2feab
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 08eafa105ed0
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 d8eb0fdf533e
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -19075,7 +19075,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 191 c961a02bd379
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 210 7bb1e14abe36
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 209 1afc0be80767
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 9a718e94d990
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42744 c3eeeb47af69
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42577 cde33970f057
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 f4d8205f86ab
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 44a79ce2242b
 
@@ -19139,7 +19139,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 190 9af12937dc9d
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 211 a5b12ec4dfbe
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 211 472e1f4388cb
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 649b72753b88
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42991 ccf75f45b837
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42824 4f9d4574b3b6
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 a7a7ccf30517
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 44a79ce2242b
 
@@ -19205,7 +19205,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 213 56d2bf046e6c
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 213 ea3e1dd22cd6
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 cea0924d228d
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 cd33091bc0e0
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42912 f49950ec9003
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42745 81e22f044a1b
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 7d86bb13164e
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 2bc7c959d617
 
@@ -19269,7 +19269,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 164 a70a92199394
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 211 38fe74bbcd82
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 211 a9a21d908d37
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 5fe665042770
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43065 177bee9a8c1b
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42898 660d308a2da0
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 725662c0d793
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 2bc7c959d617
 
@@ -19335,7 +19335,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 213 697c4a56160f
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 212 c3353bf6cf13
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 bc06c8ecacd5
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 4bfb400e1861
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43050 3a5b090885c5
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42883 c08e8526f1c0
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 61f15e5c6566
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 403e26c324be
 
@@ -19399,7 +19399,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 163 3c4633895ee4
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 187 556e5ec27403
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 187 a7a151a90178
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 01756b203806
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42904 7840aadfaf5b
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42737 a63e1edf3a8c
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 64b9464a9067
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 403e26c324be
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 124 9817ca3b40f0
@@ -19540,7 +19540,7 @@ fileWrite[5] = append /aimi/oapsaimi_wcycle.csv 248 34e79a398b9c
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 174 15bd5a86b29d
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 211 5434c669589c
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 41c35f1447c4
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43236 293fe1bb4822
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43101 793a03bf919f
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 a2664aaac0fa
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 222 d8eb0fdf533e
 fileWrite[12] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -19608,7 +19608,7 @@ fileWrite[5] = append /aimi/oapsaimi_wcycle.csv 275 0c13793ac9ca
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 210 b9f67229bfb0
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 209 d5386ed144a0
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 e00af09c025e
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42738 54564ae7abfc
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42599 38f3f6301a1e
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 db993cfc7b21
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 44a79ce2242b
 
@@ -19673,7 +19673,7 @@ fileWrite[5] = append /aimi/oapsaimi_wcycle.csv 274 512bc20d807a
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 211 8fd5db5d3125
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 211 bcf5646d14e8
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 46e27422b1a6
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42980 401ae5db5ed5
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42841 abcb6c916548
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 647336b44527
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 44a79ce2242b
 
@@ -19746,7 +19746,7 @@ fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 305 0f06ce9230c2
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 212 a56e363eb4ba
 fileWrite[14] = append /aimi/AIMI_Report_health_v1.jsonl 83 cea0924d228d
 fileWrite[15] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 ac9d405696c6
-fileWrite[16] = append /aimi/AIMI_Decisions.jsonl 43348 a0acd5e0b574
+fileWrite[16] = append /aimi/AIMI_Decisions.jsonl 43209 ced3dbff7f07
 fileWrite[17] = append /aimi/autodrive_dataset.csv 135 19b1e0fd7f9b
 fileWrite[18] = write /aimi/aimi_unified_reactivity.json 234 2bc7c959d617
 
@@ -19817,7 +19817,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 211 8e1fd583cceb
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 306 34f050ec7c32
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 211 56f5772ae61c
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 e8a0b7135400
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43608 02abf5caf18f
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43469 9fa6a9f18aed
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 f27d421e9ef2
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 2bc7c959d617
 
@@ -19890,7 +19890,7 @@ fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 306 eb3ea70a1ff1
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 212 5cdd259d23ec
 fileWrite[14] = append /aimi/AIMI_Report_health_v1.jsonl 83 bc06c8ecacd5
 fileWrite[15] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 2e4860f70451
-fileWrite[16] = append /aimi/AIMI_Decisions.jsonl 43560 11a44aec344d
+fileWrite[16] = append /aimi/AIMI_Decisions.jsonl 43421 9133cfb2d042
 fileWrite[17] = append /aimi/autodrive_dataset.csv 135 f8c65ba1f71f
 fileWrite[18] = write /aimi/aimi_unified_reactivity.json 234 403e26c324be
 
@@ -19961,7 +19961,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 187 416db0ad7057
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 292 ea31c223fd29
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 187 cc9def8fc958
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 b4fec68d29ca
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43410 56f4abec98d8
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43271 c3461aef042e
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 c731f83295e9
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 403e26c324be
 fileWrite[18] = append /aimi/aimi_reactivity_analysis.csv 124 9817ca3b40f0
@@ -20102,7 +20102,7 @@ fileWrite[5] = append /aimi/oapsaimi_wcycle.csv 454 4bee966f4d05 refused
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 174 15bd5a86b29d
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 211 5434c669589c
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 41c35f1447c4
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43236 293fe1bb4822
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43101 793a03bf919f
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 a2664aaac0fa
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 222 d8eb0fdf533e
 fileWrite[12] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -20170,7 +20170,7 @@ fileWrite[5] = append /aimi/oapsaimi_wcycle.csv 481 9848acf95c28 refused
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 210 b9f67229bfb0
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 209 d5386ed144a0
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 e00af09c025e
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42738 54564ae7abfc
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42599 38f3f6301a1e
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 db993cfc7b21
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 44a79ce2242b
 
@@ -20235,7 +20235,7 @@ fileWrite[5] = append /aimi/oapsaimi_wcycle.csv 480 ab3c4a59c827 refused
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 211 8fd5db5d3125
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 211 bcf5646d14e8
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 46e27422b1a6
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42980 401ae5db5ed5
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42841 abcb6c916548
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 647336b44527
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 44a79ce2242b
 
@@ -20310,7 +20310,7 @@ fileWrite[13] = append /aimi/basal_adaptive_records.csv 212 232647d37f6a
 fileWrite[14] = append /aimi/oapsaimi_wcycle.csv 511 3c3c5c5e6f4d refused
 fileWrite[15] = append /aimi/basal_adaptive_records.csv 212 a56e363eb4ba
 fileWrite[16] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 ac9d405696c6
-fileWrite[17] = append /aimi/AIMI_Decisions.jsonl 43348 a0acd5e0b574
+fileWrite[17] = append /aimi/AIMI_Decisions.jsonl 43209 ced3dbff7f07
 fileWrite[18] = append /aimi/autodrive_dataset.csv 135 19b1e0fd7f9b
 fileWrite[19] = write /aimi/aimi_unified_reactivity.json 234 2bc7c959d617
 
@@ -20381,7 +20381,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 211 8e1fd583cceb
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 512 d497e93ef705 refused
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 211 56f5772ae61c
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 e8a0b7135400
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43608 02abf5caf18f
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43469 9fa6a9f18aed
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 f27d421e9ef2
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 2bc7c959d617
 
@@ -20456,7 +20456,7 @@ fileWrite[13] = append /aimi/basal_adaptive_records.csv 213 4e67952ce714
 fileWrite[14] = append /aimi/oapsaimi_wcycle.csv 512 bf63adf3109f refused
 fileWrite[15] = append /aimi/basal_adaptive_records.csv 212 5cdd259d23ec
 fileWrite[16] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 2e4860f70451
-fileWrite[17] = append /aimi/AIMI_Decisions.jsonl 43560 11a44aec344d
+fileWrite[17] = append /aimi/AIMI_Decisions.jsonl 43421 9133cfb2d042
 fileWrite[18] = append /aimi/autodrive_dataset.csv 135 f8c65ba1f71f
 fileWrite[19] = write /aimi/aimi_unified_reactivity.json 234 403e26c324be
 
@@ -20527,7 +20527,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 187 416db0ad7057
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 498 2fa72f70b662 refused
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 187 cc9def8fc958
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 b4fec68d29ca
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43410 56f4abec98d8
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43271 c3461aef042e
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 c731f83295e9
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 403e26c324be
 fileWrite[18] = append /aimi/aimi_reactivity_analysis.csv 124 9817ca3b40f0
@@ -20601,7 +20601,7 @@ fileWrite[10] = append /aimi/AIMI_Report_meal_modes_v1.jsonl 28 c3cd165ac1de
 fileWrite[11] = append /aimi/AIMI_Report_health_v1.jsonl 28 c3cd165ac1de
 fileWrite[12] = append /aimi/AIMI_Report_health_v1.jsonl 83 143a505f3bde
 fileWrite[13] = create /aimi/AIMI_Decisions.jsonl - -
-fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 38925 0e0d634610c3
+fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 38790 9b0f6cbf4105
 
 [TPO, manual Boost runs out | tick 1]
 result.algorithm = "AIMI"
@@ -20663,7 +20663,7 @@ fileWrite[6] = append /aimi/oapsaimi2_records.csv 392 0508037fabd4
 fileWrite[7] = append /aimi/oapsaimi2_records.csv 169 00d14e4284fb
 fileWrite[8] = append /aimi/basal_adaptive_records.csv 206 c430489c5dae
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 8d67bc71ab29
-fileWrite[10] = append /aimi/AIMI_Decisions.jsonl 37598 d6bf53f38887
+fileWrite[10] = append /aimi/AIMI_Decisions.jsonl 37464 1d25c01c7c95
 
 [TPO, manual Boost runs out | tick 2]
 result.algorithm = "AIMI"
@@ -20723,7 +20723,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 191 c6d080744ee7
 fileWrite[5] = append /aimi/oapsaimi2_records.csv 171 f3facccb8db9
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 206 d0d9103bb97a
 fileWrite[7] = append /aimi/autodrive_dataset.csv 135 e1ec4b25acf6
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37774 57a3f6359461
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 37640 86a700a71f84
 
 [TPO, manual Boost runs out | tick 3]
 result.algorithm = "AIMI"
@@ -20783,7 +20783,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 179 aab867eea1b0
 fileWrite[5] = append /aimi/oapsaimi2_records.csv 169 e5a2770787c8
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 194 c1293bee08cf
 fileWrite[7] = append /aimi/autodrive_dataset.csv 135 c897341b7e0f
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 39505 94eb1e227c11
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 39371 fa1d8705055b
 
 [TPO, manual Boost runs out | tick 4]
 result.algorithm = "AIMI"
@@ -20844,7 +20844,7 @@ fileWrite[5] = append /aimi/oapsaimi_wcycle.csv 165 ead5eccaeb64
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 180 2a6c58c0e95d
 fileWrite[7] = append /aimi/oapsaimi2_records.csv 174 f927261ab72e
 fileWrite[8] = append /aimi/basal_adaptive_records.csv 194 7be6f6cb6c90
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 44251 f928cfc4e829
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 44082 06ba6e7c18c0
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 f851330f7128
 
 [TPO, manual Boost runs out | tick 5]
@@ -20912,7 +20912,7 @@ fileWrite[6] = append /aimi/oapsaimi_wcycle.csv 165 54cddd9c9aac
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 179 ead92d4595fb
 fileWrite[8] = append /aimi/oapsaimi2_records.csv 175 fa68520d1a45
 fileWrite[9] = append /aimi/basal_adaptive_records.csv 195 305e53c6818b
-fileWrite[10] = append /aimi/AIMI_Decisions.jsonl 45262 c7a7b20791c8
+fileWrite[10] = append /aimi/AIMI_Decisions.jsonl 45095 3da88c343751
 fileWrite[11] = append /aimi/autodrive_dataset.csv 135 635f8cf55071
 fileWrite[12] = write /aimi/aimi_unified_reactivity.json 239 be8bde6bda37
 fileWrite[13] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -20980,7 +20980,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 191 65aeabd49690
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 191 4324f11efc62
 fileWrite[6] = append /aimi/autodrive_dataset.csv 136 2f260fc6d28b
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42356 6f43f7be9b9b
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42189 7e04d36bb8bc
 
 [TPO, manual Boost runs out | tick 7]
 result.algorithm = "AIMI"
@@ -21040,7 +21040,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 164 a4582630cfee
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 194 d10ba18d52c1
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 175 236f5a487676
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 209 db031fc6c3ca
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44819 c72b149fcf6c
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44680 771f31a61c41
 fileWrite[9] = append /aimi/autodrive_dataset.csv 136 094495722c10
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 251 43e91945c05d
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 1c95b777cc29
@@ -21103,7 +21103,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 165 b8d934aa5b1e
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 193 8dff943d115b
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 185 412174f76657
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 208 466021db857d
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44783 c92ae0e292c3
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44644 39d4b0a6c907
 fileWrite[9] = append /aimi/autodrive_dataset.csv 136 0f35ad0c88ab
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 251 43e91945c05d
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 106fe8a8725b
@@ -21166,7 +21166,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 165 6a372db357e9
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 194 796080f406d4
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 178 834d57fde1e3
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 209 7531a6eb6dbb
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45304 45f6a56c7197
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45137 75dc610403d9
 fileWrite[9] = append /aimi/autodrive_dataset.csv 136 f1405001fec5
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 252 14fe7f0573d4
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 b74bf3cac2b0
@@ -21926,7 +21926,7 @@ fileWrite[7] = append /aimi/oapsaimi_wcycle.csv 136 90743153cc8d
 fileWrite[8] = append /aimi/basal_adaptive_records.csv 179 85a0bbb52169
 fileWrite[9] = append /aimi/oapsaimi2_records.csv 127 1530a4f733e5
 fileWrite[10] = append /aimi/basal_adaptive_records.csv 179 7c1eaff89808
-fileWrite[11] = append /aimi/AIMI_Decisions.jsonl 41327 dd35ba934b8f
+fileWrite[11] = append /aimi/AIMI_Decisions.jsonl 41174 ec145231aef6
 fileWrite[12] = append /aimi/autodrive_dataset.csv 135 60ad98a9c940
 fileWrite[13] = append /aimi/oapsaimiML2_records.csv 242 ba19b107c6c8
 fileWrite[14] = append /aimi/oapsaimiML2_records.csv 242 27a11239eaf6
@@ -22088,7 +22088,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 196 dce3c6d7abf3
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 321 544a10aa2714
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 196 5c1d440d3d4e
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 2a9ec4539393
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42804 b7fd6ed3c750
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42665 6bce0fd2033c
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 7e705f3f5ebf
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 222 1125edf82bc8
 fileWrite[18] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -22162,7 +22162,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 195 3aaf317a27b2
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 319 2fd58fde1a90
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 194 994423e7c100
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 8d16bdeea6a2
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42550 d4a6d1172eec
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42411 65129396d47f
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 943e54c8e8c9
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -22233,7 +22233,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 196 871bbc3b900d
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 319 af19e07fd328
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 196 ec23de6db495
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 fd1c0215002f
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42764 07f2a29c89fb
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42625 c2e89f172eec
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 f357c55b3d88
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -22304,7 +22304,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 196 bc81b1e8ceb8
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 321 1735fd9459a7
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 196 b3a4a746d4da
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 3e5a8aace956
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42972 c4df94a862ed
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42833 c8064769edc8
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 076cf9f00445
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -22375,7 +22375,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 197 1cebd8c1bcdc
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 321 5d35d7fdc970
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 197 9b225fed943d
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 c69a0b1027b3
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43151 2cdd6c9c9c37
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43012 ae05bd451cfe
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 cac27cada1dc
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -22448,7 +22448,7 @@ fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 321 4fcba4b77ae9
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 190 7494053c990f
 fileWrite[14] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[15] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 993af0274991
-fileWrite[16] = append /aimi/AIMI_Decisions.jsonl 43090 609e9d760ebd
+fileWrite[16] = append /aimi/AIMI_Decisions.jsonl 42951 f292649f4141
 fileWrite[17] = append /aimi/autodrive_dataset.csv 135 cbeda35dcebc
 fileWrite[18] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 
@@ -22519,7 +22519,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 166 b0a727daf663
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 306 1347bb49bc08
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 166 cb3ec0bacd7b
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 73165f905bd3
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42973 b595b4e982d1
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42834 ed25d1785265
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 890d8b18ebde
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWrite[18] = append /aimi/aimi_reactivity_analysis.csv 124 8d486a131f5f
@@ -22593,7 +22593,7 @@ fileWrite[10] = append /aimi/AIMI_Report_meal_modes_v1.jsonl 28 c3cd165ac1de
 fileWrite[11] = append /aimi/AIMI_Report_health_v1.jsonl 28 c3cd165ac1de
 fileWrite[12] = append /aimi/AIMI_Report_health_v1.jsonl 83 143a505f3bde
 fileWrite[13] = create /aimi/AIMI_Decisions.jsonl - -
-fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 41627 445e92400436
+fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 41462 0b2c9fcf897e
 
 [table status, noisy trace | tick 1]
 result.algorithm = "AIMI"
@@ -23464,7 +23464,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 151 cbe83541802a
 fileWrite[5] = append /aimi/oapsaimi2_records.csv 135 3df5d9025bcf
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 193 cba867c702a3
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43361 c9da5a58db40
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43226 1918f89d8860
 fileWrite[9] = append /aimi/autodrive_dataset.csv 138 48ef6e6583b6
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 e21b8988a606
@@ -23527,7 +23527,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 151 2ce86bdb2426
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 178 d1d22fb3f4e5
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 134 03746665deca
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 177 16084f839776
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44885 ba4d5798bdb7
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44746 a53dda93d579
 fileWrite[9] = append /aimi/autodrive_dataset.csv 138 7fef48144345
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 123 6a51d730ac47
@@ -23592,7 +23592,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 151 c8ef5a177b55
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 187 874b6d9f8306
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 138 da41ecab0164
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 187 94cead0f8adc
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45151 d2a1acdb221c
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45012 e281c78c8f37
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 1d6410471abc
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 c71e783af22a
@@ -23655,7 +23655,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 151 4f82ce8c1869
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 187 3c1809e05caf
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 141 49dda25e87b9
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 187 949bccfbf711
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45191 435d5cd145da
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45052 5c220083fa72
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 45c5ecae0124
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 f9c7ca7d745a
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 77cd8f449d4d
@@ -23731,7 +23731,7 @@ fileWrite[12] = append /aimi/AIMI_Report_meal_modes_v1.jsonl 28 c3cd165ac1de
 fileWrite[13] = append /aimi/AIMI_Report_health_v1.jsonl 28 c3cd165ac1de
 fileWrite[14] = append /aimi/AIMI_Report_health_v1.jsonl 83 143a505f3bde
 fileWrite[15] = create /aimi/AIMI_Decisions.jsonl - -
-fileWrite[16] = append /aimi/AIMI_Decisions.jsonl 44090 02c62c7b8d65
+fileWrite[16] = append /aimi/AIMI_Decisions.jsonl 43951 6733d8bf8f7b
 fileWrite[17] = write /aimi/autodrive_dataset.csv 242 31dfe0cd53a2
 fileWrite[18] = append /aimi/autodrive_dataset.csv 134 5e594619a78d
 
@@ -23795,7 +23795,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 149 9ad676ff60a3
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 197 29a45cccae2b
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 e1e88f71c08d
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 05cfffcea20b
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41649 dbb178a4ae5f
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41510 e3f69822501e
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 825ff001d41d
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 1125edf82bc8
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -23862,7 +23862,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 151 bfc0c8ac956b
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 182 616b70e51971
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 182 cd53f3e57c83
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 0763494ab853
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41583 0cfc6ad9caf6
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41444 69f896646a34
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 aa5dd7f29c17
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -23926,7 +23926,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 150 963deae5cdf5
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 195 6a4edca83fb6
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 195 226596939447
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 d36bb3046a35
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41704 22f2032f17fe
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41565 764ba1865ace
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 09b262eaabe0
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -23990,7 +23990,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 150 6d47fd0608f6
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 195 35aebc88537d
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 195 6bab2617ebb4
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 b80f7e28bfc8
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41951 da4b128b7d30
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41812 7eaae71b6f91
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 efb4885c532d
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -24054,7 +24054,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 151 8458ba903e1a
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 206 2443d0009008
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 221 df858346d229
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 fbee162ab5ae
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44241 727d506eba9e
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44102 2b34b959aeb4
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 998cda931947
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -24120,7 +24120,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 203 356b51e6c317
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 217 8783304380f6
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 8f39f33ab216
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 44015 6c63835dfbed
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 43876 2c228cd0e1df
 fileWrite[10] = append /aimi/autodrive_dataset.csv 134 6358ec6e6f71
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 
@@ -24181,7 +24181,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 149 2308504319d7
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 200 2f6b2f0764da
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 184 0ffea1d2581d
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 05fb15c842fe
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 42842 7f76275af83a
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 42703 15bb60a969c8
 
 [table status, peak turn-around | tick 8]
 result.algorithm = "AIMI"
@@ -24241,7 +24241,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 151 167542c8d9b2
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 197 d2ea07099d6c
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 135 8e9bdd139203
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 198 836926450135
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44249 1285955f01c6
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44110 bd361fc8e315
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 9948c7645aba
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8ff9e6fac141
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 124 b84eb3299486
@@ -24369,7 +24369,7 @@ fileWrite[7] = append /aimi/autodrive_dataset.csv 139 9bbf3d7507e7
 fileWrite[8] = write /aimi/oapsaimiML2_corpus_restart_v1 29 ab1a4686c307
 fileWrite[9] = create /aimi/oapsaimiML2_records.csv - -
 fileWrite[10] = append /aimi/oapsaimiML2_records.csv 711 b4126c647aed
-fileWrite[11] = append /aimi/oapsaimiML2_records.csv 276 48a94324cc6f
+fileWrite[11] = append /aimi/oapsaimiML2_records.csv 270 d0c42a14e8f6
 fileWrite[12] = write /aimi/aimi_unified_reactivity.json 234 c49c5a8d87e9
 
 [table status, peak turn-around | tick 11]
@@ -24430,7 +24430,7 @@ fileWrite[4] = append /aimi/oapsaimi2_records.csv 134 fe951ea318ae
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 208 8c4aa89d5545
 fileWrite[6] = append /aimi/AIMI_Decisions.jsonl 40306 e1f5973610a6
 fileWrite[7] = append /aimi/autodrive_dataset.csv 139 f4d198b6065b
-fileWrite[8] = append /aimi/oapsaimiML2_records.csv 233 00f458cbf97d
+fileWrite[8] = append /aimi/oapsaimiML2_records.csv 227 3fa98629d9a7
 fileWrite[9] = write /aimi/aimi_unified_reactivity.json 234 c49c5a8d87e9
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 d1f670256df8
 
@@ -24505,7 +24505,7 @@ fileWrite[12] = append /aimi/AIMI_Report_meal_modes_v1.jsonl 28 c3cd165ac1de
 fileWrite[13] = append /aimi/AIMI_Report_health_v1.jsonl 28 c3cd165ac1de
 fileWrite[14] = append /aimi/AIMI_Report_health_v1.jsonl 83 143a505f3bde
 fileWrite[15] = create /aimi/AIMI_Decisions.jsonl - -
-fileWrite[16] = append /aimi/AIMI_Decisions.jsonl 42658 ceafb8299fae
+fileWrite[16] = append /aimi/AIMI_Decisions.jsonl 42523 d31fdcb3aa0c
 fileWrite[17] = write /aimi/autodrive_dataset.csv 242 31dfe0cd53a2
 fileWrite[18] = append /aimi/autodrive_dataset.csv 138 d3a7068659e7
 
@@ -24566,7 +24566,7 @@ fileWrite[3] = write /aimi/aimi_basal_learner.json 151 b865befe778c
 fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 136 0d47e5b4cf3a
 fileWrite[5] = append /aimi/oapsaimi2_records.csv 130 e0e7fcb6ade0
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 189 93ceae00bd8b
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 42998 e968a4267b8c
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 42863 f22d57cc7bd0
 fileWrite[8] = append /aimi/autodrive_dataset.csv 138 023138dea0a2
 fileWrite[9] = write /aimi/aimi_unified_reactivity.json 266 33a3c8ac3065
 fileWrite[10] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -24631,7 +24631,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 146 f74cec76aa2b
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 146 f74cec76aa2b
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 2c206bb783e0
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2e6b9bc7ef95
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41875 9152a1076dcb
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41710 154a6b3f87be
 
 [table status, sensor gap of 35 minutes | tick 3]
 result.algorithm = "AIMI"
@@ -24689,7 +24689,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 135 8d1f77688993
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 148 0cbf969004e8
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 148 0cbf969004e8
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 dd93094f53f5
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41833 88c22dc07be6
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41666 63839c453cc8
 
 [table status, sensor gap of 35 minutes | tick 4]
 result.algorithm = "AIMI"
@@ -24750,8 +24750,8 @@ fileWrite[6] = append /aimi/autodrive_dataset.csv 134 c858cb3e8e8b
 fileWrite[7] = write /aimi/oapsaimiML2_corpus_restart_v1 29 ab1a4686c307
 fileWrite[8] = create /aimi/oapsaimiML2_records.csv - -
 fileWrite[9] = append /aimi/oapsaimiML2_records.csv 711 b4126c647aed
-fileWrite[10] = append /aimi/oapsaimiML2_records.csv 301 4c1120d4a336
-fileWrite[11] = append /aimi/AIMI_Decisions.jsonl 41474 53d551f1e0cc
+fileWrite[10] = append /aimi/oapsaimiML2_records.csv 295 9d2c1bfe7976
+fileWrite[11] = append /aimi/AIMI_Decisions.jsonl 41335 48bad7efd5a9
 
 [table status, sensor gap of 35 minutes | tick 5]
 result.algorithm = "AIMI"
@@ -24812,9 +24812,9 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 136 f8edc35ebdd2
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 183 a9f10e16be16
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 183 b51c363aeb6b
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 1c44f06b7eb3
-fileWrite[7] = append /aimi/oapsaimiML2_records.csv 292 0058ad6302f0
+fileWrite[7] = append /aimi/oapsaimiML2_records.csv 286 2f5c1b642fff
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 92 688f6b40bcf3
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42623 9ac4a52fd3f0
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42484 f57b4c9e19fc
 
 [table status, sensor gap of 35 minutes | tick 6]
 result.algorithm = "AIMI"
@@ -24876,7 +24876,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 190 b6769301c399
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 191 141ae145fcae
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 ed541208e8ee
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 92 43f8bc7345a2
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42865 feb043fbe77e
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42702 d1372072ee38
 
 [table status, sensor gap of 35 minutes | tick 7]
 result.algorithm = "AIMI"
@@ -24938,7 +24938,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 136 56f69acf02f4
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 170 cc3fc15acee4
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 169 9d3be1321db7
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 86 f0e9fbcc0ec4
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42447 3ac06848f9fd
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42282 2ecd8a033587
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 2a172695e728
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 279 06198d57e2a2
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 79 17c7c50ee835
@@ -25706,7 +25706,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 137 ba15a9c46011
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 158 0351fcd1b4dc
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 158 0351fcd1b4dc
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 5a0fd05bcae4
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41748 a0df9e76a44e
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41581 050aadb3d262
 
 [table status, new sensor with few rows | tick 2]
 result.algorithm = "AIMI"
@@ -25764,7 +25764,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 138 942357780c14
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 184 5436cfaf1ac4
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 184 5436cfaf1ac4
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 74a2947975d5
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41953 9b4c5dd9e3d8
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41788 aa9af8b5b5d2
 
 [table status, new sensor with few rows | tick 3]
 result.algorithm = "AIMI"
@@ -25822,7 +25822,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 138 4859a47184b5
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 186 0929efacae1f
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 186 0929efacae1f
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 ebb4f0a89547
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41597 c7539847a7d7
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41458 9c6acf14b36c
 
 [table status, new sensor with few rows | tick 4]
 result.algorithm = "AIMI"
@@ -25880,7 +25880,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 137 ddef53551ec3
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 184 5343915d9f4c
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 184 16d46a27ea02
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 d02dc15f9ddf
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41689 73420bb4e0c9
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41550 c0ec2ebce917
 
 [table status, new sensor with few rows | tick 5]
 result.algorithm = "AIMI"
@@ -25942,7 +25942,7 @@ fileWrite[4] = append /aimi/basal_adaptive_records.csv 181 cc502c4f99d6
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 181 724ab2536dcb
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 4719ffd212fb
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 92 3cba45eafdb4
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42453 dcc1b39eed4c
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42314 cae78b1a4741
 
 [table status, new sensor with few rows | tick 6]
 result.algorithm = "AIMI"
@@ -26006,7 +26006,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 181 13a99e76e87c
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 3c7f5bb1c539
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 92 6b28bad671ea
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42356 c9f31e4608c8
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 42217 d699a77b7f10
 
 [table status, new sensor with few rows | tick 7]
 result.algorithm = "AIMI"
@@ -26068,7 +26068,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 135 a2eb2e22c068
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 181 b11e4b1c361e
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 181 9d20054a3ae6
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 4eb659e7983a
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43666 82fd26bbcbd7
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43527 bd858e893cf9
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 3e6d2b990e9e
 
 [table status, values of 39 or below | tick 0]
@@ -26727,7 +26727,7 @@ fileWrite[10] = append /aimi/AIMI_Report_meal_modes_v1.jsonl 28 c3cd165ac1de
 fileWrite[11] = append /aimi/AIMI_Report_health_v1.jsonl 28 c3cd165ac1de
 fileWrite[12] = append /aimi/AIMI_Report_health_v1.jsonl 83 143a505f3bde
 fileWrite[13] = create /aimi/AIMI_Decisions.jsonl - -
-fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 41271 2efd63b5b1fc
+fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 41132 1b10ec2af485
 
 [table status, one reading per minute | tick 1]
 result.algorithm = "AIMI"
@@ -26785,7 +26785,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 136 09ccfe2797ed
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 181 0a6d2b42f009
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 181 0a6d2b42f009
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 a9d8ed714a4c
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41305 32574722f377
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41166 efe4299b26af
 
 [table status, one reading per minute | tick 2]
 result.algorithm = "AIMI"
@@ -26843,7 +26843,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 137 dd3e393578f5
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 182 4b1e6589d945
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 182 4b1e6589d945
 fileWrite[6] = append /aimi/autodrive_dataset.csv 134 6c8224ff2405
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41329 28b3502ecbf9
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41190 89c1efd5c9aa
 
 [table status, one reading per minute | tick 3]
 result.algorithm = "AIMI"
@@ -26905,7 +26905,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 137 8a503b2dd7b8
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 195 5c10e6e9edc9
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 195 f2041f319ee4
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 445e452fb73b
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43422 e8a3064dbcc1
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43283 3d05ae79bd9f
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 e8a97e12f631
 
 [table status, one reading per minute | tick 4]
@@ -26968,7 +26968,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 ccff7da196d9
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 195 4435da5bcde9
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 195 311d705f3473
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 dae2c4fdc14d
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43772 9c42cf13f5ab
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43633 9a1cc4b1e059
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 06be4a0ff547
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 222 046f2a6b7e13
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -27035,7 +27035,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 7fcfc45d1782
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 195 055746c9b321
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 195 1887fead3183
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 b828557b8fd9
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43968 e6e0d1f7fca8
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43829 e24b722fd7d1
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 48afa978ccae
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 56cbc6b3b07f
 
@@ -27099,7 +27099,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 6262f31cec0d
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 8b62721c6f33
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 196 fa3999f06ba1
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 87ee25f83639
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43994 cffb061eb146
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43855 fb8a1ef847bb
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 08f8d1f48870
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 56cbc6b3b07f
 
@@ -27163,7 +27163,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 0d3e28e7e408
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 196 3b5fd927fdab
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 195 4680073622f5
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 563295df8d21
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43956 c8d0785ce9ad
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43817 84a55c7e8336
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 af1c2fc4868c
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 56cbc6b3b07f
 
@@ -27227,7 +27227,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 50e874327684
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 192 700fc76ee71f
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 192 c45e7b11250c
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 32141371e222
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43925 004a11a4e43d
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43786 02d0d5f02076
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 43149c4db1fe
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 56cbc6b3b07f
 
@@ -27291,7 +27291,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 9d20870a181b
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 206 8b6e40eca72f
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 206 685c63f2f7a4
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 0764988ec7cc
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43932 51b0a9de1f28
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43793 f7ed9b097ce5
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 0f452ed842e1
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 56cbc6b3b07f
 
@@ -27355,7 +27355,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 9d2ea02235cc
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 207 ed6bd3817ceb
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 207 ddefc8eca44b
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 841383b45847
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43992 2a048d5721b5
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43853 9ca17fbea3fe
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 c933eb7f6f42
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 56cbc6b3b07f
 
@@ -27419,7 +27419,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 137 2d76b8c1b055
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 207 4242056db92f
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 207 1d2351b47590
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 46f870c7917b
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43956 a814e4594d5d
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 43817 2e2831ebb484
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 56746a302d7a
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 56cbc6b3b07f
 
@@ -29211,7 +29211,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 137 49bf7fcfc3a2
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 175 ca7db3d7fde5
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 132 0630e06f576f
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 174 7a5ece063557
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44964 7a928e600bfb
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44825 ad9bbf460ce7
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 9518642f72d3
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -29273,7 +29273,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 137 33bffad75c68
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 173 ec2b2b5c3de4
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 140 530c0166d0a5
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 173 cf7317223a7b
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 45075 f797f2c4c53d
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 44936 f68ed392a49b
 fileWrite[9] = append /aimi/autodrive_dataset.csv 134 9b14b15bb433
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -29340,7 +29340,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 51a528692911
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 185 3824bfb4c477
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 185 f166faa0c847
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 4b2ae1d83963
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42237 5afd535382cf
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42098 d96955bdaf45
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 bffd009e0328
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -29403,7 +29403,7 @@ fileWrite[3] = append /aimi/oapsaimi_wcycle.csv 138 efbe96d1287a
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 170 b2a47fd976b9
 fileWrite[5] = append /aimi/autodrive_dataset.csv 135 6470f6d8bd2f
 fileWrite[6] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 86 cd93a9e0ae71
-fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41310 2b4935d17a4b
+fileWrite[7] = append /aimi/AIMI_Decisions.jsonl 41145 a7f877971fb3
 
 [meal advisor command with a small estimate | tick 6]
 result.algorithm = "AIMI"
@@ -29467,7 +29467,7 @@ fileWrite[5] = append /aimi/basal_adaptive_records.csv 164 6cd548420e72
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 164 05e7824f44be
 fileWrite[7] = append /aimi/AIMI_Report_health_v1.jsonl 83 2a86856fc2c9
 fileWrite[8] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 8f39f33ab216
-fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 41845 016df8a11a55
+fileWrite[9] = append /aimi/AIMI_Decisions.jsonl 41706 2477372a9f50
 fileWrite[10] = append /aimi/autodrive_dataset.csv 135 ab4c246cff18
 fileWrite[11] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 
@@ -29531,7 +29531,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 138 1e6b98af5448
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 164 d521c042dd65
 fileWrite[6] = append /aimi/basal_adaptive_records.csv 164 d9598426a343
 fileWrite[7] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 4eb659e7983a
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 42019 8eab63ae4f75
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 41880 6de306a877c7
 fileWrite[9] = append /aimi/autodrive_dataset.csv 135 64fa2219ff34
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 fileWrite[11] = append /aimi/aimi_reactivity_analysis.csv 124 67257a182345
@@ -30244,7 +30244,7 @@ fileWrite[1] = append /aimi/oapsaimi_wcycle.csv 136 c2ef1fc8df83
 fileWrite[2] = append /aimi/basal_adaptive_records.csv 176 6248315d1294
 fileWrite[3] = append /aimi/oapsaimi2_records.csv 127 767a912e2e95
 fileWrite[4] = append /aimi/basal_adaptive_records.csv 176 fef377c0991a
-fileWrite[5] = append /aimi/AIMI_Decisions.jsonl 41809 186fe9a0407e
+fileWrite[5] = append /aimi/AIMI_Decisions.jsonl 41656 cd449ef22c77
 fileWrite[6] = append /aimi/autodrive_dataset.csv 135 41d46d232095
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 49 3d857b3c88d2
 
@@ -30396,7 +30396,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 195 09fcfe98940d
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 338 4624d69de364
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 195 c07e326de1a5
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 87 cf1225651a68
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42952 57b08b3d7fb4
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42813 c2a65f91a2a2
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 7e705f3f5ebf
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 222 1125edf82bc8
 fileWrite[18] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -30470,7 +30470,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 196 72da8933ad56
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 333 c9ce326b1040
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 195 54a591a5917a
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 9b73484253d5
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42703 89f12e7d0908
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42564 db4688f1f31e
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 943e54c8e8c9
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -30541,7 +30541,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 197 3f048c29aceb
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 335 d77fb976cfca
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 197 5374f1f56bea
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 5620ed88d472
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42910 bab77e5f26a2
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42771 c5994b76345e
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 f357c55b3d88
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 8e47afed387f
 
@@ -30614,7 +30614,7 @@ fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 337 984881a0f505
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 197 f6e60a091d61
 fileWrite[14] = append /aimi/AIMI_Report_health_v1.jsonl 83 03c1f93b66f8
 fileWrite[15] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 b517a56e4b0d
-fileWrite[16] = append /aimi/AIMI_Decisions.jsonl 42468 b0af14a26203
+fileWrite[16] = append /aimi/AIMI_Decisions.jsonl 42329 7e45d8fa33cd
 fileWrite[17] = append /aimi/autodrive_dataset.csv 135 c2667ccd391f
 fileWrite[18] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -30685,7 +30685,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 197 0959e1586ac5
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 337 97eb73f77f9c
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 197 dcfe7d48888c
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 cc86e46a1d09
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43078 dfdb5c0a3839
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42939 623000c50845
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 4a5e194532dc
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 9bae1086051d
 
@@ -30756,7 +30756,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 197 cd1036248f77
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 339 1601c8ac5792
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 197 50b89cc1c6c3
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 8bd7ac97e7a0
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43216 452da788d3b9
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43077 3fe5a06643f6
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 4d9981086307
 fileWrite[17] = write /aimi/aimi_unified_reactivity.json 234 1ac6d42a524b
 
@@ -30827,7 +30827,7 @@ fileWrite[11] = append /aimi/basal_adaptive_records.csv 170 ae62231b6214
 fileWrite[12] = append /aimi/oapsaimi_wcycle.csv 323 fc6230ac6ad9
 fileWrite[13] = append /aimi/basal_adaptive_records.csv 170 ad3628903b78
 fileWrite[14] = append /aimi/AIMI_Report_bolus_intent_v1.jsonl 88 c467c05b20d1
-fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 43101 2d0b489d3bc8
+fileWrite[15] = append /aimi/AIMI_Decisions.jsonl 42962 3c923f5099ca
 fileWrite[16] = append /aimi/autodrive_dataset.csv 135 42e2909eefba
 
 [quiet fall that folds the sensitivity ratio | tick 0]
@@ -30898,7 +30898,7 @@ fileWrite[10] = append /aimi/AIMI_Report_meal_modes_v1.jsonl 28 c3cd165ac1de
 fileWrite[11] = append /aimi/AIMI_Report_health_v1.jsonl 28 c3cd165ac1de
 fileWrite[12] = append /aimi/AIMI_Report_health_v1.jsonl 83 143a505f3bde
 fileWrite[13] = create /aimi/AIMI_Decisions.jsonl - -
-fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 35272 5d976bda0a23
+fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 35138 e3daa98ba92b
 
 [quiet fall that folds the sensitivity ratio | tick 1]
 result.algorithm = "AIMI"
@@ -30961,7 +30961,7 @@ fileWrite[7] = create /aimi/oapsaimi2_records.csv - -
 fileWrite[8] = append /aimi/oapsaimi2_records.csv 392 0508037fabd4
 fileWrite[9] = append /aimi/oapsaimi2_records.csv 152 58eb4ad25a36
 fileWrite[10] = append /aimi/basal_adaptive_records.csv 169 841af5cb12d8
-fileWrite[11] = append /aimi/AIMI_Decisions.jsonl 38406 bedde41bc0f3
+fileWrite[11] = append /aimi/AIMI_Decisions.jsonl 38224 4ba3a10b4f35
 fileWrite[12] = append /aimi/autodrive_dataset.csv 135 4964a632af43
 
 [quiet fall that folds the sensitivity ratio | tick 2]
@@ -31022,7 +31022,7 @@ fileWrite[4] = append /aimi/oapsaimi_wcycle.csv 137 5c6f96f172a3
 fileWrite[5] = append /aimi/basal_adaptive_records.csv 142 7d23408f589d
 fileWrite[6] = append /aimi/oapsaimi2_records.csv 147 5286cb4db9a1
 fileWrite[7] = append /aimi/basal_adaptive_records.csv 170 a75a1a7739a5
-fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 38649 fdf5299cbbdc
+fileWrite[8] = append /aimi/AIMI_Decisions.jsonl 38468 b0bd33130180
 fileWrite[9] = append /aimi/autodrive_dataset.csv 136 6fafd5640e44
 fileWrite[10] = write /aimi/aimi_unified_reactivity.json 237 aee3e3e3ca23
 fileWrite[11] = write /aimi/aimi_reactivity_analysis.csv 151 49af8e9bf072
@@ -31522,7 +31522,7 @@ fileWrite[7] = append /aimi/autodrive_dataset.csv 138 0074753e7137
 fileWrite[8] = write /aimi/oapsaimiML2_corpus_restart_v1 29 ab1a4686c307
 fileWrite[9] = create /aimi/oapsaimiML2_records.csv - -
 fileWrite[10] = append /aimi/oapsaimiML2_records.csv 711 b4126c647aed
-fileWrite[11] = append /aimi/oapsaimiML2_records.csv 230 63f5476f2176
+fileWrite[11] = append /aimi/oapsaimiML2_records.csv 224 562bba95556c
 fileWrite[12] = write /aimi/aimi_unified_reactivity.json 267 df320bdadcc4
 fileWriteOfOtherThread[0] = write /aimi/basal_ml_training_state.json 50 bbcee73e7249
 
@@ -32093,7 +32093,7 @@ fileWrite[10] = append /aimi/AIMI_Report_meal_modes_v1.jsonl 28 c3cd165ac1de
 fileWrite[11] = append /aimi/AIMI_Report_health_v1.jsonl 28 c3cd165ac1de
 fileWrite[12] = append /aimi/AIMI_Report_health_v1.jsonl 83 143a505f3bde
 fileWrite[13] = create /aimi/AIMI_Decisions.jsonl - -
-fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 41630 ca1512083670
+fileWrite[14] = append /aimi/AIMI_Decisions.jsonl 41465 625161e4e27c
 
 [twin: table status, noisy trace with the highest UAM confidence | tick 1]
 result.algorithm = "AIMI"

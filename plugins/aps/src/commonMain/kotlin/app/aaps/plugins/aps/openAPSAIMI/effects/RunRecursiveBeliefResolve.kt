@@ -209,8 +209,6 @@ internal fun decideRecursiveBeliefResolve(
             tdd24hU = tdd24hU,
             dwellAboveHighBgMinutes = dwell.minutes(),
             trajectoryType = trajectory.lastAnalysis()?.classification,
-            establishedDevOverrideMgdl = preferences.get(DoubleKey.OApsAIMIHyperEstablishedDevMgdl),
-            deepDevOverrideMgdl = preferences.get(DoubleKey.OApsAIMIHyperDeepDevMgdl),
             mealAbsorptionPhase = fields.mealAbsorption()?.phase ?: MealAbsorptionPhase.NONE,
             gapPrevMgdl = MealAbsorptionMemory.lastGapMgdl,
         ),

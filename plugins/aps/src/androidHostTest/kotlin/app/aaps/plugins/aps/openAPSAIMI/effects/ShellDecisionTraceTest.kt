@@ -5385,8 +5385,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
@@ -5394,8 +5392,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
@@ -5416,8 +5412,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
@@ -5429,12 +5423,8 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIweight value=0.00
-            READ key=DoubleKey.OApsAIMIautodrivesmallPrebolus value=0.00
-            READ key=DoubleKey.OApsAIMIautodrivePrebolus value=0.00
             READ key=StringKey.AimiTuningContextSelection value=
             READ key=DoubleKey.autodriveMaxBasal value=0.00
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
@@ -5447,16 +5437,12 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=BooleanKey.OApsAIMIRecursiveBeliefAuthority value=false
             READ key=BooleanKey.OApsAIMIRecursiveBeliefWavelet value=false
             READ key=BooleanKey.OApsAIMIMealHyperBypassEnabled value=false
             READ key=BooleanKey.OApsAIMITreeMealRiseFrontLoad value=false
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=BooleanKey.OApsAIMIIobSurveillanceGuard value=false
             READ key=DoubleKey.OApsAIMIT3cAnticipationStrength value=0.00
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
@@ -5673,8 +5659,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
@@ -5682,8 +5666,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
@@ -5704,8 +5686,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
@@ -5717,12 +5697,8 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIweight value=0.00
-            READ key=DoubleKey.OApsAIMIautodrivesmallPrebolus value=0.00
-            READ key=DoubleKey.OApsAIMIautodrivePrebolus value=0.00
             READ key=StringKey.AimiTuningContextSelection value=
             READ key=DoubleKey.autodriveMaxBasal value=0.00
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
@@ -5735,16 +5711,12 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=BooleanKey.OApsAIMIRecursiveBeliefAuthority value=false
             READ key=BooleanKey.OApsAIMIRecursiveBeliefWavelet value=false
             READ key=BooleanKey.OApsAIMIMealHyperBypassEnabled value=false
             READ key=BooleanKey.OApsAIMITreeMealRiseFrontLoad value=false
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=BooleanKey.OApsAIMIIobSurveillanceGuard value=false
             READ key=DoubleKey.OApsAIMIT3cAnticipationStrength value=0.00
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
@@ -6045,16 +6017,12 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
@@ -6207,16 +6175,12 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
@@ -6532,8 +6496,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMITrajectoryGuardEnabled value=false
             READ key=BooleanKey.OApsAIMIautoDriveActive value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             LOG 🌀🛡️ TRAJECTORY_SAFETY_BRIDGE (deferred): TRAJ_TIGHT_SPIRAL: E=4.0U κ=0.40 IOB=1.00U → Basale proactive 25% [STACKING_SPIRAL]
             READ key=DoubleKey.OApsAIMIweight value=0.00
@@ -6700,8 +6662,6 @@ class ShellDecisionTraceTest {
         private val TRAJECTORY_TIGHT_SPIRAL_TRACE = """
             READ key=BooleanKey.OApsAIMIautoDriveActive value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             LOG 🌀🛡️ TRAJECTORY_SAFETY_BRIDGE (deferred): TRAJ_TIGHT_SPIRAL: E=4.0U κ=0.40 IOB=1.00U → Basale proactive 25% [STACKING_SPIRAL]
             READ key=DoubleKey.OApsAIMIweight value=0.00
@@ -6812,16 +6772,12 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMITDD7 value=0.00
             READ key=BooleanKey.OApsAIMIautoDriveActive value=false
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
@@ -6927,8 +6883,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIautoDriveActive value=true
             READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=true
             READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=DoubleKey.OApsAIMIHighBg value=140.00
             READ key=DoubleKey.OApsAIMIHighBg value=140.00
             READ key=BooleanKey.OApsAIMIRecursiveBeliefAuthority value=false
@@ -6936,8 +6890,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIMealHyperBypassEnabled value=false
             READ key=BooleanKey.OApsAIMITreeMealRiseFrontLoad value=false
             READ key=DoubleKey.OApsAIMIHighBg value=140.00
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=BooleanKey.OApsAIMIIobSurveillanceGuard value=false
@@ -7238,8 +7190,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIMealHyperBypassEnabled value=false
             READ key=BooleanKey.OApsAIMITreeMealRiseFrontLoad value=false
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
-            READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-            READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
             READ key=BooleanKey.OApsAIMIIobSurveillanceGuard value=false
@@ -7279,8 +7229,6 @@ READ key=BooleanKey.OApsAIMIRecursiveBeliefWavelet value=false
 READ key=BooleanKey.OApsAIMIMealHyperBypassEnabled value=false
 READ key=BooleanKey.OApsAIMITreeMealRiseFrontLoad value=false
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
-READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
 READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
 READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
 READ key=BooleanKey.OApsAIMIIobSurveillanceGuard value=false
@@ -7413,8 +7361,6 @@ READ key=DoubleKey.OApsAIMITDD7 value=0.00
 READ key=BooleanKey.OApsAIMIautoDriveActive value=true
 READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
 READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
@@ -7431,16 +7377,11 @@ LOG Harmonia sim: blocked SENSOR_UNCERTAIN | sensor_uncertain,critical_risk
 READ key=BooleanKey.OApsAIMIautoDriveActive value=true
 READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
 READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=DoubleKey.OApsAIMIweight value=70.00
 LOG 🧠 ATTN_MASK: auto=0.17 inflam=0.00 hormonal=0.00
 LOG 🧠 LATENT: meal=0.00 endo=0.00 siCirc=1.00 resist=0.12 sleep=0.00 sensor=0.11
 EFFECT SetTbr rate=2.40 dur=30 override=true forceExact=false adaptive=1.00
-READ key=BooleanKey.OApsAIMIautodriveAggressiveSmbFloor value=false
-READ key=DoubleKey.OApsAIMIautodrivesmallPrebolus value=0.50
-READ key=DoubleKey.OApsAIMIautodrivePrebolus value=1.50
 READ key=StringKey.AimiTuningContextSelection value=
 READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
 READ key=DoubleKey.autodriveMaxBasal value=0.00
@@ -7456,8 +7397,6 @@ READ key=BooleanKey.OApsAIMITreeMealRiseFrontLoad value=false
 READ key=BooleanKey.OApsAIMIautoDriveActive value=true
 READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
 READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=BooleanKey.OApsAIMIRecursiveBeliefAuthority value=false
 READ key=BooleanKey.OApsAIMIRecursiveBeliefWavelet value=false
@@ -7518,8 +7457,6 @@ READ key=DoubleKey.OApsAIMITDD7 value=0.00
 READ key=BooleanKey.OApsAIMIautoDriveActive value=true
 READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
 READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
@@ -7537,16 +7474,11 @@ LOG Harmonia sim: blocked SENSOR_UNCERTAIN | sensor_uncertain,critical_risk
 READ key=BooleanKey.OApsAIMIautoDriveActive value=true
 READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
 READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=DoubleKey.OApsAIMIweight value=70.00
 LOG 🧠 ATTN_MASK: auto=0.17 inflam=0.00 hormonal=0.00
 LOG 🧠 LATENT: meal=0.90 endo=0.00 siCirc=1.00 resist=0.12 sleep=0.00 sensor=0.11
 EFFECT SetTbr rate=2.40 dur=30 override=true forceExact=false adaptive=1.00
-READ key=BooleanKey.OApsAIMIautodriveAggressiveSmbFloor value=false
-READ key=DoubleKey.OApsAIMIautodrivesmallPrebolus value=0.50
-READ key=DoubleKey.OApsAIMIautodrivePrebolus value=1.50
 READ key=StringKey.AimiTuningContextSelection value=
 READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
 READ key=DoubleKey.autodriveMaxBasal value=0.00
@@ -7562,8 +7494,6 @@ READ key=BooleanKey.OApsAIMITreeMealRiseFrontLoad value=false
 READ key=BooleanKey.OApsAIMIautoDriveActive value=true
 READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
 READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=BooleanKey.OApsAIMIRecursiveBeliefAuthority value=false
 READ key=BooleanKey.OApsAIMIRecursiveBeliefWavelet value=false
@@ -7622,8 +7552,6 @@ READ key=DoubleKey.OApsAIMITDD7 value=0.00
 READ key=BooleanKey.OApsAIMIautoDriveActive value=true
 READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
 READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
@@ -7641,8 +7569,6 @@ LOG Harmonia sim: blocked SENSOR_UNCERTAIN | sensor_uncertain,critical_risk
 READ key=BooleanKey.OApsAIMIautoDriveActive value=true
 READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
 READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=DoubleKey.OApsAIMIweight value=70.00
 LOG 🧠 ATTN_MASK: auto=0.17 inflam=0.00 hormonal=0.00
@@ -7650,9 +7576,6 @@ LOG 🧠 LATENT: meal=0.90 endo=0.00 siCirc=1.00 resist=0.12 sleep=0.00 sensor=0
 READ key=DoubleKey.OApsAIMIActivityBasalCapFactor value=1.30
 LOG 🏃 ACTIVITY_BASAL_CAP[AUTODRIVE_V3_DIRECT]: 2.40→1.30 U/h (≤ 1.30× profile 1.00)
 EFFECT SetTbr rate=1.30 dur=30 override=true forceExact=false adaptive=1.00
-READ key=BooleanKey.OApsAIMIautodriveAggressiveSmbFloor value=false
-READ key=DoubleKey.OApsAIMIautodrivesmallPrebolus value=0.50
-READ key=DoubleKey.OApsAIMIautodrivePrebolus value=1.50
 READ key=StringKey.AimiTuningContextSelection value=
 READ key=BooleanKey.OApsAIMIPredictionAuthorityEnabled value=false
 READ key=DoubleKey.autodriveMaxBasal value=0.00
@@ -7668,8 +7591,6 @@ READ key=BooleanKey.OApsAIMITreeMealRiseFrontLoad value=false
 READ key=BooleanKey.OApsAIMIautoDriveActive value=true
 READ key=BooleanKey.OApsAIMIHyperTrajectoryRelease value=false
 READ key=BooleanKey.OApsAIMIHyperTrajectoryReleaseAggressive value=false
-READ key=DoubleKey.OApsAIMIHyperEstablishedDevMgdl value=0.00
-READ key=DoubleKey.OApsAIMIHyperDeepDevMgdl value=0.00
 READ key=DoubleKey.OApsAIMIHighBg value=0.00
 READ key=BooleanKey.OApsAIMIRecursiveBeliefAuthority value=false
 READ key=BooleanKey.OApsAIMIRecursiveBeliefWavelet value=false
