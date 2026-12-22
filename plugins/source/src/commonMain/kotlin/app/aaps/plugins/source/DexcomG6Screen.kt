@@ -8,6 +8,7 @@ import app.aaps.plugins.dexcomg6.G6CommandOutcome
 import app.aaps.plugins.dexcomg6.G6StatusSnapshot
 import app.aaps.plugins.dexcomg6.parse.G6SessionStartResponse
 import app.aaps.plugins.dexcomg6.G6TransmitterModel
+import kotlin.math.abs
 import app.aaps.plugins.source.compose.CgmWarmupInfo
 import app.aaps.plugins.source.compose.CgmWarmupPhase
 
@@ -70,6 +71,14 @@ data class DexcomG6ScreenState(
     val pendingCommandKind: G6CommandKind? = null,
     /** Phone time of the last snapshot that carried a transmitter clock. Null when never heard. */
     val lastHeardAtMs: Long? = null,
+    /**
+     * How fast glucose is moving, from the last snapshot, in mg/dL per minute.
+     *
+     * Never carried over from an older snapshot the way the displayed values are. A calibration is
+     * judged on whether glucose is MOVING right now, so a rate that is merely the last one we knew
+     * would answer a different question.
+     */
+    val trendRateMgDlPerMin: Double? = null,
     /**
      * True only when the transmitter itself reports the session we asked for.
      *
@@ -170,7 +179,25 @@ enum class DexcomG6CalibrationRefusal {
     FINGERSTICK_IN_FUTURE,
     /** The sensor is still warming up and has no fit yet for a calibration to correct. */
     IN_WARMUP,
+    /**
+     * The last reading carried no trend, so it is not known whether glucose is stable.
+     *
+     * Refusing is the safe answer, not the cautious one: the transmitter keeps the calibration, so
+     * handing one over without knowing whether glucose is moving cannot be undone.
+     */
+    RATE_UNKNOWN,
+    /** Glucose moves faster than [DEXCOM_G6_MAX_RATE_MGDL_PER_MIN], so blood and sensor disagree. */
+    CHANGING_TOO_FAST,
 }
+
+/**
+ * The fastest glucose may move and still allow a calibration, in mg/dL per minute.
+ *
+ * Blood and interstitial fluid lag each other, so while glucose is moving a fingerstick and what
+ * the sensor sees are two different numbers, and the sensor would be taught the wrong one. Same
+ * value as `OnePlusCalibrationGate.MAX_RATE_MGDL_PER_MIN`, for the same reason.
+ */
+const val DEXCOM_G6_MAX_RATE_MGDL_PER_MIN: Double = 2.0
 
 /**
  * Whether this fingerstick may be handed to the transmitter, or why not.
@@ -178,19 +205,28 @@ enum class DexcomG6CalibrationRefusal {
  * The age limits are the queue's own, so the screen refuses exactly what the driver would throw
  * away. Telling someone a calibration went out and letting it expire silently is the failure this
  * rule exists to prevent.
+ *
+ * The last two checks are the ONE+ gate's, for the same reason it has them: a fingerstick taken
+ * while glucose is moving does not describe what the sensor sees, and the transmitter keeps what
+ * it is taught for the life of the sensor.
  */
 fun dexcomG6CalibrationRefusal(
     state: DexcomG6ScreenState,
     glucoseMgdl: Int,
     bloodAtMs: Long,
     nowMs: Long,
-): DexcomG6CalibrationRefusal? = when {
-    state.calibration == DexcomG6CalibrationUi.WARMUP                      -> DexcomG6CalibrationRefusal.IN_WARMUP
-    glucoseMgdl < DEXCOM_G6_CALIBRATION_MIN_MGDL                           -> DexcomG6CalibrationRefusal.OUT_OF_RANGE
-    glucoseMgdl > DEXCOM_G6_CALIBRATION_MAX_MGDL                           -> DexcomG6CalibrationRefusal.OUT_OF_RANGE
-    bloodAtMs - nowMs > G6CommandQueue.CLOCK_SET_BACK_MS                   -> DexcomG6CalibrationRefusal.FINGERSTICK_IN_FUTURE
-    nowMs - bloodAtMs > G6CommandQueue.STALE_CALIBRATION_MS                -> DexcomG6CalibrationRefusal.FINGERSTICK_TOO_OLD
-    else                                                                   -> null
+): DexcomG6CalibrationRefusal? {
+    val rate = state.trendRateMgDlPerMin
+    return when {
+        state.calibration == DexcomG6CalibrationUi.WARMUP       -> DexcomG6CalibrationRefusal.IN_WARMUP
+        glucoseMgdl < DEXCOM_G6_CALIBRATION_MIN_MGDL            -> DexcomG6CalibrationRefusal.OUT_OF_RANGE
+        glucoseMgdl > DEXCOM_G6_CALIBRATION_MAX_MGDL            -> DexcomG6CalibrationRefusal.OUT_OF_RANGE
+        bloodAtMs - nowMs > G6CommandQueue.CLOCK_SET_BACK_MS    -> DexcomG6CalibrationRefusal.FINGERSTICK_IN_FUTURE
+        nowMs - bloodAtMs > G6CommandQueue.STALE_CALIBRATION_MS -> DexcomG6CalibrationRefusal.FINGERSTICK_TOO_OLD
+        rate == null                                           -> DexcomG6CalibrationRefusal.RATE_UNKNOWN
+        abs(rate) > DEXCOM_G6_MAX_RATE_MGDL_PER_MIN            -> DexcomG6CalibrationRefusal.CHANGING_TOO_FAST
+        else                                                   -> null
+    }
 }
 
 /** What the screen got back from the gesture itself, before any radio answer. */
@@ -392,6 +428,7 @@ fun dexcomG6Screen(
         commandOutcome = commandOutcome,
         pendingCommandKind = pendingCommandKind,
         lastHeardAtMs = lastHeardAtMs,
+        trendRateMgDlPerMin = shown?.trendRateMgDlPerMin,
         startConfirmed = dexcomG6StartConfirmed(commandOutcome, shown),
     )
 }

@@ -163,6 +163,27 @@ class DexcomG6ScreenTest {
         assertFalse(queued.startConfirmed, "a queued command has reached nothing")
     }
 
+    @Test
+    fun the_trend_rate_is_never_carried_over_from_an_older_snapshot() {
+        // Every displayed value survives a tick with no fresh snapshot, on purpose. The rate must
+        // not: it answers "is glucose moving NOW", which decides whether a calibration may go to
+        // the transmitter, and a remembered rate answers a different question.
+        val fresh = dexcomG6Screen(
+            snapshot = snap(glucose = 120, hasSession = true, rate = 0.4),
+            transmitterId = "8ABCDE",
+            running = true,
+        )
+        val stale = dexcomG6Screen(
+            snapshot = null,
+            transmitterId = "8ABCDE",
+            running = true,
+            previous = fresh,
+        )
+        assertEquals(0.4, fresh.trendRateMgDlPerMin, "the fresh snapshot really carries a rate")
+        assertEquals(fresh.glucoseMgDl, stale.glucoseMgDl, "the reading is still shown")
+        assertNull(stale.trendRateMgDlPerMin, "but the rate is not carried over")
+    }
+
     private fun snap(
         phase: G6SessionPhase = G6SessionPhase.CLOSED,
         inWarmup: Boolean = false,
@@ -179,6 +200,7 @@ class DexcomG6ScreenTest {
         firmware: String? = null,
         battery: Int? = null,
         days: Int? = null,
+        rate: Double? = null,
     ) = G6StatusSnapshot(
         phase = phase,
         model = model,
@@ -189,6 +211,7 @@ class DexcomG6ScreenTest {
         needsCalibration = needsCalibration,
         stopped = stopped,
         glucoseMgDl = glucose,
+        trendRateMgDlPerMin = rate,
         hasSensorSession = hasSession,
         lastFailure = failure,
         sessionStartDexSeconds = sessionStart,

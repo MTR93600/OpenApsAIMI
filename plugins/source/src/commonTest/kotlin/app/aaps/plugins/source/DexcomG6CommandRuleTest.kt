@@ -149,8 +149,12 @@ class DexcomG6CommandRuleTest {
         glucoseMgdl: Int = 120,
         ageMs: Long = 0L,
         warmup: Boolean = false,
+        rate: Double? = 0.4,
     ) = dexcomG6CalibrationRefusal(
-        state = state().copy(calibration = if (warmup) DexcomG6CalibrationUi.WARMUP else DexcomG6CalibrationUi.OK),
+        state = state().copy(
+            calibration = if (warmup) DexcomG6CalibrationUi.WARMUP else DexcomG6CalibrationUi.OK,
+            trendRateMgDlPerMin = rate,
+        ),
         glucoseMgdl = glucoseMgdl,
         bloodAtMs = NOW - ageMs,
         nowMs = NOW,
@@ -190,6 +194,31 @@ class DexcomG6CommandRuleTest {
         assertEquals(
             DexcomG6CalibrationRefusal.FINGERSTICK_IN_FUTURE,
             calibrationRefusal(ageMs = -(G6CommandQueue.CLOCK_SET_BACK_MS + 1)),
+        )
+    }
+
+    @Test
+    fun a_reading_with_no_trend_takes_no_calibration() {
+        // Refusing is the safe answer, not the cautious one: without a rate nothing says whether
+        // blood and sensor are describing the same moment, and the transmitter keeps what it is
+        // taught for the life of the sensor.
+        assertEquals(DexcomG6CalibrationRefusal.RATE_UNKNOWN, calibrationRefusal(rate = null))
+    }
+
+    @Test
+    fun glucose_moving_fast_takes_no_calibration_in_either_direction() {
+        // Blood and interstitial fluid lag each other, so while glucose moves the two numbers are
+        // not the same number, and the sensor would be taught the wrong one.
+        assertNull(calibrationRefusal(rate = DEXCOM_G6_MAX_RATE_MGDL_PER_MIN))
+        assertNull(calibrationRefusal(rate = -DEXCOM_G6_MAX_RATE_MGDL_PER_MIN))
+        assertEquals(
+            DexcomG6CalibrationRefusal.CHANGING_TOO_FAST,
+            calibrationRefusal(rate = DEXCOM_G6_MAX_RATE_MGDL_PER_MIN + 0.1),
+        )
+        assertEquals(
+            DexcomG6CalibrationRefusal.CHANGING_TOO_FAST,
+            calibrationRefusal(rate = -(DEXCOM_G6_MAX_RATE_MGDL_PER_MIN + 0.1)),
+            "a fall is as wrong as a rise",
         )
     }
 

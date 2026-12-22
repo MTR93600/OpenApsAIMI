@@ -92,6 +92,8 @@
     <string name="dexcom_g6_calibrate_too_old">This fingerstick is more than five minutes old. The transmitter would not take it. Measure again.</string>
     <string name="dexcom_g6_calibrate_in_future">This fingerstick is stamped in the future. Check the clock of the phone.</string>
     <string name="dexcom_g6_calibrate_in_warmup">The sensor is still warming up. Wait until it gives readings before you calibrate.</string>
+    <string name="dexcom_g6_calibrate_rate_unknown">The transmitter did not give a trend with its last reading. Wait for the next reading, then try again.</string>
+    <string name="dexcom_g6_calibrate_too_fast">Glucose is changing too fast. Calibrate when it is stable.</string>
 
     <!-- Why a button cannot be pressed. Shown under the button, never left silent. -->
     <string name="dexcom_g6_refused_listen_only">Listen-only is on, so AAPS never writes to the transmitter. Turn it off first.</string>

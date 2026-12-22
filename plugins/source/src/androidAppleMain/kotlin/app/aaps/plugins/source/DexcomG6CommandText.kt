@@ -53,6 +53,8 @@ object DexcomG6CommandText {
         DexcomG6CalibrationRefusal.FINGERSTICK_TOO_OLD   -> SourceStrings.dexcom_g6_calibrate_too_old
         DexcomG6CalibrationRefusal.FINGERSTICK_IN_FUTURE -> SourceStrings.dexcom_g6_calibrate_in_future
         DexcomG6CalibrationRefusal.IN_WARMUP             -> SourceStrings.dexcom_g6_calibrate_in_warmup
+        DexcomG6CalibrationRefusal.RATE_UNKNOWN          -> SourceStrings.dexcom_g6_calibrate_rate_unknown
+        DexcomG6CalibrationRefusal.CHANGING_TOO_FAST     -> SourceStrings.dexcom_g6_calibrate_too_fast
     }
 
     /**
