@@ -6790,6 +6790,7 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIhoneymoon value=false
             READ key=BooleanKey.OApsAIMIHyperDroppingExemptEnabled value=false
             LOG SPORT_GUARD ACTIVITY_NOW manual=true burst=false steps5=0 steps10=0 steps30=0 steps60=0 steps180=0 hr=0 hr10=0 target=100
+            LOG SPORT_GUARD_CUT ACTIVITY_NOW 2.00 -> 1.40 U (meal scale)
             READ key=BooleanKey.OApsAIMIhoneymoon value=false
             READ key=BooleanKey.OApsAIMIPkpdPragmaticReliefEnabled value=false
             READ key=DoubleKey.OApsAIMIPkpdPragmaticReliefMinFactor value=0.00

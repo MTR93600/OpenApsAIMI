@@ -105,7 +105,8 @@ internal fun decideRbtMerge(
             v3SmbAfterU = lifted,
             suppressTrajBasalShift = r.suppressTrajBasalShift || htr.suppressTrajBasalShift,
             hypoMinPredIgnored = calls.ignoreMinPredictedCurve() || r.hypoMinPredIgnored,
-            reason = htr.reason + " | RBT[${authorityGate.effectiveAuthority}] ${r.reasonCodes.joinToString(",")} gate=${authorityGate.reasonCodes.joinToString("+")}",
+            reason = htr.reason + " | RBT[${authorityGate.effectiveAuthority}] ${r.reasonCodes.joinToString(",")} " +
+                "gate=${authorityGate.reasonCodes.joinToString("+")}" + waveFloorCancelledText(r.waveLiftReboundU),
         )
     } else {
         htr
@@ -117,3 +118,21 @@ internal fun decideRbtMerge(
         rbtAuthority = rbtAuthority,
     )
 }
+
+/**
+ * What a cap took back out of a meal wave floor, for the reason line.
+ *
+ * `FIRST_WAVE` and `SECOND_WAVE` in the reason codes say a floor was applied, not whether it
+ * survived. A HARD pattern cap re-binds right after the floor, on purpose, so the floor can be
+ * cancelled in the same tick and the codes still read as if the meal had been served. The number
+ * was already computed as `SmbDemandResult.waveLiftReboundU` and written to the unfold export, but
+ * the export does not reach `aaps.log`, so nobody reading the log could see it.
+ *
+ * Measured on 2026-12-22, 14:14 to 15:04: the digestive wave floor was applied and cancelled again
+ * on 11 ticks of 11 by a 1.02 U HARD cap from the `SLEEP_DEBT` pattern, while glucose went from 137
+ * to 241 mg/dL. Nothing in the log said so.
+ *
+ * This writes text only and changes no dose.
+ */
+private fun waveFloorCancelledText(reboundU: Double?): String =
+    reboundU?.takeIf { it > 0.01 }?.let { " waveFloorCancelled=${aimiFmt2(it)}U" } ?: ""

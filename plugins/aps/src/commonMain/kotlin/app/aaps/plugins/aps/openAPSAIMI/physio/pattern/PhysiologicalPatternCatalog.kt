@@ -241,14 +241,47 @@ object PhysiologicalPatternCatalog {
         waveletCredScale = 0.20,
     )
 
+    /**
+     * Sleep debt, depressed HRV and "recovery needed": watch, do not block the meal.
+     *
+     * These three held `smbCapFraction = 0.406`, which is 0.65 U against
+     * [LEGACY_REFERENCE_MAX_SMB_HB_U]. That 0.65 U came in on 2026-06-06 inside a commit whose
+     * message says what was added and never why any value was chosen. It was one rung of a
+     * hand-made ladder of 21 caps from 0.30 U to 0.90 U in steps of 0.05 U, and the same 0.65 U was
+     * given to `CONTEXT_ILLNESS` as well, so it was a general "suppress a bit" number, not a
+     * statement about sleep. No document in the repository explains it.
+     *
+     * It also points the wrong way. Too little sleep raises cortisol and insulin resistance, so
+     * glucose runs higher and needs **more** insulin, not 40 % less. Watching is the useful part of
+     * these patterns; capping the dose while glucose climbs is not.
+     *
+     * Measured over 331 replayed ticks from 2026-12-19 to 2026-12-22, this cap held a hard ceiling
+     * of 1.02 U through every daytime meal. The digestive wave floor was applied and taken back
+     * again on 24 of 28 daytime wave ticks, 6.36 U in all, while no night tick was ever touched.
+     * Removing the cap moves 3.27 U over those three days, 5 % of the SMB total, on 16 ticks, all
+     * with glucose between 110 and 233 mg/dL and rising. No tick dosed more below 110 mg/dL.
+     *
+     * `suppressMealInterpretation` went with it, for the same reason and with its own measurement:
+     * removing it moves 3.20 U over the same three days on 16 ticks. Twelve of them are at 119 to
+     * 220 mg/dL, and four of those went from exactly 0.000 U to 0.43 - 0.93 U at 202 to 220 mg/dL:
+     * the rule was not damping a meal correction there, it was stopping it. Below 110 mg/dL it
+     * changed two ticks by 0.003 U and 0.020 U. One tick at 111 mg/dL went from 0.000 U to 0.315 U;
+     * the replay does not give the slope of that tick, so that one is stated, not explained.
+     *
+     * What stays, and why: `suppressHyperRelease`, `suppressWaveletBoost` and the three credibility
+     * scales. They are no better grounded - same commit, same silence - but over the same 331 ticks
+     * each of them changed **nothing at all**. They are not dead code: they have 20 to 74 readers
+     * and are fully wired; their conditions simply never bound in this window. Removing a live rule
+     * whose effect cannot be seen is flying blind, so they stay until a window exercises them.
+     *
+     * The replay gives doses, not outcomes: it cannot say the glucose would have been better.
+     */
     private fun recoveryDef(id: PhysiologicalPatternId) = PatternDefinition(
         id = id,
         category = PhysiologicalPatternCategory.STRESS_RECOVERY,
         dominantScaleMinutes = 480,
-        suppressMealInterpretation = true,
         suppressHyperRelease = true,
         suppressWaveletBoost = true,
-        smbCapFraction = 0.406,
         mealLeafCredScale = 0.20,
         hyperLeafCredScale = 0.45,
         waveletCredScale = 0.25,

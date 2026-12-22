@@ -3,6 +3,7 @@ package app.aaps.plugins.aps.openAPSAIMI.effects
 import app.aaps.core.interfaces.aps.MealData
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.plugins.aps.openAPSAIMI.AimiMealAdvisorState
+import app.aaps.plugins.aps.openAPSAIMI.aimiFmt2
 import app.aaps.plugins.aps.ApsStrings
 import app.aaps.plugins.aps.openAPSAIMI.pkpd.PkPdRuntime
 import app.aaps.plugins.aps.openAPSAIMI.safety.AimiHypoSmbSafety
@@ -104,6 +105,7 @@ internal fun decideSafetyPrecautions(
             reason?.appendLine(
                 texts.gs(ApsStrings.reason_safety_sport_meal_reduction, before, smbToGive)
             )
+            logSportCut(consoleLog, sport.kind, before, smbToGive, "meal scale")
         } else if (boostFactor > 0.0) {
             // A manual Boost after past activity only: half, not zero. The flag stops Red Carpet and
             // the finalize floor from giving the other half back, as for the zero below.
@@ -113,14 +115,17 @@ internal fun decideSafetyPrecautions(
             calls.markSportHalvedForBoost()
             reason?.appendLine(texts.gs(ApsStrings.reason_safety_sport_boost_half, before, smbToGive))
             consoleLog.add("SMB halved by sport safety guard during a manual boost (past activity only)")
+            logSportCut(consoleLog, sport.kind, before, smbToGive, "boost half")
         } else {
             // Sport is a vital safety, not a minor one, so Red Carpet must not put this back.
             // Without this flag the zero below counted as a minor cut: measured 2026-08-18, the
             // sport guard zeroed four ticks between 19:32 and 19:57 and Red Carpet restored
             // 6.52 U, which took BG from 168.8 down to 50.6 after a three hour hike.
+            val before = smbToGive
             calls.markCriticalSafetyZeroed()
             reason?.appendLine(texts.gs(ApsStrings.safety_sport_smb_zero))
             consoleLog.add("SMB forced to 0 by sport safety guard")
+            logSportCut(consoleLog, sport.kind, before, 0f, "zero")
             return 0f
         }
     }
@@ -187,4 +192,37 @@ internal fun decideSafetyPrecautions(
     }
     smbToGive = smbToGive.coerceAtLeast(0f)
     return smbToGive
+}
+
+/**
+ * One line per tick where the sport guard changed the SMB, for measurement only.
+ *
+ * `SPORT_GUARD` already gives the kind and every step and heart rate value the rule read, but it
+ * does not say how much insulin the rule took away, so the cost of the guard could not be counted.
+ * This line carries the kind and the units in one place, so a log sweep can answer the question the
+ * rule's own KDoc asks: does the guard fire because the person is moving now
+ * ([AimiHypoSmbSafety.SportGuardKind.ACTIVITY_NOW]), or only because of steps up to three hours old
+ * ([AimiHypoSmbSafety.SportGuardKind.PAST_ACTIVITY_ONLY])?
+ *
+ * The question matters because the two are treated the same outside a manual Boost: see
+ * `ManualBoostSafety.sportSmbFactor`, where anything that is not a Boost on past activity gets the
+ * factor 0. On 2026-12-22 a one hour walk that ended two hours earlier (`steps180` 6366, with 20
+ * steps in the last five minutes) held every SMB at zero for five ticks while glucose went from 197
+ * to 241 mg/dL after an undeclared meal. The same case is recorded for 2026-11-17 in
+ * [AimiHypoSmbSafety.sportGuard].
+ *
+ * The guard is not loosened on this evidence. It is there for a real reason: on 2026-08-18 it zeroed
+ * four ticks after a three hour hike, and when Red Carpet put 6.52 U back the glucose fell from
+ * 168.8 to 50.6 mg/dL. The measurement has to say which of the two kinds that episode was before
+ * anyone changes the rule. This writes nothing to the dose.
+ */
+private fun logSportCut(
+    consoleLog: MutableList<String>,
+    kind: AimiHypoSmbSafety.SportGuardKind,
+    before: Float,
+    after: Float,
+    branch: String,
+) {
+    if (before <= 0f) return
+    consoleLog.add("SPORT_GUARD_CUT $kind ${aimiFmt2(before)} -> ${aimiFmt2(after)} U ($branch)")
 }
