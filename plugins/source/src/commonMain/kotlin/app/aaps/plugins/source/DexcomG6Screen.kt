@@ -2,6 +2,8 @@ package app.aaps.plugins.source
 
 import app.aaps.core.data.model.TrendArrow
 import app.aaps.plugins.dexcomg6.G6SessionPhase
+import app.aaps.plugins.dexcomg6.G6CommandKind
+import app.aaps.plugins.dexcomg6.G6CommandOutcome
 import app.aaps.plugins.dexcomg6.G6StatusSnapshot
 import app.aaps.plugins.dexcomg6.G6TransmitterModel
 import app.aaps.plugins.source.compose.CgmWarmupInfo
@@ -49,7 +51,103 @@ data class DexcomG6ScreenState(
     val warmupTotalMs: Long = G6_WARMUP_SECONDS * 1000L,
     /** True when the listen-only setting is on: the screen says what is lost. */
     val listenOnly: Boolean = false,
+    /** True while the radio worker runs. A command cannot go out without it. */
+    val radioRunning: Boolean = false,
+    /**
+     * True while the transmitter asked for a pairing the phone has not granted.
+     *
+     * Kept apart from the warm-up phase on purpose: [dexcomG6Phase] folds `BOND_DEFERRED` into
+     * `PAIRING`, and the difference matters here. The control channel never opens in this state,
+     * so a queued command waits for ever, and on an iPhone the pairing cannot be repaired from
+     * the app at all.
+     */
+    val bondDeferred: Boolean = false,
+    /** What the driver can honestly say about the last command. */
+    val commandOutcome: G6CommandOutcome = G6CommandOutcome.None,
+    /** The kind still waiting in the queue, when there is one. */
+    val pendingCommandKind: G6CommandKind? = null,
+    /** Phone time of the last snapshot that carried a transmitter clock. Null when never heard. */
+    val lastHeardAtMs: Long? = null,
 )
+
+/** The two commands a person can ask for from the screen. */
+enum class DexcomG6CommandAction { START, STOP }
+
+/**
+ * Why a command cannot be asked for right now.
+ *
+ * Null from [dexcomG6CommandRefusal] means the button is live. Every other value is a sentence
+ * the screen must print under the disabled button: a greyed out button is never silent.
+ */
+enum class DexcomG6CommandRefusal {
+    /** Listen-only is on: the driver never writes, so the command would wait for ever. */
+    LISTEN_ONLY,
+    NO_TRANSMITTER_ID,
+    /** The worker is not running, so no cycle will pick the command up. */
+    RADIO_OFF,
+    /** The transmitter has not been heard yet, so the cycle has no clock to stamp with. */
+    NO_CONTACT_YET,
+    /** The pairing is deferred. On an iPhone it cannot be repaired from the app. */
+    BOND_DEFERRED,
+    /** Stop was asked for while no session is running. */
+    NO_SESSION_TO_STOP,
+    /** One command of this kind is already waiting. */
+    ALREADY_WAITING,
+}
+
+/**
+ * Whether the screen may offer [action] now, or why not.
+ *
+ * The order is the order the stops really happen in, so the reason named is the first one a
+ * command would hit. Null means the button is live.
+ */
+fun dexcomG6CommandRefusal(
+    state: DexcomG6ScreenState,
+    action: DexcomG6CommandAction,
+): DexcomG6CommandRefusal? = when {
+    state.idMissing                      -> DexcomG6CommandRefusal.NO_TRANSMITTER_ID
+    state.listenOnly                     -> DexcomG6CommandRefusal.LISTEN_ONLY
+    !state.radioRunning                  -> DexcomG6CommandRefusal.RADIO_OFF
+    state.bondDeferred                   -> DexcomG6CommandRefusal.BOND_DEFERRED
+    state.lastHeardAtMs == null          -> DexcomG6CommandRefusal.NO_CONTACT_YET
+    state.pendingCommandKind != null     -> DexcomG6CommandRefusal.ALREADY_WAITING
+    action == DexcomG6CommandAction.STOP && !state.sessionUp -> DexcomG6CommandRefusal.NO_SESSION_TO_STOP
+    else                                 -> null
+}
+
+/** What the screen got back from the gesture itself, before any radio answer. */
+sealed interface DexcomG6CommandRequest {
+
+    /** The command is in the queue. It has NOT reached the transmitter. */
+    data object Queued : DexcomG6CommandRequest
+
+    /** The gesture was refused before anything was queued. */
+    data class Refused(val reason: DexcomG6CommandRefusal) : DexcomG6CommandRequest
+}
+
+/**
+ * Whether a start is proved by the transmitter itself, not by our own record of asking.
+ *
+ * An `Accepted` answer is not enough: `ALREADY_IN_PROGRESS` is "accepted" too, and an `Unknown`
+ * means the bytes went out with no answer at all. The proof is a LATER snapshot that shows a
+ * session running whose start is at or after the one we asked for.
+ *
+ * The snapshot of the same cycle never counts: `sendTime()` runs BEFORE `sendCommand()`, so the
+ * fields of that cycle describe the transmitter as it was before the start.
+ */
+fun dexcomG6StartConfirmed(
+    outcome: G6CommandOutcome,
+    snapshot: G6StatusSnapshot?,
+): Boolean {
+    val askedFor = when (outcome) {
+        is G6CommandOutcome.Accepted -> outcome.takeIf { it.kind == G6CommandKind.START }?.sessionStartDexSeconds
+        is G6CommandOutcome.Unknown  -> if (outcome.kind == G6CommandKind.START) 0L else null
+        else                         -> null
+    } ?: return false
+    if (snapshot?.hasSensorSession != true) return false
+    val running = snapshot.sessionStartDexSeconds ?: return false
+    return running >= askedFor
+}
 
 /** The six-character id the radio and the AES key use. Lower case is the same transmitter. */
 fun normalizedG6TransmitterId(raw: String): String = raw.trim().uppercase()
@@ -163,6 +261,9 @@ fun dexcomG6Screen(
     previous: DexcomG6ScreenState? = null,
     pluginStopped: Boolean = false,
     listenOnly: Boolean = false,
+    commandOutcome: G6CommandOutcome = G6CommandOutcome.None,
+    pendingCommandKind: G6CommandKind? = null,
+    lastHeardAtMs: Long? = null,
 ): DexcomG6ScreenState {
     val id = normalizedG6TransmitterId(transmitterId)
     val idle = pluginStopped || id.length != 6
@@ -192,5 +293,10 @@ fun dexcomG6Screen(
         idMissing = id.length != 6,
         warmupTotalMs = dexcomG6WarmupSeconds(shown?.anubis == true) * 1000L,
         listenOnly = listenOnly,
+        radioRunning = running && !pluginStopped,
+        bondDeferred = !idle && shown?.phase == G6SessionPhase.BOND_DEFERRED,
+        commandOutcome = commandOutcome,
+        pendingCommandKind = pendingCommandKind,
+        lastHeardAtMs = lastHeardAtMs,
     )
 }

@@ -1,6 +1,8 @@
 package app.aaps.plugins.source
 
 import app.aaps.plugins.dexcomg6.G6CgmDriver
+import app.aaps.plugins.dexcomg6.G6Command
+import app.aaps.plugins.dexcomg6.G6CommandOutcome
 import app.aaps.plugins.dexcomg6.G6ReadingListener
 import kotlin.concurrent.Volatile
 
@@ -56,6 +58,28 @@ class DexcomG6Session(
         }
         return true
     }
+
+    /**
+     * Puts [command] in the driver's queue. False when there is no driver yet.
+     *
+     * It NEVER opens the driver. On an iPhone `openDriver` is what creates `G6IosPlatform`, and
+     * that is what creates `CBCentralManager`: a button must not switch Bluetooth on as a side
+     * effect of being pressed. With no driver the caller gets false and says so.
+     *
+     * `driver` stays private on purpose. This opens the queue, not `connect`, `stop` or
+     * `setTransmitterId` - the screen has no business with those.
+     */
+    fun enqueue(command: G6Command, notifyIfUndelivered: Boolean = true): Boolean {
+        val open = driver ?: return false
+        open.enqueue(command, notifyIfUndelivered)
+        return true
+    }
+
+    /** What the driver can honestly say about the last command. [G6CommandOutcome.None] with no driver. */
+    fun commandOutcome(): G6CommandOutcome = driver?.outcome ?: G6CommandOutcome.None
+
+    /** The commands still waiting in the store. Empty with no driver. */
+    fun pendingCommands(): List<G6Command> = driver?.pendingCommands().orEmpty()
 
     /** Asks the driver to stop and waits up to [joinMs]. True when the worker has finished. */
     fun stop(joinMs: Long = JOIN_MS): Boolean {
