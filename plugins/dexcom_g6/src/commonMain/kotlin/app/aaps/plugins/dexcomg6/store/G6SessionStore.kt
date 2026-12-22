@@ -1,6 +1,7 @@
 package app.aaps.plugins.dexcomg6.store
 
 import app.aaps.plugins.dexcomg6.G6Command
+import app.aaps.plugins.dexcomg6.G6CommandKind
 import app.aaps.plugins.dexcomg6.G6SensorCode
 import kotlin.random.Random
 
@@ -126,11 +127,17 @@ class G6SessionStore(private val prefs: G6Prefs) {
 /** A new random 8-byte auth token. One per authentication. */
 fun newG6AuthToken(): ByteArray = Random.nextBytes(8)
 
-internal fun G6Command.storeKind(): String = when (this) {
-    is G6Command.StartSensor -> "start"
-    is G6Command.StopSensor -> "stop"
-    is G6Command.Calibrate -> "calibrate"
-    G6Command.Reset -> "reset"
+/**
+ * The word this command is written as in the store.
+ *
+ * Derived from [G6Command.kind] so the two lists cannot drift apart. The words themselves must not
+ * change: `decodePending` reads back lines written by older versions.
+ */
+internal fun G6Command.storeKind(): String = when (kind()) {
+    G6CommandKind.START     -> "start"
+    G6CommandKind.STOP      -> "stop"
+    G6CommandKind.CALIBRATE -> "calibrate"
+    G6CommandKind.RESET     -> "reset"
 }
 
 private fun encodePending(pending: G6SessionStore.Pending): String {

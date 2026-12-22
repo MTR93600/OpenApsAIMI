@@ -191,7 +191,7 @@ class G6SessionMachine(
     private fun beginControl(): G6Turn {
         controlOpen = true
         val delayed = queue.delayed(nowMs()).map { command ->
-            note(G6LogMarkers.SESSION, G6DialogueOutcome.FAIL, "command still waiting ${command.kind()}", continued = true)
+            note(G6LogMarkers.SESSION, G6DialogueOutcome.FAIL, "command still waiting ${command.word()}", continued = true)
         }
         val time = sendTime()
         return after(delayed, time)
@@ -260,17 +260,46 @@ class G6SessionMachine(
         return after(dropped, battery)
     }
 
+    /**
+     * Sends [command], stamping it with the transmitter clock this cycle just read.
+     *
+     * A caller outside the driver has no fresh transmitter clock, so it passes
+     * [G6Command.AT_SEND_TIME] and the stamp is resolved here, from the `transmitterTimeDexSeconds`
+     * that `onTime` wrote a moment ago in this same cycle.
+     *
+     * With no clock the command is NOT sent and stays in the queue. Substituting 0 would be worse
+     * than refusing: a start at 0 is a well formed call that the transmitter answers with
+     * `STALE_START`, and nothing reads that answer, so the person would be told a sensor was
+     * started while nothing happened.
+     */
     private fun sendCommand(command: G6Command): G6Turn {
+        val clock = snapshot.transmitterTimeDexSeconds
+        val stamp = when (command) {
+            is G6Command.StartSensor -> command.startDexSeconds
+            is G6Command.StopSensor  -> command.stopDexSeconds
+            is G6Command.Calibrate   -> command.atDexSeconds
+            G6Command.Reset          -> 0L
+        }
+        val resolved = if (stamp == G6Command.AT_SEND_TIME) clock else stamp
+        if (resolved == null) {
+            queue.enqueue(command, nowMs(), notifyIfUndelivered = true)
+            commandEvents += G6CommandEvent.NotSent(command.kind(), NO_TRANSMITTER_CLOCK, keptInQueue = true)
+            return after(
+                listOf(note(G6LogMarkers.SESSION, G6DialogueOutcome.FAIL, "command ${command.word()} not sent: $NO_TRANSMITTER_CLOCK", continued = true)),
+                sendBattery(),
+            )
+        }
         val bytes = when (command) {
-            is G6Command.StartSensor -> G6Messages.sessionStart(command.startDexSeconds, command.unixSeconds, command.sensorCode)
-            is G6Command.StopSensor -> G6Messages.sessionStop(command.stopDexSeconds)
-            is G6Command.Calibrate -> G6Messages.calibrate(command.glucoseMgDl, command.atDexSeconds)
+            is G6Command.StartSensor -> G6Messages.sessionStart(resolved, command.unixSeconds, command.sensorCode)
+            is G6Command.StopSensor -> G6Messages.sessionStop(resolved)
+            is G6Command.Calibrate -> G6Messages.calibrate(command.glucoseMgDl, resolved)
             G6Command.Reset -> G6Messages.resetRequest()
         }
-        expect = Expect.Control(command.responseOpcodes(), command.kind(), required = true, kind = Kind.COMMAND)
+        commandEvents += G6CommandEvent.Sent(command.kind(), resolved)
+        expect = Expect.Control(command.responseOpcodes(), command.word(), required = true, kind = Kind.COMMAND)
         return turn(
             listOf(writeControl(bytes)),
-            listOf(note(G6LogMarkers.SESSION, G6DialogueOutcome.OK, "command ${command.kind()}")),
+            listOf(note(G6LogMarkers.SESSION, G6DialogueOutcome.OK, "command ${command.word()}")),
         )
     }
 
@@ -281,6 +310,13 @@ class G6SessionMachine(
                 val start = G6Messages.parseSessionStartRx(payload)
                     ?: return fail(G6LogMarkers.ERROR, "session start did not parse", control = true)
                 val accepted = start.response?.isAccepted == true
+                commandEvents += G6CommandEvent.Answered(
+                    kind = G6CommandKind.START,
+                    received = start.received,
+                    accepted = accepted,
+                    sessionStartDexSeconds = start.sessionStartTime,
+                    transmitterTimeDexSeconds = start.transmitterTime,
+                )
                 note(
                     G6LogMarkers.SESSION,
                     if (accepted) G6DialogueOutcome.OK else G6DialogueOutcome.FAIL,
@@ -292,6 +328,13 @@ class G6SessionMachine(
                 val stop = G6Messages.parseSessionStopRx(payload)
                     ?: return fail(G6LogMarkers.ERROR, "session stop did not parse", control = true)
                 val accepted = stop.response?.isAccepted == true
+                commandEvents += G6CommandEvent.Answered(
+                    kind = G6CommandKind.STOP,
+                    received = stop.received,
+                    accepted = accepted,
+                    sessionStartDexSeconds = null,
+                    transmitterTimeDexSeconds = null,
+                )
                 note(
                     G6LogMarkers.SESSION,
                     if (accepted) G6DialogueOutcome.OK else G6DialogueOutcome.FAIL,
@@ -621,12 +664,25 @@ class G6SessionMachine(
 
     private fun writeControl(bytes: ByteArray): G6Write = G6Write(G6Characteristic.CONTROL, bytes.copyOf())
 
-    private fun G6Command.kind(): String = when (this) {
-        is G6Command.StartSensor -> "start"
-        is G6Command.StopSensor -> "stop"
-        is G6Command.Calibrate -> "calibrate"
-        G6Command.Reset -> "reset"
+    /** The command as one lower case word, for a log line. The value is [G6Command.kind]. */
+    /**
+     * What happened to the commands of this connection, in order.
+     *
+     * Drained by the driver after each cycle. It is a list and not a field of `G6Turn` on purpose:
+     * `after(events, next)` rebuilds the turn from `next`, so anything put on the turn here is
+     * thrown away a line later, and with it the queue cleanup - the command would be sent again on
+     * every connection, for ever.
+     */
+    private val commandEvents = ArrayList<G6CommandEvent>()
+
+    /** Takes the events of this connection and empties the list. */
+    fun drainCommandEvents(): List<G6CommandEvent> {
+        val out = commandEvents.toList()
+        commandEvents.clear()
+        return out
     }
+
+    private fun G6Command.word(): String = kind().name.lowercase()
 
     private fun G6Command.responseOpcodes(): Set<Int> = when (this) {
         is G6Command.StartSensor -> setOf(G6Opcode.SESSION_START_RX)
@@ -645,4 +701,10 @@ class G6SessionMachine(
     }
 
     private enum class Kind { TIME, COMMAND, BATTERY, GLUCOSE, BACKFILL, CALIBRATION, VERSION }
+
+    companion object {
+
+        /** Why a command was not sent: the cycle had no transmitter clock to stamp it with. */
+        const val NO_TRANSMITTER_CLOCK: String = "no transmitter clock"
+    }
 }

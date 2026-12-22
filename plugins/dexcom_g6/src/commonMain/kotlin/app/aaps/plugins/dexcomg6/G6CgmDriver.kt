@@ -129,6 +129,57 @@ class G6CgmDriver(
 
     fun enqueue(command: G6Command, notifyIfUndelivered: Boolean = false) {
         store.enqueue(command, nowMs(), notifyIfUndelivered)
+        outcome = G6CommandOutcome.Queued(command.kind(), nowMs())
+    }
+
+    /**
+     * What happened to the last command asked for, as far as this driver can honestly say.
+     *
+     * Written only where the thing it describes happens: `Queued` by [enqueue], the rest by
+     * [rememberCommands] from the events the session machine recorded. It is never derived from
+     * the queue being empty - `setTransmitterId` calls `store.clearRadio()`, which empties the
+     * queue without anything having been sent.
+     */
+    @Volatile
+    var outcome: G6CommandOutcome = G6CommandOutcome.None
+        private set
+
+    /** The commands still waiting in the store, for a screen that shows them. */
+    fun pendingCommands(): List<G6Command> = store.pending().map { it.command }
+
+    /**
+     * Turns the events of one connection into [outcome].
+     *
+     * A command that was written and never answered ends as `Unknown`, not as a failure: the bytes
+     * did reach the transmitter, so asking again could act twice. That is the one distinction a
+     * caller must never blur.
+     */
+    private fun rememberCommands(events: List<G6CommandEvent>) {
+        var sent: G6CommandEvent.Sent? = null
+        for (event in events) when (event) {
+            is G6CommandEvent.Sent     -> {
+                sent = event
+                outcome = G6CommandOutcome.Sent(event.kind, nowMs())
+            }
+            is G6CommandEvent.Answered -> {
+                sent = null
+                outcome = if (event.accepted) {
+                    G6CommandOutcome.Accepted(event.kind, event.received, event.sessionStartDexSeconds, nowMs())
+                } else {
+                    G6CommandOutcome.Refused(event.kind, event.received, nowMs())
+                }
+            }
+            is G6CommandEvent.NotSent  -> {
+                sent = null
+                outcome = if (event.keptInQueue) {
+                    G6CommandOutcome.Queued(event.kind, nowMs(), event.reason)
+                } else {
+                    G6CommandOutcome.NotSent(event.kind, event.reason, nowMs())
+                }
+            }
+        }
+        // Written, then the link ended with no answer.
+        sent?.let { outcome = G6CommandOutcome.Unknown(it.kind, nowMs()) }
     }
 
     /**
@@ -347,6 +398,7 @@ class G6CgmDriver(
                             }
                             note("ERROR", G6LogMarkers.ERROR, why)
                             remember(machine.snapshot)
+                            rememberCommands(machine.drainCommandEvents())
                             return G6CycleResult.Failed(why, retrySoon = true, snapshot = machine.snapshot)
                         }
                         turn = machine.accept(packet.characteristic, packet.bytes)
@@ -356,6 +408,7 @@ class G6CgmDriver(
                 }
             }
             remember(machine.snapshot)
+            rememberCommands(machine.drainCommandEvents())
             repairBondIfRejected(machine.snapshot)
             return resultOf(machine)
         } catch (timeout: PendingConnectTimeout) {

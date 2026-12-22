@@ -6,23 +6,63 @@ package app.aaps.plugins.dexcomg6
  */
 sealed class G6Command {
 
+    /**
+     * @param startDexSeconds the transmitter clock to stamp the start with, or [AT_SEND_TIME] to
+     *   let the cycle that sends it use the clock it just read. A caller outside the driver has no
+     *   fresh transmitter clock of its own, so it passes [AT_SEND_TIME].
+     */
     data class StartSensor(
         val startDexSeconds: Long,
         val unixSeconds: Long,
         val sensorCode: G6SensorCode,
     ) : G6Command()
 
+    /** @param stopDexSeconds as [StartSensor.startDexSeconds], including [AT_SEND_TIME]. */
     data class StopSensor(val stopDexSeconds: Long) : G6Command()
 
     /**
      * [measuredAtMs] is the fingerstick time. A calibration older than five minutes is not sent.
+     *
+     * @param atDexSeconds as [StartSensor.startDexSeconds], including [AT_SEND_TIME].
      */
     data class Calibrate(val glucoseMgDl: Int, val atDexSeconds: Long, val measuredAtMs: Long) : G6Command()
 
     data object Reset : G6Command()
 
+    /**
+     * Whether a newer [other] replaces this one in the queue.
+     *
+     * It compares the CLASSES, so a stop does not replace a start: both stay queued and go out in
+     * the order they were added. Anyone adding a command has to think about that - two commands of
+     * different kinds in one connection is a real case, not an accident.
+     */
     fun sameKind(other: G6Command): Boolean = this::class == other::class
+
+    /** What this command is, for a caller that must not match on the class. */
+    fun kind(): G6CommandKind = when (this) {
+        is StartSensor -> G6CommandKind.START
+        is StopSensor  -> G6CommandKind.STOP
+        is Calibrate   -> G6CommandKind.CALIBRATE
+        Reset          -> G6CommandKind.RESET
+    }
+
+    companion object {
+
+        /**
+         * Stamp this command with the transmitter clock of the cycle that sends it.
+         *
+         * The transmitter runs its own clock and a start, a stop and a calibration all carry a time
+         * on that clock. Only the cycle knows it: `sendTime()` reads it a moment before
+         * `sendCommand()`. A caller that passes a number of its own would be guessing, and a guess
+         * of 0 is worse than a refusal - the transmitter answers `STALE_START` to it, which nobody
+         * reads. When the cycle has no clock either, the command is kept in the queue and not sent.
+         */
+        const val AT_SEND_TIME: Long = -1L
+    }
 }
+
+/** The kinds of command, for a caller that must not match on a sealed class of the driver. */
+enum class G6CommandKind { START, STOP, CALIBRATE, RESET }
 
 /** A calibration that was too old to send. */
 class G6Dropped(val command: G6Command)
