@@ -537,6 +537,20 @@ internal data class AimiDecisionContext(
          * that had really learned the same number were impossible to tell apart in a log.
          */
         var adaptive_basal: JsonObject? = null,
+        /**
+         * The insulin the pump really took since the previous tick, read back from the treatment
+         * history: `basal_u`, `bolus_u`, `total_u`, and the window they cover.
+         *
+         * The `outcome` block of a tick says what the loop ASKED for. That is not the same thing: a
+         * temp basal rate is restated every five minutes, and an SMB can still be refused by a later
+         * gate. Adding `outcome` up over time therefore counts insulin that never reached the pump -
+         * measured on a real journal, the reconstruction came out about four times larger than the
+         * insulin on board recorded in the same file could support.
+         *
+         * This block exists so that a label which subtracts an insulin effect has ground truth to
+         * subtract. A field is `null` when the window is not known, never zero.
+         */
+        var delivered_since_last_tick: JsonObject? = null,
         /** AIMI Harmonia simulated production branch; virtual only, never applied to the real pump. */
         var harmonia_simulation: JsonObject? = null,
         /** AIMI Harmonia production owner state; basal-first only and safety-gated. */
@@ -1064,6 +1078,9 @@ internal data class AimiDecisionContext(
             }
             adjustments.adaptive_basal?.let { adaptiveBasal ->
                 adj.put("adaptive_basal", adaptiveBasal)
+            }
+            adjustments.delivered_since_last_tick?.let { delivered ->
+                adj.put("delivered_since_last_tick", delivered)
             }
             adjustments.harmonia_simulation?.let { simulation ->
                 adj.put("harmonia_simulation", simulation)

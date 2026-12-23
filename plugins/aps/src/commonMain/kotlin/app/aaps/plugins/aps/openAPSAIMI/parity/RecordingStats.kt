@@ -52,6 +52,19 @@ class RecordingTddCalculator(
             encode = { tddOrNull(it) },
         ) { delegate.calculateDaily(startHours, endHours) }
 
+    /**
+     * Recorded because the tick reads it: `delivered_since_last_tick` asks the treatment history what
+     * the pump really took since the previous tick. A read the tick makes and the capture does not
+     * hold cannot be replayed, and the G1 gate fails with "unrecorded reads of the tick".
+     */
+    override suspend fun calculateInterval(startTime: Long, endTime: Long, allowMissingData: Boolean): TDD? =
+        log.recordRead<TDD?>(
+            seam = AIMI_SEAM_TDD_CALCULATOR,
+            method = "calculateInterval",
+            arguments = { listOf(startTime.toString(), endTime.toString(), allowMissingData.toString()) },
+            encode = { tddOrNull(it) },
+        ) { delegate.calculateInterval(startTime, endTime, allowMissingData) }
+
     override fun averageTDD(tdds: LongSparseArray<TDD>?): AverageTDD? =
         log.recordRead<AverageTDD?>(
             seam = AIMI_SEAM_TDD_CALCULATOR,

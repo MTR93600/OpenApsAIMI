@@ -1777,6 +1777,53 @@ class DetermineBasalaimiSMB2 @Inject constructor(
      * are what tells a saturated clamp from a model that really learned that value — the question that
      * two field reports of "exactly 0.70 on every tick", 40 days apart, could not answer.
      */
+    /**
+     * The window [buildDeliveredSinceLastTick] asks about, ending at the tick clock.
+     *
+     * Fixed, and NOT "since the previous tick". A field holding the previous tick would be state that
+     * outlives a session: the replay rig then reads what the session before left in the process, the
+     * window looks wrong, and the tick stops asking - which is what `AimiReplayLeftoverTest` and the
+     * G1 gate caught. A window derived from the tick clock alone is the same in a recording and in a
+     * replay.
+     *
+     * The cost is that windows only tile when the loop runs on time. They carry their own start and
+     * end, so a reader can see a gap or an overlap instead of guessing.
+     */
+    private val deliveryWindowMs: Long = 5 * 60 * 1000L
+
+    /**
+     * The insulin the pump really took since the previous tick, for
+     * `AimiDecisionContext.Adjustments.delivered_since_last_tick`.
+     *
+     * Read back from the treatment history with [TddCalculator.calculateInterval], not rebuilt from
+     * what this tick decided. A rate the loop restates every five minutes, or an SMB a later gate
+     * refuses, is a decision, not a delivery; adding decisions up over-counts insulin that never
+     * reached the pump.
+     *
+     * Every amount is `null` rather than `0.0` when the read fails, so a reader can never mistake
+     * "nothing was delivered" for "this is not known"; `source` then says `unavailable`.
+     *
+     * The window is [deliveryWindowMs] long and ends at the tick clock. It is deliberately not
+     * "since the previous tick": see [deliveryWindowMs].
+     *
+     * `basal_u` is the whole basal delivered over the window, not the part above the profile.
+     */
+    private fun buildDeliveredSinceLastTick(nowMs: Long): JsonObject {
+        val from = nowMs - deliveryWindowMs
+        val tdd = runCatching {
+            runBlocking { tddCalculator.calculateInterval(from, nowMs, allowMissingData = true) }
+        }.getOrNull()
+        return JsonObj().apply {
+            put("window_start_ms", from)
+            put("window_end_ms", nowMs)
+            put("window_span_ms", deliveryWindowMs)
+            put("basal_u", tdd?.basalAmount ?: AimiJson.NULL)
+            put("bolus_u", tdd?.bolusAmount ?: AimiJson.NULL)
+            put("total_u", tdd?.totalAmount ?: AimiJson.NULL)
+            put("source", if (tdd != null) "treatments" else "unavailable")
+        }.build()
+    }
+
     private fun buildAdaptiveBasalTrace(
         hMultRaw: Double,
         hMult: Double,
@@ -7873,6 +7920,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         decisionCtx.adjustments.basal_terminal = lastBasalTerminalTelemetry
         decisionCtx.adjustments.traj_bridge = buildTrajBridgeTelemetry()
         decisionCtx.adjustments.adaptive_basal = lastAdaptiveBasalTrace
+        decisionCtx.adjustments.delivered_since_last_tick = buildDeliveredSinceLastTick(decisionCtx.timestamp)
         decisionCtx.adjustments.harmonia_simulation = work.lastHarmoniaDecision?.toJsonObject()
         decisionCtx.adjustments.harmonia_production = work.lastHarmoniaProductionDecision?.toJsonObject()
         decisionCtx.adjustments.t3c_runtime_ownership = work.lastT3cRuntimeOwnership

@@ -278,8 +278,12 @@ class RecordingDecoratorsTest {
 
     private fun tdd(timestamp: Long, total: Double) = TDD(timestamp = timestamp, utcOffset = 0L, totalAmount = total)
 
-    /** Answers the four functions that are recorded. The others must not be reached. */
-    private class FakeTddCalculator(private val days: LongSparseArray<TDD>?, private val daily: TDD?) : TddCalculator {
+    /** Answers the functions that are recorded. The others must not be reached. */
+    private class FakeTddCalculator(
+        private val days: LongSparseArray<TDD>?,
+        private val daily: TDD?,
+        private val interval: TDD? = null,
+    ) : TddCalculator {
 
         private fun unused(): Nothing = error("FakeTddCalculator: unused function")
 
@@ -288,7 +292,7 @@ class RecordingDecoratorsTest {
         override suspend fun calculateToday(): TDD? = null
         override suspend fun calculateDaily(startHours: Long, endHours: Long): TDD? = daily
         override suspend fun calculateDaily(timestamp: Long, startHours: Long, endHours: Long): TDD? = unused()
-        override suspend fun calculateInterval(startTime: Long, endTime: Long, allowMissingData: Boolean): TDD? = unused()
+        override suspend fun calculateInterval(startTime: Long, endTime: Long, allowMissingData: Boolean): TDD? = interval
         override suspend fun calculateIntervalWithCachedDays(startTime: Long, endTime: Long, allowMissingData: Boolean): TDD? = unused()
         override fun averageTDD(tdds: LongSparseArray<TDD>?): AverageTDD? =
             if (tdds == null || tdds.size() == 0) null else AverageTDD(data = tdds.valueAt(0), allDaysHaveCarbs = false)
@@ -342,8 +346,30 @@ class RecordingDecoratorsTest {
         val recording = RecordingTddCalculator(FakeTddCalculator(null, null), log)
 
         log.begin()
-        assertFailsWith<IllegalStateException> { recording.calculateInterval(0L, 1L, true) }
+        // `calculateIntervalWithCachedDays`, not `calculateInterval`: the tick started reading the
+        // latter, so it is recorded now and no longer an example of a function that passes through.
+        assertFailsWith<IllegalStateException> { recording.calculateIntervalWithCachedDays(0L, 1L, true) }
         assertTrue(log.end().isEmpty())
+    }
+
+    /**
+     * The tick reads this for `adjustments.delivered_since_last_tick`, so it has to be recorded: a
+     * read a tick makes and a capture does not hold cannot be replayed.
+     */
+    @Test
+    fun calculateIntervalIsRecorded() = runTest {
+        val interval = tdd(timestamp = 5_000L, total = 1.25)
+        val log = AimiReadLog()
+        val recording = RecordingTddCalculator(FakeTddCalculator(null, null, interval), log)
+
+        log.begin()
+        val answer = recording.calculateInterval(1_000L, 2_000L, true)
+        val reads = log.end()
+
+        assertSame(interval, answer)
+        assertEquals(listOf("calculateInterval"), reads.map { it.method })
+        assertEquals(listOf("1000", "2000", "true"), reads[0].arguments)
+        assertEquals(interval.toReplayDto(), aimiReplayJson.decodeFromJsonElement(AimiTotalDailyDoseDto.serializer(), reads[0].result))
     }
 
     /** Gives one fixed array for every window, and sums like the real calculator does. */

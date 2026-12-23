@@ -203,16 +203,24 @@ internal class ReplayTddCalculator(private val reads: ReplayReads, private val g
         }
     }
 
-    // The recorder does not record the four functions below, because the AIMI package does not call them.
+    /**
+     * Answered from the capture since the tick started reading it for
+     * `adjustments.delivered_since_last_tick`. [RecordingTddCalculator] records it on the other side.
+     *
+     * A method here must be in the same group as its recorder. While this one sat in the
+     * "not called" group below, the recording held an answer the replay refused to look for, and the
+     * G1 gate reported the same method as both an unrecorded read and an unused recorded read.
+     */
+    override suspend fun calculateInterval(startTime: Long, endTime: Long, allowMissingData: Boolean): TDD? =
+        read(coroutineContext, "calculateInterval", listOf(startTime.toString(), endTime.toString(), allowMissingData.toString())) { doseOrNull(it) }
+
+    // The recorder does not record the three functions below, because the AIMI package does not call them.
 
     override suspend fun calculate(timestamp: Long, days: Long, allowMissingDays: Boolean): LongSparseArray<TDD>? =
         notRecorded(coroutineContext, "calculate", listOf(timestamp.toString(), days.toString(), allowMissingDays.toString()))
 
     override suspend fun calculateDaily(timestamp: Long, startHours: Long, endHours: Long): TDD? =
         notRecorded(coroutineContext, "calculateDaily", listOf(timestamp.toString(), startHours.toString(), endHours.toString()))
-
-    override suspend fun calculateInterval(startTime: Long, endTime: Long, allowMissingData: Boolean): TDD? =
-        notRecorded(coroutineContext, "calculateInterval", listOf(startTime.toString(), endTime.toString(), allowMissingData.toString()))
 
     override suspend fun calculateIntervalWithCachedDays(startTime: Long, endTime: Long, allowMissingData: Boolean): TDD? =
         notRecorded(coroutineContext, "calculateIntervalWithCachedDays", listOf(startTime.toString(), endTime.toString(), allowMissingData.toString()))
