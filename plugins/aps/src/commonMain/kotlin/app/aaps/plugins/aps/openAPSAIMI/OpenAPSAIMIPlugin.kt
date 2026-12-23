@@ -6,6 +6,7 @@ import app.aaps.plugins.aps.openAPSAIMI.llm.claude.ClaudeModelResolver
 import app.aaps.plugins.aps.openAPSAIMI.llm.gemini.GeminiModelResolver
 import app.aaps.plugins.aps.openAPSAIMI.extensions.aimiTickGlucoseStatus
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiKeyValueCache
+import app.aaps.plugins.aps.openAPSAIMI.retention.aimiRunRetentionPassNow
 import app.aaps.plugins.aps.openAPSAIMI.utils.AimiStorage
 import app.aaps.plugins.aps.openAPSAIMI.ports.AimiTickCaptureHook
 import app.aaps.plugins.aps.openAPSAIMI.parity.AimiReplayArguments
@@ -137,6 +138,7 @@ import app.aaps.plugins.aps.openAPSAIMI.scenario.InsulinSlopePreserveHysteresis
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.Dispatchers
@@ -482,6 +484,7 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
         // is right - the rule about when to tell the user stays in one place.
         // runCatching inside onEach, not only catch: a failed notification must not end the
         // collection, or the next verdict would go unannounced too.
+        startRetentionSwitchWatcher()
         auditorNotifyJob?.cancel()
         dailyPhysioJob?.cancel()
         dailyPhysioJob = aimiPluginIoScope.launch {
@@ -621,6 +624,8 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
         auditorNotifyJob = null
         dailyPhysioJob?.cancel()
         dailyPhysioJob = null
+        retentionRunNowJob?.cancel()
+        retentionRunNowJob = null
 
         // ?? Stop AIMI Steps Manager
         try {
@@ -725,6 +730,45 @@ open class OpenAPSAIMIPlugin  @Inject constructor(
      */
     private var auditorNotifyJob: Job? = null
     private var dailyPhysioJob: Job? = null
+
+    /** The hand crank of [BooleanKey.OApsAIMIRetentionRunNow]; see [startRetentionSwitchWatcher]. */
+    private var retentionRunNowJob: Job? = null
+
+    /**
+     * Watches the "tidy up now" switch and runs one retention pass when it goes on.
+     *
+     * The daily pass is scheduled by the platform. On iOS that is a `BGProcessingTask`, which the
+     * system may simply never run: on the device this was written for, no pass had ever run and the
+     * decision journal had reached 511 MB with no archive beside it. This gives the person a way to
+     * start one.
+     *
+     * The switch is turned off again as soon as the pass is picked up, not when it finishes, so a
+     * pass that is interrupted - a kill, a restart - does not come back and run again on the next
+     * start. The work itself is safe to repeat; a surprise repeat on a large file is not what the
+     * person asked for.
+     *
+     * Runs on [aimiPluginIoScope], never on the dosing thread: a first pass over a large journal
+     * reads and rewrites the whole file and can take minutes.
+     */
+    private fun startRetentionSwitchWatcher() {
+        retentionRunNowJob?.cancel()
+        retentionRunNowJob = preferences.observe(BooleanKey.OApsAIMIRetentionRunNow)
+            .filter { on -> on }
+            .onEach {
+                preferences.put(BooleanKey.OApsAIMIRetentionRunNow, false)
+                aapsLogger.info(LTag.APS, "retention: manual pass asked for")
+                val changed = runCatching {
+                    aimiRunRetentionPassNow(
+                        storage = storage,
+                        log = { message -> aapsLogger.info(LTag.APS, message) },
+                        warn = { message -> aapsLogger.warn(LTag.APS, message) },
+                    )
+                }.onFailure { t -> aapsLogger.error(LTag.APS, "retention: manual pass failed", t) }.getOrNull()
+                if (changed != null) aapsLogger.info(LTag.APS, "retention: manual pass finished, $changed file(s) changed")
+            }
+            .catch { t -> aapsLogger.error(LTag.APS, "retention: switch watcher error", t) }
+            .launchIn(aimiPluginIoScope)
+    }
 
     /**
      * Instant the current unbroken stress signature started, or null when there is none.

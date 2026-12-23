@@ -98,6 +98,7 @@ internal enum class AimiSettingsSectionId {
     PkpdExpertIobSurveillance,
     PkpdExpertPriorityMaxIob,
     PreferencesRootRemotePin,
+    PreferencesRootRetention,
     EssentialsPatient,
     EssentialsDoseLimits,
     PreferencesAiAdvisorLearning,
@@ -434,6 +435,10 @@ internal object AimiSettingsScreens {
             ),
         ),
         fields(AimiSettingsSectionId.PreferencesRootRemotePin, AimiSettingsContentId.PreferencesRoot, AimiSettingsLevel.ADVANCED, AimiStringKey.RemoteControlPin),
+        // Not a therapy setting, which is why it sits at the root next to the remote PIN rather than
+        // on a screen about dosing: it starts the daily telemetry tidy-up by hand, for the case where
+        // the platform never runs the scheduled one.
+        fields(AimiSettingsSectionId.PreferencesRootRetention, AimiSettingsContentId.PreferencesRoot, AimiSettingsLevel.EXPERT, BooleanKey.OApsAIMIRetentionRunNow),
         // The AIMI keys of the Essentials page, in page order. `AimiEssentialsTest` checks that they
         // are exactly the AIMI keys of `AimiEssentials.rows`; the OpenAPS keys of the page (max basal,
         // max IOB, LGS threshold, SMB switch) are not AIMI keys and have no manifest entry.

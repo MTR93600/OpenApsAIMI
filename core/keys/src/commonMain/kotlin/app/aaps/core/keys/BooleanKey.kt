@@ -641,6 +641,28 @@ enum class BooleanKey(
         summary = KeysStrings.pref_summary_aimi_recursive_belief_authority,
         dependency = OApsAIMIautoDriveActive,
     ),
+    /**
+     * Runs one telemetry retention pass now, then turns itself off again.
+     *
+     * The daily pass is scheduled by `AimiRetentionWorker` on Android and by
+     * `IosRetentionScheduler` on iOS. The iOS one asks the system for a `BGProcessingTask`, and iOS
+     * is free to never run it - on a device that keeps a Bluetooth link alive it may never fire at
+     * all, which is how a decision journal reached 511 MB with no archive ever written. This switch
+     * is the hand crank for that case.
+     *
+     * It is not a setting: nothing reads it as state, and the pass clears it as soon as it starts.
+     *
+     * It is exported with every other key, because `BooleanKey` has no way to say otherwise. That is
+     * accepted rather than unnoticed: the switch is off again within a second of being turned on, so
+     * an export almost always carries `false`, and the worst an import can do is one extra tidy-up,
+     * which is safe to repeat.
+     */
+    OApsAIMIRetentionRunNow(
+        key = "key_aimi_retention_run_now",
+        defaultValue = false,
+        title = KeysStrings.pref_title_aimi_retention_run_now,
+        summary = KeysStrings.pref_summary_aimi_retention_run_now,
+    ),
     OApsAIMIRecursiveBeliefWavelet(
         key = "key_aimi_recursive_belief_wavelet",
         defaultValue = false,

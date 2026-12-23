@@ -188,6 +188,7 @@ internal class AimiPreferenceTree(
         )
         // Single string pref: inline avoids an extra nested sub-screen + full-screen drill-down.
         addAll(shown(AimiSettingsSectionId.PreferencesRootRemotePin))
+        addAll(shown(AimiSettingsSectionId.PreferencesRootRetention))
         add(
             PreferenceSubScreenDef(
                 key = "aimi_compose_tpo",

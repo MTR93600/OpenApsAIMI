@@ -536,6 +536,8 @@
     <string name="pref_summary_aimi_hyper_trajectory_release">When Autodrive V3 is on, lift V3 micro-bolus using scenario projection and trajectory on credible hyper rise. Trigger is not a fixed 200 mg/dL threshold.</string>
     <string name="pref_title_aimi_hyper_trajectory_release_aggressive">HTR aggressive floors</string>
     <string name="pref_summary_aimi_hyper_trajectory_release_aggressive">Raises HTR SMB floors ~15%% when scenario confirms hyper rise. Use only if default release feels too weak.</string>
+    <string name="pref_title_aimi_retention_run_now">Tidy up the telemetry files now</string>
+    <string name="pref_summary_aimi_retention_run_now">Runs the daily tidy-up straight away, then turns itself off. It keeps the last days of each AIMI data file and moves the older part into a compressed archive beside it. Nothing is deleted. On a large file this can take several minutes; it runs in the background and the loop keeps going.</string>
     <string name="pref_title_aimi_recursive_belief_authority">Recursive belief tree authority</string>
     <string name="pref_summary_aimi_recursive_belief_authority">When on, RBT resolves SMB demand and Traj-Bridge suppression from cross-scale tensions (replaces parallel HTR when release authority is active).</string>
     <string name="pref_title_aimi_recursive_belief_wavelet">RBT wavelet belief (experimental)</string>
