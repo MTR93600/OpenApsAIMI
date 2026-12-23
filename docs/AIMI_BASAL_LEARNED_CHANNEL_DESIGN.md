@@ -176,13 +176,24 @@ of magnitude, and the formula answers "no insulin is justified" while they are i
 continuous supply above their profile basal. **It treats maintenance insulin as excess.** Measured
 on real data, it closed the envelope on 97 % of ticks and pinned the rate to its bound on 98.5 %.
 
-The two sides must cover the same horizon:
+The two sides must cover the same horizon. **And the comparison is a path, not an endpoint** - see
+section 16, which measured what the endpoint form does:
 
 ```
-horizon  = the insulin action duration
-drift_h  = the last OBSERVED drift, scaled to that horizon
-headroom = (glucose - target + drift_h) / ISF  -  insulin on board
+for t in 5, 10, ... up to the insulin action duration:
+    value(t) = glucose  -  insulin_effect_by(t)  +  drift_rate * t
+path_min   = the smallest value(t)
+headroom   = (path_min - target) / ISF
 ```
+
+`drift_rate` is the last OBSERVED drift per minute. `insulin_effect_by(t)` is what the insulin
+already on board will have removed by `t`.
+
+**Do not evaluate this only at the end of the horizon.** The insulin effect saturates while the
+drift keeps accumulating, so the endpoint is the most optimistic moment of the whole path and the
+minimum is somewhere in the middle. Measured on real ticks, the endpoint form answers a predicted
+*minimum* of 221 mg/dL at a median glucose of 122, which is not a bound at all. The step form
+answers 116.
 
 Headroom at or below zero: what is already on board covers the horizon, no supplement is justified,
 and the channel may not exceed the profile basal. Above zero, it converts to a rate over the temp
@@ -601,3 +612,81 @@ remove. That trade is a decision, not a measurement, and it is open.
 It does not say the design fails. It says the envelope of section 5 failed, the cause is understood,
 and two repairs measure about the same. Which to take, and whether 11.9 % is acceptable at all,
 needs a qualified reviewer.
+
+## 16. The same assumption, measured in the live engine (2026-12-23)
+
+Sections 5 and 15 are about a channel that does not exist yet. The engine that **does** run carries
+the same assumption, and this section measures it. 12 188 ticks over 43 days, from the decision
+journal of one device.
+
+### The numeric floor is not rare
+
+The PK/PD curve clips every step into `[39, 401]`. That clip is an absorbing rail: once a step is
+at 39 every later step is too.
+
+| | share of ticks |
+|---|---|
+| the curve hit the floor | **44.0 %** |
+| the dose-facing `dose_terminal.min_pred` sat at the floor | **27.9 %** |
+| the dose-facing `dose_terminal.eventual` sat at the floor | 18.8 % |
+| the tube advisor's `min_pred` sat at the floor | 30.2 % |
+
+2944 of the 2954 dose-terminal floor ticks are ticks where the curve itself had hit the floor, so
+the rail propagates almost one for one.
+
+### What it does, and the direction is not the obvious one
+
+The minimum predicted glucose feeds the hypo guards. A floor value therefore **withholds** insulin;
+it does not release it. The one consumer that could cut a bolus for a PK/PD reason barely fires:
+the SMB stage changed the dose on **74 ticks of 12 188 (0.6 %)**, 1.69 U over 43 days, and only 3 of
+those were floor ticks.
+
+So the cost of the floor is not a wrong dose on the floor tick. It is that on about a third of all
+ticks the safety machinery is reading a predicted severe hypo that is an artefact of the clip.
+
+### Why it saturates
+
+Two gates can lift the curve off the floor, and in this person's glucose band neither opens:
+
+- the legacy gate waits for the insulin impact per step to fall under 0.3 mg/dL. With a high insulin
+  load and a learned duration near 6.7 h that never happens inside the 180-minute horizon. The code
+  says so itself: *"with high IOB + long learned DIA that never happens inside the horizon"*.
+- the hyper reversion opens only at **160 mg/dL**.
+
+Between the two there is nothing. Logged reasons over the 5361 floor ticks:
+
+| reason | ticks |
+|---|---|
+| `endo_suppressed_falling_trend` | **3872** |
+| `egp_applied_on_insulin_curves` | 789 |
+| `floor_but_insulin_still_active` | 661 |
+| `floor_no_material_lift` | 39 |
+
+The dominant cause is **Guard B**, which suspends the endogenous reversion whenever glucose is
+falling - not the insulin-active gate. A first reading of a single evening concluded the opposite;
+that reading generalised from the ticks it happened to look at.
+
+### What the repair of section 5 would do here
+
+Same arithmetic, applied to the curve: oppose the last **observed** drift over the same horizon as
+the insulin, as a path minimum. On the 1049 floor ticks that have a recent measurable drift:
+
+| | p05 | median | p95 | above the floor |
+|---|---|---|---|---|
+| without the drift (today) | -189 | **38** | 76 | 49.2 % |
+| with the observed drift | -47 | **116** | 154 | **89.0 %** |
+
+The median goes from the rail to 116 mg/dL, against a median current glucose of 122. The p05 stays
+**negative**: the repair does not blind the curve, it only stops the saturation. Where insulin
+really dominates, the path still dives - for a physiological reason instead of an arithmetic one.
+
+### What this measurement is not
+
+- **An approximation.** The insulin on board is decayed exponentially with a time constant of
+  `DIA/3`; the real engine integrates step by step with absorption and modulation. The order of
+  magnitude holds, the decimals do not.
+- **A complete sample.** 1049 of 2954 floor ticks, because the others have no recent measurable
+  drift - a declared meal, a sensor gap. It is biased toward quiet periods.
+- **A reason to change dosing.** The repair would release insulin that is currently withheld, on
+  about a third of ticks, for one person over 43 days. That is a clinical decision, and this is one
+  measurement.
