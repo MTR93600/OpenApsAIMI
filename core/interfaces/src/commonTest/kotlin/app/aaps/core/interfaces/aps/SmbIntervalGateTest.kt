@@ -16,8 +16,8 @@ class SmbIntervalGateTest {
     }
 
     @Test
-    fun `a bolus 7 s short of the interval is too soon`() {
-        assertTrue(SmbIntervalGate.tooSoon(now - intervalMs + 7_000L, interval, now))
+    fun `a bolus one millisecond inside the tolerance is too soon`() {
+        assertTrue(SmbIntervalGate.tooSoon(now - intervalMs + SmbIntervalGate.TOLERANCE_MS + 1L, interval, now))
     }
 
     @Test
@@ -26,8 +26,18 @@ class SmbIntervalGateTest {
     }
 
     @Test
-    fun `a bolus 5 s short of the interval is not too soon`() {
-        assertFalse(SmbIntervalGate.tooSoon(now - intervalMs + 5_000L, interval, now))
+    fun `the tolerance covers the delay between a tick and the bolus record it writes`() {
+        // The next run measures the age from the time written on the bolus record, not from the
+        // tick that ordered it. Measured on a phone, that delay is 7 to 9 s. A tolerance shorter
+        // than the delay refuses an SMB the interval has in fact allowed, on every second tick:
+        // the loop then doses every ten minutes while believing it doses every five.
+        val writeDelayMs = 9_000L
+        val tickOrderedAt = now - intervalMs
+        val bolusRecordedAt = tickOrderedAt + writeDelayMs
+        assertFalse(
+            SmbIntervalGate.tooSoon(bolusRecordedAt, interval, now),
+            "a bolus ordered one full interval ago must not be refused because its record was written late",
+        )
     }
 
     @Test

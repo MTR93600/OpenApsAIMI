@@ -1,5 +1,6 @@
 package app.aaps.implementation.queue.commands
 
+import app.aaps.core.interfaces.aps.SmbIntervalGate
 import app.aaps.core.data.model.BS
 import app.aaps.core.data.time.T
 import app.aaps.core.interfaces.db.PersistenceLayer
@@ -53,9 +54,12 @@ class CommandSMBBolusTest : TestBaseWithProfile() {
 
     // #5362: the APS allows an SMB 6 s before the full interval. The queue runs later, so it must allow it too.
     @Test
-    fun `execute calls pump when the last bolus is 5 s short of the interval`() = runTest {
+    fun `execute calls pump when the last bolus is inside the tolerance`() = runTest {
+        // Read from SmbIntervalGate, never written here: the queue is the LAST of the three checks
+        // of the same rule, and a queue that is stricter than the APS throws away an SMB the APS
+        // had allowed (#5362).
         whenever(preferences.get(IntKey.ApsMaxSmbFrequency)).thenReturn(3)
-        val lastBolus = BS(timestamp = dateUtil.now() - T.mins(3).msecs() + T.secs(5).msecs(), type = BS.Type.SMB, amount = 0.3, iCfg = someICfg)
+        val lastBolus = BS(timestamp = dateUtil.now() - T.mins(3).msecs() + SmbIntervalGate.TOLERANCE_MS, type = BS.Type.SMB, amount = 0.3, iCfg = someICfg)
         whenever(persistenceLayer.getNewestBolus()).thenReturn(lastBolus)
         val info = smbInfo()
         val pumpResult = PumpEnactResultObject(rh).success(true).enacted(true)
@@ -70,9 +74,10 @@ class CommandSMBBolusTest : TestBaseWithProfile() {
     }
 
     @Test
-    fun `execute rejects when the last bolus is 7 s short of the interval`() = runTest {
+    fun `execute rejects when the last bolus is one second inside the tolerance`() = runTest {
         whenever(preferences.get(IntKey.ApsMaxSmbFrequency)).thenReturn(3)
-        val lastBolus = BS(timestamp = dateUtil.now() - T.mins(3).msecs() + T.secs(7).msecs(), type = BS.Type.SMB, amount = 0.3, iCfg = someICfg)
+        val tooYoung = SmbIntervalGate.TOLERANCE_MS + T.secs(1).msecs()
+        val lastBolus = BS(timestamp = dateUtil.now() - T.mins(3).msecs() + tooYoung, type = BS.Type.SMB, amount = 0.3, iCfg = someICfg)
         whenever(persistenceLayer.getNewestBolus()).thenReturn(lastBolus)
 
         val result = newCommand(smbInfo()).execute()

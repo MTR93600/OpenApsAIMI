@@ -1,5 +1,6 @@
 package app.aaps.plugins.aps.openAPSAIMI.safety
 
+import app.aaps.core.interfaces.aps.SmbIntervalGate
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -39,12 +40,16 @@ class AimiSmbFinalizeMathTest {
     }
 
     @Test
-    fun `refractory lets an SMB through 5 s before the end like the loop does`() {
+    fun `refractory lets an SMB through inside the tolerance like the loop does`() {
+        // The window is read against SmbIntervalGate.TOLERANCE_MS, not against a number written
+        // here: the refractory must never hold back an SMB that the interval rule has allowed, so
+        // the two have to move together.
+        val toleranceMinutes = SmbIntervalGate.TOLERANCE_MS / 60_000.0
         val nearlyDone = AimiSmbFinalizeMath.decide(
             AimiSmbFinalizeMath.Input(
                 proposedUnits = 2.0,
                 safetyUnits = 2f,
-                lastBolusAgeMinutes = 3.0 - 5.0 / 60.0,
+                lastBolusAgeMinutes = 3.0 - toleranceMinutes,
                 baseRefractoryMinutes = 3.0,
             ),
         )
@@ -55,7 +60,7 @@ class AimiSmbFinalizeMathTest {
             AimiSmbFinalizeMath.Input(
                 proposedUnits = 2.0,
                 safetyUnits = 2f,
-                lastBolusAgeMinutes = 3.0 - 10.0 / 60.0,
+                lastBolusAgeMinutes = 3.0 - toleranceMinutes - 5.0 / 60.0,
                 baseRefractoryMinutes = 3.0,
             ),
         )

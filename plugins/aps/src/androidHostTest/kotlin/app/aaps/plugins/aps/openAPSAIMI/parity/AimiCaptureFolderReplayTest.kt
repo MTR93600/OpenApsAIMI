@@ -54,7 +54,10 @@ class AimiCaptureFolderReplayTest {
             println("REPLAY_SKIP ${session.name} ${e.message?.take(80)}")
             return
         }
-        println("REPLAY_HEAD tick | bg | eventual | minGuard | insulinReq | units | rate")
+        // `units` is the SMB channel alone. A row that shows only it under-counts the insulin of a
+        // tick, because the basal channel (`rate` for `duration` minutes) carries the rest, and on a
+        // rise it carries most of it. Both channels are printed for that reason.
+        println("REPLAY_HEAD tick | bg | delta | uam | smbUam | ml | chain | units | rate | duration")
         replayed.forEachIndexed { index, tick ->
             val r = tick.result as? JsonObject
             fun f(name: String): String = r?.get(name)?.jsonPrimitive?.content ?: "-"
@@ -72,7 +75,9 @@ class AimiCaptureFolderReplayTest {
             val bindsBy = Regex("binds=[\\d.]+U/(\\w+)").find(reason)?.groupValues?.get(1) ?: "-"
             val wave = grab("Meal absorption (\\w+)")
             println(
-                "REPLAY_ROW $index | bg=$bg | d=$dlt | uam=$uam | smbUam=$smbUam | ml=$ml | chain=$chain->$chainFinal | units=${f("units")} | waveFloorCancelled=$cancelled | binds=$binds/$bindsBy | wave=$wave | ${session.name}"
+                "REPLAY_ROW $index | bg=$bg | d=$dlt | uam=$uam | smbUam=$smbUam | ml=$ml | chain=$chain->$chainFinal | units=${f("units")} | " +
+                    "rate=${f("rate")} | duration=${f("duration")} | sensRatio=${f("sensitivityRatio")} | " +
+                    "waveFloorCancelled=$cancelled | binds=$binds/$bindsBy | wave=$wave | ${session.name}"
             )
         }
     }
