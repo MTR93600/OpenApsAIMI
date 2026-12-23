@@ -219,18 +219,28 @@ object ReportAiTexts {
     }
 
     /**
-     * The line shown when the AI text is hidden after two refused answers. Advice weighs more than numbers, numbers
-     * more than generic questions, and those more than the form, so the most serious reason is the one shown.
+     * The line shown when the AI text is hidden after two refused answers.
+     *
+     * Treatment advice is still named first, because it is the one the person must know about. But it is no longer
+     * the only thing said: a refused report measured in the field had 2 advice issues out of 27, and the line claimed
+     * treatment advice while the text had really been lost to numbers written as words. Telling someone the AI tried
+     * to advise them, when that is a footnote, is its own kind of wrong.
+     *
+     * A question with no question mark is a form problem and now says so. It used to share the advice line, so a
+     * missing "?" was reported to the person as treatment advice.
      */
     fun hidden(issues: List<ReportAiIssue>): TextRef {
         val kinds = issues.map { it.kind }.toSet()
+        val others = kinds - ReportAiIssue.Kind.PRESCRIPTION
         return when {
-            ReportAiIssue.Kind.PRESCRIPTION in kinds || ReportAiIssue.Kind.NOT_A_QUESTION in kinds -> ApsStrings.aimi_report_ai_hidden_advice
+            ReportAiIssue.Kind.PRESCRIPTION in kinds && others.isNotEmpty() -> ApsStrings.aimi_report_ai_hidden_advice_and_more
+            ReportAiIssue.Kind.PRESCRIPTION in kinds                        -> ApsStrings.aimi_report_ai_hidden_advice
             ReportAiIssue.Kind.NUMBER in kinds || ReportAiIssue.Kind.NUMBER_WORD in kinds ||
-                ReportAiIssue.Kind.EVIDENCE in kinds                                               -> ApsStrings.aimi_report_ai_hidden_numbers
+                ReportAiIssue.Kind.EVIDENCE in kinds                        -> ApsStrings.aimi_report_ai_hidden_numbers
 
-            ReportAiIssue.Kind.NO_NUMBER in kinds                                                  -> ApsStrings.aimi_report_ai_hidden_vague
-            else                                                                                   -> ApsStrings.aimi_report_ai_hidden_format
+            ReportAiIssue.Kind.NO_NUMBER in kinds                           -> ApsStrings.aimi_report_ai_hidden_vague
+            ReportAiIssue.Kind.NOT_A_QUESTION in kinds                      -> ApsStrings.aimi_report_ai_hidden_not_a_question
+            else                                                            -> ApsStrings.aimi_report_ai_hidden_format
         }
     }
 

@@ -82,7 +82,16 @@ class ReportAiInterpreterTest {
         assertTrue("Only when INPUT.body, INPUT.cycle or INPUT.conditions exist" in plan, plan)
         assertTrue("The menstrual cycle may be a cause ONLY when INPUT.cycle exists" in plan, plan)
         assertTrue("always call it \"possible stress\"" in prompt, prompt)
-        assertTrue("No generic question" in plan, plan)
+        // A discussion point is grounded, a question for the doctor is not required to be: the prompt has to say
+        // which is which, or the model writes questions that the number guard then refuses.
+        assertTrue("Every discussion point quotes at least one number of INPUT" in plan, plan)
+        assertTrue("A question for the doctor does not have to" in plan, plan)
+        // Rule 3 names plain counts, not only fractions and multipliers. Its old examples were all quantifiers, and
+        // the model read the rule as being about those: it wrote "quatre-vingt-dix" and the answer was refused.
+        assertTrue("Never spell one, not even a plain count" in prompt, prompt)
+        listOf("huit", "vingt", "quatre-vingt-dix", "eight", "twenty", "ninety").forEach {
+            assertTrue("\"$it\"" in prompt, it)
+        }
     }
 
     @Test

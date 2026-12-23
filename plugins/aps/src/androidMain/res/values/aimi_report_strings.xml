@@ -219,6 +219,8 @@
     <string name="aimi_report_ai_questions">Questions for the doctor</string>
     <string name="aimi_report_ai_hidden_numbers">The AI text is hidden: it used numbers that are not in the report.</string>
     <string name="aimi_report_ai_hidden_advice">The AI text is hidden: it gave treatment advice, which it must not do.</string>
+    <string name="aimi_report_ai_hidden_advice_and_more">The AI text is hidden: it gave treatment advice, which it must not do, and its answer had other problems as well.</string>
+    <string name="aimi_report_ai_hidden_not_a_question">The AI text is hidden: its questions were not written as questions.</string>
     <string name="aimi_report_ai_hidden_format">The AI text is hidden: its answer could not be read.</string>
     <string name="aimi_report_ai_error_key">No AI key is set for the chosen provider. Add one in the AIMI settings, AI page.</string>
     <string name="aimi_report_ai_error_network">The AI service could not be reached. Check the connection and try again.</string>

@@ -174,7 +174,7 @@ class ReportNumberGuardTest {
     }
 
     @Test
-    fun `every discussion point and question must quote a number of the input`() {
+    fun `a discussion point must quote a number of the input, a question for the doctor need not`() {
         fun issuesOf(points: List<String>, questions: List<String>) =
             ReportNumberGuard.check(ReportAiInterpretation("Time in range 68.4 %.", emptyList(), points, questions), input)
         // A value, a mmol/L conversion and an hour of the input are all accepted.
@@ -182,11 +182,18 @@ class ReportNumberGuardTest {
             emptyList(),
             issuesOf(listOf("Is a time in range of 68.4 % enough?", "Is a mean of 8.4 mmol/L right?"), listOf("Why are hypos frequent at 3 am?"))
         )
+        // A discussion point states something, so it has to rest on a number. A question asks, and asking the doctor
+        // whether the night target should be looked at is a fair question with no figure in it.
         val found = issuesOf(listOf("Is my treatment right?"), listOf("Should we talk about the night?", "1. Is 152 mg/dL high?"))
-        assertEquals(listOf("discussion_points[0]", "questions_for_doctor[0]"), found.map { it.detail.substringBefore(':') })
+        assertEquals(listOf("discussion_points[0]"), found.map { it.detail.substringBefore(':') })
         assertTrue(found.all { it.kind == ReportAiIssue.Kind.NO_NUMBER }, found.toString())
-        // An item number at the start of a line is not a value: alone it does not count.
-        assertTrue(issuesOf(emptyList(), listOf("1. Is the night target right?")).any { it.kind == ReportAiIssue.Kind.NO_NUMBER })
+        // An item number at the start of a line is not a value: alone it does not count, for a discussion point.
+        assertTrue(issuesOf(listOf("1. Is the night target right?"), emptyList()).any { it.kind == ReportAiIssue.Kind.NO_NUMBER })
+        // A question with no number at all is accepted now.
+        assertEquals(emptyList(), issuesOf(emptyList(), listOf("Should the night target be reviewed?")))
+        // But a question is still checked for everything else: an invented number is still refused.
+        // 44.7 is in the input neither as a value, nor as 100 minus a per cent, nor as a mmol/L conversion.
+        assertTrue(issuesOf(emptyList(), listOf("Is a time in range of 44.7 % the reason?")).any { it.kind == ReportAiIssue.Kind.NUMBER })
         assertTrue(ReportNumberGuard.quotesInputNumber("Is 70 mg/dL the right line?", ReportNumberGuard.allowed(input)))
         assertFalse(ReportNumberGuard.quotesInputNumber("At 14:00?", ReportNumberGuard.allowed(input)))
     }

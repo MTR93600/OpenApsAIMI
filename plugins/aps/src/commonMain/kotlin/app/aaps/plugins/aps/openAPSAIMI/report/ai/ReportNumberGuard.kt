@@ -103,8 +103,14 @@ object ReportNumberGuard {
     /**
      * Every problem with the numbers of [interpretation]. Empty when they all pass.
      *
-     * Besides the numbers themselves, every discussion point and every question must quote at least one number this
-     * guard accepts ([quotesInputNumber]), so a generic question ("Is my treatment right?") is refused.
+     * Besides the numbers themselves, every **discussion point** must quote at least one number this guard accepts
+     * ([quotesInputNumber]), so a generic claim is refused.
+     *
+     * A **question for the doctor** does not have to. A discussion point asserts something and has to be grounded; a
+     * question asserts nothing, and demanding a figure in it turns an invitation to look ("should the night target be
+     * reviewed?") into a disguised claim. Measured on a refused report, this one rule produced 11 of 27 issues, which
+     * is how the whole AI text ended up hidden. Everything else still applies to a question: invented numbers, number
+     * words and treatment advice are all still refused.
      */
     fun check(interpretation: ReportAiInterpretation, input: JsonObject): List<ReportAiIssue> {
         val allowed = allowed(input)
@@ -112,7 +118,8 @@ object ReportNumberGuard {
             interpretation.texts.forEach { (place, text) -> addAll(checkText(place, text, allowed)) }
             interpretation.causes.forEachIndexed { i, cause -> checkEvidence("causes[$i]", cause, input)?.let { add(it) } }
             interpretation.discussionPoints.forEachIndexed { i, point -> needsNumber("discussion_points[$i]", point, allowed)?.let { add(it) } }
-            interpretation.questionsForDoctor.forEachIndexed { i, question -> needsNumber("questions_for_doctor[$i]", question, allowed)?.let { add(it) } }
+            // No needsNumber() for questions_for_doctor, on purpose - see the KDoc of this function.
+            // They are already checked for invented numbers and number words through `texts` above.
         }
     }
 

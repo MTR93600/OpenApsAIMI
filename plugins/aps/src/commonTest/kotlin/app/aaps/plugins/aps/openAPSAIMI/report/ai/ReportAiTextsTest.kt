@@ -142,9 +142,18 @@ class ReportAiTextsTest {
     }
 
     @Test
-    fun `the hidden line names the most serious reason`() {
+    fun `the hidden line says what really happened, and never calls a form problem advice`() {
         fun kinds(vararg k: ReportAiIssue.Kind) = k.map { ReportAiIssue(it, "") }
-        assertEquals(ApsStrings.aimi_report_ai_hidden_advice, ReportAiTexts.hidden(kinds(ReportAiIssue.Kind.NUMBER, ReportAiIssue.Kind.PRESCRIPTION)))
+        // Advice alone: say that, it is the one the person must know about.
+        assertEquals(ApsStrings.aimi_report_ai_hidden_advice, ReportAiTexts.hidden(kinds(ReportAiIssue.Kind.PRESCRIPTION)))
+        // Advice among other problems: still named first, but no longer presented as the whole story. A real refused
+        // report had 2 advice issues out of 27 and the line claimed treatment advice.
+        assertEquals(
+            ApsStrings.aimi_report_ai_hidden_advice_and_more,
+            ReportAiTexts.hidden(kinds(ReportAiIssue.Kind.NUMBER, ReportAiIssue.Kind.PRESCRIPTION))
+        )
+        // A question with no question mark is a form problem. It used to be reported as treatment advice.
+        assertEquals(ApsStrings.aimi_report_ai_hidden_not_a_question, ReportAiTexts.hidden(kinds(ReportAiIssue.Kind.NOT_A_QUESTION)))
         assertEquals(ApsStrings.aimi_report_ai_hidden_numbers, ReportAiTexts.hidden(kinds(ReportAiIssue.Kind.FORMAT, ReportAiIssue.Kind.EVIDENCE)))
         assertEquals(ApsStrings.aimi_report_ai_hidden_format, ReportAiTexts.hidden(kinds(ReportAiIssue.Kind.FORMAT)))
         assertEquals(ApsStrings.aimi_report_ai_hidden_vague, ReportAiTexts.hidden(kinds(ReportAiIssue.Kind.FORMAT, ReportAiIssue.Kind.NO_NUMBER)))

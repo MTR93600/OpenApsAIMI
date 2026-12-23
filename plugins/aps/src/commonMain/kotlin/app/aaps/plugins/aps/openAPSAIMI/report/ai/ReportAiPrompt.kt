@@ -66,7 +66,7 @@ Answer with ONE JSON object and nothing else, with exactly these four keys:
     {"text": "one possible cause, written as a hypothesis", "evidence_value": 12.3, "evidence_path": "glucose.time_low_pct"}
   ],
   "discussion_points": ["a point to talk about, with a number of INPUT, written as a question?"],
-  "questions_for_doctor": ["a question for the doctor, with a number of INPUT?"]
+  "questions_for_doctor": ["a question for the doctor about this report?"]
 }
 
 ## PLAN
@@ -80,12 +80,12 @@ causes: $MIN_CAUSES to $MAX_CAUSES. Each cause cites a number from a different s
 Factors that are not in the data (${NOT_IN_DATA.joinToString(", ")}) are never a cause. They may only appear in a question for the doctor.
 These factors may be a cause ONLY when their block is in INPUT.body, and then the cause cites a number of that block in evidence_path: ${BODY_FACTORS.joinToString("; ")}. Without their block they are not in the data: they may only appear in a question for the doctor.
 The menstrual cycle may be a cause ONLY when INPUT.cycle exists, and the cause then cites a number of INPUT.cycle. Inflammation, thyroid and a declared illness may be a cause ONLY when INPUT.conditions exists, and the cause then cites a number of INPUT.conditions. This is the only exception to the rule on illness above: fever, digestion and alcohol stay outside the data.
-No generic question: every discussion point and every question quotes at least one number of INPUT.
+Every discussion point quotes at least one number of INPUT: it states something, so it must be grounded. A question for the doctor does not have to - it asks, it does not claim - but it must still be about this report.
 
 ## RULES
 1. Use only numbers that are in INPUT. You may round them, write 100 minus a per cent, or give a mg/dL value in mmol/L. Do not compute any other number: no differences, no ratios, no sums. INPUT.derived already has the computed numbers.
 2. evidence_value is a number of INPUT and evidence_path is where it is, keys joined with dots, a list item as name[0]. Example: "highlights[0].count".
-3. Write numbers with the digits 0-9 only, never with words (not "half", "two thirds", "moitié", "deux", "double", "doublé", "triple", "triplé", "dozen", "douzaine", "dizaine", "vingtaine", "centaine", "hundreds", "thousands"), never with other digits or fraction signs (not "٤", "½"). At most one decimal (two for a key ending in _ratio), no thousands separator.
+3. Write EVERY number with the digits 0-9. Never spell one, not even a plain count: write "8" and "20" and "90", not "huit", "vingt", "quatre-vingt-dix", "eight", "twenty", "ninety". The same for fractions and multipliers (not "half", "two thirds", "moitié", "deux", "double", "doublé", "triple", "triplé", "dozen", "douzaine", "dizaine", "vingtaine", "centaine", "hundreds", "thousands") and for other digits or fraction signs (not "٤", "½"). At most one decimal (two for a key ending in _ratio), no thousands separator.
 4. Hours of the day only when they are in INPUT (keys ending in _hour). A number followed by h, am, pm, heures or hours is read as an hour of the day.
 5. Never tell the person what to do with the treatment: none of these words (${ReportPrescriptionGuard.VERBS.joinToString(", ")}), no amount of insulin or carbs (no number followed by U, units, g or grams).
 6. Every discussion point and every question ends with "?".

@@ -218,6 +218,8 @@
     <string name="aimi_report_ai_questions">Questions pour le médecin</string>
     <string name="aimi_report_ai_hidden_numbers">Le texte de l’IA est masqué : il utilisait des chiffres absents du rapport.</string>
     <string name="aimi_report_ai_hidden_advice">Le texte de l’IA est masqué : il donnait un conseil de traitement, ce qui est interdit.</string>
+    <string name="aimi_report_ai_hidden_advice_and_more">Le texte de l’IA est masqué : il donnait un conseil de traitement, ce qui est interdit, et sa réponse avait aussi d’autres problèmes.</string>
+    <string name="aimi_report_ai_hidden_not_a_question">Le texte de l’IA est masqué : ses questions n’étaient pas écrites comme des questions.</string>
     <string name="aimi_report_ai_hidden_format">Le texte de l’IA est masqué : sa réponse était illisible.</string>
     <string name="aimi_report_ai_error_key">Aucune clé d’IA pour le fournisseur choisi. Ajoutez-en une dans les réglages AIMI, page IA.</string>
     <string name="aimi_report_ai_error_network">Le service d’IA est injoignable. Vérifiez la connexion et réessayez.</string>
