@@ -21,7 +21,12 @@ internal class BasalAdaptiveRecordsCsv(private val storage: AimiStorage) {
             (SmbRefinementFeatureSchema.latentFeatureNames +
                 SmbRefinementFeatureSchema.modeFeatureNames +
                 SmbRefinementFeatureSchema.causalFeatureNames +
-                BasalCsvSchema.causalColumns).joinToString(",")
+                BasalCsvSchema.causalColumns).joinToString(",") +
+            // The scaling decision of the tick. Appended last, after every existing block, so a row
+            // written before this change keeps parsing: the parser reads by name and guards on the
+            // required block only. `basalScale` is NOT replaced; it still holds the heuristic
+            // fallback the trainer anchors on today. See BasalNeuralLearner.recordRow.
+            ",appliedBasalMultiplier,hMult,nMult,nSource"
 
     /**
      * Appends one row, after the header was brought up to date.

@@ -1754,6 +1754,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             work.consoleLog.add("🛡️ BASAL_UNIFIED_SCALING: H=${aimiFmt2(hMult)}x / N=${aimiFmt2(nMult)}x -> Applied=${aimiFmt2(causalState.adaptiveMult)}x")
         }
         lastAdaptiveBasalTrace = buildAdaptiveBasalTrace(hMultRaw, hMult, nDecision, causalState.adaptiveMult)
+        lastAppliedBasalMultiplier = causalState.adaptiveMult
+        lastHMult = hMult
+        lastNMult = nMult
+        lastNSource = (nDecision?.source ?: BasalNeuralLearner.BasalMultiplierSource.DISABLED).name.lowercase()
         val isConfirmedHighRiseLocal =
             ctx.glucoseStatus.glucose > 150.0 && ctx.glucoseStatus.combinedDelta > 1.5 && (ctx.glucoseStatus.bgAcceleration ?: 0.0) > 0.4
         applyThyroidModule(ctx.profile)
@@ -9617,6 +9621,18 @@ class DetermineBasalaimiSMB2 @Inject constructor(
     private var lastAdaptiveBasalTrace: JsonObject? = null
 
     /**
+     * The same scaling decision as [lastAdaptiveBasalTrace], kept as plain numbers.
+     *
+     * The training row needs these, and it must not parse the JSON trace back to get them. They are
+     * written once per tick in `bootstrapPhysiologyAfterEarlyTick`, which runs before every early
+     * return, so they are fresh on all three paths that reach the learner.
+     */
+    private var lastAppliedBasalMultiplier: Double = Double.NaN
+    private var lastHMult: Double = Double.NaN
+    private var lastNMult: Double = Double.NaN
+    private var lastNSource: String = "unknown"
+
+    /**
      * Carbs on board (g) read at the start of the current tick, for the basal-learning CSV.
      *
      * It is reset to `NaN` on every tick on purpose. A row written before the tick has read `mealData`
@@ -15457,6 +15473,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             physioFeatures = currentBasalPhysioFeatures(),
             bolusInsulinU = windowBolusU,
             cobGrams = windowCobG,
+            appliedBasalMultiplier = lastAppliedBasalMultiplier,
+            hMult = lastHMult,
+            nMult = lastNMult,
+            nSource = lastNSource,
         )
         // The learner writes no file: its row goes back to the shell as a record.
         recordRow?.let { row -> work.effects += AimiTickRecords.basalAdaptiveRow(row) }
