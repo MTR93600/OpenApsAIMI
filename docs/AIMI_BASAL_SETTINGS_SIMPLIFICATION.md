@@ -291,3 +291,95 @@ splitting the fields, which is what the four new columns now make possible.
   purpose. Their rate will change.
 - The lot order. Lot 4 is the slowest and could be split out entirely if the settings screen is
   wanted sooner.
+
+## 11. Four candidates, read again on 2026-12-23
+
+Eight readings, four of them adversarial, against the four things that could come next. The order
+below is what they produced, and it is not the order this note had.
+
+### 11.1 A new candidate, created by the column change itself
+
+`BasalAdaptiveRecordsCsv.ensureCsvSchema` had three defects, and the commit that added the four
+columns is what made them fire:
+
+- `AimiStorage.readLines` answers an **empty list when the file is unreadable**, and
+  `readFirstLine` answers `null` both for an empty file and for an unreadable one. The code wrote
+  the header alone in both cases, so one failed read replaced the whole training corpus with a
+  single line, with nothing logged.
+- `writeText` truncates before it writes. A crash during the rewrite lost everything.
+- It is not a one-shot. A failed write leaves the header stale, so the whole-file rewrite is retried
+  on every tick, for ever.
+
+Fixed: the empty-list case is now read as a failure and the file is left alone, the size separates a
+truly empty file from an unreadable one, and the swap goes through `AimiStorage.rewriteLines`, which
+builds a scratch sibling and renames it into place. Six tests in
+`BasalAdaptiveRecordsCsvSchemaTest` pin it; one of the six fails on the old code, and that one is
+the erasure.
+
+**Still open.** The rows are still held as a `List<String>` during the rewrite, so the peak memory
+is about twice the file size, and this file has no retention rule. Removing that needs a line
+*sequence* from the storage layer: `AimiStreamingLines` walks a file with bounded memory but calls
+back rather than yielding, and a sequence built on it would leak the open file if the consumer
+stopped early. That is a change of its own, and it is the reason the retention question should be
+answered at the same time.
+
+### 11.2 The anchor gap is now measured, not argued
+
+The claim that the move could not be measured before weeks of new rows was **wrong**.
+`AIMI_Decisions.jsonl` has always carried `adjustments.adaptive_basal` with `h_mult`, `n_mult`,
+`combined` and `n_source`, per tick, with a timestamp, and it is archived for twelve months. Joining
+it to the corpus rebuilds the applied multiplier over history.
+
+Measured on 1707 joined ticks. The two files are written about half a second apart, and the result
+is flat from a 5-second join window to a 300-second one, so the join is not an artefact:
+
+| | |
+|---|---|
+| median \|applied − anchor\| | 0.066 |
+| ticks differing by more than 0.05 | 54.8 % |
+| ticks differing by more than 0.10 | 36.1 % |
+| mean signed difference | **−0.104** |
+
+The anchor the trainer uses is, on average, 0.10 of multiplier **above** what the tick really
+applied, and it is wrong by more than 0.05 on over half the ticks. That is the number that decides
+whether the move is worth its risk.
+
+Coverage caveat: 1707 of about 17 000 corpus rows, limited to the days the journal exports cover.
+It is a sample, not the whole history.
+
+### 11.3 Two traps that must be handled when the anchor moves
+
+- **Never add the new column to `required`.** `BasalMlTrainingCoordinator.readRaw` builds
+  `requiredMaxIdx = required.max()` and skips any row shorter than it. `appliedBasalMultiplier` sits
+  in the last block, so putting it in `required` would drop every row written before the column
+  existed — the whole history, on the day the anchor moves. It must be read like the optional
+  columns, with a fall back to `basalScale`.
+- **The label window cuts both ways.** The known half is that a row recorded at an applied 0.70 with
+  a label asking for less is dropped, which censors the protective rows. The half this note missed:
+  a row at 0.70 asking for a little more, say 0.72, is **kept and relabelled 0.85**, because neither
+  flip guard fires. The head is then taught a forced +21 % on exactly the ticks where the H channel
+  was defending. Any decision on `BASAL_MIN` must cover that case, not only the dropped rows.
+
+### 11.4 The decay keys need one fact nobody here can read
+
+Cutting them is safe only if the stored values already equal the defaults, because with adaptive
+basal on and no model loaded the decay is live and reaches the pump rate. On iOS the settings live
+in an encrypted store, and the exported preference file is encrypted too, so the values can only be
+read from the settings screen by the person who owns the device. That is the blocker, and it is not
+a code question.
+
+A second finding reorders this lot: the decay keys still shape `basalScale`, which is still the
+training anchor. Cutting them before the anchor moves would change the corpus under the very
+measurement that justifies moving it. The anchor work goes first.
+
+### 11.5 The database head stays blocked, and nothing is lost by waiting
+
+`HeadMode` has exactly two values, both written as a byte into the model file, and the whole Rust
+training pipeline is denominated in insulin units. A basal multiplier is dimensionless, so a basal
+head is a third `HeadMode` plus a third label definition — a change of the model file format, not a
+column. A third `schema_code` is **not** forced: `KnownSchema::for_feature_count` already maps 28
+features to the AIMI UAM schema, so a basal head that reuses those features needs no new schema.
+
+Until the format question is decided, any column added to the table is a guess. Nothing is lost by
+waiting, because the CSV already records the four fields with a timestamp — provided 11.1 keeps it
+alive.
