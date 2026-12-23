@@ -163,13 +163,30 @@ insulin on board and sensitivity justify. **The exception changes the speed, not
 The envelope answers one question: **how much more insulin is justified, given what is already
 acting?**
 
+The first version of this section was wrong, and section 15 measures how wrong. It said:
+
 ```
-headroom (units) = (glucose - target) / ISF  -  insulin on board
+headroom (units) = (glucose - target) / ISF  -  insulin on board        # REFUTED
 ```
 
-Headroom at or below zero: the insulin already on board is enough to bring glucose to target, no
-supplement is justified, and the channel may not exceed the profile basal. Headroom above zero: it
-converts to a rate over the temp basal duration.
+Insulin on board acts over the whole insulin action duration - about seven hours here. Glucose minus
+target is an instant. Subtracting one from the other assumes glucose stands still for those seven
+hours. For a person whose glucose would rise without insulin, that assumption is wrong by an order
+of magnitude, and the formula answers "no insulin is justified" while they are in fact running on a
+continuous supply above their profile basal. **It treats maintenance insulin as excess.** Measured
+on real data, it closed the envelope on 97 % of ticks and pinned the rate to its bound on 98.5 %.
+
+The two sides must cover the same horizon:
+
+```
+horizon  = the insulin action duration
+drift_h  = the last OBSERVED drift, scaled to that horizon
+headroom = (glucose - target + drift_h) / ISF  -  insulin on board
+```
+
+Headroom at or below zero: what is already on board covers the horizon, no supplement is justified,
+and the channel may not exceed the profile basal. Above zero, it converts to a rate over the temp
+basal duration.
 
 Three properties fall out:
 
@@ -177,11 +194,16 @@ Three properties fall out:
 the next cycle. The loop brakes without a rule telling it to. That is negative feedback, not an
 added guard.
 
-**It opens when it should.** Glucose high and little insulin on board: the headroom is wide and the
-model may react hard.
+**It opens when it should.** Glucose high, or a drift that has been measured and is pushing up, with
+little insulin on board: the headroom is wide and the model may react hard.
 
-**It needs no setting.** It is computed from glucose, target, ISF and insulin on board - four
-quantities the system already holds.
+**It needs no setting.** It is computed from glucose, target, ISF, insulin on board and the drift
+already measured - quantities the system holds.
+
+**The horizon is the cost of this fix.** Scaling a 30-minute drift across seven hours assumes the
+drift continues. A drift that stops - the end of a dawn rise, activity starting - leaves the envelope
+too permissive exactly when it should not be. That needs a guard of its own, and it is open: see
+section 15.
 
 ### The rule that makes the envelope credible
 
@@ -194,8 +216,14 @@ This is the same defect measured on the training anchor: the learned value conta
 output. Here it is forbidden by construction. The model decides **inside** the envelope and never
 touches it.
 
-The accepted cost: the envelope is conservative on a fast rise that starts from a glucose still near
-target. It waits for glucose to rise before it opens. That is the price of an honest bound.
+**The fix above does not break this rule, and the difference is the whole point.** The drift the
+envelope uses is the last drift that was **observed** - computed after the fact from the glucose
+trace and the insulin that was really delivered. The drift the model produces is a **prediction**,
+and the envelope never reads it. One is a measurement of what happened; the other is an opinion
+about what will happen. Only the first may set a bound.
+
+The accepted cost: the envelope stays conservative when a rise starts and no rise has been measured
+yet. It waits for one window before it opens. That is the price of an honest bound.
 
 ### One detail that is not a detail
 
@@ -323,3 +351,253 @@ and `BeliefLeafAdapterRegistry.kt:218-220` divide a multiplier in the range 0.80
   basal or merely narrow the step?
 - What happens on a sensor gap? The drift label needs a glucose trace; a gap is not a zero drift.
 - Does the strength fraction belong to the person, or should it also be derived?
+
+## 13. Gate 1, first attempt 2026-12-23: blocked on instrumentation
+
+> **Superseded by section 14 the same day.** This section reads the delivered insulin out of the
+> decision journal and concludes it cannot be done. That conclusion was right about the journal and
+> wrong about the system: the treatment database holds the same ground truth, and it is retroactive.
+> Kept because the three obstacles it measures are real and the first two still hold.
+
+Gate 1 of section 6 was run against the recorded data. **It could not be evaluated.** The model was
+never fitted, because no honest label could be built. The design is not refuted; it is not testable
+with what the system records today.
+
+### What was used
+
+The live decision journal, 510 MB, 12 165 ticks in the current schema, 2026-11-10 to 2026-12-23,
+one tick every five minutes. Older exports were discarded: 94.5 % of their lines predate the fields
+this needs, and counting those absences as zeros produced a wrong meal rate on the first pass.
+
+### Obstacle 1: there is no usable meal signal to exclude on
+
+Over those 12 165 ticks:
+
+| Flag | Share of ticks |
+|---|---|
+| declared meal mode | 8.9 % |
+| inferred absorption episode | **85.5 %** |
+| meal context | 55.9 % |
+| any of them | 89.4 % |
+
+Section 4.1 requires meal windows plus their insulin-action tail to be excluded. Applying it with
+the inferred episode leaves **0 rows of 12 165**. The inferred detector is on almost always, so it
+carries no information, and it cannot be used to protect a training set.
+
+This also settles section 9 item 1 in the direction of the old measurement, not against it. An
+earlier pass in this session reported 15 % and was wrong: it counted missing fields in the old
+journals as "no meal".
+
+### Obstacle 2: the tail rule alone removes more than half the data
+
+Declared meals plus the effective insulin action duration after each one exclude **6 835 ticks,
+56 %**, before any other filter. The rule is right - section 4.1 explains why - but it means a
+corpus that is clean by construction is a small fraction of a day.
+
+### Obstacle 3: delivered insulin cannot be reconstructed from the journal
+
+The label needs the insulin effect subtracted, which needs the insulin that was really delivered.
+Reconstructing it from `outcome.target_basal_rate_uph` and `outcome.amount` gives about **65 U per
+day** (median over 42 full days: 28.5 U of SMB, 37.0 U of basal).
+
+That is inconsistent with the journal's own insulin on board. At that delivery rate, with the
+effective action duration this system uses, the steady-state insulin on board above profile would be
+several units. The recorded value has a median of **1.0 U**. The reconstruction is out by roughly a
+factor of four.
+
+The cause is that the journal records the decision of each tick, not the command the pump
+acknowledged. A rate that is re-stated every five minutes, or an SMB that a gate then refused, is
+counted as delivered insulin.
+
+The effect on the label is not noise, it is bias in the dangerous direction: the insulin term alone
+had a median of **+26.8 mg/dL per 30 min** while the measured glucose change at night had a median
+of **+1.6 mg/dL** and a mean of **+0.06**. The glucose trace is sound. The insulin term is not.
+
+### What is left when nothing is reconstructed
+
+Restricting to windows with nothing to reconstruct - no SMB, and the rate within 5 % of the profile
+basal for the whole window, so that absorbed insulin is exactly the fall in insulin on board - leaves
+**9 windows out of 12 165**.
+
+### What this means
+
+**The corpus is not instrumented for outcome learning.** This is upstream of the design in this
+document, and upstream of the present learning too: no label that subtracts an insulin effect can be
+trusted while delivered insulin is not recorded. It is a plausible part of why the existing basal
+learning has so little to show.
+
+### The next step this produces
+
+Record the ground truth per tick, and nothing else changes:
+
+- the insulin the pump **acknowledged** since the previous tick, in units, separated into basal and
+  bolus, rather than the rate that was requested;
+- or, equivalently and more directly, the insulin **activity** the engine itself used for the tick,
+  in mg/dL per minute, which removes both the reconstruction and the ISF multiplication from the
+  label.
+
+`adjustments.control_barrier.insulin_term_mgdl_per_min` looks like the second of these but is a term
+of a barrier inequality, not a physical rate, and it is present on a minority of ticks. It was not
+used.
+
+Gate 1 can be re-run once a few weeks of ticks carry one of those two fields. Nothing else in this
+document needs to change for that.
+
+### What was not done
+
+No model was fitted. No conclusion is claimed about whether a drift model can beat "the drift is
+zero". That question is still open, and it is still the question that decides whether this design
+proceeds.
+
+## 14. Gate 1, run 2026-12-23: **passed**
+
+Section 13 stopped because the delivered insulin could not be read out of the decision journal. It
+does not have to be: the **treatment database holds it**, every bolus and every temp basal with its
+timestamp, and that record is retroactive. Nothing had to be waited for.
+
+### Building the label
+
+- **Deliveries** from the treatment database, `isValid = 1` **and `referenceId IS NULL`**. That
+  second filter is not optional: a row with a `referenceId` is a superseded *version* of another
+  row, not a second treatment. Without it the bolus count is 3212 instead of 1080 and the basal is
+  counted many times over, because a new temp basal replaces the one still running rather than
+  adding to it.
+- **Absorbed insulin** computed from the dose history with the oref exponential model, each bolus
+  using the peak and duration recorded on its own row.
+- **Glucose** from `glucoseValues`, not from the journal.
+- **ISF**: the static profile ISF of the nearest tick.
+- **Exclusions**: declared meal modes plus the insulin action duration after each one.
+
+### The check that made it trustworthy
+
+The reconstructed insulin on board was compared against the value AAPS recorded at the same instants,
+over 305 ticks: journal median 1.487 U, reconstruction median 1.119 U, median difference **-0.089 U**.
+A first attempt that ignored `referenceId` and let temp basals overlap gave a median difference of
+**+8.561 U**, six times the recorded value. The check is what caught it, not the reasoning.
+
+A second check: with the label decomposed, the glucose change over 30 minutes has a **mean of +0.00**
+and a median of -2.0 mg/dL. Glucose is stationary, as it must be. The whole of the drift is the
+insulin term, which says this person's real insulin need sits far above their profile basal - a fact
+about the therapy, not an artefact of the label.
+
+### The result
+
+4224 windows over 37 days, time-ordered split, 30-minute horizon.
+
+| Predictor | MAE (mg/dL per 30 min) |
+|---|---|
+| drift = 0 | 47.75 |
+| drift = mean of the training period | 26.67 |
+| drift = the last fully observed drift | **20.69** |
+| gradient boosting, with the last observed drift as a feature | **17.81** |
+
+The gate in section 6 asks only for "beat drift = zero", which the model does by 63 %. It was held to
+the hardest trivial predictor instead - persistence - and still passes, by **14 %** on this split.
+
+**A leak was found and removed before this number was believed.** The first persistence baseline used
+the drift of the window ending 25 minutes *after* the decision, which does not exist at decision time.
+The honest version looks up, by timestamp, the most recent window that has fully closed.
+
+### Robustness
+
+Five time splits: gain **14.0 % to 21.4 %**, median 18.8 %.
+
+Four insulin curves, forced on every dose (peak/duration in minutes): 35/420, 45/540, 55/300,
+75/360. Gain holds in all four, minimum 14.6 %, medians 18.8 % to 25.5 %. The verdict does not
+depend on the kinetics.
+
+### What this does and does not say
+
+In insulin terms, a mean absolute error of 17.81 mg/dL over 30 minutes is about **0.3 U** at this
+person's profile ISF. That is the size of the error a dose built on this estimate would carry. It is
+a measured error, not a safe one: whether 0.3 U per half hour is acceptable is a clinical judgement
+for a qualified reviewer, not a conclusion of this document.
+
+It is **one person over 37 days**. It says the design is worth continuing. It does not say the design
+works.
+
+Not tested: sensitivity to the ISF used in the label. ISF scales the insulin term directly, so a
+systematically wrong ISF would scale the drift with it.
+
+### What it unblocks, and what it does not
+
+Gate 1 is passed, so section 6's first condition is met and gate 2 - the rate must not live on its
+bound - is now the next measurement.
+
+The recording added to the engine on the same day (`delivered_since_last_tick`) is still worth
+keeping. The model's strongest feature is the last fully observed drift, and computing that on the
+device needs the delivered insulin of each tick at hand rather than a database walk on the dosing
+path.
+
+## 15. Gate 2, run 2026-12-23: **failed as specified**, and section 5 is the reason
+
+Gate 2 of section 6: replayed over history, the share of ticks where the proposed rate touches the
+envelope must stay low, because a rate that lives on its bound is a stop, not a decision.
+
+### What was measured
+
+The same 37 days and the same label as section 14, test period only, 1343 ticks. The rate was built
+the way this document describes it:
+
+```
+wanted    = 2 * predicted drift / ISF              # U/h above profile, to cancel the drift
+allowed   = strength * envelope
+delivered = min(wanted, allowed)
+on the bound  <=>  wanted > allowed
+```
+
+### The result, with the envelope as section 5 first wrote it
+
+| Strength | On the bound | Delivered, median |
+|---|---|---|
+| 0.25 | 99.3 % | 0.50 U/h |
+| 0.50 | 98.8 % | 0.50 U/h |
+| 0.75 | 98.7 % | 0.50 U/h |
+| 1.00 | 98.5 % | 0.50 U/h |
+
+The envelope was **closed on 97.1 %** of ticks, so the channel delivered the profile basal and
+nothing else, whatever the strength. Today's system doses 35 % of its insulin on a ceiling; this
+design would have done it on about 98 %. **Failed, and worse than what it replaces.**
+
+### Why - and it is not the data
+
+```
+headroom = (116 - 110) / 60  -  1.0  =  0.1 - 1.0  =  -0.9 U
+```
+
+Near target with about one unit on board, the old formula says the insulin already given will reach
+target by itself. That is only true if glucose stands still, and section 14 measured a drift of
++38 mg/dL per 30 minutes. **The formula treats maintenance insulin as excess.** The same mistake is
+already on record in this project against the ISF floor.
+
+### What was tried
+
+| Envelope | Closed | On the bound | Delivered, median |
+|---|---|---|---|
+| section 5 as written | 97.1 % | 98.5 % | 0.50 U/h |
+| plus the last observed 30-minute drift | 91.4 % | 96.9 % | 0.50 U/h |
+| drift scaled to a 2-hour horizon | 48.3 % | 60.3 % | 0.60 U/h |
+| **drift scaled to the 7-hour action duration** | **10.8 %** | **11.9 %** | **1.22 U/h** |
+| a flat cap of 3x the profile basal | - | 12.8 % | 1.26 U/h |
+
+Matching the horizons is what fixes it, and section 5 now says so.
+
+### What is still not settled
+
+**11.9 % is better, not good.** It is a third of today's 35 %, but it is not a rate that lives away
+from its bound. And the comparison is not like for like: this measurement excludes meals, the 35 %
+figure does not.
+
+**The horizon is an extrapolation.** Scaling 30 minutes of drift across seven hours assumes the
+drift continues. A drift that ends leaves the envelope open exactly when it should close. No guard
+for that is designed yet, and it is the first thing to work on.
+
+**A flat multiple of the profile basal does as well**, with a formula a person can check in their
+head and no extrapolation at all. It costs a configured number, which is what this design set out to
+remove. That trade is a decision, not a measurement, and it is open.
+
+### What this does not say
+
+It does not say the design fails. It says the envelope of section 5 failed, the cause is understood,
+and two repairs measure about the same. Which to take, and whether 11.9 % is acceptable at all,
+needs a qualified reviewer.
