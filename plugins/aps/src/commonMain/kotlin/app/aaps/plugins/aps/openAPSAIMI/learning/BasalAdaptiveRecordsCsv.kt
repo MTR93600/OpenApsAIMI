@@ -36,34 +36,63 @@ internal class BasalAdaptiveRecordsCsv(private val storage: AimiStorage) {
      */
     fun append(row: String): Boolean {
         val file = storage.file(FILE_NAME)
+        // The row is appended even when the header could not be brought up to date. A stale header
+        // only hides the newest columns from the parser, which reads by name; dropping the row would
+        // lose a training sample for good. The next tick tries the header again.
         ensureCsvSchema(file)
         return storage.appendText(file, row)
     }
 
     /**
      * Ensure the CSV header is the current one. Fresh file → write it. Existing file with an older
-     * header → replace the header line in place. Old data rows keep their own width; the parser reads
-     * by column name, so a column they do not have is read as absent (schema versioning + backfill).
+     * header → replace the header line. Old data rows keep their own width; the parser reads by
+     * column name, so a column they do not have is read as absent (schema versioning + backfill).
+     *
+     * **A read that fails must never look like an empty file.** [AimiStorage.readLines] answers an
+     * empty list when the file is unreadable, and [AimiStorage.readFirstLine] answers `null` both for
+     * an empty file and for an unreadable one. The code here used to write the header alone in both
+     * cases, so one failed read replaced a whole training history with a single line, silently. The
+     * file size tells the two apart, and when it cannot, this leaves the file exactly as it is.
+     *
+     * The rewrite goes through [AimiStorage.rewriteLines], not [AimiStorage.writeText]: the new
+     * content is built in a scratch sibling and swapped in with a rename, so a crash or a flat
+     * battery during the rewrite leaves the corpus untouched. `writeText` truncates first.
+     *
+     * Known limit: the rows are still held as a `List<String>` while they are rewritten, so the peak
+     * memory is about twice the file size. This file gains a row every loop tick and has no retention
+     * rule, so that cost grows for ever. Removing it needs a line *sequence* from the storage layer -
+     * `AimiStreamingLines` walks a file with bounded memory but calls back rather than yielding, and
+     * a sequence built on it would leak the open file if the consumer stopped early. That is a change
+     * of its own.
+     *
+     * @return `true` when the header on disk is the current one afterwards.
      */
-    private fun ensureCsvSchema(file: AimiPath) {
-        if (!storage.exists(file)) {
-            storage.writeText(file, header + "\n")
-            return
+    private fun ensureCsvSchema(file: AimiPath): Boolean {
+        if (!storage.exists(file)) return storage.writeText(file, header + "\n")
+        val firstLine = storage.readFirstLine(file)
+        if (firstLine == header) return true
+        if (firstLine == null) {
+            // Empty file, or a read that failed. Only the size separates them.
+            return if (storage.sizeBytes(file) == 0L) storage.writeText(file, header + "\n") else false
         }
-        val firstLine = storage.readFirstLine(file) ?: ""
-        if (firstLine != header) {
-            val lines = storage.readLines(file).toMutableList()
-            if (lines.isEmpty()) {
-                storage.writeText(file, header + "\n")
-            } else {
-                lines[0] = header
-                storage.writeText(file, lines.joinToString("\n") + "\n")
-            }
-        }
+        val lines = storage.readLines(file).toMutableList()
+        // `readFirstLine` just proved there is a line to read, so an empty list here is a failed
+        // read, not an empty file. The rows are still on disk: leave them there.
+        if (lines.isEmpty()) return false
+        lines[0] = header
+        return storage.rewriteLines(file, storage.file(TMP_FILE_NAME), lines.asSequence())
     }
 
-    private companion object {
+    internal companion object {
 
         const val FILE_NAME = "basal_adaptive_records.csv"
+
+        /**
+         * The scratch sibling the header rewrite is built in. The name follows the one the Autodrive
+         * backfiller already uses (`autodrive_dataset_tmp.csv`), because a temporary file in the AIMI
+         * directory is not private: the backup manager walks that directory and decides what to keep
+         * from the file name.
+         */
+        const val TMP_FILE_NAME = "basal_adaptive_records_tmp.csv"
     }
 }
