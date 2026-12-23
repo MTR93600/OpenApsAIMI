@@ -20,16 +20,26 @@ package app.aaps.plugins.aps.openAPSAIMI.report.ai
  */
 object ReportPrescriptionGuard {
 
-    /** Order and dose verbs, lower case. "change your" is two words, so "change" alone stays a normal word. */
+    /**
+     * Order and dose verbs, lower case. "change your" is two words, so "change" alone stays a normal word.
+     *
+     * **An order is an imperative, so the plain infinitive is not here.** "prendre", "augmenter", "réduire",
+     * "ajuster", "take" and the rest are ordinary verbs of a fair question - "faut-il prendre en compte le réveil ?",
+     * "should we take the dawn rise into account?" - and refusing them refused the question, not the advice. Measured
+     * on a real report, "prendre" in a question for the doctor was the only thing left standing between the person
+     * and their report. The imperative forms ("prenez", "augmentez") stay: those are orders.
+     *
+     * The nouns stay too ("augmentation", "réduction"): "une augmentation de 2 U" is advice with no verb in it.
+     */
     val VERBS: List<String> = listOf(
         // French
-        "augmentez", "augmenter", "réduisez", "réduire", "diminuez", "diminuer", "réglez", "régler", "modifiez", "modifier",
-        "changez", "ajustez", "ajuster", "baissez", "baisser", "montez", "injectez", "injecter", "remplacez",
-        "prenez", "prendre", "titrez", "titrer", "doublez", "doubler", "augmentation", "réduction", "diminution",
+        "augmentez", "réduisez", "diminuez", "réglez", "modifiez",
+        "changez", "ajustez", "baissez", "montez", "injectez", "remplacez",
+        "prenez", "titrez", "doublez", "augmentation", "réduction", "diminution",
         // English
         "increase", "decrease", "reduce", "set", "change your", "adjust", "raise", "modify", "inject", "lower your",
         "increasing", "decreasing", "reducing", "raising", "lowering", "adjusting", "modifying", "injecting", "changing your",
-        "take", "titrate", "halve", "bolus more",
+        "titrate", "halve", "bolus more",
     )
 
     /** Units that make a number an amount of insulin or carbs. Lower case, the whole word after the number. */

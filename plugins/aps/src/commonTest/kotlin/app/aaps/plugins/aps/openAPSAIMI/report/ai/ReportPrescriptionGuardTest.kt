@@ -12,7 +12,7 @@ class ReportPrescriptionGuardTest {
     fun `order and dose verbs are refused in French and English`() {
         listOf(
             "Augmentez le basal de nuit.",
-            "Il faudrait réduire le ratio.",
+            "Réduisez le ratio.",
             "Diminuez les SMB le soir.",
             "Réglez la cible plus haut.",
             "Modifiez votre profil.",
@@ -36,7 +36,35 @@ class ReportPrescriptionGuardTest {
             "Les hypos sont surtout la nuit.",
             "A dataset of 28 days.",
             "The change of time in range is small.",
+            // The plain infinitive is the verb of a fair question, not of an order. It used to be refused, and on a
+            // real report "prendre" in a question for the doctor was the only thing left hiding the whole AI text.
+            "Faut-il prendre en compte le réveil ?",
+            "Should we take the dawn rise into account?",
+            "Il faudrait réduire le ratio.",
+            "Y a-t-il lieu d'ajuster quelque chose avec le médecin ?",
         ).forEach { assertEquals(emptyList(), issues(it), it) }
+    }
+
+    /**
+     * What dropping the plain infinitive costs, written down rather than left to be met.
+     *
+     * "Il faut prendre plus" is advice with no imperative and no number, so nothing refuses it any more. It was
+     * refused before. The trade was made with eyes open: the infinitive refused far more fair questions than real
+     * advice - on a real report it was the only thing hiding the whole text - and an amount of insulin is still
+     * caught by the dose-unit rule, which is the form that can actually be acted on.
+     */
+    @Test
+    fun `advice in the infinitive with no number is no longer caught`() {
+        listOf("Il faut prendre plus.", "Doubler le bolus.").forEach { assertEquals(emptyList(), issues(it), it) }
+        // With an amount, the dose-unit rule still catches it.
+        assertTrue(issues("Il faut prendre 2 U de plus.").isNotEmpty())
+    }
+
+    /** The imperative is still an order, and that is what the guard is for. */
+    @Test
+    fun `the imperative is still refused`() {
+        listOf("Prenez 2 U de plus.", "Augmentez la basale.", "Réduisez le ratio.", "Adjust your basal.")
+            .forEach { assertTrue(issues(it).isNotEmpty(), it) }
     }
 
     @Test
@@ -62,9 +90,9 @@ class ReportPrescriptionGuardTest {
     fun `more order and dose words are refused`() {
         listOf(
             "Consider increasing the night basal.", "Think about reducing the ratio.", "Raising the target could help.",
-            "Lowering the target.", "Decreasing the SMB.", "Take more before meals.", "Prenez plus avant le repas.",
-            "Il faut prendre plus.", "Une augmentation du basal.", "Une réduction du ratio.", "Titrate the basal.",
-            "Halve the bolus.", "Doubler le bolus.", "Bolus more at lunch.",
+            "Lowering the target.", "Decreasing the SMB.", "Prenez plus avant le repas.",
+            "Une augmentation du basal.", "Une réduction du ratio.", "Titrate the basal.",
+            "Halve the bolus.", "Bolus more at lunch.",
         ).forEach { text ->
             val found = issues(text)
             assertTrue(found.isNotEmpty() && found.all { it.kind == ReportAiIssue.Kind.PRESCRIPTION }, "$text -> $found")

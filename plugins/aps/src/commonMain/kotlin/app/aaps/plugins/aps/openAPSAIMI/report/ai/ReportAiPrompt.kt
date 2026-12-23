@@ -73,7 +73,7 @@ Answer with ONE JSON object and nothing else, with exactly these four keys:
 summary, in this order:
 1. The glucose result: time in range, time below and above range, mean glucose.
 2. The hypos: when they happen (INPUT.derived.hypos_by_part_of_day, the peak hypo-risk hour), how severe they are, and the recovery after them.
-3. How the loop delivered the insulin: use the numbers of INPUT.derived (basal_delivered_vs_profile_ratio, smb_share_of_total_pct).
+3. How the loop delivered the insulin: use derived.basal_delivered_vs_profile_ratio and derived.smb_share_of_total_pct. Write an evidence_path in full, from the first key: "derived.smb_share_of_total_pct", never "insulin.smb_share_of_total_pct".
 4. Only when INPUT.body, INPUT.cycle or INPUT.conditions exist: lifestyle and body, the cycle phases and the declared conditions, with their numbers, as links in time and not as causes.
 5. The limits of the data: sensor coverage and INPUT.not_recorded.
 causes: $MIN_CAUSES to $MAX_CAUSES. Each cause cites a number from a different section of INPUT (the first key of evidence_path is never the same twice; in INPUT.body each block is its own section, for example body.sleep).
