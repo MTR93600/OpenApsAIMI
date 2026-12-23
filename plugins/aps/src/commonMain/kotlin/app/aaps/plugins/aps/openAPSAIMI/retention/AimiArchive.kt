@@ -119,8 +119,16 @@ internal object AimiArchive {
         if (endExclusive <= start) return
         storage.createParentDirectories(target)
         val isNewTarget = !storage.exists(target)
+        val previousLength = if (isNewTarget) 0L else storage.sizeBytes(target)
+        // A target that exists must have a length. [AimiStorage.sizeBytes] answers 0 on any failure,
+        // not an error, and a marker holding 0 tells the recovery below that the file did not exist
+        // before this append - so it DELETES the whole archive instead of truncating it. Refusing
+        // here turns the silent loss of a month into one warned rule; the rest of the pass still runs.
+        check(isNewTarget || previousLength > 0L) {
+            "retention: ${storage.displayPath(target)} exists but its size reads 0, refusing to append"
+        }
         val marker = partialMarkerFile(storage, target)
-        check(storage.writeText(marker, (if (isNewTarget) 0L else storage.sizeBytes(target)).toString())) {
+        check(storage.writeText(marker, previousLength.toString())) {
             "retention: could not write .partial marker for ${storage.displayPath(target)}"
         }
         aimiFsSyncParentDir(target)
@@ -135,7 +143,17 @@ internal object AimiArchive {
         // Marker is removed on success only - after the member has been written and fsynced.
         // If anything throws, the marker survives so the next pass's recoverInterruptedArchives()
         // repairs the member.
-        storage.delete(marker)
+        if (!storage.delete(marker)) {
+            // The append WORKED, and [AimiStorage.delete] answers false instead of throwing, so this
+            // used to pass unnoticed. A marker that outlives a successful append tells the next pass
+            // to undo a correct member: truncate it away, or delete the file when the recorded length
+            // was 0. Rewrite the marker with the length the target has NOW, so a recovery that reads
+            // it truncates to the current length and changes nothing, and a later pass can retry the
+            // delete. Only if that also fails is there nothing safe left to do.
+            check(storage.writeText(marker, storage.sizeBytes(target).toString())) {
+                "retention: could not remove or neutralise the .partial marker of ${storage.displayPath(target)}"
+            }
+        }
         aimiFsSyncParentDir(target)
     }
 

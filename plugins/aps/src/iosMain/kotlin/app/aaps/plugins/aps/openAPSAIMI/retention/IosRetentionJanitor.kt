@@ -149,17 +149,39 @@ internal class IosRetentionJanitor(
             val target = "$archiveDir/${memberName(rule.fileName, month)}"
             val preLength = io.length(target)
             preLengths[target] = preLength
-            if (!writePartialMarker(target, preLength)) return false
-            if (!appendSpans(target, overflowPath, spans)) return false
+            if (!writePartialMarker(target, preLength)) return rollbackOverflow(preLengths)
+            if (!appendSpans(target, overflowPath, spans)) return rollbackOverflow(preLengths)
             removePartialMarker(target)
         }
         for ((target, preLength) in preLengths) {
             if (!io.exists(target) || io.length(target) <= preLength) {
                 warn("retention: archive did not grow for $target, overflow left in place")
-                return false
+                return rollbackOverflow(preLengths)
             }
         }
         return true
+    }
+
+    /**
+     * Puts every member this call already appended back to the length it had before, and answers
+     * `false`.
+     *
+     * Without it, a failure on the second month keeps the first month's append AND leaves the
+     * overflow file in place, because the caller only removes the overflow when this returns true.
+     * The next pass then scans the same overflow from its start and archives the first month a
+     * second time, so those lines sit in the archive twice with nothing to say which is the copy.
+     *
+     * A target that did not exist before this call (recorded length 0) is deleted rather than
+     * truncated, for the same reason the interrupted-append recovery deletes it: a zero-length `.gz`
+     * is not a valid archive and would break the next read of that month.
+     */
+    private fun rollbackOverflow(preLengths: Map<String, Long>): Boolean {
+        for ((target, preLength) in preLengths) {
+            removePartialMarker(target)
+            if (!io.exists(target)) continue
+            if (preLength <= 0L) io.delete(target) else truncate(target, minOf(preLength, io.length(target)))
+        }
+        return false
     }
 
     /**

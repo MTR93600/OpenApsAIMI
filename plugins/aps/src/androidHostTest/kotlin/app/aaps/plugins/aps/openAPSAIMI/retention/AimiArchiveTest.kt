@@ -122,6 +122,58 @@ class AimiArchiveTest {
         assertThat(markerOf(target).exists()).isTrue()
     }
 
+    /**
+     * A marker that outlives a SUCCESSFUL append used to be silent data loss: `delete` answers
+     * `false` instead of throwing, and the next pass's recovery would then truncate the member away,
+     * or delete the whole archive when the recorded length was 0. The append cannot be undone at
+     * that point - it worked - so the marker is rewritten with the length the target has now, which
+     * makes any later recovery a no-op.
+     */
+    @Test
+    fun aMarkerThatCannotBeDeletedIsRewrittenSoARecoveryCannotUndoAGoodMember(@TempDir dir: File) {
+        val source = File(dir, "x.jsonl")
+        source.writeText("one\ntwo\nthree\n")
+        val target = File(dir, "archive/x_2026-09.jsonl.gz")
+        val stubborn = object : AimiStorage by storage {
+            override fun delete(path: AimiPath): Boolean =
+                if (path.value.endsWith(".partial")) false else storage.delete(path)
+        }
+
+        AimiArchive.appendMember(stubborn, source.asAimiPath(), 0L, 8L, target.asAimiPath(), null)
+
+        assertThat(readBack(target)).isEqualTo("one\ntwo\n")
+        val marker = markerOf(target)
+        assertThat(marker.exists()).isTrue()
+        // Not "0", and not the length before the append: the length the member has now. A recovery
+        // reading this truncates the file to the size it already is.
+        assertThat(marker.readText().trim()).isEqualTo(target.length().toString())
+    }
+
+    /**
+     * `sizeBytes` answers 0 on any failure rather than reporting one. A marker holding 0 tells the
+     * recovery the target did not exist before the append, so it deletes the whole archive instead
+     * of truncating it. Refusing the append turns the silent loss of a month into one failed rule.
+     */
+    @Test
+    fun anExistingTargetWhoseSizeReadsZeroIsRefusedRatherThanRiskingItsDeletion(@TempDir dir: File) {
+        val source = File(dir, "x.jsonl")
+        source.writeText("one\ntwo\nthree\n")
+        val target = File(dir, "archive/x_2026-09.jsonl.gz")
+        AimiArchive.appendMember(storage, source.asAimiPath(), 0L, 4L, target.asAimiPath(), null)
+        val before = target.readBytes()
+        val blind = object : AimiStorage by storage {
+            override fun sizeBytes(path: AimiPath): Long =
+                if (path.value == target.absolutePath) 0L else storage.sizeBytes(path)
+        }
+
+        assertThrows(IllegalStateException::class.java) {
+            AimiArchive.appendMember(blind, source.asAimiPath(), 4L, 8L, target.asAimiPath(), null)
+        }
+
+        assertThat(target.readBytes()).isEqualTo(before)
+        assertThat(markerOf(target).exists()).isFalse()
+    }
+
     @Test
     fun findInterruptedAppendsDiscoversASurvivingMarkerAndItsRecordedLength(@TempDir dir: File) {
         val archive = AimiArchive.directory(storage, dir.asAimiPath()).asFile()
