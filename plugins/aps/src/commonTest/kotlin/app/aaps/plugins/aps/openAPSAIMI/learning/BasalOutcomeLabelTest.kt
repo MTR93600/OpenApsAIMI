@@ -49,11 +49,37 @@ class BasalOutcomeLabelTest {
 
     @Test
     fun fastRiseNeverAsksForMoreBasal() {
-        // +20 mg/dL per 15 min: a meal or a rise that SMB handles. The label stays at the scale it ran at.
-        writeCsv(60) { min -> 120.0 + min * 20.0 / 15.0 }
+        // +30 mg/dL per 15 min: a meal or a rise that SMB handles. The label stays at the scale it ran at.
+        writeCsv(60) { min -> 120.0 + min * 30.0 / 15.0 }
         val data = assertNotNull(BasalMlDatasetParser.parseOutcome(storage, csv, profile))
         assertEquals(1.0, data.targets.first()[0])
         assertTrue(data.stats.heldFastRise > 0)
+    }
+
+    /**
+     * The limit sits at 20 mg/dL per 15 minutes, so a rise of ordinary size no longer counts as a meal.
+     *
+     * This test is the decision, written down. It used to fail: at the old limit of 10 a rise of this size
+     * was held, and on a real 44-day corpus that rule cancelled 72 % of every request for MORE basal, which
+     * left the head almost unable to learn one of its two directions.
+     */
+    @Test
+    fun anOrdinaryRiseBelowTheLimitStillAsksForMoreBasal() {
+        // +15 mg/dL per 15 min: above the old limit of 10, below the limit of 20 that is used now.
+        writeCsv(60) { min -> 150.0 + min * 15.0 / 15.0 }
+        val data = assertNotNull(BasalMlDatasetParser.parseOutcome(storage, csv, profile))
+        assertTrue(data.targets.first()[0] > 1.0)
+        assertEquals(0, data.stats.heldFastRise)
+    }
+
+    /** The limit is a parameter only so a bench can sweep it; the same rise is held at 10 and free at 20. */
+    @Test
+    fun theFastRiseLimitCanBeSweptByABench() {
+        writeCsv(60) { min -> 150.0 + min * 15.0 / 15.0 }
+        val held = assertNotNull(BasalMlDatasetParser.parseOutcome(storage, csv, profile, fastRiseMgdl = 10.0))
+        assertTrue(held.stats.heldFastRise > 0)
+        val free = assertNotNull(BasalMlDatasetParser.parseOutcome(storage, csv, profile, fastRiseMgdl = 20.0))
+        assertEquals(0, free.stats.heldFastRise)
     }
 
     @Test

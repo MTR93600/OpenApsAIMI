@@ -889,8 +889,40 @@ internal object BasalMlDatasetParser {
     /** The outcome is turned into insulin spread over this many hours of basal. */
     private const val OUTCOME_BASAL_HOURS = 1.25
 
-    /** Rise over [OUTCOME_RISE_STEP_MS] above this means a meal or a fast rise: basal does not learn MORE. */
-    private const val OUTCOME_FAST_RISE_MGDL = 10.0
+    /**
+     * Rise over [OUTCOME_RISE_STEP_MS] above this means a meal or a fast rise: basal does not learn MORE.
+     *
+     * This was 10 mg/dL and that was too low. 10 mg over 15 minutes is 0.67 mg/dL per minute, which is a
+     * slow rise, not a meal. On one user's 44 days (18 040 rows) 22 % of ALL single 15-minute steps were
+     * above 10 mg/dL, and the rule takes the largest of 8 steps, so it fired almost every time: it removed
+     * 7 892 of the 10 909 requests for MORE, 72 %. The corpus then asked for LESS basal about twice as
+     * often as for MORE, so the head could hardly learn the other direction at all.
+     *
+     * 20 mg/dL per 15 minutes is about the 90th percentile of a single step on that trace, which is the
+     * size of a real meal rise rather than of ordinary noise.
+     *
+     * Be clear about what was NOT shown. It was NOT shown that the rows this move releases really needed
+     * more basal. The obvious test - does the glucose come back down by itself, which is what a meal does -
+     * cannot be read here, because the later window also holds whatever insulin the loop gave meanwhile,
+     * and that differs by a factor of ten between the groups (1.5 U for the rows already allowed, 4.0 U
+     * for the released rows, 14.8 U for the rows still held). After standardising for how far above target
+     * the window sat, the released rows look like the HELD rows on that test, not like the allowed ones.
+     * Answering it properly needs a counterfactual that this data cannot give.
+     *
+     * What holds is weaker, and is the reason for the change:
+     *  - the structure. At 10 the corpus asks for LESS about twice as often as for MORE. A label that can
+     *    hardly move one way cannot teach a policy that must move both ways.
+     *  - the safety bound. The released rows are not followed by more lows than the rows already allowed
+     *    (12.5 % against 15.1 % between 2 and 4 hours later). That is read from raw CGM, so no label enters it.
+     *  - the cost. The mean label moves from 1.028 to 1.055, which is 2.6 % more basal asked for, about
+     *    0.34 U per day at a profile basal of 0.54 U/h. The head itself stays clamped.
+     *
+     * One side effect to know about: raising the limit turns held rows into rows that ask for MORE, and a
+     * row that asks for MORE while its anchor sits above [BasalLabelWindow.BASAL_MAX] is dropped by
+     * `clampedBasalLabel`. The corpus at 20 is therefore a strict subset of the corpus at 10, 250 rows
+     * smaller. That is a property of the anchor, not of this limit.
+     */
+    private const val OUTCOME_FAST_RISE_MGDL = 20.0
     private const val OUTCOME_RISE_STEP_MS = 15L * 60_000
 
     /** A reading this close to the asked time stands for it. */
@@ -908,9 +940,17 @@ internal object BasalMlDatasetParser {
      *   in any 15 minutes of the 0..120 min window, or carbs were declared, the label stays at the scale
      *   the tick ran at. A fast rise is a meal or a rise that SMB handles; basal must not learn
      *   "rise → more basal" from it. Measured on a UAM user (35 days): without this rule the label asked
-     *   for MORE on 76 % of rising ticks, with it 22 %.
+     *   for MORE on 76 % of rising ticks, with it 22 %. That reading came from ONE person. On another
+     *   trace the same rule at the same limit cancelled 72 % of every request for MORE, which is why
+     *   [OUTCOME_FAST_RISE_MGDL] is now 20 and not 10; read its note before changing it again, and
+     *   re-measure on the trace in front of you rather than trusting either number.
      */
-    fun parseOutcome(storage: AimiStorage, csvPath: AimiPath, profile: OutcomeProfile): BasalOutcomeDataset? {
+    fun parseOutcome(
+        storage: AimiStorage,
+        csvPath: AimiPath,
+        profile: OutcomeProfile,
+        fastRiseMgdl: Double = OUTCOME_FAST_RISE_MGDL,
+    ): BasalOutcomeDataset? {
         val raw = readRaw(storage, csvPath) ?: return null
         val ts = LongArray(raw.size) { raw[it].ts }
         val inputs = mutableListOf<FloatArray>()
@@ -950,7 +990,7 @@ internal object BasalMlDatasetParser {
                 }
                 val missingU = (sum / (to - from) - r.target) / isf
                 val asked = r.currentScale * (1.0 + LABEL_DAMPING * missingU / (basal * OUTCOME_BASAL_HOURS))
-                wanted = if (asked > r.currentScale && (fastRise(raw, ts, i) || (r.cobG ?: 0.0) > COB_CENSOR_G)) {
+                wanted = if (asked > r.currentScale && (fastRise(raw, ts, i, fastRiseMgdl) || (r.cobG ?: 0.0) > COB_CENSOR_G)) {
                     heldFastRise++
                     r.currentScale
                 } else asked
@@ -981,14 +1021,19 @@ internal object BasalMlDatasetParser {
         )
     }
 
-    /** True when the BG rose more than [OUTCOME_FAST_RISE_MGDL] in some 15 minutes of the 0..120 min window of row [i]. */
-    private fun fastRise(raw: List<RawRow>, ts: LongArray, i: Int): Boolean {
+    /**
+     * True when the BG rose more than [limitMgdl] in some 15 minutes of the 0..120 min window of row [i].
+     *
+     * [limitMgdl] is a parameter only so a bench can sweep it; every caller in the app passes the
+     * default [OUTCOME_FAST_RISE_MGDL].
+     */
+    private fun fastRise(raw: List<RawRow>, ts: LongArray, i: Int, limitMgdl: Double): Boolean {
         val start = raw[i].ts
         var step = 0L
         while (step < OUTCOME_TO_MS) {
             val a = bgNear(raw, ts, start + step)
             val b = bgNear(raw, ts, start + step + OUTCOME_RISE_STEP_MS)
-            if (a != null && b != null && b - a > OUTCOME_FAST_RISE_MGDL) return true
+            if (a != null && b != null && b - a > limitMgdl) return true
             step += OUTCOME_RISE_STEP_MS
         }
         return false
