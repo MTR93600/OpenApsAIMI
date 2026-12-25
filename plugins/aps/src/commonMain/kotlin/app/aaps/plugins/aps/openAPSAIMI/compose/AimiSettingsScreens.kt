@@ -646,7 +646,8 @@ internal object AimiSettingsScreens {
         fields(
             AimiSettingsSectionId.AdaptiveBasalExpert, AimiSettingsContentId.PreferencesAdaptiveBasal, AimiSettingsLevel.EXPERT,
             BooleanKey.OApsAIMIBasalSlewLimitEnabled, BooleanKey.OApsAIMIBasalChannelSafetyGuards, BooleanKey.OApsAIMIBasalTerminalInvariants,
-            BooleanKey.OApsAIMITrajBridgeBasalSurvives, BooleanKey.OApsAIMIBasalProjectedError, BooleanKey.OApsAIMIDynamicBasalStackCap,
+            BooleanKey.OApsAIMITrajBridgeBasalSurvives, BooleanKey.OApsAIMIBasalProjectedError, BooleanKey.OApsAIMIBasalPredictionBrake,
+            BooleanKey.OApsAIMIDynamicBasalStackCap,
             BooleanKey.OApsAIMIForcedTbrRealPredDelta, BooleanKey.OApsAIMIBasalStackTerminalCap, BooleanKey.OApsAIMIEngineHyperRateBound,
             DoubleKey.OApsAIMIAdaptiveBasalMaxScaling, DoubleKey.OApsAIMIGovernanceHypoRateEnter, DoubleKey.OApsAIMIGovernanceHypoRateExit,
             DoubleKey.OApsAIMIGovernanceHypoBgMgdl, DoubleKey.OApsAIMIGovernanceSevereHypoBgMgdl, DoubleKey.OApsAIMIGovernanceHoldBasalFloorRate,

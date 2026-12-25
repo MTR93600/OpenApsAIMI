@@ -38,7 +38,13 @@ class DynamicBasalController @Inject constructor(
         val totalError: Double,
         val sigmoidMultiplier: Double,
         val finalRate: Double,
-        val isBraking: Boolean
+        val isBraking: Boolean,
+        /** The multiplier before [predictionContradictionCap]; equal to [sigmoidMultiplier] when the brake did not act. */
+        val multiplierBeforePredictionBrake: Double = sigmoidMultiplier,
+        /** True when the prediction contradicted the amplifier, whether or not the brake was armed. */
+        val predictionBrakeWouldFire: Boolean = false,
+        /** True when the brake was armed AND it fired, so [sigmoidMultiplier] was lowered by it. */
+        val predictionBrakeApplied: Boolean = false,
     )
 
     /**
@@ -49,6 +55,10 @@ class DynamicBasalController @Inject constructor(
      * @param targetBg Target BG level
      * @param delta Immediate BG velocity (mg/dL/5min)
      * @param shortAvgDelta Smoothed BG velocity (for trend confirmation)
+     * @param eventualBgMgdl Where the engine's own prediction ends on this tick, for
+     *   [predictionContradictionCap]. `null` leaves the multiplier untouched.
+     * @param predictionBrakeArmed when false the brake is only measured, never applied, and the
+     *   result is reported in [ControllerState.predictionBrakeWouldFire].
      * @return The suggested TBR and the calculated state for logging
      */
     fun calculateDynamicRate(
@@ -58,6 +68,8 @@ class DynamicBasalController @Inject constructor(
         delta: Double,
         shortAvgDelta: Double,
         projectionHorizonMin: Double? = null,
+        eventualBgMgdl: Double? = null,
+        predictionBrakeArmed: Boolean = false,
     ): ControllerState {
         
         // 1. Proportional Error (Distance from target)
@@ -147,15 +159,29 @@ class DynamicBasalController @Inject constructor(
             multiplier.coerceIn(MIN_TBR_MULTIPLIER, MAX_TBR_MULTIPLIER)
         }
 
-        val finalRate = currentRate * safeMultiplier
+        // 6. Prediction contradiction brake
+        // Steps 1 to 5 read glucose and speed only. The same tick has already computed where it
+        // expects glucose to end, and that answer never reached this point. See
+        // [predictionContradictionCap] for what the rule is and what it is not.
+        val contradiction = predictionContradictionCap(
+            multiplier = safeMultiplier,
+            eventualBgMgdl = eventualBgMgdl,
+            targetBgMgdl = targetBg,
+        )
+        val appliedMultiplier = if (predictionBrakeArmed) contradiction.multiplier else safeMultiplier
+
+        val finalRate = currentRate * appliedMultiplier
 
         return ControllerState(
             errorP = proportionalError,
             errorD = derivativeError,
             totalError = totalErrorSignal,
-            sigmoidMultiplier = safeMultiplier,
+            sigmoidMultiplier = appliedMultiplier,
             finalRate = finalRate,
-            isBraking = isBraking
+            isBraking = isBraking,
+            multiplierBeforePredictionBrake = safeMultiplier,
+            predictionBrakeWouldFire = contradiction.wouldFire,
+            predictionBrakeApplied = predictionBrakeArmed && contradiction.wouldFire,
         )
     }
 
@@ -194,6 +220,60 @@ class DynamicBasalController @Inject constructor(
          * contre 1,8 dans l'ancienne formulation.
          */
         const val PROJECTION_HORIZON_MIN = 60.0
+
+        /**
+         * The multiplier above which [predictionContradictionCap] acts. Below it there is no
+         * amplification worth removing, and cutting there would take basal away from ticks that
+         * already give very little.
+         */
+        const val CONTRADICTION_MIN_MULTIPLIER = 2.0
+
+        /** What a contradicted multiplier is brought back to: the profile basal, no more. */
+        const val NO_AMPLIFY_MULTIPLIER = 1.0
+
+        /**
+         * @param wouldFire true when the prediction of this tick ends under target while the
+         *   controller asks for more than [CONTRADICTION_MIN_MULTIPLIER] times the profile basal.
+         * @param multiplier the multiplier to use: unchanged, or [NO_AMPLIFY_MULTIPLIER].
+         */
+        data class PredictionContradiction(val wouldFire: Boolean, val multiplier: Double)
+
+        /**
+         * Hold the basal at the profile rate while the engine's own prediction ends under target.
+         *
+         * This is a **consistency** rule, not a forecast rule. It does not ask whether
+         * [eventualBgMgdl] is right, and it must not be read as trusting it: the prediction curves
+         * of this system have no demonstrated skill, so a rule that believed them would be worth
+         * little. What it refuses is a tick that contradicts itself - one part writing
+         * "I expect to end under target" while another asks for five times the basal.
+         *
+         * Read from a real device log on 2026-12-25: `eventualBG 88, targetBG 96` with a multiplier
+         * of 5.13, which the ceiling turned into 4.00 U/h, about 2.4 U above profile over the half
+         * hour that followed, and a low followed.
+         *
+         * What was measured, over 18 h and 91 ticks that commanded a rate: the rule arms on 14 % of
+         * them and removes 0.95 U of the 20.26 U commanded, and both ticks of that episode are
+         * caught. What was NOT measured: whether it reduces lows. The limit of 2.0 was chosen partly
+         * because it catches those two known ticks, so it is fitted to that sample. Treat the number
+         * as a starting point and sweep it on more data before trusting it.
+         *
+         * Two rivals were measured and are worse. `compositeMin < hypoThreshold` alone arms on 49 %
+         * of ticks, which separates nothing, and the ticks it arms already dose far less than the
+         * rest. Adding it to this rule drops one of the two known ticks. A rule on `insulinReq` was
+         * dropped once it was clear that `rT.insulinReq` holds the SMB amount, not a required dose,
+         * so a zero there often means the loop deliberately chose basal instead of a bolus.
+         */
+        fun predictionContradictionCap(
+            multiplier: Double,
+            eventualBgMgdl: Double?,
+            targetBgMgdl: Double,
+        ): PredictionContradiction {
+            if (eventualBgMgdl == null || !eventualBgMgdl.isFinite()) return PredictionContradiction(false, multiplier)
+            if (!targetBgMgdl.isFinite() || !multiplier.isFinite()) return PredictionContradiction(false, multiplier)
+            if (eventualBgMgdl >= targetBgMgdl) return PredictionContradiction(false, multiplier)
+            if (multiplier <= CONTRADICTION_MIN_MULTIPLIER) return PredictionContradiction(false, multiplier)
+            return PredictionContradiction(true, NO_AMPLIFY_MULTIPLIER)
+        }
 
         /**
          * Main compute function called by BasalDecisionEngine.

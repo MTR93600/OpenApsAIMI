@@ -3047,7 +3047,10 @@ class ShellDecisionTraceTest {
         whenever(storage.file(any<String>())).thenReturn(AimiPath("circadian"))
         whenever(storage.exists(any())).thenReturn(false)
         val controller = mock(DynamicBasalController::class.java)
-        whenever(controller.calculateDynamicRate(any(), any(), any(), any(), any(), anyOrNull())).thenReturn(
+        // The last two slots are `eventualBgMgdl` and `predictionBrakeArmed` of the prediction brake.
+        // This scene is about the trajectory bridge, so both are matched broadly on purpose: the stub
+        // returns the same state either way.
+        whenever(controller.calculateDynamicRate(any(), any(), any(), any(), any(), anyOrNull(), anyOrNull(), any())).thenReturn(
             DynamicBasalController.ControllerState(
                 errorP = 0.0,
                 errorD = 0.0,

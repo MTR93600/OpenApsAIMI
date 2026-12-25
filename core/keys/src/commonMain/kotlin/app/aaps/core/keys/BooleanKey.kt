@@ -835,6 +835,26 @@ enum class BooleanKey(
         title = KeysStrings.pref_title_aimi_basal_projected_error,
         summary = KeysStrings.pref_summary_aimi_basal_projected_error,
     ),
+    /**
+     * Dynamic basal: hold the rate at the profile basal while the engine's own prediction of this
+     * tick ends under target and the controller asks for more than 2x the profile basal.
+     *
+     * The dynamic basal controller reads glucose and speed only, so the prediction the same tick had
+     * already computed never reached the part that sets the dose. Read from a device log on
+     * 2026-12-25: `eventualBG 88, targetBG 96` with a multiplier of 5.13, which the ceiling turned
+     * into 4.00 U/h, and a low followed ninety minutes later.
+     *
+     * This is a consistency rule, not a forecast rule: it refuses a tick that contradicts itself,
+     * and does NOT assume the prediction is right. Measured over 18 h and 91 ticks that commanded a
+     * rate: arms on 14 %, removes 0.95 U of 20.26 U. Not measured: whether it reduces lows. With the
+     * key off the controller still reports what it would do. See
+     * `DynamicBasalController.predictionContradictionCap`.
+     */
+    OApsAIMIBasalPredictionBrake(
+        "key_aimi_basal_prediction_brake", true,
+        title = KeysStrings.pref_title_aimi_basal_prediction_brake,
+        summary = KeysStrings.pref_summary_aimi_basal_prediction_brake,
+    ),
     /** 🩸 Dynamic basal: no up-multiplier (held at ×1.0) when IOB × ISF ≥ BG − 70, never during a declared meal.
      *  Field data 2026-09-01..10-15: multiplier > ×1.05 with that stack → 23 % lows within 3 h vs 3 %.
      *  ON by default; exported in `dynamic_basal_stack_cap`. See `DynamicBasalStackCap`. */

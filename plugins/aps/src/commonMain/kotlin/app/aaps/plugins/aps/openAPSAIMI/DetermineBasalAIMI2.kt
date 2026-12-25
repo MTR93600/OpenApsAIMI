@@ -11092,7 +11092,12 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         // 3) Tendance & ajustement dynamique
         val bgTrend = calculateBgTrend(getRecentBGs(), StringBuilder())
 
-        // Use the new progressive Sigmoid/PD controller instead of the old fixed 1.2x limit
+        // Use the new progressive Sigmoid/PD controller instead of the old fixed 1.2x limit.
+        // The controller reads glucose and speed only, so the eventual glucose this tick already
+        // computed is handed in as well; see DynamicBasalController.predictionContradictionCap.
+        // The decision envelope is written before the terminal basal call; the early one is the
+        // fallback for the passes that run before it.
+        val eventualForBrake = (cachedRiskEnvelopeDecision ?: cachedRiskEnvelopeEarly)?.eventualTerminalMgdl
         val dynamicState = dynamicBasalController.calculateDynamicRate(
             currentRate = requestedRate,
             bg = bgNow,
@@ -11101,6 +11106,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             shortAvgDelta = shortAvgDelta.toDouble(),
             projectionHorizonMin = DynamicBasalController.PROJECTION_HORIZON_MIN
                 .takeIf { preferences.get(BooleanKey.OApsAIMIBasalProjectedError) },
+            eventualBgMgdl = eventualForBrake,
+            predictionBrakeArmed = preferences.get(BooleanKey.OApsAIMIBasalPredictionBrake),
         )
         var rateAdjustment = dynamicState.finalRate.coerceAtLeast(0.0)
         // Same rule as the engine's PI fallback: no up-multiplier while the stack can reach 70 on its own,
@@ -11130,12 +11137,26 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             "Mult=${aimiFmt2(dynamicState.sigmoidMultiplier)}x " +
             "Brake=${dynamicState.isBraking}"
         )
+        // Written whether the key is on or off, so the rule can be checked on a real device before
+        // anyone trusts it: "would" means it was measured only.
+        if (dynamicState.predictionBrakeWouldFire) {
+            work.consoleLog.add(
+                "DYNAMIC_BASAL PRED_BRAKE ${if (dynamicState.predictionBrakeApplied) "applied" else "would"} " +
+                    "Mult=${aimiFmt2(dynamicState.multiplierBeforePredictionBrake)}x→" +
+                    "${aimiFmt2(DynamicBasalController.NO_AMPLIFY_MULTIPLIER)}x " +
+                    "eventual=${aimiFmt0(eventualForBrake ?: 0.0)} < target=${aimiFmt0(profile.target_bg.toDouble())}",
+            )
+        }
 
         // 🚀 PKPD TBR Boost: Augmenter TBR si preferTbr (sauf modes repas)
         // Note: pkpdPreferTbrBoost est déjà à 1.0 pour les modes repas (via reset dans finalizeAndCapSMB)
         // Not when the stack cap just held the multiplier at ×1.0: the insulin on board can already take
         // BG to 70, and a boost after the cap gave back what the cap removed (field report: 3.85 → 4.0 U/h).
-        if (work.pkpdPreferTbrBoost > 1.0 && !isMealMode && !setTempStackCap.applied) {
+        // Not after the prediction brake either, for the same reason: it holds the rate at the profile
+        // basal because the tick expects to end under target, and a boost of ×1.15 on top would undo it.
+        // Without this the brake RAISED the dose, by disarming the stack cap that used to suppress the
+        // boost (caught by the dose lock, 0.90 → 1.035 U/h).
+        if (work.pkpdPreferTbrBoost > 1.0 && !isMealMode && !setTempStackCap.applied && !dynamicState.predictionBrakeApplied) {
             val originalRate = rateAdjustment
             rateAdjustment = (rateAdjustment * work.pkpdPreferTbrBoost).coerceAtLeast(0.0)
             work.consoleLog.add("PKPD_TBR_BOOST original=${aimiFmt2(originalRate)} boost=${aimiFmt2(work.pkpdPreferTbrBoost)} → ${aimiFmt2(rateAdjustment)}U/h")
