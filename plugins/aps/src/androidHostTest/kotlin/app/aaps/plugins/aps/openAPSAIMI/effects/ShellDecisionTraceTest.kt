@@ -5790,6 +5790,7 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIForcedTbrRealPredDelta value=false
             READ key=BooleanKey.OApsAIMIDynamicBasalStackCap value=false
             READ key=BooleanKey.OApsAIMIEngineHyperRateBound value=false
+            READ key=BooleanKey.OApsAIMIBasalConvergeOneSided value=false
             READ key=BooleanKey.OApsAIMIT3cBrittleMode value=false
             READ key=BooleanKey.OApsAIMIBasalSlewLimitEnabled value=false
             READ key=BooleanKey.OApsAIMIAnticipBasalFloor value=false

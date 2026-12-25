@@ -196,7 +196,7 @@ class BasalLearner @Inject constructor(
         //
         // Les échantillons de la fenêtre sont écartés des buffers moyen/long ; le terme court continue de
         // les voir, car c'est lui qui doit réagir vite à l'hypo.
-        val inPostHypoWindow = now - lastHypoDetectedAt < POST_HYPO_EXCLUSION_MS
+        val inPostHypoWindow = now - lastHypoDetectedAt < postHypoExclusionMs
         shortTermBuffer.add(observation)
         if (inPostHypoWindow) {
             postHypoExcludedSamples++
@@ -274,7 +274,7 @@ class BasalLearner @Inject constructor(
         // d'exclusion écarte de l'apprentissage. Le laisser passer ici rouvrirait par la porte
         // événementielle ce que [process] vient de fermer côté buffers.
         val now = nowMs
-        if (now - lastHypoDetectedAt < POST_HYPO_EXCLUSION_MS) {
+        if (now - lastHypoDetectedAt < postHypoExclusionMs) {
             log.info(LTag.AIMI, "BasalLearner: Persistent hyper ignored (post-hypo rebound window)")
             return null
         }
@@ -292,10 +292,49 @@ class BasalLearner @Inject constructor(
      * `ema(prev, prev, α) = prev` — un no-op algébrique. Le multiplicateur restait donc bloqué sous 1.0
      * jusqu'à ce qu'une tendance montante apparaisse.
      *
-     * Le pas est volontairement inférieur à l'amplitude des branches d'apprentissage (×0,90 à ×1,12), pour
-     * ramener vers le neutre sans jamais masquer un signal réel.
+     * Le pas se voulait inférieur à l'amplitude des branches d'apprentissage (×0,90 à ×1,12), pour
+     * ramener vers le neutre sans jamais masquer un signal réel. **Il ne l'est pas vers le haut**, et
+     * c'est ce que corrige [oneSidedConverge] : voir le calcul qui y est écrit.
      */
-    private fun converge(value: Double): Double = when {
+    /**
+     * When true, [converge] only pulls a multiplier UP toward 1.0, and never holds one down.
+     *
+     * The step above was meant to be smaller than what the learner can produce. Downward that holds;
+     * upward it does not. Every upward step this class can make is smaller than
+     * [NEUTRAL_CONVERGENCE_STEP]:
+     *
+     * ```
+     * short   ema(1.0, 1.0 x 1.05, 0.25) = 0.75 + 0.2625 = 1.0125    then -0.02 -> 1.0
+     * medium  ema(1.0, 1.0 x 1.12, 0.15) = 0.85 + 0.1680 = 1.018     then -0.02 -> 1.0
+     * ```
+     *
+     * so the gradual path returns exactly 1.0 however long the rising signal lasts, and the learner can
+     * lower the basal but not raise it. Only `onPersistentHyper` gets above 1.0, because its x1.10 skips
+     * this function; it then decays at 0.02 per 30-minute update, so about 2.5 h.
+     *
+     * The KDoc of [converge] states its purpose: a cut made by [onHypoDetected] must not last for ever.
+     * That is a rule about coming back UP from below, and this flag keeps exactly that while dropping
+     * the side effect.
+     *
+     * Measured with this class over a 44.9-day corpus, both runs fed the same input: the applied
+     * multiplier `combine(H, N)` goes from 0.950 to 0.993 (+4.56 %), ticks above the profile basal from
+     * 9 % to 41 %, and across 18 289 samples the largest fall is +0.000 - it never lowers anything.
+     * **Not measured: any effect on glucose.** Set from `OApsAIMIBasalConvergeOneSided`, on by default.
+     */
+    internal var oneSidedConverge: Boolean = false
+
+    /**
+     * How long samples that follow a low are kept out of the medium and long learning, and
+     * [onPersistentHyper] is refused. A bench seam only; the default is [POST_HYPO_EXCLUSION_MS].
+     *
+     * Measured on a 44.9-day corpus, so that nobody looks here again: the 3 h windows cover 21 % of the
+     * time, but they refuse only 3 of 41 persistent-hyper events, and removing the guard altogether
+     * moves the multiplier by +0.06 %. This guard is not what holds the learner down. Nothing else is
+     * either, while [oneSidedConverge] is false: a bounded result does not improve with more data.
+     */
+    internal var postHypoExclusionMs: Long = POST_HYPO_EXCLUSION_MS
+
+    private fun converge(value: Double): Double = if (oneSidedConverge && value > 1.0) value else when {
         value > 1.0 -> max(1.0, value - NEUTRAL_CONVERGENCE_STEP)
         value < 1.0 -> min(1.0, value + NEUTRAL_CONVERGENCE_STEP)
         else        -> value

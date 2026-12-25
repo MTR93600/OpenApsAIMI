@@ -6801,6 +6801,11 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         val anyMealActive = work.mealTime || bfastTime || lunchTime || dinnerTime || highCarbTime
         val isNight = currentHour >= 22 || currentHour <= 6
 
+        // Read before the learner works, because `converge` runs inside `process`. See
+        // BasalLearner.oneSidedConverge: two-sided, the pull back to neutral is larger than any upward
+        // step the learner can make, so it can lower the basal but not raise it.
+        basalLearner.oneSidedConverge = preferences.get(BooleanKey.OApsAIMIBasalConvergeOneSided)
+
         // The learner changes its state in memory here. The tick writes no file: it gives the state
         // back as a record and the shell saves it, see `AimiTickRecords.STATE_STREAMS`.
         work.effects += AimiTickRecords.basalLearnerState(

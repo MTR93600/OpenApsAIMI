@@ -850,6 +850,26 @@ enum class BooleanKey(
      * key off the controller still reports what it would do. See
      * `DynamicBasalController.predictionContradictionCap`.
      */
+    /**
+     * Adaptive basal: the pull back to a neutral multiplier only acts upward, never downward.
+     *
+     * `BasalLearner.converge` moves a multiplier toward 1.0 by 0.02 on every update, in both
+     * directions. Every upward step the learner can make is smaller than that - short
+     * `0.75 + 0.25 x 1.05 = 1.0125`, medium `0.85 + 0.15 x 1.12 = 1.018` - so a value above 1.0 is
+     * pulled straight back and the gradual path can never raise the basal above the profile. Its own
+     * KDoc says it was added so that a cut made after a low would not last for ever, which is a rule
+     * about coming back UP; holding the ceiling down is a side effect.
+     *
+     * Measured on a 44.9-day corpus with the real learner: the applied multiplier rises from 0.950 to
+     * 0.993 (+4.56 %), ticks above the profile basal go from 9 % to 41 %, and on 18 289 samples the
+     * change NEVER lowers a multiplier. Not measured: any effect on glucose. Default on, decided by
+     * the owner after seeing those numbers. See `BasalLearner.oneSidedConverge`.
+     */
+    OApsAIMIBasalConvergeOneSided(
+        "key_aimi_basal_converge_one_sided", true,
+        title = KeysStrings.pref_title_aimi_basal_converge_one_sided,
+        summary = KeysStrings.pref_summary_aimi_basal_converge_one_sided,
+    ),
     OApsAIMIBasalPredictionBrake(
         "key_aimi_basal_prediction_brake", true,
         title = KeysStrings.pref_title_aimi_basal_prediction_brake,

@@ -463,6 +463,7 @@ key_aimi_anticip_meal_evidence|BooleanKey|true
 key_aimi_auditor_profile_factors|BooleanKey|true
 key_aimi_autodrive_v3_authoritative|BooleanKey|true
 key_aimi_basal_channel_safety_guards|BooleanKey|true
+key_aimi_basal_converge_one_sided|BooleanKey|true
 key_aimi_basal_prediction_brake|BooleanKey|true
 key_aimi_basal_projected_error|BooleanKey|true
 key_aimi_basal_slew_limit|BooleanKey|true
