@@ -19,10 +19,16 @@ import kotlin.test.assertTrue
  * profile asks for. That matters, because the prediction curves of this system have no demonstrated
  * skill, so a rule that trusted them would be worth little.
  *
- * Measured over 18 h of real ticks (91 that commanded a rate): the rule arms on 14 % of them and
- * removes 0.95 U of the 20.26 U commanded. The two ticks that drove the low are both caught. The narrower gate `eventual < target AND compositeMin < hypoThreshold` catches only one
- * of the two, and the wider gate `compositeMin < hypoThreshold` alone arms on 49 % of ticks and so
- * does not separate anything.
+ * Measured over 18 h of real ticks (91 that commanded a rate), on the field the code reads, which is
+ * `AimiRiskEnvelope.eventualTerminalMgdl` and NOT `rT.eventualBG`: the rule arms on 22 % of them and
+ * removes 1.86 U of the 20.26 U commanded. The two ticks that drove the low are both caught.
+ *
+ * A first measurement said 14 % and 0.95 U. It used `rT.eventualBG`, which agrees with the envelope
+ * on 86 % of ticks and sits up to 70 mg/dL above it on the rest. Measure the field the code reads.
+ *
+ * The narrower gate `eventual < target AND compositeMin < hypoThreshold` catches only one of the two,
+ * and the wider gate `compositeMin < hypoThreshold` alone arms on 49 % of ticks and so separates
+ * nothing. See [DynamicBasalController.CONTRADICTION_TARGET_MARGIN_MGDL] for the margin.
  */
 class DynamicBasalPredictionBrakeTest {
 
@@ -72,6 +78,34 @@ class DynamicBasalPredictionBrakeTest {
         assertFalse(cap(multiplier = 5.0, eventualBg = null).wouldFire)
         assertEquals(5.0, cap(multiplier = 5.0, eventualBg = Double.NaN).multiplier)
         assertEquals(5.0, cap(multiplier = 5.0, eventualBg = Double.POSITIVE_INFINITY).multiplier)
+    }
+
+    /**
+     * The margin is pinned between two bounds, not fitted. Both are written down here, because the
+     * window is narrow and a later change to the constant has to respect them or say why not.
+     */
+    @Test
+    fun theMarginKeepsTheRealSaveAndDropsTheThinOne() {
+        // Observed on a device: eventual 98 against a target of 100. Two mg/dL, on a value that went
+        // 96 -> 168 -> 124 -> 96 within twenty minutes. The margin must refuse this.
+        assertFalse(cap(multiplier = 2.23, eventualBg = 98.0, targetBg = 100.0).wouldFire)
+        // The tick this rule was written for: eventual 88 against a target of 96, eight mg/dL. The
+        // margin must still catch it, which is what bounds it below 8.
+        assertTrue(cap(multiplier = 5.13, eventualBg = 88.0, targetBg = 96.0).wouldFire)
+    }
+
+    @Test
+    fun theMarginCanBeSweptByABench() {
+        // Same tick, two margins: inside the window it fires, above it does not.
+        val tight = DynamicBasalController.predictionContradictionCap(
+            multiplier = 5.13, eventualBgMgdl = 88.0, targetBgMgdl = 96.0, targetMarginMgdl = 3.0,
+        )
+        val wide = DynamicBasalController.predictionContradictionCap(
+            multiplier = 5.13, eventualBgMgdl = 88.0, targetBgMgdl = 96.0, targetMarginMgdl = 10.0,
+        )
+        assertTrue(tight.wouldFire)
+        assertFalse(wide.wouldFire)
+        assertTrue(DynamicBasalController.CONTRADICTION_TARGET_MARGIN_MGDL in 3.0..7.0)
     }
 
     @Test

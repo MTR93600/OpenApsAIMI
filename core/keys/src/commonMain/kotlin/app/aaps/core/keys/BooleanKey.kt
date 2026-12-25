@@ -846,7 +846,7 @@ enum class BooleanKey(
      *
      * This is a consistency rule, not a forecast rule: it refuses a tick that contradicts itself,
      * and does NOT assume the prediction is right. Measured over 18 h and 91 ticks that commanded a
-     * rate: arms on 14 %, removes 0.95 U of 20.26 U. Not measured: whether it reduces lows. With the
+     * rate: arms on 22 %, removes 1.86 U of 20.26 U. Not measured: whether it reduces lows. With the
      * key off the controller still reports what it would do. See
      * `DynamicBasalController.predictionContradictionCap`.
      */

@@ -70,6 +70,7 @@ class DynamicBasalController @Inject constructor(
         projectionHorizonMin: Double? = null,
         eventualBgMgdl: Double? = null,
         predictionBrakeArmed: Boolean = false,
+        predictionBrakeMarginMgdl: Double = CONTRADICTION_TARGET_MARGIN_MGDL,
     ): ControllerState {
         
         // 1. Proportional Error (Distance from target)
@@ -167,6 +168,7 @@ class DynamicBasalController @Inject constructor(
             multiplier = safeMultiplier,
             eventualBgMgdl = eventualBgMgdl,
             targetBgMgdl = targetBg,
+            targetMarginMgdl = predictionBrakeMarginMgdl,
         )
         val appliedMultiplier = if (predictionBrakeArmed) contradiction.multiplier else safeMultiplier
 
@@ -232,6 +234,30 @@ class DynamicBasalController @Inject constructor(
         const val NO_AMPLIFY_MULTIPLIER = 1.0
 
         /**
+         * How far under target the eventual must sit before the rule calls it a contradiction.
+         *
+         * It exists because the eventual is not steady: on a real device it went 96 -> 168 -> 124 -> 96
+         * inside twenty minutes, and a gate with no margin armed on a gap of 2 mg/dL. Swept over 91
+         * ticks that commanded a rate (margin, armed, basal removed of 20.26 U):
+         *
+         * ```
+         *  0 -> 20 (22 %), 1.86 U      5 -> 18 (20 %), 1.42 U
+         *  3 -> 20 (22 %), 1.86 U      8 -> 15 (16 %), 0.90 U
+         * ```
+         *
+         * Read the first two rows: on that corpus **3 costs nothing**, it is the same 20 firings as no
+         * margin at all. Its only observed effect is on a case that corpus does not hold - a live
+         * firing at a gap of 2 mg/dL - so it buys the thin tail for free.
+         *
+         * The value is pinned between two bounds rather than fitted: under 3 it keeps that 2 mg/dL
+         * firing, and from 8 it loses the tick this rule was written for, whose gap was 8 mg/dL
+         * (eventual 88 against a target of 96). The window is [3, 7] and the owner chose the careful
+         * end. **The upper bound rests on that single case**, so sweep it again when there are more;
+         * that is what the parameter is for.
+         */
+        const val CONTRADICTION_TARGET_MARGIN_MGDL = 3.0
+
+        /**
          * @param wouldFire true when the prediction of this tick ends under target while the
          *   controller asks for more than [CONTRADICTION_MIN_MULTIPLIER] times the profile basal.
          * @param multiplier the multiplier to use: unchanged, or [NO_AMPLIFY_MULTIPLIER].
@@ -239,7 +265,8 @@ class DynamicBasalController @Inject constructor(
         data class PredictionContradiction(val wouldFire: Boolean, val multiplier: Double)
 
         /**
-         * Hold the basal at the profile rate while the engine's own prediction ends under target.
+         * Hold the basal at the profile rate while the engine's own prediction ends more than
+         * [CONTRADICTION_TARGET_MARGIN_MGDL] under target.
          *
          * This is a **consistency** rule, not a forecast rule. It does not ask whether
          * [eventualBgMgdl] is right, and it must not be read as trusting it: the prediction curves
@@ -251,8 +278,10 @@ class DynamicBasalController @Inject constructor(
          * of 5.13, which the ceiling turned into 4.00 U/h, about 2.4 U above profile over the half
          * hour that followed, and a low followed.
          *
-         * What was measured, over 18 h and 91 ticks that commanded a rate: the rule arms on 14 % of
-         * them and removes 0.95 U of the 20.26 U commanded, and both ticks of that episode are
+         * What was measured, over 18 h and 91 ticks that commanded a rate, on
+         * `AimiRiskEnvelope.eventualTerminalMgdl` - the field this is fed, which is NOT `rT.eventualBG`
+         * and can sit 70 mg/dL under it: the rule arms on 22 % of
+         * them and removes 1.86 U of the 20.26 U commanded, and both ticks of that episode are
          * caught. What was NOT measured: whether it reduces lows. The limit of 2.0 was chosen partly
          * because it catches those two known ticks, so it is fitted to that sample. Treat the number
          * as a starting point and sweep it on more data before trusting it.
@@ -267,10 +296,11 @@ class DynamicBasalController @Inject constructor(
             multiplier: Double,
             eventualBgMgdl: Double?,
             targetBgMgdl: Double,
+            targetMarginMgdl: Double = CONTRADICTION_TARGET_MARGIN_MGDL,
         ): PredictionContradiction {
             if (eventualBgMgdl == null || !eventualBgMgdl.isFinite()) return PredictionContradiction(false, multiplier)
             if (!targetBgMgdl.isFinite() || !multiplier.isFinite()) return PredictionContradiction(false, multiplier)
-            if (eventualBgMgdl >= targetBgMgdl) return PredictionContradiction(false, multiplier)
+            if (eventualBgMgdl >= targetBgMgdl - targetMarginMgdl) return PredictionContradiction(false, multiplier)
             if (multiplier <= CONTRADICTION_MIN_MULTIPLIER) return PredictionContradiction(false, multiplier)
             return PredictionContradiction(true, NO_AMPLIFY_MULTIPLIER)
         }
