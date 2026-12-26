@@ -49,6 +49,40 @@ class TrainingSplitTest {
         assertEquals(tEnd + ceil(1180.0 / 288.0 * DAY_MS).toLong(), readyAt)
     }
 
+    /**
+     * The defect this fixes, from a real phone on 2026-12-26. A profile change six days earlier had
+     * started a new regime, so every row of it still sat inside the held-out window and nothing had
+     * crossed the cut. The screen said the first training was possible the NEXT DAY.
+     *
+     * A row is usable only once it sits before the held-out cut, and it takes HELDOUT_DAYS to get
+     * there, so no date under that span can ever be right while the pool is short. The old projection
+     * counted `missing / rate` from now, which assumed a row was usable the moment it was written.
+     */
+    @Test
+    fun theDateIsNeverSoonerThanARowCanCrossTheHeldOutCut() {
+        val split = TrainingSplit.estimate(rows(10), tEnd)
+
+        val readyAt = assertNotNull(split.readyAtMs)
+        assertTrue(
+            readyAt - tEnd <= TrainRunConstants.HELDOUT_DAYS * DAY_MS,
+            "with a full window the rows already recorded carry the date, so it stays inside the span",
+        )
+
+        // A young regime: two days of rows (576), the whole of it inside the window, nothing matured.
+        // The 576 cross the cut over the next 7 days; everything beyond them has to be recorded first
+        // and then cross in its turn. The old projection divided the whole shortfall by the rate from
+        // now and answered 7.1 days; the truth is 12.1, and the gap is the bug.
+        val young = TrainingSplit.estimate(rows(2), tEnd)
+        val youngReady = assertNotNull(young.readyAtMs)
+        val youngDays = (youngReady - tEnd).toDouble() / DAY_MS
+        // The old projection answered 7.1 days here. The window can supply only its own 576 rows, and
+        // the ~1470 beyond them must be recorded first and then cross, which is a further five days.
+        assertTrue(
+            youngDays > TrainRunConstants.HELDOUT_DAYS + 4,
+            "a young regime cannot be ready in $youngDays days: no row of it has crossed the cut yet",
+        )
+    }
+
     @Test
     fun fifteenDaysOfDataAreEnough() {
         // 4320 rows, 2304 before the 7 days: 2292 after the purge, 191 blocks, 38 for validation.

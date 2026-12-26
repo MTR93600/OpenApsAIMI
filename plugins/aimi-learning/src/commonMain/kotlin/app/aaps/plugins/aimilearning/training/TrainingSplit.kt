@@ -133,7 +133,26 @@ data class TrainingSplit(
                 if (next.isEnough() && kept.size + more >= TrainRunConstants.MIN_LABELLED_ROWS) break
             }
             val rate = rowsPerDay(timesMs, tEndMs)
-            val readyAt = if (rate == null || more >= MAX_MISSING_ROWS) null else tEndMs + ceil(more / rate * DAY_MS).toLong()
+            // A row is usable only once it sits BEFORE the held-out cut, and it takes HELDOUT_DAYS to
+            // get there. So the pool does not grow at the recording rate: it grows as the rows already
+            // inside the window cross the cut, and only then at the recording rate.
+            //
+            // Counting `more / rate` straight from now - which is what this did - assumed a new row was
+            // usable the moment it was written. On a steady phone with an old regime the two agree,
+            // because rows cross the cut as fast as they are written. They part company exactly when it
+            // matters: right after a profile change the window holds the whole current regime, nothing
+            // has crossed yet, and the old formula answered "tomorrow" where the truth was weeks.
+            val heldoutByAge = heldoutWindow.sortedBy { timesMs[it] }
+            val readyAt = when {
+                more >= MAX_MISSING_ROWS                 -> null
+                // The rows that will cross the cut are already recorded: the date is when the one that
+                // completes the pool crosses, which is its own time plus the held-out span.
+                more <= heldoutByAge.size                -> timesMs[heldoutByAge[more - 1]] + TrainRunConstants.HELDOUT_DAYS * DAY_MS
+                // The window runs dry first; the rest has to be recorded, then cross in its turn.
+                rate == null || rate <= 0.0              -> null
+                else                                     -> tEndMs + TrainRunConstants.HELDOUT_DAYS * DAY_MS +
+                    ceil((more - heldoutByAge.size) / rate * DAY_MS).toLong()
+            }
             return TrainingSplit(
                 heldout, now.train, now.validation, enough = false, missingRows = more, readyAtMs = readyAt,
                 oldRegimeTrainRows = now.oldTrain, oldRegimeLeftOutRows = oldLeftOut, washoutRows = washout, currentRegimeSinceMs = currentSince,
