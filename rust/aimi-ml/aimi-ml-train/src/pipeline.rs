@@ -51,6 +51,19 @@ const OLD_REGIME_CAP_PERCENT: usize = 50;
 /// Spec 7 D7-17: when the current regime gives too few validation rows and older rows are in
 /// train, every 4th, then every 3rd block of the current regime is validation, not fewer.
 const MIN_VALIDATION_BLOCK_MODULO: usize = 3;
+/// Rows of an older *coherent* regime may also be validation, not training only.
+///
+/// D7-17 already judges those rows good enough to learn from: coherent means the 24 h means of ISF,
+/// IC and basal are within half and twice the current ones. Letting them train but not validate made
+/// a profile change restart the validation set from nothing, and the current regime needs about
+/// 2 044 rows before the held-out cut to fill it - at the observed rate, weeks. Measured on a real
+/// phone on 2026-12-26: a change of +9 % ISF and -8 % basal on 2026-12-20 left 6 252 coherent rows
+/// unusable and the next training a fortnight away, with 0 rows available.
+///
+/// The promotion check is NOT loosened: the held-out days stay the current regime only, so a model
+/// is still judged, before it is promoted, on the regime it will run in. This only widens the set
+/// used to pick the model during training.
+const OLD_REGIME_VALIDATION: bool = true;
 
 /// The closed list of run outcomes (spec 2 section 4). `REJETE_PAR_LES_PORTES` is not here:
 /// it is a registry verdict (spec 4), never a training outcome.
@@ -633,12 +646,12 @@ fn pipeline(
     let configured = usize::from(c.validation_block_modulo);
     let min_train = c.min_train_rows as usize;
     let min_val = c.min_validation_rows as usize;
-    let mut chosen = split_blocks(current_rows, old_rows, block, configured, native_validation);
+    let mut chosen = split_blocks(current_rows, old_rows, block, configured, native_validation, min_train);
     if !old_rows.is_empty() && !chosen.enough(min_train, min_val) && configured > MIN_VALIDATION_BLOCK_MODULO {
         // Too few validation rows from the current regime alone: more of its blocks go to
         // validation, while the older rows keep the train set large enough.
         for modulo in (MIN_VALIDATION_BLOCK_MODULO..configured).rev() {
-            let candidate = split_blocks(current_rows, old_rows, block, modulo, native_validation);
+            let candidate = split_blocks(current_rows, old_rows, block, modulo, native_validation, min_train);
             if candidate.enough(min_train, min_val) {
                 chosen = candidate;
                 break;
@@ -955,30 +968,61 @@ impl Split<'_> {
 /// [native_validation]), the others are train. The rows of older regimes ([old], oldest first)
 /// are added to train in front, at most [OLD_REGIME_CAP_PERCENT] of the train set: the oldest go
 /// first. With no older row this is exactly the split of spec 2 step 8.
-fn split_blocks<'a>(current: &[Lab<'a>], old: &[Lab<'a>], block: usize, modulo: usize, native_validation: bool) -> Split<'a> {
+fn split_blocks<'a>(current: &[Lab<'a>], old: &[Lab<'a>], block: usize, modulo: usize, native_validation: bool, min_train: usize) -> Split<'a> {
     let (mut current_train, mut val): (Vec<Lab>, Vec<Lab>) = (Vec::new(), Vec::new());
     let (mut blocks_total, mut blocks_val, mut val_dropped) = (0usize, 0usize, 0usize);
-    for (k, chunk) in current.chunks(block).enumerate() {
-        blocks_total += 1;
+    let take = |chunk: &[Lab<'a>],
+                    k: usize,
+                    train: &mut Vec<Lab<'a>>,
+                    val: &mut Vec<Lab<'a>>,
+                    blocks_total: &mut usize,
+                    blocks_val: &mut usize,
+                    val_dropped: &mut usize| {
+        *blocks_total += 1;
         if modulo > 0 && k % modulo == modulo - 1 {
-            blocks_val += 1;
+            *blocks_val += 1;
             for l in chunk {
                 if native_validation && !l.native {
-                    val_dropped += 1;
+                    *val_dropped += 1;
                 } else {
                     val.push(*l);
                 }
             }
         } else {
-            current_train.extend_from_slice(chunk);
+            train.extend_from_slice(chunk);
         }
+    };
+    // The older rows are blocked the same way, so a validation row of an older regime is still
+    // separated from the train rows around it by a whole block. See OLD_REGIME_VALIDATION.
+    let mut old_train_pool: Vec<Lab> = Vec::new();
+    if OLD_REGIME_VALIDATION {
+        for (k, chunk) in old.chunks(block).enumerate() {
+            take(chunk, k, &mut old_train_pool, &mut val, &mut blocks_total, &mut blocks_val, &mut val_dropped);
+        }
+    } else {
+        old_train_pool.extend_from_slice(old);
+    }
+    for (k, chunk) in current.chunks(block).enumerate() {
+        take(chunk, k, &mut current_train, &mut val, &mut blocks_total, &mut blocks_val, &mut val_dropped);
     }
     // old / (old + current_train) <= cap  <=>  old <= current_train * cap / (100 - cap).
-    let allowed = current_train.len() * OLD_REGIME_CAP_PERCENT / (100 - OLD_REGIME_CAP_PERCENT);
-    let old_train = old.len().min(allowed);
-    let old_capped = old.len() - old_train;
+    //
+    // With a floor at `min_train_rows`: the share rule is a MIXING rule, written for when both sides
+    // exist. Right after a profile change the current regime has no train row at all before the
+    // held-out cut, the share collapses to zero, and the rule stops being a cap and becomes a ban on
+    // training. The floor lets the older coherent rows carry the bare minimum on their own, and
+    // nothing more: above `min_train_rows` of current train rows the two are identical and the 50 %
+    // share is back in charge.
+    //
+    // This does allow a model trained, and on such a tick validated, entirely on an older regime.
+    // The promotion check does not move: the held-out days stay the current regime only, so the
+    // model still has to prove itself on the regime it will run in before it is promoted.
+    let share = current_train.len() * OLD_REGIME_CAP_PERCENT / (100 - OLD_REGIME_CAP_PERCENT);
+    let allowed = share.max(min_train);
+    let old_train = old_train_pool.len().min(allowed);
+    let old_capped = old_train_pool.len() - old_train;
     let mut train = Vec::with_capacity(old_train + current_train.len());
-    train.extend_from_slice(&old[old_capped..]);
+    train.extend_from_slice(&old_train_pool[old_capped..]);
     train.extend(current_train);
     Split { train, val, blocks_total, blocks_val, val_dropped, modulo, old_train, old_capped }
 }

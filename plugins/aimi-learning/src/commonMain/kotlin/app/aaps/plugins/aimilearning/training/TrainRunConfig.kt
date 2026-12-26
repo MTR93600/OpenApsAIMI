@@ -59,6 +59,18 @@ object TrainRunConstants {
     const val OLD_REGIME_CAP_PERCENT = 50
 
     /**
+     * Rows of an older *coherent* regime may also be validation, not training only. Mirrors
+     * `OLD_REGIME_VALIDATION` in the kernel (`rust/aimi-ml/aimi-ml-train/src/pipeline.rs`), which is
+     * what decides; this side only has to predict it for the screen.
+     *
+     * D7-17 already judges those rows good enough to learn from. Letting them train but not validate
+     * made a profile change restart the validation set from nothing, and the current regime needs
+     * about 2 044 rows before the held-out cut to fill it. The promotion check is NOT loosened: the
+     * held-out days stay the current regime only.
+     */
+    const val OLD_REGIME_VALIDATION = true
+
+    /**
      * Spec 7 D7-17, step 8: with rows of an older regime in train, the validation may take every 4th,
      * then every 3rd block of the current regime, not more. Kernel constant
      * `MIN_VALIDATION_BLOCK_MODULO`, copied here for [TrainingSplit]. Keep both the same.

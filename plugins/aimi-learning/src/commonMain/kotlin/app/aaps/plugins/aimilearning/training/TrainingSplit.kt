@@ -178,11 +178,12 @@ data class TrainingSplit(
                 val index = old + k
                 index >= before.size || isNative(before[index])
             }
+            val oldNative: (Int) -> Boolean = { k -> k >= before.size || isNative(before[k]) }
             val configured = TrainRunConstants.VALIDATION_BLOCK_MODULO
-            var chosen = blocks(currentRows, old, configured, currentNative, nativeValidation)
+            var chosen = blocks(currentRows, old, configured, currentNative, oldNative, nativeValidation)
             if (old > 0 && !chosen.isEnough() && configured > TrainRunConstants.MIN_VALIDATION_BLOCK_MODULO) {
                 for (modulo in configured - 1 downTo TrainRunConstants.MIN_VALIDATION_BLOCK_MODULO) {
-                    val candidate = blocks(currentRows, old, modulo, currentNative, nativeValidation)
+                    val candidate = blocks(currentRows, old, modulo, currentNative, oldNative, nativeValidation)
                     if (candidate.isEnough()) {
                         chosen = candidate
                         break
@@ -192,11 +193,39 @@ data class TrainingSplit(
             return chosen
         }
 
-        private fun blocks(currentRows: Int, old: Int, modulo: Int, isNative: (Int) -> Boolean, nativeValidation: Boolean): Counts {
+        private fun blocks(
+            currentRows: Int,
+            old: Int,
+            modulo: Int,
+            isNative: (Int) -> Boolean,
+            isNativeOld: (Int) -> Boolean,
+            nativeValidation: Boolean,
+        ): Counts {
             val block = TrainRunConstants.BLOCK_ROWS
             var currentTrain = 0
             var validation = 0
             var validationBlocks = 0
+            // The older rows are blocked the same way, so a validation row of an older regime is
+            // still separated from the train rows around it by a whole block. Mirrors the kernel's
+            // OLD_REGIME_VALIDATION in `pipeline.rs`.
+            var oldTrainPool = 0
+            if (TrainRunConstants.OLD_REGIME_VALIDATION) {
+                var start = 0
+                var k = 0
+                while (start < old) {
+                    val end = minOf(start + block, old)
+                    if (k % modulo == modulo - 1) {
+                        validationBlocks++
+                        for (index in start until end) if (!nativeValidation || isNativeOld(index)) validation++
+                    } else {
+                        oldTrainPool += end - start
+                    }
+                    start = end
+                    k++
+                }
+            } else {
+                oldTrainPool = old
+            }
             var start = 0
             var k = 0
             while (start < currentRows) {
@@ -210,9 +239,17 @@ data class TrainingSplit(
                 start = end
                 k++
             }
+            // The share rule `old <= currentTrain` is a MIXING rule, written for when both sides
+            // exist. Right after a profile change the current regime has no train row at all before
+            // the held-out cut, the share collapses to zero, and the rule stops being a cap and
+            // becomes a ban on training. The floor at MIN_TRAIN_ROWS lets the older coherent rows
+            // carry the bare minimum on their own, and nothing more. Mirrors the kernel.
             val cap = TrainRunConstants.OLD_REGIME_CAP_PERCENT
-            val oldTrain = minOf(old, currentTrain * cap / (100 - cap))
-            return Counts(currentTrain + oldTrain, validation, validationBlocks, oldTrain, old - oldTrain)
+            val share = currentTrain * cap / (100 - cap)
+            val oldTrain = minOf(oldTrainPool, maxOf(share, TrainRunConstants.MIN_TRAIN_ROWS))
+            // What the cap excluded is the rest of the old TRAIN pool, not the old rows that went to
+            // validation: those are used. The kernel reports it the same way (`old_capped`).
+            return Counts(currentTrain + oldTrain, validation, validationBlocks, oldTrain, oldTrainPool - oldTrain)
         }
 
         /**

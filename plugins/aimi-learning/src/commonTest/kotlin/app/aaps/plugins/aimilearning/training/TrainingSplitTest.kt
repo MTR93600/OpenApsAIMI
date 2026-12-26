@@ -127,16 +127,19 @@ class TrainingSplitTest {
     @Test
     fun rowsOfAnOlderCoherentProfileAreLearnedFrom() {
         // The kernel test `an_older_coherent_regime_is_trained_on_after_a_washout`: 15 days, 1000
-        // older rows, 72 washout, 12 purge, 1220 current rows. Every 3rd block gives 404 validation
-        // rows, 816 current train rows, and the older rows are capped at 816.
+        // older rows, 72 washout, 12 purge, 1220 current rows. Since OLD_REGIME_VALIDATION the older
+        // blocks give validation rows too, so every 5th block is enough and the fallback to every 3rd
+        // does not fire: the current regime keeps the blocks it used to give up.
         val times = rows(15)
         val split = TrainingSplit.estimate(times, tEnd, regimeIds = regimes(times.size, 1_000))
 
         assertTrue(split.enough)
-        assertEquals(404, split.validationRows)
-        assertEquals(1_632, split.trainRows)
-        assertEquals(816, split.oldRegimeTrainRows)
-        assertEquals(184, split.oldRegimeLeftOutRows)
+        assertEquals(432, split.validationRows)
+        assertEquals(1_788, split.trainRows)
+        assertEquals(808, split.oldRegimeTrainRows)
+        // Zero, like the kernel's `rows_old_regime_capped_excluded`: the 192 older rows that are not
+        // in train went to validation, so they are used, not left out.
+        assertEquals(0, split.oldRegimeLeftOutRows)
         assertEquals(72, split.washoutRows)
         assertEquals(times[1_000], split.currentRegimeSinceMs)
         assertEquals(2, split.regimeCount)
@@ -179,13 +182,20 @@ class TrainingSplitTest {
     }
 
     @Test
-    fun olderRowsInsideTheLastSevenDaysAreNeitherHeldOutNorLearnedFrom() {
-        // Kernel test `older_rows_in_the_held_out_days_are_neither_held_out_nor_trained_on`.
+    fun aProfileChangeNoLongerStopsTrainingAndThePromotionCheckStaysCurrent() {
+        // Kernel test `a_profile_change_no_longer_stops_training_and_the_promotion_check_stays_current`.
+        // This is the shape a profile change leaves behind: not one current row before the held-out
+        // cut. It used to give no validation set, no train set and no model, for as long as it took
+        // the new regime to grow past the cut - weeks on a real phone, and the reason this was done.
         val times = rows(15)
         val split = TrainingSplit.estimate(times, tEnd, regimeIds = regimes(times.size, times.size - 3 * 288))
 
-        assertFalse(split.enough)
-        assertEquals(0, split.validationRows)
+        assertTrue(split.enough)
+        assertTrue(split.validationRows >= TrainRunConstants.MIN_VALIDATION_ROWS)
+        assertEquals(TrainRunConstants.MIN_TRAIN_ROWS, split.trainRows)
+        assertEquals(TrainRunConstants.MIN_TRAIN_ROWS, split.oldRegimeTrainRows)
+        // The promotion check is not loosened: the held-out days stay the current regime only, so the
+        // model is still judged on the regime it will run in before it can be promoted.
         assertEquals(3 * 288 - 72, split.heldoutRows)
     }
 }

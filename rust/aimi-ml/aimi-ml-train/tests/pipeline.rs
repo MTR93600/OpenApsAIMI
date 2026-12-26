@@ -273,14 +273,15 @@ fn an_older_coherent_regime_is_trained_on_after_a_washout() {
     assert_eq!(field(&r.journal, "regime_events_in_window"), Some(1.0));
     assert_eq!(field(&r.journal, "regime_id_current"), Some(1.0));
     // 2 304 rows before the held-out days: 1 000 older, 72 washout, 12 purge, 1 220 current.
-    // Every 5th block gives 240 validation rows, every 4th 300: too few. Every 3rd gives 34
-    // blocks, the last one of 8 rows: 404. That leaves 816 current train rows, so the older rows
-    // are capped at 816.
-    assert_eq!(field(&r.journal, "validation_block_modulo_used"), Some(3.0));
-    assert_eq!(field(&r.journal, "rows_val"), Some(404.0));
-    assert_eq!(field(&r.journal, "rows_old_regime_train"), Some(816.0));
-    assert_eq!(field(&r.journal, "rows_old_regime_capped_excluded"), Some(184.0));
-    assert_eq!(field(&r.journal, "rows_train_pre_balance"), Some(1_632.0));
+    // Since OLD_REGIME_VALIDATION the older blocks give validation rows too, so every 5th block is
+    // enough and the fallback to every 3rd is not needed: 432 validation rows, and the current
+    // regime keeps the blocks it used to give up. The older rows left after their own validation
+    // blocks are 808, under the cap of 980 current train rows.
+    assert_eq!(field(&r.journal, "validation_block_modulo_used"), Some(5.0));
+    assert_eq!(field(&r.journal, "rows_val"), Some(432.0));
+    assert_eq!(field(&r.journal, "rows_old_regime_train"), Some(808.0));
+    assert_eq!(field(&r.journal, "rows_old_regime_capped_excluded"), Some(0.0));
+    assert_eq!(field(&r.journal, "rows_train_pre_balance"), Some(1_788.0));
     assert_eq!(field(&r.journal, "rows_old_regime_heldout_window_excluded"), Some(0.0));
 }
 
@@ -307,15 +308,18 @@ fn validation_takes_more_current_blocks_when_older_rows_fill_train() {
         r.regime_id = 7;
     }
     let r = train(&c);
-    assert_eq!(field(&r.journal, "validation_block_modulo_used"), Some(3.0));
+    // The fallback to every 4th then every 3rd block exists because the current regime alone could
+    // not fill the validation set. Since OLD_REGIME_VALIDATION the older blocks fill it, so the
+    // fallback no longer fires and the current regime keeps those blocks for training.
+    assert_eq!(field(&r.journal, "validation_block_modulo_used"), Some(5.0));
     assert!(field(&r.journal, "rows_val").unwrap() >= 400.0);
     assert!(field(&r.journal, "rows_train_pre_balance").unwrap() >= 1_500.0);
-    assert_eq!(field(&r.journal, "rows_old_regime_train"), Some(800.0));
+    assert_eq!(field(&r.journal, "rows_old_regime_train"), Some(644.0));
     assert_eq!(r.outcome, Outcome::CandidateProduced, "journal: {}", r.journal);
 }
 
 #[test]
-fn older_rows_make_at_most_half_of_train() {
+fn older_rows_are_capped_at_the_current_train_rows_or_the_minimum() {
     let mut c = residual_corpus();
     for r in c.rows.iter_mut().take(1_500) {
         r.regime_id = 7;
@@ -323,13 +327,19 @@ fn older_rows_make_at_most_half_of_train() {
     let r = train(&c);
     let old = field(&r.journal, "rows_old_regime_train").unwrap();
     let train_rows = field(&r.journal, "rows_train_pre_balance").unwrap();
+    let current_train = train_rows - old;
     assert!(old > 0.0);
-    assert_eq!(old * 2.0, train_rows, "the older rows are capped at the current train rows");
-    assert_eq!(field(&r.journal, "rows_old_regime_capped_excluded"), Some(1_500.0 - old));
+    // The share rule is `old <= current_train`, with a floor at min_train_rows so that a current
+    // regime too young to carry the minimum does not ban training altogether. Here the current
+    // regime gives 576 train rows, under the 1 500 minimum, so the floor is what binds and the
+    // older rows are more than half. Above 1 500 current train rows the share is back in charge.
+    assert!(current_train < 1_500.0, "this corpus exercises the floor, not the share");
+    assert!(old <= 1_500.0, "the floor is the minimum train rows, never more");
+    assert!(old > current_train, "the floor lets the older rows carry what the young regime cannot");
 }
 
 #[test]
-fn older_rows_in_the_held_out_days_are_neither_held_out_nor_trained_on() {
+fn a_profile_change_no_longer_stops_training_and_the_promotion_check_stays_current() {
     let mut c = residual_corpus();
     // The profile changed 3 days before the end: the older regime reaches into the held-out days.
     let older = ROWS - 3 * 288;
@@ -339,9 +349,15 @@ fn older_rows_in_the_held_out_days_are_neither_held_out_nor_trained_on() {
     let r = train(&c);
     let in_window = field(&r.journal, "rows_old_regime_heldout_window_excluded").unwrap();
     assert!(in_window > 0.0);
-    // No current row before the held-out days: no validation, no model.
-    assert_eq!(field(&r.journal, "rows_val"), Some(0.0));
-    assert_eq!(r.outcome, Outcome::InsufficientData);
+    // The held-out days stay the current regime only: the promotion check is not loosened, so the
+    // model is still judged on the regime it will run in before it can be promoted.
+    assert!(field(&r.journal, "rows_heldout_promotion").unwrap() > 0.0);
+    // This is the shape a profile change leaves behind: not one current row before the held-out cut.
+    // It used to give no validation set, no train set and no model, for as long as it took the new
+    // regime to grow past the cut - weeks on a real phone. The older coherent rows now carry both.
+    assert!(field(&r.journal, "rows_val").unwrap() >= 400.0);
+    assert_eq!(field(&r.journal, "rows_train_pre_balance"), Some(1_500.0));
+    assert_eq!(r.outcome, Outcome::CandidateProduced, "journal: {}", r.journal);
 }
 
 #[test]
