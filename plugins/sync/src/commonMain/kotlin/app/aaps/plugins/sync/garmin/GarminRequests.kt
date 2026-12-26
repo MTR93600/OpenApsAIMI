@@ -426,7 +426,7 @@ class GarminRequests(
                 aapsLogger.info(LTag.GARMIN, "HTTP steps: nothing stored today yet, storing the total $totalSteps")
                 storeSpreadSteps(midnight, now, totalSteps, device)
             } else {
-                aapsLogger.info(LTag.GARMIN, "HTTP steps: delta 0 and $todayCount records today, not stored")
+                storeStillWindow(lastTime, now, device, todayCount)
             }
         } else {
             // The total went down (or is 0): a new day started on the watch.
@@ -434,6 +434,41 @@ class GarminRequests(
             storeLastTotalSteps(totalSteps, now)
             storeSpreadSteps(maxOf(midnight, lastTime), now, totalSteps, device)
         }
+    }
+
+    /**
+     * Writes an explicit zero over [fromMs]..[toMs], so that "the watch answered and its total did
+     * not move" becomes a fact rather than an absence.
+     *
+     * Before this, a quiet hour stored nothing at all. The loop reads step windows from the newest
+     * row of the table, so with no new row the newest one ages out and the loop logs
+     * "No records found in last 210 mins". That is **unknown**, not zero, and the two must not look
+     * alike: a rule that protects activity, and a rule that reads stillness to say the person is
+     * asleep, need opposite answers from them. Measured over three hours of one night, 61 of 74
+     * ticks found no record while the watch was answering every five minutes.
+     *
+     * A zero row costs almost nothing and keeps the longer windows right: [storeSpreadSteps] fills
+     * `steps10min` to `steps180min` of the newest row from the rows already stored, so the day's
+     * totals are unchanged and only the empty five minutes are added.
+     *
+     * **Bounded on purpose.** A total that has not moved for hours is not evidence of stillness: a
+     * watch off the wrist, or one that stopped syncing, holds its total just as still as a sleeping
+     * person. Past [MAX_STILL_GAP_MS] we do not know, and an absence is the honest answer.
+     */
+    private fun storeStillWindow(fromMs: Long, toMs: Long, device: String?, todayCount: Int) {
+        val gapMs = toMs - fromMs
+        if (gapMs !in 1..MAX_STILL_GAP_MS) {
+            aapsLogger.info(
+                LTag.GARMIN,
+                "HTTP steps: delta 0 over ${gapMs / 60_000L} min, too long to read as stillness, not stored",
+            )
+            return
+        }
+        aapsLogger.info(
+            LTag.GARMIN,
+            "HTTP steps: delta 0 and $todayCount records today, storing ${gapMs / 60_000L} min of measured stillness",
+        )
+        storeSpreadSteps(fromMs, toMs, 0, device)
     }
 
     private fun startOfDay(timeMs: Long): Long {
@@ -800,6 +835,16 @@ class GarminRequests(
 
         /** The longest steps window the loop reads. */
         const val STEP_WINDOW_180_MS = 180L * 60_000L
+
+        /**
+         * The longest gap between two day totals that may be written down as measured stillness.
+         *
+         * Half an hour: long enough to cover the watch missing a few of its five-minute requests,
+         * short enough that a watch off the wrist or one that stopped syncing is not recorded as a
+         * person sitting still. Past it the row is not written, and the loop reads an unknown,
+         * which is what it is.
+         */
+        const val MAX_STILL_GAP_MS = 30L * 60_000L
 
         /**
          * One decimal, with a dot and rounded half up, as the Android plugin wrote it with

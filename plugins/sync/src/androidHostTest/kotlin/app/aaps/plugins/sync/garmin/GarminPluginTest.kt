@@ -242,6 +242,48 @@ class GarminPluginTest : TestBaseWithProfile() {
         verify(loopHub).storeStepsCount(at(now - 5 * minute), at(now), 50, 100, 150, 300, 600, 1800, "Watch")
     }
 
+    /**
+     * A quiet five minutes is written down as a measured zero, not left as an absence.
+     *
+     * Without this row the table gets nothing while the watch keeps answering, the newest row ages
+     * out, and the loop reads "no records" - an unknown, which a rule that protects activity and a
+     * rule that reads stillness as sleep must treat in opposite ways.
+     */
+    @Test
+    fun testReceiveStepsUri_DeltaZeroStoresMeasuredStillness() {
+        val now = 1_000_000_000_000L
+        gp.clock = Clock.fixed(Instant.ofEpochMilli(now), ZoneId.of("UTC"))
+        val minute = 60_000L
+        // The device name must start with "Garmin": that is how the day's own rows are counted.
+        storedSteps(stepsRow(now - 20 * minute, 30, "Garmin"))
+        whenever(preferences.get(GarminIntNonKey.LastTotalSteps)).thenReturn(1000)
+        whenever(preferences.get(GarminLongNonKey.LastTotalStepsTime)).thenReturn(now - 5 * minute)
+
+        gp.receiveSteps(URI("http://foo?steps=1000&device=Garmin"))
+
+        // Zero in the five minutes, and the longer windows still carry the 30 steps of 20 min ago.
+        verify(loopHub).storeStepsCount(at(now - 5 * minute), at(now), 0, 0, 0, 30, 30, 30, "Garmin")
+    }
+
+    /**
+     * A total that has not moved for hours is not evidence of stillness: a watch off the wrist
+     * holds its total just as still as a sleeping person. Past the bound nothing is written and the
+     * loop reads an unknown, which is the honest answer.
+     */
+    @Test
+    fun testReceiveStepsUri_DeltaZeroOverALongGapIsNotStored() {
+        val now = 1_000_000_000_000L
+        gp.clock = Clock.fixed(Instant.ofEpochMilli(now), ZoneId.of("UTC"))
+        val minute = 60_000L
+        storedSteps(stepsRow(now - 200 * minute, 30, "Garmin"))
+        whenever(preferences.get(GarminIntNonKey.LastTotalSteps)).thenReturn(1000)
+        whenever(preferences.get(GarminLongNonKey.LastTotalStepsTime)).thenReturn(now - 90 * minute)
+
+        gp.receiveSteps(URI("http://foo?steps=1000&device=Garmin"))
+
+        verify(loopHub, never()).storeStepsCount(any(), any(), any(), any(), any(), any(), any(), any(), any())
+    }
+
     private fun at(ms: Long) = Instant.ofEpochMilli(ms).toKotlinInstant()
 
     private fun stepsRow(timestamp: Long, steps5: Int, device: String) = SC(
