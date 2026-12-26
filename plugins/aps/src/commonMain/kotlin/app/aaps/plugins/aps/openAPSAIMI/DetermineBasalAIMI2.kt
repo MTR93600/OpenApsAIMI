@@ -11195,6 +11195,12 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             bypassSafety       -> rateAdjustment.coerceIn(0.0, profile.max_basal)
             else               -> rateAdjustment.coerceIn(0.0, maxSafe)
         }
+        // Checkpoints for BASAL_CHAIN, see the line written just before `rT.rate = rate`. They exist
+        // because the stages below rewrite `rate` eleven more times, so a value read anywhere earlier
+        // is not what the pump gets - a shadow count placed mid-chain reported a rule working while
+        // the dose was unchanged.
+        val chainAfterFirstClamp = rate
+        var chainAfterAdaptive = rate
 
         // Apply final Universal Adaptive Multiplier (only if > hypoGuard and not 0.0)
         if (rate > 0.0 && abs(adaptiveMultiplier - 1.0) > 0.01) {
@@ -11222,6 +11228,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 }
             rate = (rate * effectiveMultiplier).coerceAtMost(if (bypassSafety) profile.max_basal else maxSafe)
             rT.reason.append(" | 🧬AdaptiveBasal: ${aimiFmt2(effectiveMultiplier)}x (${aimiFmt2(originalBeforeScaling)}->${aimiFmt2(rate)}U/h)")
+            chainAfterAdaptive = rate
         }
 
         // 6) Endocrine governor (production) — skip if Harmonia basal-first already embedded amp in rate
@@ -11392,6 +11399,19 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             }
         }
 
+        // The end of the chain, and the only honest place to measure it. `setTempBasal` runs more than
+        // once per tick and the LAST call wins, so `#n` says which pass this is; a rate quoted by
+        // DECISION_FINAL belongs to a pass that lost. Everything between `adapt` and `final` is the
+        // eleven late guards, each of which already names itself on its own line when it acts.
+        work.basalChainCalls += 1
+        work.consoleLog.add(
+            "BASAL_CHAIN#${work.basalChainCalls} asked=${aimiFmt2(requestedRate)} profile=${aimiFmt2(profile.current_basal)} " +
+                "ctrlMult=${aimiFmt2(dynamicState.sigmoidMultiplier)}x boost=${aimiFmt2(work.pkpdPreferTbrBoost)}x " +
+                "ceil=${aimiFmt2(if (bypassSafety) profile.max_basal else maxSafe)}${if (bypassSafety) "(bypass)" else ""} | " +
+                "ctrl=${aimiFmt2(dynamicState.finalRate)} boosted=${aimiFmt2(rateAdjustment)} " +
+                "clamp=${aimiFmt2(chainAfterFirstClamp)} adapt=${aimiFmt2(chainAfterAdaptive)} final=${aimiFmt2(rate)} " +
+                "dur=${duration}m smb=${aimiFmt2(rT.units ?: 0.0)}",
+        )
         rT.reason.append(rh.gs(ApsStrings.temp_basal_pose, aimiFmt2(rate), duration))
         rT.duration = duration
         rT.rate = rate

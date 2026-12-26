@@ -380,6 +380,13 @@ internal class AimiTickWorkingState {
     var tickEffectiveDiaHours: Double? = null
     var tickEffectivePeakMinutes: Double? = null
     var lastDecisionSource: String = "AIMI"
+
+    /**
+     * How many times `setTempBasal` has run in this tick, for the `BASAL_CHAIN#n` line. It runs more
+     * than once and the LAST call is the one that reaches the pump, so the number is what tells a
+     * reader which line to believe.
+     */
+    var basalChainCalls: Int = 0
     var lastSafetySource: String = "NONE"
     var lastPredictionAvailable: Boolean = false
     var lastPredictionSize: Int = 0
