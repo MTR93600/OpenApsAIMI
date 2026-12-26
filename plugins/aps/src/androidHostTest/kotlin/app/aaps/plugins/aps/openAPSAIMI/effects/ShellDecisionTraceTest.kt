@@ -5818,7 +5818,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIMealHyperBypassEnabled value=false
             READ key=BooleanKey.OApsAIMITreeMealRiseFrontLoad value=false
             READ key=BooleanKey.OApsAIMIIntelligenceSnapshotExport value=false
-            READ key=BooleanKey.OApsAIMIHyperFallbackCorrection value=false
             --
             ═══════════════════════════════
             🛡️ AIMI LEARNERS HEALTH
@@ -6452,7 +6451,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIMealHyperBypassEnabled value=false
             READ key=BooleanKey.OApsAIMITreeMealRiseFrontLoad value=false
             READ key=BooleanKey.OApsAIMIIntelligenceSnapshotExport value=false
-            READ key=BooleanKey.OApsAIMIHyperFallbackCorrection value=false
             --
             ═══════════════════════════════
             🛡️ AIMI LEARNERS HEALTH
