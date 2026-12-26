@@ -20,6 +20,32 @@ object CorrectionAggressionGate {
     /** Margin above [CorrectionAggressionInput.targetBg] for rebound guard (mg/dL). */
     const val REBOUND_BG_MARGIN_MGDL = 30.0
 
+    /**
+     * Does declaring a meal keep the guards an earlier low has earned? Measuring, not applied.
+     *
+     * **This is not a preference on purpose.** A switch in the settings would outlive the question
+     * it was made to answer: four shadow keys already sit in the settings with nobody able to say
+     * what would have to be observed to retire them, and two of them held a brake that computed the
+     * right answer and was never armed. A measurement belongs next to its question, in code, and it
+     * has to end in one of two ways.
+     *
+     * **The question.** Two of this gate's early returns can be tripped by the declaration alone:
+     * the meal's low temp target pulls the rebound ceiling down with it, and
+     * [isLowInsideDeclaredMeal] has no time test, so a low that was over before the declaration
+     * still counts as a low of that meal. Does repairing both withhold a meal dose that was needed,
+     * or does it only hold back a dose that followed a low?
+     *
+     * **How to decide.** [postHypoMealGuardShadow] writes, on every tick and whatever this value
+     * is, what the repair would change. Collect the ticks where it is not empty over a run of real
+     * declared meals. Keep it if the ticks it would newly guard are ones that ended low or flat,
+     * and if the meals it delays are few and recover without a correction. Drop it if it holds a
+     * prebolus on meals that then run high.
+     *
+     * **Then delete this constant**, either by making the repair unconditional and taking the
+     * shadow line with it, or by removing the repair. Do not leave it here reading `false`.
+     */
+    internal const val POST_HYPO_MEAL_GUARD_APPLIED = false
+
     /** Min BG in lookback window (mg/dL) that indicates recent hypo for rebound guard. */
     const val REBOUND_MIN_BG_LOOKBACK_MGDL = 75.0
 
@@ -68,6 +94,30 @@ object CorrectionAggressionGate {
          * the lower pregnancy value ([PostHypoThreshold]).
          */
         val reboundLowMgdl: Double = REBOUND_MIN_BG_LOOKBACK_MGDL,
+        /**
+         * The target of the profile, before any temp target, mg/dL.
+         *
+         * [targetBg] is the target the tick will actually use, and a meal mode sets a low temp
+         * target of its own. That moved the rebound ceiling of [isReboundGuardPattern] down with
+         * it, so declaring a meal could clear the rebound guard by lowering the bar under a glucose
+         * that was already above it. The default keeps the old reading for every caller that does
+         * not pass it.
+         */
+        val profileTargetBg: Double = targetBg,
+        /**
+         * The lowest glucose seen since the meal was declared, mg/dL, or null when no meal is
+         * declared or the history cannot answer.
+         *
+         * [isLowInsideDeclaredMeal] exists to stop a low **caused by the meal** from reading as a
+         * rebound. It had no time test, so a low that was already over when the meal was declared
+         * counted as well, and the meal inherited a guard that an earlier event had earned.
+         */
+        val minBgSinceDeclaredMealMgdl: Double? = null,
+        /**
+         * Apply the two post-hypo corrections above. Defaults to [POST_HYPO_MEAL_GUARD_APPLIED],
+         * which is the one place that decides; a test sets it to read both branches.
+         */
+        val postHypoMealGuardArmed: Boolean = POST_HYPO_MEAL_GUARD_APPLIED,
     )
 
     data class Decision(
@@ -100,8 +150,35 @@ object CorrectionAggressionGate {
                 append(" allowRocketHypo=").append(allowRocketHypoOverride)
                 append(" scaleCap=").append(aimiFmt1(maxBasalScaleCap))
                 append(" tag=").append(reasonTag)
+                append(postHypoMealGuardShadow(input))
             }
         }
+    }
+
+    /**
+     * What the post-hypo meal guard would change on this tick, as text for the reason line.
+     *
+     * Empty when the two readings agree, which is every tick where no meal is declared and no temp
+     * target is set. It is written whether or not the guard is armed, so the key can be judged on
+     * real ticks before it is turned on.
+     */
+    internal fun postHypoMealGuardShadow(input: Input): String {
+        val asIs = input.copy(postHypoMealGuardArmed = false)
+        val asArmed = input.copy(postHypoMealGuardArmed = true)
+        val guardAsIs = isReboundGuardPattern(asIs, isMealTierFull(asIs))
+        val guardAsArmed = isReboundGuardPattern(asArmed, isMealTierFull(asArmed))
+        // Only a tick where the VERDICT changes is worth a line. The rebound ceiling moves on every
+        // tick that carries a temp target, which is most of them, and saying so there would bury
+        // the handful of ticks that matter under the ones that do not.
+        if (guardAsIs == guardAsArmed) return ""
+        val why = buildList {
+            if (isLowInsideDeclaredMeal(asIs) != isLowInsideDeclaredMeal(asArmed)) add("lowOutsideMeal")
+            if (reboundCeilingMgdl(asIs) != reboundCeilingMgdl(asArmed)) {
+                add("ceiling${aimiFmt0(reboundCeilingMgdl(asIs))}to${aimiFmt0(reboundCeilingMgdl(asArmed))}")
+            }
+        }
+        val mode = if (input.postHypoMealGuardArmed) "applied" else "would"
+        return " POST_HYPO_MEAL_GUARD[$mode]=reboundGuard:$guardAsIs->$guardAsArmed(${why.joinToString("+")})"
     }
 
     fun evaluate(input: Input): Decision {
@@ -217,14 +294,36 @@ object CorrectionAggressionGate {
      *
      * While glucose is still under target the guard stays: the person was just low.
      */
-    internal fun isLowInsideDeclaredMeal(input: Input): Boolean =
-        input.declaredMealEpisode && input.bg >= input.targetBg
+    /**
+     * Is the recent low one that belongs to the declared meal, so that it must not read as a rebound?
+     *
+     * Armed, this needs the low to have happened **since** the declaration. A low that was over
+     * before the person said they were eating is not a low of that meal, and exempting it hands the
+     * meal a guard that was earned by an earlier event.
+     */
+    internal fun isLowInsideDeclaredMeal(input: Input): Boolean {
+        if (!input.declaredMealEpisode || input.bg < input.targetBg) return false
+        if (!input.postHypoMealGuardArmed) return true
+        val lowSinceMeal = input.minBgSinceDeclaredMealMgdl
+        return lowSinceMeal != null && lowSinceMeal < input.reboundLowMgdl
+    }
+
+    /**
+     * The glucose over which a rebound is no longer suspected.
+     *
+     * Armed, a temp target can raise this bar but never lower it. A meal mode sets a low target of
+     * its own, and with the bar following it down the declaration alone could clear the guard.
+     */
+    internal fun reboundCeilingMgdl(input: Input): Double {
+        val base = if (input.postHypoMealGuardArmed) maxOf(input.targetBg, input.profileTargetBg) else input.targetBg
+        return base + REBOUND_BG_MARGIN_MGDL
+    }
 
     internal fun isReboundGuardPattern(input: Input, mealFull: Boolean): Boolean {
         if (mealFull) return false
         if (isLowInsideDeclaredMeal(input)) return false
         if (input.minBgLookback75m >= input.reboundLowMgdl) return false
-        if (input.bg >= input.targetBg + REBOUND_BG_MARGIN_MGDL) return false
+        if (input.bg >= reboundCeilingMgdl(input)) return false
         if (input.postHypoHint == PostHypoHint.REBOUND_SUSPECTED) return true
         return true
     }

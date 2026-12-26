@@ -10411,7 +10411,26 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             postHypoHint = postHypoHint,
             declaredMealEpisode = declaredMealWindowActive(),
             reboundLowMgdl = PostHypoThreshold.mgdl(CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL, work.pregnancyApplied),
+            // Falls back to the effective target, which is the reading this had before, so a tick
+            // with no profile yet decides exactly as it used to.
+            profileTargetBg = lastProfile?.target_bg ?: targetBg,
+            minBgSinceDeclaredMealMgdl = minBgSinceDeclaredMeal(),
         )
+    }
+
+    /**
+     * The lowest glucose since the meal was declared, mg/dL, or null when no meal is declared.
+     *
+     * The lookback is the age of the declaration, bounded by the window the rebound guard itself
+     * uses: a meal declared two minutes ago can only own a low of the last two minutes. A meal mode
+     * with no age of its own (a mode switch rather than a note) answers null, which the gate reads
+     * as "no low belongs to this meal".
+     */
+    private fun minBgSinceDeclaredMeal(): Double? {
+        if (!declaredMealWindowActive()) return null
+        val ageMin = work.lastDeclaredMeal?.ageMin ?: return null
+        val lookback = ageMin.toInt().coerceIn(1, AUTODRIVE_POST_HYPO_MIN_BG_LOOKBACK_MINUTES)
+        return minBgInLastMinutesOrNull(lookback)
     }
 
     private fun correctionAggressionProjectionInput(
@@ -13428,6 +13447,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             bg = bg,
             delta = delta.toDouble(),
             hasHypoRecovery = work.lastContextSnapshot?.hasHypoRecovery == true,
+            recentLowMgdl = minBgInLastMinutesOrNull(AUTODRIVE_POST_HYPO_MIN_BG_LOOKBACK_MINUTES),
+            recentLowThresholdMgdl = PostHypoThreshold.mgdl(CorrectionAggressionGate.REBOUND_MIN_BG_LOOKBACK_MGDL, work.pregnancyApplied),
             postHypo = work.lastPostHypoDeliveryAuthority,
             previousTerminal = previousTickDoseTerminal,
             lastBolusSmbUnit = work.lastBolusSMBUnit,
