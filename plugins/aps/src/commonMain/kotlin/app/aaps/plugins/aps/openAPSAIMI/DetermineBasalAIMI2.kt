@@ -4566,10 +4566,12 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 override fun validateBasal(rate: Double, caps: PumpCaps) =
                     pumpCapabilityValidator.validateBasal(rate, caps)
                 override fun maxIob() = work.maxIob
-                override fun recentSteps5() = recentSteps5Minutes ?: 0
-                override fun recentSteps10() = recentSteps10Minutes ?: 0
-                override fun recentSteps30() = recentSteps30Minutes ?: 0
-                override fun recentSteps180() = recentSteps180Minutes ?: 0
+                // No `?: 0`, the same rule as the heart-rate copy below: the one rule that reads
+                // these raises the target to protect activity, and an unknown is not stillness.
+                override fun recentSteps5() = recentSteps5Minutes
+                override fun recentSteps10() = recentSteps10Minutes
+                override fun recentSteps30() = recentSteps30Minutes
+                override fun recentSteps180() = recentSteps180Minutes
                 override fun setTargetBg(value: Float) { targetBg = value }
                 override fun targetBg() = this@DetermineBasalaimiSMB2.targetBg
             },
@@ -4672,8 +4674,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 "HR windows failed (${error::class.simpleName}): ${error.message.orEmpty()} — averages 80, baseline not real",
             )
         }
-        // No `?: 0` here, unlike the schedule's copy above: the heart-rate gesture must
-        // see the unknown rather than read it as stillness.
+        // The heart-rate gesture must see the unknown rather than read it as stillness. The
+        // schedule's copy above carries the unknown too, since 2026-12-26.
         override fun recentSteps10() = recentSteps10Minutes
         override fun averageBpm10() = averageBeatsPerMinute10
         override fun averageBpm60() = averageBeatsPerMinute60

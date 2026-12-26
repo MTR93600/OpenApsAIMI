@@ -46,10 +46,21 @@ internal interface AimiBasalScheduleCalls {
     fun pumpSteps(): Pair<Double, Double>
     fun validateBasal(rate: Double, caps: PumpCaps): Double
     fun maxIob(): Double
-    fun recentSteps5(): Int
-    fun recentSteps10(): Int
-    fun recentSteps30(): Int
-    fun recentSteps180(): Int
+    /**
+     * Steps over the last 5, 10, 30 and 180 minutes, or null when the platform has no step data.
+     *
+     * Null is not zero. The only rule that reads these raises the target to protect activity, so
+     * it needs to know the person walked; an unknown is not evidence of stillness and not evidence
+     * of walking. On an iPhone the step getters answer null whenever a refresh has failed, and a
+     * real 28 % of ticks carry 0 steps, most of them genuine night-time rest. Before this was
+     * nullable the two were the same number, so the protective raise could not tell them apart.
+     * Same rule as [AimiHeartRateIsfCalls.recentSteps10], which was made nullable on 2026-10-17
+     * after a 0 for "unknown" read as perfect stillness and strengthened a dose.
+     */
+    fun recentSteps5(): Int?
+    fun recentSteps10(): Int?
+    fun recentSteps30(): Int?
+    fun recentSteps180(): Int?
     fun setTargetBg(value: Float)
     fun targetBg(): Float
 }
@@ -128,9 +139,12 @@ internal fun decideBasalSchedule(
     var protectiveTargetRaised = false
 
     when {
-        !profile.temptargetSet && calls.recentSteps5() >= 0 &&
-            (calls.recentSteps30() >= 500 || calls.recentSteps180() > 1500) &&
-            calls.recentSteps10() > 0 && predictedBg < 140 -> {
+        !profile.temptargetSet && stepsShowActivity(
+            steps5 = calls.recentSteps5(),
+            steps10 = calls.recentSteps10(),
+            steps30 = calls.recentSteps30(),
+            steps180 = calls.recentSteps180(),
+        ) && predictedBg < 140 -> {
             calls.setTargetBg(130.0f)
             protectiveTargetRaised = true
         }
@@ -248,6 +262,27 @@ internal fun decideBasalSchedule(
  * Unchanged when [ceilingMgdl] is null (mode not applied), when a temp target is set, or when AIMI
  * raised the target to protect this tick.
  */
+/**
+ * Do the step readings show real activity, so that the target may be raised to protect it?
+ *
+ * Every reading is nullable, and **null is not zero**. The gesture this guards gives LESS insulin,
+ * by lifting the target to 130, so an unknown must not be able to fire it on nothing: a number we
+ * do not have is not evidence that the person walked. [steps5] being present is the test that step
+ * data exists at all. It replaced `recentSteps5() >= 0`, which is true of every step count a
+ * counter can hold and therefore tested nothing.
+ *
+ * The thresholds are unchanged, and so is the behaviour: before the readings were nullable an
+ * unknown arrived as 0 on all four at once, and 0 fails [steps10] anyway. What is new is that the
+ * two cases are now distinct in the type, so a later reader cannot take one for the other, and a
+ * future rule can choose what to do with an unknown instead of inheriting a silent zero.
+ *
+ * Pure: no clock, no state.
+ */
+internal fun stepsShowActivity(steps5: Int?, steps10: Int?, steps30: Int?, steps180: Int?): Boolean =
+    steps5 != null &&
+        ((steps30 ?: 0) >= 500 || (steps180 ?: 0) > 1500) &&
+        (steps10 ?: 0) > 0
+
 internal fun pregnancyTarget(target: Double, ceilingMgdl: Double?, tempTargetSet: Boolean, protectiveTargetRaised: Boolean): Double =
     if (ceilingMgdl == null || tempTargetSet || protectiveTargetRaised) target else minOf(target, ceilingMgdl)
 
@@ -347,10 +382,10 @@ internal interface AimiHeartRateIsfCalls : AimiActivityVitalsLoadCalls {
     /**
      * Steps in the last ten minutes, or null when the platform has no step data.
      *
-     * Nullable only here, not in `AimiBasalScheduleCalls`. The heart-rate gesture reads "the
-     * person is still" from this number and then strengthens a dose, so an unknown must not look
-     * like stillness. The schedule's own copy treats 0 and unknown the same way, so it stays an
-     * `Int`.
+     * The heart-rate gesture reads "the person is still" from this number and then strengthens a
+     * dose, so an unknown must not look like stillness. [AimiBasalScheduleCalls] carries the same
+     * reading as a nullable too, since 2026-12-26; this KDoc used to say that the schedule's copy
+     * stayed an `Int` because it treated 0 and unknown alike, which was true and was the problem.
      */
     fun recentSteps10(): Int?
     fun averageBpm10(): Double
