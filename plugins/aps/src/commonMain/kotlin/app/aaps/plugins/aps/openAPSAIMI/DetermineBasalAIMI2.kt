@@ -7759,6 +7759,7 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 put("raw_uph", v.rawUph)
                 put("bound_uph", v.boundUph)
                 put("would_bind", v.wouldBind)
+                put("in_hyper", v.inHyper)
                 put("applied", v.applied)
                 put("rate_out_uph", v.rateOutUph)
             }.build()

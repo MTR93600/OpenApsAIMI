@@ -899,8 +899,9 @@ enum class BooleanKey(
         title = KeysStrings.pref_title_aimi_basal_stack_terminal_cap,
         summary = KeysStrings.pref_summary_aimi_basal_stack_terminal_cap,
     ),
-    /** 🩸 Engine "Slow rise" / "Eventual BG>110": bound to profile × one glucose factor (0.5–5). OFF by default (shadow).
-     *  See `EngineHyperRateBound`. */
+    /** 🩸 Basal engine rules with no limit of their own: bound to profile × one glucose factor (0.5–5),
+     *  above 120 mg/dL only, and only downwards. OFF by default (shadow). `EngineHyperRateBound` holds
+     *  the list of the branches it is wired to, and of the ones left out with the reason for each. */
     OApsAIMIEngineHyperRateBound(
         "key_aimi_engine_hyper_rate_bound", false,
         title = KeysStrings.pref_title_aimi_engine_hyper_rate_bound,

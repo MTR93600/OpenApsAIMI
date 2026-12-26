@@ -118,7 +118,7 @@ class BasalDecisionEngine @Inject constructor(
         val declaredMealActive: Boolean = false,
         /** ISF used by the stack cap; `null` disables it. */
         val stackCapIsf: Double? = null,
-        /** Bound "Slow rise" and "Eventual BG>110" by [EngineHyperRateBound]. Off = shadow only. */
+        /** Let [EngineHyperRateBound] act on the branches it is wired to. Off = shadow only. */
         val engineHyperBoundArmed: Boolean = false,
     )
 
@@ -485,10 +485,10 @@ class BasalDecisionEngine @Inject constructor(
                     input.profileCurrentBasal,
                     multiplier
                 )
-                // NOT bound by EngineHyperRateBound on purpose: this branch already has a tighter
-                // cap of its own. The bound is `profile basal × glucose factor`, and the factor
-                // reaches 5.0 above 180 mg/dL, so the bound would be larger than this cap, not
-                // smaller. Adding it here would raise the rate.
+                // NOT routed through EngineHyperRateBound: this branch already has a tighter cap of
+                // its own. The bound is `profile basal × glucose factor`, and the factor is over
+                // 2.0 at any glucose this branch can see (it needs bg > 120), so the bound sits
+                // above this cap and would never fire. Routing it would add a report, not a limit.
                 val capped = min(candidate, input.profileCurrentBasal * 2.0)
                 chosenRate = capped
                 rT.reason.append(
@@ -541,21 +541,30 @@ class BasalDecisionEngine @Inject constructor(
                     val boost = max(1.0, sensitivityRatio)
                     val multiplier = input.delta * boost
                     val raw = helpers.calculateBasalRate(finalBasalRate, input.profileCurrentBasal, multiplier)
-                    hyperBound = boundHyperBranch(EngineHyperRateBound.Branch.MEAL_RISING_DELTA, raw, input, basalAdjustmentFactor, rT)
-                    chosenRate = hyperBound.rateOutUph
+                    // The branch text goes in first, so the bound marker reads as a change TO it,
+                    // the same order as the two older bound branches.
                     rT.reason.append(rh.gs(ApsStrings.meal_snack_30_60m_rising_basal_delta))
                     if (boost > 1.05) {
                         rT.reason.append(" (boost x${helpers.round(boost, 2)} due to PKPD)")
                     }
+                    hyperBound = boundHyperBranch(EngineHyperRateBound.Branch.MEAL_RISING_DELTA, raw, input, basalAdjustmentFactor, rT)
+                    chosenRate = hyperBound.rateOutUph
                     break
                 } else if (active && runtimeMin > 30 && runtimeMin <= 90 && active == input.dinnerTime) {
                     // DINNER FIX: 30-90 min window
                     // Maintain basal floor even if delta <= 0 (unless Safety override handled later or implicitly by 0 choice)
                     // We only apply this if we didn't match the "Rising" condition above.
                     if (input.bg > input.targetBg && input.predictedBg > 80) {
-                        // NOT bound by EngineHyperRateBound on purpose: the factor is under 1.0, so
-                        // this branch is a brake. The bound would be larger than the result and
-                        // would turn the brake into an amplifier.
+                        // NOT bound by EngineHyperRateBound, for now, and NOT because the factor is
+                        // under 1.0. That reads like a brake and is not one: the factor applies to
+                        // `finalBasalRate`, which is built with the much steeper `interpolate`
+                        // curve (up to 10, against 5 for the bound's own curve). With a profile
+                        // basal of 0.6 U/h at 160 mg/dL this branch can ask about 4.8 U/h, eight
+                        // times the profile basal, and the bound would halve it. It is left alone
+                        // only because no occurrence of it has been measured yet: a search of six
+                        // weeks of decisions found none, because no meal mode was ever used there.
+                        // Measure it before bounding it, the way the "eventual BG > 120" branch
+                        // above was measured and then left alone.
                         val floorFactor = if (input.delta < -2) 0.5 else 0.8
                         chosenRate = helpers.calculateBasalRate(finalBasalRate, input.profileCurrentBasal, floorFactor)
                         rT.reason.append(rh.gs(ApsStrings.meal_dinner_maintain, floorFactor))
@@ -588,8 +597,8 @@ class BasalDecisionEngine @Inject constructor(
             when {
                 input.eventualBg > 120 && input.delta > 3 -> {
                     // NOT bound by EngineHyperRateBound, after measuring it. This branch multiplies
-                    // `basalEstimate`, which is a TDD estimate already capped at `max_basal`, not
-                    // the `finalBasalRate` that sits near its own 8 U/h cap. Over 230 occurrences in
+                    // `basalEstimate`, a TDD estimate that stays far from `max_basal`, not the
+                    // `finalBasalRate` that sits near its own 8 U/h cap. Over 230 occurrences in
                     // six weeks its output stayed between 0.52 and 2.62 U/h and never came near the
                     // ceiling, so it produces no aberrant rate. The bound would have been smaller on
                     // 230 of 230 of them, only because `basalEstimate` runs about 1.4x the profile
@@ -614,9 +623,9 @@ class BasalDecisionEngine @Inject constructor(
                 }
                 input.bg > 170 && input.delta > 0 -> {
                     val raw = helpers.calculateBasalRate(finalBasalRate, input.profileCurrentBasal, basalAdjustmentFactor)
+                    rT.reason.append(rh.gs(ApsStrings.honeymoon_bg_over_170_adjustment))
                     hyperBound = boundHyperBranch(EngineHyperRateBound.Branch.HONEYMOON_BG_170, raw, input, basalAdjustmentFactor, rT)
                     chosenRate = hyperBound.rateOutUph
-                    rT.reason.append(rh.gs(ApsStrings.honeymoon_bg_over_170_adjustment))
                 }
                 input.combinedDelta > 2 && input.bg in 90.0..119.0 -> {
                     chosenRate = input.profileCurrentBasal
@@ -701,7 +710,7 @@ class BasalDecisionEngine @Inject constructor(
         glucoseFactor: Double,
         rT: RT,
     ): EngineHyperRateBound.Verdict {
-        val v = EngineHyperRateBound.evaluate(branch, raw, input.profileCurrentBasal, glucoseFactor, input.engineHyperBoundArmed)
+        val v = EngineHyperRateBound.evaluate(branch, raw, input.profileCurrentBasal, glucoseFactor, input.bg, input.engineHyperBoundArmed)
         if (v.applied) {
             rT.reason.append(" | ENGINE_BOUND ${aimiFmt2(v.rawUph)}→${aimiFmt2(v.rateOutUph)} U/h")
         }

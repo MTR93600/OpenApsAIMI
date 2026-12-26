@@ -471,7 +471,7 @@ internal data class AimiDecisionContext(
         var meal_blocks_origin: JsonObject? = null,
         /** DynamicBasalStackCap on the engine PI fallback and on setTempBasal. */
         var dynamic_basal_stack_cap: JsonObject? = null,
-        /** EngineHyperRateBound on the engine "Slow rise" / "Eventual BG>110" branches (shadow when off). */
+        /** EngineHyperRateBound verdict of the branch that ran, if any (shadow when the key is off). */
         var engine_hyper_bound: JsonObject? = null,
         /** MealAbsorptionRuntime of the meal-absorption overlay: old runtime vs real episode age. */
         var meal_absorption_runtime: JsonObject? = null,
