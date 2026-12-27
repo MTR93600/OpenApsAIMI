@@ -3034,94 +3034,6 @@ class ShellDecisionTraceTest {
     }
 
     @Test
-    fun undeclaredVirtualCobLogsNineGramsAndHeartRateOnTheSnapshotGatesIt() {
-        val prefs = recordingPreferences(
-            doubles = mapOf(
-                DoubleKey.OApsAIMIweight to 70.0,
-                DoubleKey.OApsAIMIUndeclaredCobMaxG to 25.0,
-            ),
-            bools = mapOf(BooleanKey.OApsAIMIUndeclaredCobEnabled to true),
-        )
-        tick = newTick(prefs)
-        armShell()
-        val estimator = getField(tick, "continuousStateEstimator") as ContinuousStateEstimator
-        whenever(estimator.getLastRa()).thenReturn(2.0)
-        setField(tick, "lastPhysioLatentState", PhysioLatentState(mealProb = 0.8))
-        val profile = profileStub()
-        whenever(profile.carb_ratio).thenReturn(10.0)
-        val meal = MealData(mealCOB = 0.0)
-        meal.slopeFromMinDeviation = 2.0
-        val declared = capture {
-            val grams = invokeNamed(
-                "estimateUndeclaredVirtualCob",
-                listOf(150.0, 3.0f, 40.0, profile, MealData(mealCOB = 36.0), 36.0),
-            ) as Double
-            assertEquals(0.0, grams, 1e-9)
-        }
-        assertEquals(VIRTUAL_COB_DECLARED_TRACE, declared)
-
-        val nine = capture {
-            val grams = invokeNamed(
-                "estimateUndeclaredVirtualCob",
-                listOf(150.0, 3.0f, 40.0, profile, meal, 0.0),
-            ) as Double
-            assertEquals(9.0, grams, 1e-9)
-        }
-        assertEquals(VIRTUAL_COB_NINE_GRAMS_TRACE, nine)
-
-        setField(tick, "physio", physioInput(HealthContextSnapshot(hrNow = 110, rhrResting = 60)))
-        val gated = capture {
-            val grams = invokeNamed(
-                "estimateUndeclaredVirtualCob",
-                listOf(150.0, 3.0f, 40.0, profile, meal, 0.0),
-            ) as Double
-            assertEquals(0.0, grams, 1e-9)
-        }
-        assertEquals(VIRTUAL_COB_HR_GATE_TRACE, gated)
-    }
-
-    @Test
-    fun virtualCobGramsFeedTheAdvancedCurve() {
-        val prefs = recordingPreferences(
-            doubles = mapOf(
-                DoubleKey.OApsAIMIweight to 70.0,
-                DoubleKey.OApsAIMIUndeclaredCobMaxG to 25.0,
-            ),
-            bools = mapOf(BooleanKey.OApsAIMIUndeclaredCobEnabled to true),
-        )
-        tick = newTick(prefs)
-        armShell()
-        val estimator = getField(tick, "continuousStateEstimator") as ContinuousStateEstimator
-        whenever(estimator.getLastRa()).thenReturn(2.0)
-        setField(tick, "lastPhysioLatentState", PhysioLatentState(mealProb = 0.8))
-        val profile = profileStub()
-        whenever(profile.carb_ratio).thenReturn(10.0)
-        val meal = MealData(mealCOB = 0.0)
-        meal.slopeFromMinDeviation = 2.0
-        val iob = arrayOf(IobTotal(time = now, iob = 0.0, activity = 0.0))
-        val nineRt = RT(runningDynamicIsf = false)
-        val nine = capture {
-            invokeNamed(
-                "applyAdvancedPredictions",
-                listOf(150.0, 3.0f, 40.0, iob, meal, profile, nineRt),
-            )
-        }
-        assertEquals(198.0, nineRt.eventualBG!!, 1e-9)
-        assertEquals(VIRTUAL_COB_NINE_GRAM_CURVE_TRACE, nine)
-
-        setField(tick, "physio", physioInput(HealthContextSnapshot(hrNow = 110, rhrResting = 60)))
-        val gatedRt = RT(runningDynamicIsf = false)
-        val gated = capture {
-            invokeNamed(
-                "applyAdvancedPredictions",
-                listOf(150.0, 3.0f, 40.0, iob, meal, profile, gatedRt),
-            )
-        }
-        assertEquals(170.0, gatedRt.eventualBG!!, 1e-9)
-        assertEquals(VIRTUAL_COB_HR_GATE_CURVE_TRACE, gated)
-    }
-
-    @Test
     fun mealAbsorptionFirstWavePrioritizesDelivery() {
         MealAbsorptionMemory.reset()
         MealAbsorptionPhaseHysteresis.reset()
@@ -5047,7 +4959,6 @@ class ShellDecisionTraceTest {
             smbU = null,
             eventualBg = null,
             isfMgdl = null,
-            virtualCobG = null,
             modelWord0 = null,
             healthKit = "present",
             bgMgdl = 180.0,
@@ -5134,7 +5045,6 @@ class ShellDecisionTraceTest {
         smbU = rT.units,
         eventualBg = rT.eventualBG,
         isfMgdl = rT.variable_sens,
-        virtualCobG = rT.COB,
         modelWord0 = modelWord0,
         healthKit = healthKit,
         bgMgdl = bg,
@@ -5149,7 +5059,6 @@ class ShellDecisionTraceTest {
         smbU = null,
         eventualBg = null,
         isfMgdl = null,
-        virtualCobG = null,
         modelWord0 = null,
         healthKit = "absent",
         bgMgdl = null,
@@ -6263,7 +6172,6 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.autodriveMaxBasal value=3.00
             READ key=DoubleKey.OApsAIMIweight value=0.00
             READ key=AimiLongKey.LastPrebolusTime value=0
-            READ key=BooleanKey.OApsAIMIUndeclaredCobEnabled value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
@@ -6421,58 +6329,12 @@ class ShellDecisionTraceTest {
             LOG 🍽️ MEAL_ABSORPTION: FIRST_WAVE B=1.00 pri=true waves=1 (FIRST_WAVE B=1.00 π=0.85 K=1.00 T=0.00 P=0.00)
         """.trimIndent()
 
-        private val VIRTUAL_COB_DECLARED_TRACE = """
-            READ key=BooleanKey.OApsAIMIUndeclaredCobEnabled value=true
-        """.trimIndent()
 
-        private val VIRTUAL_COB_NINE_GRAMS_TRACE = """
-            READ key=BooleanKey.OApsAIMIUndeclaredCobEnabled value=true
-            READ key=BooleanKey.OApsAIMIT3cCfrdMode value=false
-            READ key=DoubleKey.OApsAIMIweight value=70.00
-            READ key=DoubleKey.OApsAIMIUndeclaredCobMaxG value=25.00
-            LOG 🍽️ VIRTUAL_COB: g=9.0 raw=11.3 cap=25.0 gated=false reason=ra_meal_estimate
-        """.trimIndent()
 
-        private val VIRTUAL_COB_HR_GATE_TRACE = """
-            READ key=BooleanKey.OApsAIMIUndeclaredCobEnabled value=true
-            READ key=BooleanKey.OApsAIMIT3cCfrdMode value=false
-            READ key=DoubleKey.OApsAIMIweight value=70.00
-            READ key=DoubleKey.OApsAIMIUndeclaredCobMaxG value=25.00
-            LOG 🍽️ VIRTUAL_COB: g=0.0 raw=0.0 cap=0.0 gated=true reason=hr_inflammation
-        """.trimIndent()
 
-        private val VIRTUAL_COB_NINE_GRAM_CURVE_TRACE = """
-            READ key=BooleanKey.OApsAIMIUndeclaredCobEnabled value=true
-            READ key=BooleanKey.OApsAIMIT3cCfrdMode value=false
-            READ key=DoubleKey.OApsAIMIweight value=70.00
-            READ key=DoubleKey.OApsAIMIUndeclaredCobMaxG value=25.00
-            LOG 🍽️ VIRTUAL_COB: g=9.0 raw=11.3 cap=25.0 gated=false reason=ra_meal_estimate
-            READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
-            READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
-            READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
-            READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
-            LOG PKPD_SOFT_FLOOR: raw=150 soft=150 hybT=198 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            LOG PRED_SET size=37 eventual=198 min=150 uamT=163 source=AdvancedCurves
-            LOG Prédiction avancée avec ISF final de 40.0 (Avancé)
-        """.trimIndent()
 
-        private val VIRTUAL_COB_HR_GATE_CURVE_TRACE = """
-            READ key=BooleanKey.OApsAIMIUndeclaredCobEnabled value=true
-            READ key=BooleanKey.OApsAIMIT3cCfrdMode value=false
-            READ key=DoubleKey.OApsAIMIweight value=70.00
-            READ key=DoubleKey.OApsAIMIUndeclaredCobMaxG value=25.00
-            LOG 🍽️ VIRTUAL_COB: g=0.0 raw=0.0 cap=0.0 gated=true reason=hr_inflammation
-            READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
-            READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
-            READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
-            READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
-            LOG PKPD_SOFT_FLOOR: raw=150 soft=150 hybT=169 hitFloor=false applied=false endo=false fallSuppressed=false reason=endo_reversion_disabled
-            LOG PRED_SET size=37 eventual=170 min=150 uamT=170 source=AdvancedCurves
-            LOG Prédiction avancée avec ISF final de 40.0 (Avancé)
-        """.trimIndent()
 
         private val ADVANCED_PREDICTION_COB_TRACE = """
-            READ key=BooleanKey.OApsAIMIUndeclaredCobEnabled value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false
@@ -6688,7 +6550,6 @@ class ShellDecisionTraceTest {
             READ key=DoubleKey.OApsAIMIweight value=0.00
             LOG 👻 [T3c_SHADOW] DataLake tick fired for V3 ML continuity.
             READ key=AimiLongKey.LastPrebolusTime value=0
-            READ key=BooleanKey.OApsAIMIUndeclaredCobEnabled value=false
             READ key=BooleanKey.OApsAIMIPkpdEndogenousReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdHyperReversion value=false
             READ key=BooleanKey.OApsAIMIPkpdStackAwareGuardB value=false

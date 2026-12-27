@@ -546,8 +546,6 @@ key_aimi_tpo_llm_confirm_enabled|BooleanKey|true
 key_aimi_tpo_notify_on_apply|BooleanKey|true
 key_aimi_trajectory_guard_enabled|BooleanKey|true
 key_aimi_tree_meal_rise_frontload|BooleanKey|true
-key_aimi_undeclared_cob_enabled|BooleanKey|true
-key_aimi_undeclared_cob_max_g|DoubleKey|true
 key_aimiweight|DoubleKey|true
 key_autotune_last_run|AutotuneStringKey|true
 key_bolus_storage|StringNonKey|false

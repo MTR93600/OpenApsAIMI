@@ -273,8 +273,6 @@ import app.aaps.plugins.aps.openAPSAIMI.effects.decidePublishDoseTerminalAuthori
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiBasalDecisionEngineCalls
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideBasalDecisionEngine
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideMealOnsetBehindEffortVeto
-import app.aaps.plugins.aps.openAPSAIMI.effects.decideEstimateUndeclaredVirtualCob
-import app.aaps.plugins.aps.openAPSAIMI.effects.undeclaredVirtualCobInput
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiPkpdSoftFloorWrite
 import app.aaps.plugins.aps.openAPSAIMI.effects.decideRecordPkpdSoftFloor
 import app.aaps.plugins.aps.openAPSAIMI.effects.AimiContextModuleCalls
@@ -13648,48 +13646,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         },
     )
 
-    /**
-     * 🍽️ Bounded virtual COB for an undeclared meal (Option A — feeds prediction/TBR anticipation only,
-     * never SMB). Returns 0.0 unless [BooleanKey.OApsAIMIUndeclaredCobEnabled] is on, no explicit carbs
-     * are already present, and all [UndeclaredCobEstimator] safety gates pass. Read-only w.r.t. the async
-     * physio / Ra state (same snapshots the tick already refreshed).
-     */
-    private fun estimateUndeclaredVirtualCob(
-        bg: Double,
-        delta: Float,
-        sens: Double,
-        profile: OapsProfileAimi,
-        mealData: MealData,
-        declaredOrAdvisorCob: Double,
-    ): Double = decideEstimateUndeclaredVirtualCob(
-        enabled = preferences.get(BooleanKey.OApsAIMIUndeclaredCobEnabled),
-        declaredOrAdvisorCob = declaredOrAdvisorCob,
-        consoleLog = work.consoleLog,
-    ) {
-        // Explicit carbs already returned above. These reads are the snapshot and the preferences.
-        val snapshot = work.physio.snapshot
-        val cfrdExacerbationActive =
-            preferences.get(BooleanKey.OApsAIMIT3cCfrdMode) &&
-                preferences.get(BooleanKey.OApsAIMIT3cCfrdExacerbationMode)
-        undeclaredVirtualCobInput(
-            snapshot = snapshot,
-            estimatedRaMgdlPerMin = continuousStateEstimator.getLastRa(),
-            isfMgdlPerU = sens,
-            carbRatioGPerU = profile.carb_ratio,
-            bgMgdl = bg,
-            deltaMgdl5m = delta.toDouble(),
-            slopeFromMinDeviation = mealData.slopeFromMinDeviation,
-            patientWeightKg = preferences.get(DoubleKey.OApsAIMIweight),
-            tdd24hU = resolveTdd24hForExport(),
-            activityContextActive = work.aimiContextActivityActive,
-            mealProb = causalState.lastPhysioLatentState?.mealProb ?: 0.0,
-            falseMealSuppression = causalState.lastPhysioLatentState?.falseMealSuppression ?: false,
-            exerciseLockoutActive = work.exerciseInsulinLockoutActive,
-            postHypoActive = work.lastPostHypoDeliveryAuthority.active,
-            cfrdExacerbationActive = cfrdExacerbationActive,
-            maxGramsPref = preferences.get(DoubleKey.OApsAIMIUndeclaredCobMaxG),
-        )
-    }
 
     private fun applyAdvancedPredictions(
         bg: Double, delta: Float, sens: Double,
@@ -13708,14 +13664,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         consoleLog = work.consoleLog,
         calls = object : AimiAdvancedPredictionCalls {
             override fun nowMs() = tickMsOrDateUtil()
-            override fun virtualCob(
-                bg: Double,
-                delta: Float,
-                sens: Double,
-                profile: OapsProfileAimi,
-                mealData: MealData,
-                declaredOrAdvisorCob: Double,
-            ) = estimateUndeclaredVirtualCob(bg, delta, sens, profile, mealData, declaredOrAdvisorCob)
             override fun recordSoftFloor(curves: AdvancedPredictionCurves) = recordPkpdSoftFloor(curves)
             override fun writeCurves(curves: AdvancedPredictionCurves) {
                 work.lastAdvancedPredictionCurves = curves

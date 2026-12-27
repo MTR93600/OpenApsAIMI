@@ -29,7 +29,6 @@ class ParityDivergenceTest {
         smbU = 0.0,
         eventualBg = null,
         isfMgdl = null,
-        virtualCobG = 0.0,
         modelWord0 = null,
         healthKit = "absent",
         bgMgdl = 110.0,

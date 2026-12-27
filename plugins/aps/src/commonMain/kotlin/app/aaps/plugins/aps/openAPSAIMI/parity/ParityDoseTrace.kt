@@ -11,7 +11,6 @@ data class ParityDoseTrace(
     val smbU: Double?,
     val eventualBg: Double?,
     val isfMgdl: Double?,
-    val virtualCobG: Double?,
     val modelWord0: String?,
     val healthKit: String,
     val bgMgdl: Double?,
@@ -25,7 +24,6 @@ data class ParityDoseTrace(
         appendLine("smb=${smbU.bits()}")
         appendLine("eventual=${eventualBg.bits()}")
         appendLine("isf=${isfMgdl.bits()}")
-        appendLine("virtualCob=${virtualCobG.bits()}")
         appendLine("modelWord0=${modelWord0 ?: "absent"}")
         appendLine("healthKit=$healthKit")
         appendLine("bg=${bgMgdl.bits()}")

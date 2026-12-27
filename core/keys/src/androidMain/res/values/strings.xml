@@ -576,8 +576,6 @@
     <string name="pref_summary_aimi_t3c_cfrd_mode">Cystic fibrosis–related diabetes adaptations under T3C: higher LGS safety floor, delayed COB absorption for malabsorption, and inflammation-aware basal aggressiveness. Basal-only (no SMB). On by default when T3C brittle mode is used. This is not medical advice — review with your CF/diabetes care team.</string>
     <string name="pref_title_aimi_t3c_cfrd_exacerbation">T3C CFRD: pulmonary exacerbation</string>
     <string name="pref_summary_aimi_t3c_cfrd_exacerbation">Manual flag for active pulmonary exacerbation or corticosteroid treatment. Raises the T3C basal aggressiveness ceiling while CFRD mode is on. Turn off when the exacerbation ends. Off by default.</string>
-    <string name="pref_title_aimi_undeclared_cob">Undeclared-meal COB estimation</string>
-    <string name="pref_summary_aimi_undeclared_cob">Estimates virtual carbs from the glucose appearance rate (Ra), BG dynamics, patient weight/TDD and rest/activity context, then feeds them into the prediction curves so basal (TBR) anticipates an undeclared meal. Never delivers autonomous SMB. Automatically muted during exercise, hypo/post-hypo, pulmonary exacerbation and any stress/dawn false-meal suppression. Off by default.</string>
     <string name="pref_title_aimi_sos_enable">Enable Emergency SOS</string>
     <string name="pref_summary_aimi_sos_enable">Send SMS with BG, trend, IOB and location when a severe hypo or missing CGM data is detected. SMS only (no automatic calls).</string>
     <string name="pref_title_aimi_advisor_personal_oref_ml">AIMI Advisor: personal on-device risk model</string>
@@ -598,8 +596,6 @@
     <string name="pref_summary_aimi_t3c_cfrd_lgs_floor">Minimum LGS threshold (mg/dL) used by T3C anticipation when CFRD mode is on. Impaired counter-regulation needs a higher floor than typical T1D. Range 70–95.</string>
     <string name="pref_title_aimi_t3c_cfrd_cob_delay">T3C CFRD: COB absorption delay</string>
     <string name="pref_summary_aimi_t3c_cfrd_cob_delay">Minutes to shift the COB prediction curve forward for delayed/irregular carbohydrate absorption. Feeds basal anticipation only (no SMB). Range 0–90 min.</string>
-    <string name="pref_title_aimi_undeclared_cob_max_g" comment="%1$s is not used; plain title. Max grams the estimator may inject.">Undeclared COB: maximum grams</string>
-    <string name="pref_summary_aimi_undeclared_cob_max_g">Upper bound (grams) for the virtual carbs the estimator may inject into the prediction path. Lower = safer and smaller effect. Only used when undeclared-meal COB estimation is on.</string>
     <string name="aimi_gov_hypo_rate_enter_title">Governance: hypo rate to enter HOLD</string>
     <string name="aimi_gov_hypo_rate_enter_summary">Fraction of recent samples with BG below the hypo threshold required to enter conservative HOLD (0–1). Lower = harder to trigger.</string>
     <string name="aimi_gov_hypo_rate_exit_title">Governance: hypo rate to exit HOLD</string>

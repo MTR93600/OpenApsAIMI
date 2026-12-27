@@ -959,11 +959,6 @@ enum class BooleanKey(
      *  into the prediction path so basal (TBR) anticipates a meal that was not declared. TBR-only:
      *  it never adds autonomous SMB, and is muted by exercise / hypo / exacerbation / false-meal
      *  suppression. Off by default. */
-    OApsAIMIUndeclaredCobEnabled(
-        "key_aimi_undeclared_cob_enabled", false,
-        title = KeysStrings.pref_title_aimi_undeclared_cob,
-        summary = KeysStrings.pref_summary_aimi_undeclared_cob,
-    ),
     // 🦋 Thyroid / Basedow Module (MTR)
     OApsAIMIThyroidEnabled("key_aimi_thyroid_enabled", false, title = KeysStrings.pref_title_oaps_aimi_thyroid_enabled),
     OApsAIMIThyroidLogVerbosity("key_aimi_thyroid_debug", false, title = KeysStrings.pref_title_oaps_aimi_thyroid_log_verbosity),

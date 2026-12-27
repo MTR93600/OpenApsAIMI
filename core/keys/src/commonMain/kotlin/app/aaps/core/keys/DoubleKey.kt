@@ -494,14 +494,6 @@ enum class DoubleKey(
         dependency = BooleanKey.OApsAIMIT3cCfrdMode,
         unitType = UnitType.NONE,
     ),
-    /** Undeclared-meal COB estimation: hard upper bound (grams) the estimator may inject into the
-     *  prediction path. Conservative by default. Only active when [BooleanKey.OApsAIMIUndeclaredCobEnabled] is on. */
-    OApsAIMIUndeclaredCobMaxG(
-        "key_aimi_undeclared_cob_max_g", 25.0, 5.0, 80.0,
-        title = KeysStrings.pref_title_aimi_undeclared_cob_max_g,
-        summary = KeysStrings.pref_summary_aimi_undeclared_cob_max_g,
-        dependency = BooleanKey.OApsAIMIUndeclaredCobEnabled,
-    ),
     /**
      * Upper bound of the Universal Adaptive Basal multiplier.
      *

@@ -30,7 +30,6 @@ object ParityAndroidFixture {
         smb=absent
         eventual=absent
         isf=absent
-        virtualCob=absent
         modelWord0=absent
         healthKit=present
         bg=405b800000000000
@@ -43,7 +42,6 @@ object ParityAndroidFixture {
         smb=400a666666666666
         eventual=4065e00000000000
         isf=absent
-        virtualCob=absent
         modelWord0=absent
         healthKit=present
         bg=4064000000000000
@@ -56,7 +54,6 @@ object ParityAndroidFixture {
         smb=absent
         eventual=4070300000000000
         isf=403e000000000000
-        virtualCob=0000000000000000
         modelWord0=3f9eea89
         healthKit=present
         bg=4066800000000000
@@ -69,7 +66,6 @@ object ParityAndroidFixture {
         smb=3fc70a3d80000000
         eventual=4066800000000000
         isf=absent
-        virtualCob=absent
         modelWord0=absent
         healthKit=present
         bg=4066800000000000
@@ -82,7 +78,6 @@ object ParityAndroidFixture {
         smb=absent
         eventual=absent
         isf=absent
-        virtualCob=absent
         modelWord0=absent
         healthKit=present
         bg=4066800000000000
@@ -95,7 +90,6 @@ object ParityAndroidFixture {
         smb=absent
         eventual=405b800000000000
         isf=4049000000000000
-        virtualCob=0000000000000000
         modelWord0=absent
         healthKit=present
         bg=405b800000000000
@@ -108,7 +102,6 @@ object ParityAndroidFixture {
         smb=absent
         eventual=405b800000000000
         isf=absent
-        virtualCob=absent
         modelWord0=absent
         healthKit=present
         bg=405b800000000000
@@ -121,7 +114,6 @@ object ParityAndroidFixture {
         smb=absent
         eventual=4061a00000000000
         isf=4049000000000000
-        virtualCob=0000000000000000
         modelWord0=absent
         healthKit=absent
         bg=4061800000000000
@@ -134,7 +126,6 @@ object ParityAndroidFixture {
         smb=absent
         eventual=4061a00000000000
         isf=4049000000000000
-        virtualCob=0000000000000000
         modelWord0=absent
         healthKit=present
         bg=4061800000000000

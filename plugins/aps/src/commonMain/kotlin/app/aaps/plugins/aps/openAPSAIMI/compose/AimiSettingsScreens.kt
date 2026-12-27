@@ -581,7 +581,6 @@ internal object AimiSettingsScreens {
         fields(
             AimiSettingsSectionId.T3cAnticipation, AimiSettingsContentId.PreferencesT3c, AimiSettingsLevel.ADVANCED,
             DoubleKey.OApsAIMIT3cActivationThreshold, DoubleKey.OApsAIMIT3cAggressiveness, DoubleKey.OApsAIMIT3cAnticipationStrength,
-            BooleanKey.OApsAIMIUndeclaredCobEnabled, DoubleKey.OApsAIMIUndeclaredCobMaxG,
         ),
 
         // ---- Feature card: PK/PD learning (the guided screen draws the rest, see the PK/PD contents) ----

@@ -279,7 +279,6 @@ class IosNeutralHoldEngineTest {
         assertTrue(log.contains(IosNeutralLog.HYSTERESIS), log.toString())
         assertTrue(log.contains(IosNeutralLog.earlyScratch(IOS_EARLY_SCRATCH_WRITE_COUNT)), log.toString())
         assertFalse(log.any { it.startsWith("🍽️ VIRTUAL_COB:") }, log.toString())
-        assertEquals(0.0, neutral.virtualCobGrams)
         assertTrue(log.contains(IosNeutralLog.EFFORT), log.toString())
         assertTrue(log.contains(IosNeutralLog.VETO), log.toString())
         assertFalse(log.contains(IosNeutralLog.PATIENT), log.toString())
@@ -516,94 +515,6 @@ class IosNeutralHoldEngineTest {
         )
     }
 
-    @Test
-    fun virtualCobUsesTheSnapshotAndThePreferenceAndLeavesTheMealDose() {
-        AimiCommonEngineSwitch.enabled = true
-        val (nineResult, nine) = mealWithVirtualCob(
-            snapshot = HealthContextSnapshot(),
-            signals = nineGramSignals(),
-        )
-        val smb = nineResult.command as AimiTherapyCommand.Smb
-        val tbr = nineResult.pairedCommand as AimiTherapyCommand.TempBasal
-        assertEquals("3.30", aimiFmt2(smb.insulinU))
-        assertEquals("2.00", aimiFmt2(tbr.rateUPerHour))
-        assertEquals(9.0, nine.virtualCobGrams)
-        assertCurve(nine, "PRED_SET size=37 eventual=198 min=150 uamT=163 source=AdvancedCurves")
-        assertTrue(
-            nine.portLog.contains(
-                "🍽️ VIRTUAL_COB: g=9.0 raw=11.3 cap=25.0 gated=false reason=ra_meal_estimate",
-            ),
-            nine.portLog.toString(),
-        )
-
-        val (inflamedResult, inflamed) = mealWithVirtualCob(
-            snapshot = HealthContextSnapshot(hrNow = 110, rhrResting = 60),
-            signals = nineGramSignals(),
-        )
-        assertEquals(0.0, inflamed.virtualCobGrams)
-        assertCurve(inflamed, "PRED_SET size=37 eventual=170 min=150 uamT=170 source=AdvancedCurves")
-        assertTrue(
-            inflamed.portLog.contains(
-                "🍽️ VIRTUAL_COB: g=0.0 raw=0.0 cap=0.0 gated=true reason=hr_inflammation",
-            ),
-            inflamed.portLog.toString(),
-        )
-        val inflamedSmb = inflamedResult.command as AimiTherapyCommand.Smb
-        assertEquals("3.30", aimiFmt2(inflamedSmb.insulinU))
-    }
-
-    private fun nineGramSignals() = VirtualCobTickSignals(
-        estimatedRaMgdlPerMin = 2.0,
-        isfMgdlPerU = 40.0,
-        carbRatioGPerU = 10.0,
-        bgMgdl = 150.0,
-        deltaMgdl5m = 3.0,
-        slopeFromMinDeviation = 2.0,
-        tdd24hU = 40.0,
-        mealProb = 0.8,
-    )
-
-    private fun mealWithVirtualCob(
-        snapshot: HealthContextSnapshot,
-        signals: VirtualCobTickSignals,
-    ): Pair<app.aaps.plugins.aimicontracts.AimiTickResult, IosNeutralAimiEngine> {
-        val storage = InMemoryAimiStorage()
-        val prefs = JsonBackedPreferences(storage)
-        prefs.put(BooleanKey.OApsAIMIUndeclaredCobEnabled, true)
-        prefs.put(DoubleKey.OApsAIMIweight, 70.0)
-        prefs.put(DoubleKey.OApsAIMIUndeclaredCobMaxG, 25.0)
-        // The shell probe returns false for an unset key. Production defaults of the pkpd flags are true.
-        prefs.put(BooleanKey.OApsAIMIPkpdEndogenousReversion, false)
-        prefs.put(BooleanKey.OApsAIMIPkpdHyperReversion, false)
-        prefs.put(BooleanKey.OApsAIMIPkpdStackAwareGuardB, false)
-        val neutral = IosNeutralAimiEngine(
-            scene = IosNeutralScene.MEAL,
-            therapy = MemoryAimiTherapyReads(),
-            tpoStorage = storage,
-            tpoPreferences = prefs,
-        )
-        neutral.wearableSnapshot = snapshot
-        neutral.virtualCobSignals = signals
-        val result = HoldAimiEngine(neutral).evaluate(
-            AimiTestSnapshots.emptyInput(),
-            AimiTestSnapshots.emptyState(),
-            AimiTestSnapshots.emptyModels(),
-        )
-        return result to neutral
-    }
-
-    private fun assertCurve(neutral: IosNeutralAimiEngine, predSet: String) {
-        val log = neutral.portLog
-        assertTrue(log.contains(predSet), log.toString())
-        assertTrue(
-            log.contains("Prédiction avancée avec ISF final de 40.0 (Avancé)"),
-            log.toString(),
-        )
-        val virtualAt = log.indexOfFirst { it.startsWith("🍽️ VIRTUAL_COB:") }
-        val floorAt = log.indexOfFirst { it.startsWith("PKPD_SOFT_FLOOR:") }
-        val predAt = log.indexOf(predSet)
-        assertTrue(virtualAt >= 0 && floorAt > virtualAt && predAt > floorAt, log.toString())
-    }
 
     @Test
     fun defaultTickKeepsTheAndroidHysteresisAndTheTestOptionClearsIt() {

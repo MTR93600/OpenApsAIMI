@@ -10,16 +10,8 @@ import kotlin.test.assertTrue
 class IosNeutralPortsTest {
 
     @Test
-    fun virtualCobEffortVetoWearableAndSkippedPortsLogTheirMode() {
+    fun effortVetoWearableAndSkippedPortsLogTheirMode() {
         val log = mutableListOf<String>()
-        assertEquals(
-            0.0,
-            decideEstimateUndeclaredVirtualCob(
-                enabled = false,
-                declaredOrAdvisorCob = 36.0,
-                consoleLog = log,
-            ) { error("snapshot read while the preference is off") },
-        )
         assertEquals(1.0, iosNeutralEffortSmbFactor(log))
         assertFalse(iosNeutralEffortVeto(log))
         iosNeutralPatientRuntimeSkipped(log)

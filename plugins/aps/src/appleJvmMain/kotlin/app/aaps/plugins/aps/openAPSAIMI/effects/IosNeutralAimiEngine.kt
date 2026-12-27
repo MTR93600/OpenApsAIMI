@@ -77,15 +77,8 @@ class IosNeutralAimiEngine(
     var mealOnset: Boolean? = null
         private set
 
-    /** Grams from [decideEstimateUndeclaredVirtualCob]. Zero when the preference is off. */
-    var virtualCobGrams: Double = 0.0
-        private set
-
     /** Null reads the platform cache. A test passes the snapshot the tick would have cached. */
     internal var wearableSnapshot: HealthContextSnapshot? = null
-
-    /** Empty Android tick: no Ra and meal probability 0, so the estimator gates. */
-    internal var virtualCobSignals: VirtualCobTickSignals = VirtualCobTickSignals()
 
     /** Already declared carbs. The neutral scenes have none. */
     internal var declaredCobG: Double = 0.0
@@ -131,7 +124,6 @@ class IosNeutralAimiEngine(
         val wearable = wearableSnapshot?.also {
             if (!it.isValid) log += IosNeutralLog.WEARABLE
         } ?: iosPlatformWearable(log)
-        val curvePublished = publishVirtualCobCurve(wearable)
         therapyCaches = readTherapyCaches(
             reads = therapy,
             nowMs = aimiWallClockMs(),
@@ -191,8 +183,6 @@ class IosNeutralAimiEngine(
         if (session?.status == TpoSessionStatus.ACTIVE) {
             tpoInsulinReqU = activityProtectionInsulinReq(ceiling.maxSmb, log)
         }
-        val cobPreferenceOff = !tpoPreferences.get(BooleanKey.OApsAIMIUndeclaredCobEnabled) || declaredCobG > 0.0
-        check(!cobPreferenceOff || virtualCobGrams == 0.0)
         check(effortFactor == 1.0)
         if (onsetAssessment == null) check(!veto)
         check(!wearable.isValid)
@@ -205,7 +195,7 @@ class IosNeutralAimiEngine(
             log += lowPredictionPatientLog(snapshot = wearable, nowMs = aimiWallClockMs())
             return temp(state, iosNeutralLowPredictionTbrUph(), "LOW_PREDICTION_TBR")
         }
-        if (!curvePublished) check(scratch.lastPkpdSoftFloorTelemetry == null)
+        check(scratch.lastPkpdSoftFloorTelemetry == null)
         mealOnset = decideMealOnsetBehindEffortVeto(
             delta = onsetDelta,
             predictedDelta = onsetPredictedDelta,
@@ -261,107 +251,6 @@ class IosNeutralAimiEngine(
         }
     }
 
-    /**
-     * Preference on and no declared carbs: the estimator runs inside [decideApplyAdvancedPredictions],
-     * so the grams are the curve's `cobG`. Preference off, or carbs already declared: 0 g, no curve,
-     * and the low-prediction floor stays the only `PKPD_SOFT_FLOOR` on the other scenes.
-     */
-    private fun publishVirtualCobCurve(wearable: HealthContextSnapshot): Boolean {
-        val enabled = tpoPreferences.get(BooleanKey.OApsAIMIUndeclaredCobEnabled)
-        if (!enabled || declaredCobG > 0.0) {
-            virtualCobGrams = estimateVirtualCob(wearable, declaredCobG)
-            return false
-        }
-        val signals = virtualCobSignals
-        val profile = virtualCobCurveProfile(signals.carbRatioGPerU)
-        val meal = MealData(mealCOB = 0.0).also { it.slopeFromMinDeviation = signals.slopeFromMinDeviation }
-        val rT = RT(runningDynamicIsf = false)
-        decideApplyAdvancedPredictions(
-            bg = signals.bgMgdl,
-            delta = signals.deltaMgdl5m.toFloat(),
-            sens = signals.isfMgdlPerU,
-            iobDataArray = arrayOf(IobTotal(time = aimiWallClockMs(), iob = 0.0, activity = 0.0)),
-            mealData = meal,
-            profile = profile,
-            rT = rT,
-            preferences = tpoPreferences,
-            // Read where the estimate used to be read, from the same preferences.
-            mealAdvisor = AimiMealAdvisorState(AimiMealAdvisorInput.read(tpoPreferences)),
-            consoleLog = log,
-            calls = object : AimiAdvancedPredictionCalls {
-                override fun nowMs() = aimiWallClockMs()
-                override fun virtualCob(
-                    bg: Double,
-                    delta: Float,
-                    sens: Double,
-                    profile: OapsProfileAimi,
-                    mealData: MealData,
-                    declaredOrAdvisorCob: Double,
-                ) = estimateVirtualCob(wearable, declaredOrAdvisorCob, bg, delta, sens, profile, mealData)
-                    .also { virtualCobGrams = it }
-
-                override fun recordSoftFloor(curves: AdvancedPredictionCurves): PkpdSoftFloorTelemetry =
-                    decideRecordPkpdSoftFloor(
-                        curves = curves,
-                        endogenousReversionEnabled = tpoPreferences.get(BooleanKey.OApsAIMIPkpdEndogenousReversion),
-                        calls = object : AimiPkpdSoftFloorWrite {
-                            override fun writeTelemetryAndLog(telemetry: PkpdSoftFloorTelemetry) {
-                                scratch.lastPkpdSoftFloorTelemetry = telemetry
-                                log += PkpdSoftFloorPathMin.formatLogLine(telemetry)
-                            }
-                        },
-                    )
-
-                override fun writeCurves(curves: AdvancedPredictionCurves) = Unit
-                override fun writePredictionSize(size: Int) = Unit
-                override fun writePredictionAvailable(available: Boolean) = Unit
-                override fun writeEventualSnapshot(value: Double) = Unit
-                override fun writePredictedBg(value: Float) = Unit
-                override fun logError(message: String) = Unit
-            },
-        )
-        return true
-    }
-
-    private fun estimateVirtualCob(
-        wearable: HealthContextSnapshot,
-        declaredOrAdvisorCob: Double,
-        bg: Double = virtualCobSignals.bgMgdl,
-        delta: Float = virtualCobSignals.deltaMgdl5m.toFloat(),
-        sens: Double = virtualCobSignals.isfMgdlPerU,
-        profile: OapsProfileAimi = virtualCobCurveProfile(virtualCobSignals.carbRatioGPerU),
-        mealData: MealData = MealData(mealCOB = 0.0).also {
-            it.slopeFromMinDeviation = virtualCobSignals.slopeFromMinDeviation
-        },
-    ): Double {
-        val signals = virtualCobSignals
-        return decideEstimateUndeclaredVirtualCob(
-            enabled = tpoPreferences.get(BooleanKey.OApsAIMIUndeclaredCobEnabled),
-            declaredOrAdvisorCob = declaredOrAdvisorCob,
-            consoleLog = log,
-        ) {
-            undeclaredVirtualCobInput(
-                snapshot = wearable,
-                estimatedRaMgdlPerMin = signals.estimatedRaMgdlPerMin,
-                isfMgdlPerU = sens,
-                carbRatioGPerU = profile.carb_ratio,
-                bgMgdl = bg,
-                deltaMgdl5m = delta.toDouble(),
-                slopeFromMinDeviation = mealData.slopeFromMinDeviation,
-                patientWeightKg = tpoPreferences.get(DoubleKey.OApsAIMIweight),
-                tdd24hU = signals.tdd24hU,
-                activityContextActive = signals.activityContextActive,
-                mealProb = signals.mealProb,
-                falseMealSuppression = signals.falseMealSuppression,
-                exerciseLockoutActive = signals.exerciseLockoutActive,
-                postHypoActive = signals.postHypoActive,
-                cfrdExacerbationActive =
-                    tpoPreferences.get(BooleanKey.OApsAIMIT3cCfrdMode) &&
-                        tpoPreferences.get(BooleanKey.OApsAIMIT3cCfrdExacerbationMode),
-                maxGramsPref = tpoPreferences.get(DoubleKey.OApsAIMIUndeclaredCobMaxG),
-            )
-        }
-    }
 
     private fun meal(state: AimiEngineState, effortFactor: Double): AimiTickResult {
         val applied = iosNeutralMealAdvisor(effortFactor, log)

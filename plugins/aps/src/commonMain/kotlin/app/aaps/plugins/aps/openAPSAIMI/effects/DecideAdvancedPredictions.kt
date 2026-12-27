@@ -19,19 +19,9 @@ import kotlin.math.min
 
 /**
  * Reads of the advanced curve publish.
- * Virtual COB is [decideEstimateUndeclaredVirtualCob]. The iOS tick calls this function when the
- * preference is on, so the estimated grams are the `cobG` of the same curve Android publishes.
  */
 internal interface AimiAdvancedPredictionCalls {
     fun nowMs(): Long
-    fun virtualCob(
-        bg: Double,
-        delta: Float,
-        sens: Double,
-        profile: OapsProfileAimi,
-        mealData: MealData,
-        declaredOrAdvisorCob: Double,
-    ): Double
     fun recordSoftFloor(curves: AdvancedPredictionCurves): PkpdSoftFloorTelemetry
     fun writeCurves(curves: AdvancedPredictionCurves)
     fun writePredictionSize(size: Int)
@@ -60,10 +50,7 @@ internal fun decideApplyAdvancedPredictions(
         val advisorCarbs = mealAdvisor.estimatedCarbsG
         val isFreshAdvisor = (calls.nowMs() - advisorTime) < 60 * 60000
         val declaredOrAdvisorCob = if (mealData.mealCOB > 0) mealData.mealCOB else if (isFreshAdvisor) advisorCarbs else 0.0
-        // Undeclared-meal virtual COB (TBR anticipation only; never SMB). Off by default, and
-        // only added on top of declared/advisor COB when no explicit carbs are present.
-        val virtualCob = calls.virtualCob(bg, delta, sens, profile, mealData, declaredOrAdvisorCob)
-        val effectiveCOB = declaredOrAdvisorCob + virtualCob
+        val effectiveCOB = declaredOrAdvisorCob
         val curves = AdvancedPredictionEngine.predictCurves(
             currentBG = bg, iobArray = iobDataArray, finalSensitivity = sens,
             cobG = effectiveCOB, profile = profile, nowMs = calls.nowMs(), delta = delta.toDouble(),
