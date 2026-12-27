@@ -262,8 +262,8 @@
     <string name="aimi_sos_permission_name_coarse_location">Position approximative</string>
     <string name="aimi_sos_permission_name_background_location">Position en arrière-plan</string>
     <string name="aimi_sos_permission_grant_button">Accorder l\'accès</string>
-    <string name="aimi_sos_permission_all_granted_button">Toutes les autorisations accordées</string>
-    <string name="aimi_sos_permission_open_settings_button">Ouvrir les réglages de l\'application</string>
+    <string name="aimi_sos_permission_all_granted_button">Autorisations accordées</string>
+    <string name="aimi_sos_permission_open_settings_button">Ouvrir les réglages</string>
     <string name="aimi_sos_permission_foreground_denied_message">Certaines autorisations ont été refusées</string>
     <string name="aimi_sos_permission_all_granted_message">Toutes les autorisations du SOS d\'urgence sont accordées</string>
     <string name="aimi_sos_permission_background_denied_message">Position en arrière-plan refusée. Le SOS d\'urgence peut ne pas fonctionner quand l\'application est fermée.</string>
