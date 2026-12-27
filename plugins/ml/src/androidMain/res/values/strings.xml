@@ -182,6 +182,23 @@
     <string name="ml_training_model_id" comment="Shown in small text. %1$s = short model id, do not translate it. Example: Model: aimi-v3-1a2b…">Model: %1$s</string>
     <string name="ml_training_samples" comment="Shown in small text. %1$d = number of samples. Example: Samples used: 4210">Samples used: %1$d</string>
     <string name="ml_training_samples_needed" comment="Shown in small text. %1$d = samples that were available, %2$d = samples needed. Example: Samples available: 1200 (at least 2000 are needed)">Samples available: %1$d (at least %2$d are needed)</string>
+    <string name="ml_training_kept" comment="Shown under the result of the last training. %1$d = loop runs the engine could use, %2$d = how many it needs. Example: Loop runs the training could use: 1977 of 2000 needed.">Loop runs the training could use: %1$d of %2$d needed.</string>
+    <string name="ml_training_next_trial">A model is being tried on your loop right now. The automatic training waits until that trial ends, so a new model does not replace the one being tried. You can still start one by hand with Train now.</string>
+    <string name="ml_left_out_no_baseline">Most loop runs could not be used because AIMI did not reach its model step on them, so there is no dose for the training to learn from. This is normal, and it is why the data grows slowly.</string>
+    <string name="ml_left_out_no_outcome">Most loop runs could not be used because there is no glucose reading 30 minutes after them, so the result cannot be measured.</string>
+    <string name="ml_left_out_no_prediction">Most loop runs could not be used because the loop had made no glucose prediction for them, so there is nothing to compare the result with.</string>
+    <string name="ml_left_out_window_disturbed">Most loop runs could not be used because carbs, a bolus or a temporary target happened during the 30 minutes being measured, so the result is not that of the loop alone.</string>
+    <string name="ml_left_out_pending">Most loop runs are too recent: their result is not known yet. They will be used once 30 minutes have passed.</string>
+    <string name="ml_left_out_no_isf">Most loop runs could not be used because the sensitivity used on them is not known, so the training cannot read them.</string>
+    <string name="ml_left_out_loop_not_closed">Most loop runs could not be used because the loop was open or the pump was suspended at the time.</string>
+    <string name="ml_left_out_sensor_warmup">Most loop runs could not be used because the sensor was still warming up.</string>
+    <string name="ml_left_out_cgm_gap">Most loop runs could not be used because glucose readings were missing around them.</string>
+    <string name="ml_left_out_tdd_not_reliable">Most loop runs could not be used because the total daily insulin of those days is not reliable enough.</string>
+    <string name="ml_left_out_out_of_range">Most loop runs could not be used because the glucose or the dose recorded with them is outside the range the training accepts.</string>
+    <string name="ml_left_out_other_engine">Most loop runs could not be used because they were made by the other engine.</string>
+    <string name="ml_left_out_other_schema">Most loop runs could not be used because they were recorded in an older format.</string>
+    <string name="ml_left_out_imported_twin">Most loop runs could not be used because the same run was already imported once.</string>
+    <string name="ml_left_out_no_regime">Most loop runs could not be used because no settings period could be attached to them.</string>
     <string name="ml_training_left_out" comment="Shown in small text under the number of samples. %1$s = technical reason codes with counts, not translated. Example: Left out: TDD_NOT_RELIABLE=2372 PENDING=9">Left out: %1$s</string>
     <string name="ml_training_split" comment="Shown in small text after a training that had too little data. %1$d = rows to learn from, %2$d = rows needed to learn, %3$d = rows to check the model, %4$d = rows needed to check, %5$d = rows of the last 7 days. Example: Rows to learn from: 680 of 1500 needed. Rows to check the model: 170 of 400 needed. Rows of the last 7 days, kept aside to judge the model: 2020.">Rows to learn from: %1$d of %2$d needed. Rows to check the model: %3$d of %4$d needed. Rows of the last 7 days, kept aside to judge the model: %5$d.</string>
     <string name="ml_training_split_why">The training keeps the last 7 days aside to judge the new model, and learns from the days before them. So it needs about 14 days of data, not only a number of rows.</string>

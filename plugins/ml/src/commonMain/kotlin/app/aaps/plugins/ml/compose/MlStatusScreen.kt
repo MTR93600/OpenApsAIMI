@@ -598,6 +598,12 @@ private fun TrainingPart(training: MlTrainingSection, texts: TrainingTexts, form
         is MlLastTraining.Done     -> {
             last.startedAtMs?.let { BodyText(stringResource(MlStrings.ml_training_last_time, formatDateTime(it))) }
             BodyText(stringResource(MlStrings.ml_training_last_result, stringResource(last.result.label())))
+            // The number the engine decided on, before every number that passed its own minimum.
+            if (last.keptRows != null && last.keptNeeded != null) {
+                BodyText(stringResource(MlStrings.ml_training_kept, last.keptRows, last.keptNeeded))
+            }
+            // One cause, in words. The whole list stays below, for support.
+            last.mainReason?.let { BodyText(stringResource(it.label())) }
             last.code?.let { SmallText(it) }
             last.modelShortId?.let { SmallText(stringResource(MlStrings.ml_training_model_id, it)) }
             val samples = last.samples
@@ -637,6 +643,7 @@ private fun TrainingPart(training: MlTrainingSection, texts: TrainingTexts, form
             MlTrainingNext.NoEngine        -> stringResource(MlStrings.ml_training_next_no_engine)
             is MlTrainingNext.HeldUntil    -> stringResource(texts.held, formatDateTime(next.atMs))
             is MlTrainingNext.NotBefore    -> stringResource(MlStrings.ml_training_next_not_before, formatDateTime(next.atMs))
+            MlTrainingNext.TrialRunning    -> stringResource(MlStrings.ml_training_next_trial)
             MlTrainingNext.ListNotReadable -> stringResource(MlStrings.ml_training_next_list_not_readable)
             MlTrainingNext.CanStartNow     -> stringResource(texts.canStartNow)
         }
@@ -913,6 +920,30 @@ private fun MlTrainingResult.label(): TextRef = when (this) {
     MlTrainingResult.INTERNAL_ERROR        -> MlStrings.ml_training_result_internal_error
     MlTrainingResult.PLUGIN_TURNED_OFF     -> MlStrings.ml_training_result_plugin_turned_off
     MlTrainingResult.OTHER                 -> MlStrings.ml_outcome_other
+}
+
+/**
+ * One plain sentence per reason rows were left out. Exhaustive on purpose: a reason added to a
+ * corpus builder must get a sentence here before it can reach a person.
+ */
+private fun MlLeftOutReason.label(): TextRef = when (this) {
+    MlLeftOutReason.NoBaseline         -> MlStrings.ml_left_out_no_baseline
+    MlLeftOutReason.NoOutcome          -> MlStrings.ml_left_out_no_outcome
+    MlLeftOutReason.NoPrediction       -> MlStrings.ml_left_out_no_prediction
+    MlLeftOutReason.WindowDisturbed    -> MlStrings.ml_left_out_window_disturbed
+    MlLeftOutReason.Pending            -> MlStrings.ml_left_out_pending
+    MlLeftOutReason.NoIsf              -> MlStrings.ml_left_out_no_isf
+    MlLeftOutReason.LabelNotComputable -> MlStrings.ml_left_out_no_isf
+    MlLeftOutReason.LoopNotClosed      -> MlStrings.ml_left_out_loop_not_closed
+    MlLeftOutReason.SensorWarmup       -> MlStrings.ml_left_out_sensor_warmup
+    MlLeftOutReason.CgmGap             -> MlStrings.ml_left_out_cgm_gap
+    MlLeftOutReason.TddNotReliable     -> MlStrings.ml_left_out_tdd_not_reliable
+    MlLeftOutReason.OutOfRange         -> MlStrings.ml_left_out_out_of_range
+    MlLeftOutReason.OtherEngine        -> MlStrings.ml_left_out_other_engine
+    MlLeftOutReason.OtherSchema        -> MlStrings.ml_left_out_other_schema
+    MlLeftOutReason.ImportedTwin       -> MlStrings.ml_left_out_imported_twin
+    MlLeftOutReason.NoRegime           -> MlStrings.ml_left_out_no_regime
+    is MlLeftOutReason.Other           -> MlStrings.ml_outcome_other
 }
 
 private fun MlModelAction.label(): TextRef = when (this) {

@@ -53,6 +53,19 @@ sealed interface MlLastTraining {
         val samplesNeeded: Int?,
         /** Why rows were not used, as stored by the run (`TDD_NOT_RELIABLE=2372 PENDING=9`), or null. */
         val leftOut: String? = null,
+        /** The largest reason of [leftOut], for the one sentence the screen shows; null when there is none. */
+        val mainReason: MlLeftOutReason? = null,
+        /**
+         * Rows the model engine could really use, and the fewest it needs, or null when the run did
+         * not reach the engine.
+         *
+         * NOT the same rows as [split]. [split] is counted in Kotlin from every labelled row, before
+         * the engine applies its own filters; this is what the engine kept after them. The two differ
+         * by a lot, and the screen used to show only [split], whose two numbers can both pass their
+         * minimum on a run the engine then refuses. This is the number that decided.
+         */
+        val keptRows: Int? = null,
+        val keptNeeded: Int? = null,
         /**
          * How the rows were cut (learn, check, last 7 days kept aside), only for
          * [MlTrainingResult.NOT_ENOUGH_DATA] when the run stored it; null otherwise.
@@ -61,6 +74,91 @@ sealed interface MlLastTraining {
         /** The numbers of the kernel journal (`Kernel: ...`), for support, when the run stored them; null otherwise. */
         val kernelLine: String? = null,
     ) : MlLastTraining
+}
+
+/**
+ * Why most of the rows were left out, as one reason the screen can put in plain words.
+ *
+ * The run stores the reasons as `NO_BASELINE=1905 NO_PREDICTION_BG30=267 ...`, largest first. The
+ * screen used to print that line whole, six uppercase codes to a person managing diabetes, who can
+ * neither tell which one matters nor rank 1905 against 1. This is the largest one, typed, so the
+ * screen has a sentence for it.
+ *
+ * [Other] carries the raw name of a reason this version does not know. `MlLeftOutReasonTest` fails
+ * when a builder gains a reason that has no entry here, so a new one is a compile-and-test problem
+ * and never a code shown to a person.
+ */
+sealed interface MlLeftOutReason {
+
+    /** The dose the training learns from was not recorded on that loop run. */
+    data object NoBaseline : MlLeftOutReason
+
+    /** No glucose 30 minutes later, or none 30 minutes before: the run cannot be scored. */
+    data object NoOutcome : MlLeftOutReason
+    data object NoPrediction : MlLeftOutReason
+
+    /** Carbs, a bolus or a temporary target happened inside the 30 minutes being measured. */
+    data object WindowDisturbed : MlLeftOutReason
+
+    /** The run is too recent: its result is not known yet. */
+    data object Pending : MlLeftOutReason
+
+    /** Sensitivity unknown, or a label that cannot be computed from the row. */
+    data object NoIsf : MlLeftOutReason
+    data object LabelNotComputable : MlLeftOutReason
+
+    /** The loop was open, suspended, warming up, or the glucose track had a hole. */
+    data object LoopNotClosed : MlLeftOutReason
+    data object SensorWarmup : MlLeftOutReason
+    data object CgmGap : MlLeftOutReason
+
+    /** The daily dose was not reliable enough on that day. */
+    data object TddNotReliable : MlLeftOutReason
+
+    /** Glucose or the stored dose outside the range the training accepts. */
+    data object OutOfRange : MlLeftOutReason
+
+    /** The row belongs to another engine, another schema, or is a duplicate of an imported one. */
+    data object OtherEngine : MlLeftOutReason
+    data object OtherSchema : MlLeftOutReason
+    data object ImportedTwin : MlLeftOutReason
+
+    /** No settings period could be attached to the row. */
+    data object NoRegime : MlLeftOutReason
+
+    /** A reason this version does not know. [name] is shown as a code, for support. */
+    data class Other(val name: String) : MlLeftOutReason
+}
+
+/** The reason name a run writes, as the screen's [MlLeftOutReason]. */
+internal fun leftOutReason(name: String): MlLeftOutReason = when (name) {
+    "NO_BASELINE"                                  -> MlLeftOutReason.NoBaseline
+    "NO_OUTCOME_BG30"                              -> MlLeftOutReason.NoOutcome
+    "NO_PREDICTION_BG30"                           -> MlLeftOutReason.NoPrediction
+    "LABEL_WINDOW_DISTURBED"                       -> MlLeftOutReason.WindowDisturbed
+    "PENDING"                                      -> MlLeftOutReason.Pending
+    "NO_ISF"                                       -> MlLeftOutReason.NoIsf
+    "LABEL_NOT_COMPUTABLE"                         -> MlLeftOutReason.LabelNotComputable
+    "OPEN_LOOP_OR_SUSPENDED"                       -> MlLeftOutReason.LoopNotClosed
+    "SENSOR_WARMUP"                                -> MlLeftOutReason.SensorWarmup
+    "CGM_GAP"                                      -> MlLeftOutReason.CgmGap
+    "TDD_NOT_RELIABLE"                             -> MlLeftOutReason.TddNotReliable
+    "BG_OUT_OF_RANGE", "LABEL_ABERRANT"            -> MlLeftOutReason.OutOfRange
+    "NOT_AIMI_HOST", "NOT_OPENAPS_SMB_HOST"        -> MlLeftOutReason.OtherEngine
+    "NOT_FEATURE_SCHEMA_V1", "NOT_RESIDUAL_HEAD"   -> MlLeftOutReason.OtherSchema
+    "IMPORTED_TWIN"                                -> MlLeftOutReason.ImportedTwin
+    "NO_REGIME"                                    -> MlLeftOutReason.NoRegime
+    else                                           -> MlLeftOutReason.Other(name)
+}
+
+/**
+ * The largest reason of a stored left-out line (`NO_BASELINE=1905 PENDING=9`), or null when there is
+ * none. The run writes them largest first, so the first pair is the one that matters.
+ */
+internal fun dominantLeftOut(leftOut: String?): MlLeftOutReason? {
+    val first = leftOut?.trim()?.split(' ')?.firstOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+    val name = first.substringBefore('=').takeIf { it.isNotEmpty() } ?: return null
+    return leftOutReason(name)
 }
 
 /** One string per [TrainingOutcomeKind], and [OTHER] for a kind this version does not know. */
@@ -92,8 +190,8 @@ enum class MlTrainingResult(val showsCode: Boolean = false) {
 
 /**
  * When the next run can start, or why it cannot. The first case that applies, in this order:
- * [PluginOff], [NoEngine], then the later of the two waits ([HeldUntil] or [NotBefore]), then
- * [ListNotReadable], then [CanStartNow].
+ * [PluginOff], [NoEngine], [TrialRunning], then the later of the two waits ([HeldUntil] or
+ * [NotBefore]), then [ListNotReadable], then [CanStartNow].
  */
 sealed interface MlTrainingNext {
 
@@ -108,6 +206,13 @@ sealed interface MlTrainingNext {
 
     /** The last run started less than 24 hours ago: the next one can start at [atMs] ([TrainingRules.isDue]). */
     data class NotBefore(val atMs: Long) : MlTrainingNext
+
+    /**
+     * A model is being tried on the loop, so no automatic run starts: a new model would replace the
+     * one being tried (spec 7 D7-19). `MlTrainingWorker.check` refuses every automatic run in this
+     * state, while "Train now" passes it, so the screen said a run could start and none ever did.
+     */
+    data object TrialRunning : MlTrainingNext
 
     /** The list of models cannot be read now: a run started now would stop at once. */
     data object ListNotReadable : MlTrainingNext
@@ -157,10 +262,21 @@ internal fun lastTraining(record: MlTrainingRecord): MlLastTraining {
     if (started != null && started > outcome.atMs) return MlLastTraining.NoResult(started)
     val kernelLine = kernelLineOf(outcome.detail)
     val noBetterModel = outcome.kind == TrainingOutcomeKind.KERNEL_FAILED && kernelLine?.startsWith(KERNEL_NON_CONVERGENCE) == true
-    val result = if (noBetterModel) MlTrainingResult.NO_BETTER_MODEL else outcome.kind.toResult()
+    // The engine is not broken when it refuses for too few rows: it read them, counted them and said
+    // so. `ml_training_result_kernel_failed` ("the model engine could not finish the training") is
+    // the most frightening sentence on the screen and it was the one a normal user saw most often.
+    // Same treatment as NON_CONVERGENCE above, for the same reason.
+    val tooFewRows = outcome.kind == TrainingOutcomeKind.KERNEL_FAILED && outcome.failureCode == KERNEL_INSUFFICIENT_DATA
+    val result = when {
+        noBetterModel -> MlTrainingResult.NO_BETTER_MODEL
+        tooFewRows    -> MlTrainingResult.NOT_ENOUGH_DATA
+        else          -> outcome.kind.toResult()
+    }
     // Every run that read the corpus stores how it was cut, whatever its result: the screen shows
     // what the training learned from, and how many profiles the window holds.
     val split = MlTrainingWorker.parseSplit(outcome.detail)
+    val keptRows = keptRowsOf(kernelLine)
+    val leftOut = leftOutOf(outcome.detail)
     return MlLastTraining.Done(
         startedAtMs = outcome.atMs,
         result = result,
@@ -171,13 +287,33 @@ internal fun lastTraining(record: MlTrainingRecord): MlLastTraining {
         },
         modelShortId = outcome.modelId?.let { shortModelId(it) },
         samples = outcome.corpusRows,
-        // With the split, "at least 2000" would be wrong: the split lines say what is missing.
-        samplesNeeded = if (result == MlTrainingResult.NOT_ENOUGH_DATA && split == null) TrainRunConstants.MIN_LABELLED_ROWS else null,
-        leftOut = if (result == MlTrainingResult.NOT_ENOUGH_DATA) leftOutOf(outcome.detail) else null,
+        // Only when nothing better is known. `keptRows` is the number the engine decided on, and the
+        // split lines say what a run that never reached the engine was missing.
+        samplesNeeded = if (result == MlTrainingResult.NOT_ENOUGH_DATA && split == null && keptRows == null) TrainRunConstants.MIN_LABELLED_ROWS else null,
+        // Every run that read the corpus, not only the ones refused in Kotlin: the reasons are the
+        // answer to "why can I not train", and the run the engine refused is exactly the one that
+        // used to hide them.
+        leftOut = leftOut,
+        mainReason = dominantLeftOut(leftOut),
+        keptRows = keptRows,
+        keptNeeded = keptRows?.let { TrainRunConstants.MIN_LABELLED_ROWS },
         split = split,
         kernelLine = kernelLine,
     )
 }
+
+/** The kernel failure name of a run the engine refused because too few rows survived its filters. */
+private const val KERNEL_INSUFFICIENT_DATA = "INSUFFICIENT_DATA"
+
+/**
+ * The rows the engine kept, from `kept=` of the kernel line, or null when the run never reached it.
+ *
+ * `KernelJournalSummary` writes `kept=` from the engine's own `rows_provenance_kept`, after filters
+ * that Kotlin does not apply. Deliberately not folded into [StoredSplit]: they count different rows,
+ * and showing one in place of the other is what made a refused run look like a passing one.
+ */
+internal fun keptRowsOf(kernelLine: String?): Int? =
+    kernelLine?.split(' ')?.firstOrNull { it.startsWith("kept=") }?.removePrefix("kept=")?.toIntOrNull()
 
 /** The kernel outcome name of a run that ended without a better model than the average. */
 private const val NON_CONVERGENCE = "NON_CONVERGENCE"
@@ -205,9 +341,12 @@ internal fun nextTraining(
     registry: RegistryStatus,
     lastStartMs: Long,
     nowMs: Long,
+    trialRunning: Boolean = false,
 ): MlTrainingNext {
     if (!pluginOn) return MlTrainingNext.PluginOff
     if (!kernelAvailable) return MlTrainingNext.NoEngine
+    // Same order as `MlTrainingWorker.check`, which refuses here before it looks at the 24 hours.
+    if (trialRunning) return MlTrainingNext.TrialRunning
     val dueAtMs = if (TrainingRules.isDue(nowMs, lastStartMs)) null else lastStartMs + TrainingRules.MIN_INTERVAL_MS
     val holdEndMs = (registry as? RegistryStatus.Known)?.registry
         ?.takeIf { TrainingRules.challengerKeepsItsPlace(it, nowMs) }
@@ -221,15 +360,27 @@ internal fun nextTraining(
 }
 
 /** The pure part of the training part: from the stored state and the registry state to what the screen shows. */
-internal fun trainingSection(pluginOn: Boolean, kernelAvailable: Boolean, registry: RegistryStatus, record: MlTrainingRecord, nowMs: Long): MlTrainingSection =
+internal fun trainingSection(
+    pluginOn: Boolean,
+    kernelAvailable: Boolean,
+    registry: RegistryStatus,
+    record: MlTrainingRecord,
+    nowMs: Long,
+    trialRunning: Boolean = false,
+): MlTrainingSection =
     MlTrainingSection(
         lastRun = lastTraining(record),
-        next = nextTraining(pluginOn, kernelAvailable, registry, record.lastStartMs, nowMs),
+        next = nextTraining(pluginOn, kernelAvailable, registry, record.lastStartMs, nowMs, trialRunning),
     )
 
-/** The training part of the AIMI model card. */
-internal fun MlServingStatus.toTrainingSection(record: MlTrainingRecord, nowMs: Long): MlTrainingSection =
-    trainingSection(pluginOn, kernelAvailable, registry, record, nowMs)
+/**
+ * The training part of the AIMI model card.
+ *
+ * [trialRunning] is the direct trial of this host: only AIMI has one, and only an automatic run is
+ * held by it.
+ */
+internal fun MlServingStatus.toTrainingSection(record: MlTrainingRecord, nowMs: Long, trialRunning: Boolean = false): MlTrainingSection =
+    trainingSection(pluginOn, kernelAvailable, registry, record, nowMs, trialRunning)
 
 /** The training part of the OpenAPS SMB host card. */
 internal fun MlSmbTrainingStatus.toTrainingSection(nowMs: Long): MlTrainingSection =

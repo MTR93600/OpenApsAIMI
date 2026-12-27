@@ -175,6 +175,16 @@ class MlTrainingWorker(
     private var lastSplitText: String? = null
 
     /**
+     * Why rows were left out of the corpus of the run in progress, or null before it is read.
+     *
+     * Kept beside [lastSplitText] and added by [outcome] for the same reason: it was written only on
+     * the NOT_ENOUGH_DATA path and in the start log, so a run the kernel refused stored the numbers
+     * of the refusal and not one word about the rows that never reached it. That is the one thing a
+     * person needs to know when a run keeps failing.
+     */
+    private var lastLeftOut: String? = null
+
+    /**
      * The reason of the last check that did not start a run, or null after a run. A skip is written to
      * the log and to [events] only when its reason changes, so a check every 5 minutes does not fill
      * them. Read and written only under [running].
@@ -277,6 +287,7 @@ class MlTrainingWorker(
         // From here the run counts, whatever happens next: at most one run per 24 hours.
         state.saveLastStartMs(startMs)
         lastSplitText = null
+        lastLeftOut = null
         val outcome = try {
             train(startMs, registry)
         } catch (e: CancellationException) {
@@ -314,11 +325,10 @@ class MlTrainingWorker(
         // enough on their own. A run the kernel would refuse for its split is not started.
         val split = TrainingSplit.estimate(corpus.rowTimesMs, startMs, corpus.rowNative, corpus.rowRegimeIds, corpus.rowIncoherent)
         lastSplitText = splitText(split)
+        lastLeftOut = leftOut
         if (!TrainingRules.enoughRows(labelled) || !split.enough) {
-            return outcome(
-                startMs, TrainingOutcomeKind.NOT_ENOUGH_DATA, corpusRows = labelled,
-                detail = "${splitText(split)} $LEFT_OUT_MARKER$leftOut",
-            )
+            // The split and the left-out reasons are added by `outcome`, which composes every detail.
+            return outcome(startMs, TrainingOutcomeKind.NOT_ENOUGH_DATA, corpusRows = labelled)
         }
         val reference = corpus.residualReference
         if (host.headMode == HeadMode.RESIDUAL && reference == null) {
@@ -524,10 +534,15 @@ class MlTrainingWorker(
         corpusRows: Int? = null,
         detail: String = "",
     ): TrainingOutcome {
-        // Every outcome of a run that read the corpus carries how it was cut, so the screen can say
-        // what the training learned from, and not only when there was too little data.
+        // Every outcome of a run that read the corpus carries how it was cut and why rows were left
+        // out, so the screen can say what the training learned from, and not only when there was too
+        // little data. The order is the order of usefulness, because `cleanDetail` keeps the head:
+        // first what this outcome has to say, then the reasons rows were dropped, then the split.
+        val leftOut = lastLeftOut
+            ?.takeIf { !detail.contains(LEFT_OUT_MARKER) }
+            ?.let { "$LEFT_OUT_MARKER$it" }
         val split = lastSplitText?.takeIf { !detail.contains(SPLIT_MARKER) }
-        val full = listOfNotNull(detail.takeIf { it.isNotEmpty() }, split).joinToString(" ")
+        val full = listOfNotNull(detail.takeIf { it.isNotEmpty() }, leftOut, split).joinToString(" ")
         return TrainingOutcome(atMs, kind, failureCode, modelId, corpusRows, TrainingOutcomeText.cleanDetail(full))
     }
 
