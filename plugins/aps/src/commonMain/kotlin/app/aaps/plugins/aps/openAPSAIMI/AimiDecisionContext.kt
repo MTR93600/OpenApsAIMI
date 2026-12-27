@@ -497,8 +497,6 @@ internal data class AimiDecisionContext(
         var patient_state: JsonObject? = null,
         /** High-level patient mode and strategy derived from the shared state. */
         var patient_mode: JsonObject? = null,
-        /** Trajectory bridge snapshot (telemetry, written on every tick). */
-        var traj_bridge: JsonObject? = null,
         /** AIMI Harmonia physiological tree — deploys insulin intent; Harmonia arbitrates dose. */
         var physiological_tree: JsonObject? = null,
         /** Lot A endocrine belief (WCycle + hypo dampen) — context for tree/Harmonia/forensics. */
@@ -1043,9 +1041,6 @@ internal data class AimiDecisionContext(
             }
             adjustments.patient_mode?.let { patientMode ->
                 adj.put("patient_mode", patientMode)
-            }
-            adjustments.traj_bridge?.let { bridge ->
-                adj.put("traj_bridge", bridge)
             }
             adjustments.endocrine_belief?.let { endocrine ->
                 adj.put("endocrine_belief", endocrine)

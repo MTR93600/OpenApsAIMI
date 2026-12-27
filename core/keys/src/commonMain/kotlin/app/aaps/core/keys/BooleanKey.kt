@@ -900,24 +900,6 @@ enum class BooleanKey(
         title = KeysStrings.pref_title_aimi_basal_terminal_invariants,
         summary = KeysStrings.pref_summary_aimi_basal_terminal_invariants,
     ),
-    /**
-     * Let the Traj-Bridge basal reduction survive the basal schedule (opt-in, off by default).
-     *
-     * The trajectory safety bridge asks for a lower basal rate, but the basal schedule runs after it
-     * and writes its own rate over the request. Measured on 2026-10-02: the bridge asked 0.13 U/h and
-     * the pump got 4.84 U/h; 30 of 34 bridge ticks ended far above the request.
-     *
-     * When ON, the request is applied again at the last point where the rate can still be bound,
-     * just before the terminal invariants, and only as `min(scheduled, request)`. It can only lower
-     * the rate, never raise it, and it does nothing on a tick where the bridge did not fire.
-     * When OFF, the behaviour is exactly as before; the request is still written to
-     * `AIMI_Decisions.jsonl` (`adjustments.traj_bridge`) so the effect can be counted first.
-     */
-    OApsAIMITrajBridgeBasalSurvives(
-        "key_aimi_traj_bridge_basal_survives", false,
-        title = KeysStrings.pref_title_aimi_traj_bridge_basal_survives,
-        summary = KeysStrings.pref_summary_aimi_traj_bridge_basal_survives,
-    ),
     OApsAIMIContextLLMEnabled("key_aimi_context_llm_enabled", false, title = KeysStrings.pref_title_oaps_aimi_context_llm_enabled), // 🤖 LLM-powered context parsing
     OApsAIMIT3cBrittleMode("key_aimi_t3c_brittle_mode", false, title = KeysStrings.pref_title_oaps_aimi_t3c_brittle_mode),
     /**
