@@ -1,14 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 <!-- AIMI English strings from freeze aimi-baseline-2026-08-26. -->
-<string name="key_openapsaimi_settings">key_openapsaimi_settings</string>
-
-<string name="key_openapsaimi_max_smb">key_openapsaimi_max_smb</string>
 
 
-<string name="key_aimiweight">key_aimiweight</string>
 
-<string name="key_openapsaimi_fixed_tbr_rise">key_openapsaimi_fixed_tbr_rise</string>
+
 
 
 <string name="openapsaimi">"AIMI 3.3"</string>
@@ -825,7 +821,7 @@
 
 
 
-<string name="aimi_pref_openai_key_summary">Saisissez votre clé (sk-...) pour activer le Coach AIMI.</string>
+<string name="aimi_pref_openai_key_summary">Enter your key (sk-...) to turn on the AIMI Coach.</string>
 
 <string name="aimi_adv_analysis_issue_safety">Hypoglycemia risk detected (MaxSMB potentially too aggressive).</string>
 
