@@ -114,7 +114,7 @@
     <!-- Model section of the AIMI host (spec 7). Only real state. -->
     <string name="ml_refresh">Refresh</string>
     <string name="ml_model_title">AIMI model</string>
-    <string name="ml_model_usual_value">AIMI\'s usual value: the SMB that AIMI computes today with its own built-in model. A model of this plugin can change it a little (at most 0.05 U and a quarter of it) only when you turned that model on yourself.</string>
+    <string name="ml_model_usual_value">AIMI\'s usual value: the SMB that AIMI computes today with its own built-in model. A model of this plugin can act on it in two ways. A model you turned on yourself moves it up or down, by at most 0.05 U and at most a quarter of that value - half of that when AIMI knows the situation poorly, and nothing at all when it does not know it. A model on a direct trial adds its correction without the 0.05 U limit. Neither can make a dose when AIMI wants none, and every AIMI limit still applies after the plugin has answered.</string>
     <string name="ml_model_load_failed">The state of the AIMI model could not be read. Tap Refresh to try again.</string>
 
     <string name="ml_model_engine_title">Model engine</string>
@@ -123,7 +123,7 @@
 
     <string name="ml_model_switch_title">Switch \"Use the AIMI model\"</string>
     <string name="ml_model_switch_off">Off. The model is never asked. AIMI uses its usual value.</string>
-    <string name="ml_model_switch_on">On. On each AIMI loop run the model is asked. A model in silent evaluation is only recorded and AIMI keeps its usual value. Only a model that passed the checks and that you turned on yourself can replace the usual value, always within every AIMI limit. The list below shows which case applies now.</string>
+    <string name="ml_model_switch_on">On. On an AIMI loop run the model is asked, unless AIMI wants no SMB or the situation is not known well enough. A model in silent evaluation is only recorded and AIMI keeps its usual value. A model that passed the checks and that you turned on yourself changes the usual value within every AIMI limit. A model on a direct trial is asked first, so it decides instead of the one you turned on, and the 0.05 U limit does not apply to it; it stops by itself after a low that a second reading confirms. The list below shows which case applies now.</string>
     <string name="ml_model_switch_on_plugin_off">On, but the plugin is off. The model is never asked. AIMI uses its usual value.</string>
 
     <string name="ml_model_list_title">Models on this phone</string>
@@ -131,7 +131,7 @@
     <string name="ml_model_list_empty">No model yet. The phone trains one when it has collected enough data, at most once a day. A new model is only watched and changes no dose, so AIMI uses its usual value.</string>
     <string name="ml_model_row" comment="%1$s = short model id, %2$s = state of the model in plain words. Example: aimi-20261122…: being watched, its value is not used">%1$s: %2$s</string>
     <string name="ml_model_state_shadow">silent evaluation, being watched, its value is not used</string>
-    <string name="ml_model_state_direct_trial">on direct trial, its value sets the SMB</string>
+    <string name="ml_model_state_direct_trial">on direct trial, it corrects without the 0.05 U limit</string>
     <string name="ml_model_state_direct_trial_silent">on direct trial, but it did not give the value on the last loop run</string>
     <string name="ml_model_state_ready">ready, it passed the checks and waits for you to turn it on. Its value is not used yet</string>
     <string name="ml_model_state_active">active, chosen to replace the usual value (the line above says if it is used now)</string>
@@ -145,7 +145,7 @@
     <string name="ml_model_active_no_engine" comment="%1$s = short model id">%1$s is marked active, but it is not used now because the model engine is not available on this phone. AIMI uses its usual value.</string>
     <string name="ml_model_active_not_served" comment="%1$s = short model id">%1$s is marked active, but it is not used now. Its file may not be loaded and checked yet, it may have been stopped for safety, or the list of models was not checked in the last 10 minutes. AIMI uses its usual value.</string>
     <string name="ml_model_none_in_use">No model is in use. AIMI uses its usual value.</string>
-    <string name="ml_model_direct_trial" comment="%1$s=short model id, for example aimi-v3-37aa…. Shown while a direct trial runs, in place of the sentence about the active model.">A direct trial is in production: %1$s gave the value on the last loop run. It sets the SMB, not the usual value, and on this path only Max SMB bounds it.</string>
+    <string name="ml_model_direct_trial" comment="%1$s=short model id, for example aimi-v3-37aa…. Shown while a direct trial runs, in place of the sentence about the active model.">A direct trial is in production: %1$s gave the value on the last loop run. It adds its correction to the usual value without the 0.05 U limit. Every other AIMI limit still applies, and the trial stops by itself after a low that a second reading confirms.</string>
     <string name="ml_model_direct_trial_no_run" comment="%1$s=short model id. Shown just after the app starts, before any loop run.">A direct trial is set on %1$s, but no loop run has happened since the app started. Whether it gives the value is not known yet.</string>
     <string name="ml_model_direct_trial_silent" comment="%1$s=short model id. Shown when a trial is set but the tick answered without it.">A direct trial is set on %1$s, but it did not give the value on the last loop run, so AIMI used its usual value. The model file is most likely not loaded.</string>
     <string name="ml_model_not_answering" comment="%1$s=short model id. Every setting is right, but the model did not answer.">%1$s is turned on and served, but it did not give the value on the last loop run. AIMI used its usual value.</string>

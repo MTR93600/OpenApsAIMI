@@ -107,21 +107,21 @@
     <!-- Model section of the AIMI host (spec 7). Only real state. -->
     <string name="ml_refresh">Actualiser</string>
     <string name="ml_model_title">Modèle AIMI</string>
-    <string name="ml_model_usual_value">La valeur habituelle d\'AIMI : le SMB qu\'AIMI calcule aujourd\'hui avec son propre modèle intégré. Un modèle de ce plugin peut la modifier un peu (au plus 0,05 U et un quart de cette valeur) seulement si vous avez activé ce modèle vous-même.</string>
+    <string name="ml_model_usual_value">La valeur habituelle d\'AIMI : le SMB qu\'AIMI calcule aujourd\'hui avec son propre modèle intégré. Un modèle de ce plugin peut agir dessus de deux façons. Un modèle que vous avez activé vous-même la déplace vers le haut ou vers le bas, d\'au plus 0,05 U et d\'au plus un quart de cette valeur — moitié moins quand AIMI connaît mal la situation, et rien du tout quand il ne la connaît pas. Un modèle en essai direct ajoute sa correction sans la limite de 0,05 U. Aucun des deux ne peut faire une dose quand AIMI n\'en veut pas, et toutes les limites d\'AIMI s\'appliquent encore après la réponse du plugin.</string>
     <string name="ml_model_load_failed">L\'état du modèle AIMI n\'a pas pu être lu. Appuyez sur Actualiser pour réessayer.</string>
     <string name="ml_model_engine_title">Moteur du modèle</string>
     <string name="ml_model_engine_native">Le moteur du modèle fait partie de cette version de l\'application et fonctionne sur ce téléphone.</string>
     <string name="ml_model_engine_unavailable">Le moteur du modèle ne fait pas partie de cette version de l\'application, ou il n\'a pas démarré sur ce téléphone. Aucun modèle ne peut être interrogé ici. AIMI utilise sa valeur habituelle.</string>
     <string name="ml_model_switch_title">Interrupteur « Utiliser le modèle AIMI »</string>
     <string name="ml_model_switch_off">Désactivé. Le modèle n\'est jamais interrogé. AIMI utilise sa valeur habituelle.</string>
-    <string name="ml_model_switch_on">Activé. À chaque tour de boucle AIMI, le modèle est interrogé. Un modèle en évaluation silencieuse est seulement enregistré et AIMI garde sa valeur habituelle. Seul un modèle qui a passé les contrôles et que vous avez activé vous-même peut remplacer la valeur habituelle, toujours dans toutes les limites d\'AIMI. La liste ci-dessous montre quel cas s\'applique maintenant.</string>
+    <string name="ml_model_switch_on">Activé. À un tour de boucle AIMI, le modèle est interrogé, sauf si AIMI ne veut pas de SMB ou si la situation n\'est pas assez connue. Un modèle en évaluation silencieuse est seulement enregistré et AIMI garde sa valeur habituelle. Un modèle qui a passé les contrôles et que vous avez activé vous-même modifie la valeur habituelle dans toutes les limites d\'AIMI. Un modèle en essai direct est interrogé en premier : c\'est lui qui décide à la place de celui que vous avez activé, et la limite de 0,05 U ne s\'applique pas à lui ; il s\'arrête de lui-même après une glycémie basse confirmée par une seconde lecture. La liste ci-dessous montre quel cas s\'applique maintenant.</string>
     <string name="ml_model_switch_on_plugin_off">Activé, mais le plugin est désactivé. Le modèle n\'est jamais interrogé. AIMI utilise sa valeur habituelle.</string>
     <string name="ml_model_list_title">Modèles sur ce téléphone</string>
     <string name="ml_model_list_not_readable">La liste des modèles n\'a pas pu être lue, donc cet écran ne peut pas dire quels modèles existent. Tant que la liste ne peut pas être lue, aucun modèle n\'est utilisé et AIMI utilise sa valeur habituelle.</string>
     <string name="ml_model_list_empty">Aucun modèle pour l\'instant. Le téléphone en entraîne un quand il a collecté assez de données, au plus une fois par jour. Un nouveau modèle est seulement observé et ne change aucune dose, donc AIMI utilise sa valeur habituelle.</string>
     <string name="ml_model_row">%1$s : %2$s</string>
     <string name="ml_model_state_shadow">évaluation silencieuse, sous surveillance, sa valeur n\'est pas utilisée</string>
-    <string name="ml_model_state_direct_trial">en essai direct, sa valeur fixe le SMB</string>
+    <string name="ml_model_state_direct_trial">en essai direct, il corrige sans la limite de 0,05 U</string>
     <string name="ml_model_state_direct_trial_silent">en essai direct, mais il n\'a pas donné la valeur au dernier tour de boucle</string>
     <string name="ml_model_state_ready">prêt, il a passé les contrôles et attend que vous l\'activiez. Sa valeur n\'est pas encore utilisée</string>
     <string name="ml_model_state_active">actif, choisi pour remplacer la valeur habituelle (la ligne au-dessus dit s\'il est utilisé maintenant)</string>
@@ -135,7 +135,7 @@
     <string name="ml_model_active_no_engine">%1$s est marqué actif, mais il n\'est pas utilisé maintenant car le moteur de modèle n\'est pas disponible sur ce téléphone. AIMI utilise sa valeur habituelle.</string>
     <string name="ml_model_active_not_served">%1$s est marqué actif, mais il n\'est pas utilisé maintenant. Son fichier n\'est peut-être pas encore chargé et vérifié, il a peut-être été arrêté par sécurité, ou la liste des modèles n\'a pas été vérifiée dans les 10 dernières minutes. AIMI utilise sa valeur habituelle.</string>
     <string name="ml_model_none_in_use">Aucun modèle n\'est utilisé. AIMI utilise sa valeur habituelle.</string>
-    <string name="ml_model_direct_trial">Un essai direct est en production : %1$s a donné la valeur au dernier tour de boucle. C\'est lui qui fixe le SMB, pas la valeur habituelle, et sur ce chemin seul Max SMB le borne.</string>
+    <string name="ml_model_direct_trial">Un essai direct est en production : %1$s a donné la valeur au dernier tour de boucle. Il ajoute sa correction à la valeur habituelle, sans la limite de 0,05 U. Toutes les autres limites d\'AIMI s\'appliquent encore, et l\'essai s\'arrête de lui-même après une glycémie basse confirmée par une seconde lecture.</string>
     <string name="ml_model_direct_trial_no_run">Un essai direct est réglé sur %1$s, mais aucun tour de boucle n\'a eu lieu depuis le démarrage de l\'application. On ne sait pas encore s\'il donne la valeur.</string>
     <string name="ml_model_direct_trial_silent">Un essai direct est réglé sur %1$s, mais il n\'a pas donné la valeur au dernier tour de boucle : AIMI a utilisé sa valeur habituelle. Le fichier du modèle n\'est probablement pas chargé.</string>
     <string name="ml_model_not_answering">%1$s est activé et servi, mais il n\'a pas donné la valeur au dernier tour de boucle. AIMI a utilisé sa valeur habituelle.</string>
