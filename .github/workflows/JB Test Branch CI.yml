@@ -188,7 +188,15 @@ jobs:
           else
             VERSION=$(grep 'val appVersion' buildSrc/src/main/kotlin/Versions.kt | awk -F '"' '{print $2}')
           fi
+          BUILD_DATE=$(date -u +'%Y-%m-%d')
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          FOLDER_NAME="${VERSION}_${BUILD_DATE}_${SHORT_SHA}"
+
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$BUILD_DATE" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=$SHORT_SHA" >> "$GITHUB_ENV"
+          echo "FOLDER_NAME=$FOLDER_NAME" >> "$GITHUB_ENV"
+          echo "📁 Target Drive folder name: $FOLDER_NAME"
 
       - name: Set up JDK
         uses: actions/setup-java@v5
@@ -242,21 +250,23 @@ jobs:
             echo "📂 Found AAPS folder: $AAPS_FOLDER_ID"
           fi
 
-          echo "📁 Checking or creating version folder: $VERSION"
+          echo "📁 Checking or creating build folder: $FOLDER_NAME"
+          FOLDER_QUERY="name='${FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and '${AAPS_FOLDER_ID}' in parents and trashed=false"
+          ENCODED_FOLDER_QUERY=$(python3 -c "import urllib.parse; print(urllib.parse.quote('''$FOLDER_QUERY'''))")
           VERSION_FOLDER_ID=$(curl -s -X GET \
             -H "Authorization: Bearer $ACCESS_TOKEN" \
-            "https://www.googleapis.com/drive/v3/files?q=name='${VERSION}'+and+mimeType='application/vnd.google-apps.folder'+and+'$AAPS_FOLDER_ID'+in+parents+and+trashed=false" \
+            "https://www.googleapis.com/drive/v3/files?q=${ENCODED_FOLDER_QUERY}" \
             | jq -r '.files[0].id')
 
           if [ "$VERSION_FOLDER_ID" == "null" ] || [ -z "$VERSION_FOLDER_ID" ]; then
             VERSION_FOLDER_ID=$(curl -s -X POST \
               -H "Authorization: Bearer $ACCESS_TOKEN" \
               -H "Content-Type: application/json" \
-              -d "{\"name\": \"${VERSION}\", \"mimeType\": \"application/vnd.google-apps.folder\", \"parents\": [\"$AAPS_FOLDER_ID\"]}" \
+              -d "{\"name\": \"${FOLDER_NAME}\", \"mimeType\": \"application/vnd.google-apps.folder\", \"parents\": [\"$AAPS_FOLDER_ID\"]}" \
               "https://www.googleapis.com/drive/v3/files" | jq -r '.id')
-            echo "📂 Created version folder: $VERSION_FOLDER_ID"
+            echo "📂 Created build folder: $VERSION_FOLDER_ID"
           else
-            echo "📂 Found version folder: $VERSION_FOLDER_ID"
+            echo "📂 Found build folder: $VERSION_FOLDER_ID"
           fi
 
           upload_to_gdrive() {
@@ -303,4 +313,4 @@ jobs:
           upload_to_gdrive "aaps-${VERSION}${VERSION_SUFFIX}.apk" "aaps-${VERSION}${VERSION_SUFFIX}.apk"
           upload_to_gdrive "aaps-wear-${VERSION}${VERSION_SUFFIX}.apk" "aaps-wear-${VERSION}${VERSION_SUFFIX}.apk"
 
-          echo "🎉 APKs successfully uploaded to Google Drive!"
+          echo "🎉 APKs successfully uploaded to Google Drive folder: $FOLDER_NAME!"
