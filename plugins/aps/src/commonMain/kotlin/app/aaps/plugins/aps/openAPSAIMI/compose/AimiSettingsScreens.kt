@@ -648,7 +648,7 @@ internal object AimiSettingsScreens {
             BooleanKey.OApsAIMIBasalConvergeOneSided,
             BooleanKey.OApsAIMIBasalProjectedError, BooleanKey.OApsAIMIBasalPredictionBrake,
             BooleanKey.OApsAIMIDynamicBasalStackCap,
-            BooleanKey.OApsAIMIForcedTbrRealPredDelta, BooleanKey.OApsAIMIBasalStackTerminalCap, BooleanKey.OApsAIMIEngineHyperRateBound,
+            BooleanKey.OApsAIMIForcedTbrRealPredDelta, BooleanKey.OApsAIMIEngineHyperRateBound,
             DoubleKey.OApsAIMIAdaptiveBasalMaxScaling, DoubleKey.OApsAIMIGovernanceHypoRateEnter, DoubleKey.OApsAIMIGovernanceHypoRateExit,
             DoubleKey.OApsAIMIGovernanceHypoBgMgdl, DoubleKey.OApsAIMIGovernanceSevereHypoBgMgdl, DoubleKey.OApsAIMIGovernanceHoldBasalFloorRate,
             DoubleKey.OApsAIMIGovernanceHoldBasalDecayRate, DoubleKey.OApsAIMIGovernanceHoldAggFloorRate, DoubleKey.OApsAIMIGovernanceHoldAggDecayRate,

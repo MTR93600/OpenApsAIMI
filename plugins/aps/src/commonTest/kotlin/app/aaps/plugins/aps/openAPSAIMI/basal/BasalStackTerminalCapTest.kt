@@ -19,16 +19,13 @@ class BasalStackTerminalCapTest {
         iob: Double = 3.55,
         isf: Double? = 47.6,
         declaredMeal: Boolean = false,
-        armed: Boolean = true,
-    ) = BasalStackTerminalCap.evaluate(rate, profile, bg, iob, isf, declaredMeal, armed)
+    ) = BasalStackTerminalCap.evaluate(rate, profile, bg, iob, isf, declaredMeal)
 
     /** 23:27: inter-wave overlay at 4.58 U/h, stack 169 ≥ 78. */
     @Test
     fun interWaveOverlayWithStackIsCappedToProfile() {
         val v = eval()
         assertTrue(v.wouldCap)
-        assertTrue(v.applied)
-        assertEquals(0.60, v.rateOutUph)
         assertEquals(0.60, v.capUph)
         assertEquals(169.0, v.stackDropMgdl!!, absoluteTolerance = 0.1)
         assertEquals(78.0, v.bgMinusFloorMgdl!!, absoluteTolerance = 1e-9)
@@ -36,9 +33,10 @@ class BasalStackTerminalCapTest {
 
     /** 17:47: forced early TBR at 7.0 U/h, stack 59 ≥ 53. */
     @Test
-    fun forcedEarlyTbrWithStackIsCapped() {
+    fun forcedEarlyTbrWithStackWouldBeCapped() {
         val v = eval(rate = 7.0, bg = 123.0, iob = 1.51, isf = 39.1)
-        assertEquals(0.60, v.rateOutUph)
+        assertTrue(v.wouldCap)
+        assertEquals(0.60, v.capUph)
     }
 
     /** 09:57: stack 66 < 83, the rise keeps its rate. */
@@ -46,7 +44,6 @@ class BasalStackTerminalCapTest {
     fun stackBelowFloorKeepsTheRate() {
         val v = eval(rate = 6.80, bg = 153.0, iob = 2.13, isf = 31.0)
         assertFalse(v.wouldCap)
-        assertEquals(6.80, v.rateOutUph)
     }
 
     /** 13:07: declared FCL meal, never touched. */
@@ -55,23 +52,22 @@ class BasalStackTerminalCapTest {
         val v = eval(rate = 5.50, bg = 206.0, iob = 9.89, isf = 40.2, declaredMeal = true)
         assertFalse(v.wouldCap)
         assertTrue(v.declaredMealExempt)
-        assertEquals(5.50, v.rateOutUph)
+        assertTrue(v.wouldCapButForMeal, "only the meal stops it")
     }
 
     @Test
     fun neverRaisesARateBelowProfile() {
         val v = eval(rate = 0.30, bg = 140.0, iob = 5.0, isf = 50.0)
         assertFalse(v.wouldCap)
-        assertEquals(0.30, v.rateOutUph)
+        assertEquals(null, v.capUph, "a rate under the profile is not a candidate")
     }
 
-    /** Shadow mode: the verdict is computed and exported, the rate is not changed. */
+    /** It never changes a rate at all: the verdict is a reading, not an action. */
     @Test
-    fun disarmedOnlyReportsWouldCap() {
-        val v = eval(armed = false)
+    fun theVerdictCarriesNoRateToUse() {
+        val v = eval()
         assertTrue(v.wouldCap)
-        assertFalse(v.applied)
-        assertEquals(4.58, v.rateOutUph)
+        assertEquals(4.58, v.rateInUph, "the rate it looked at, unchanged")
     }
 
     @Test
@@ -79,7 +75,6 @@ class BasalStackTerminalCapTest {
         for (isf in listOf(null, Double.NaN, 0.0)) {
             val v = eval(isf = isf)
             assertFalse(v.wouldCap)
-            assertEquals(4.58, v.rateOutUph)
         }
     }
 
@@ -93,13 +88,51 @@ class BasalStackTerminalCapTest {
     @Test
     fun glucoseUnderTheFloorCaps() {
         val v = eval(rate = 1.0, bg = 68.0, iob = 0.1, isf = 50.0)
-        assertEquals(0.60, v.rateOutUph)
+        assertTrue(v.wouldCap)
     }
 
     @Test
     fun nonFiniteRatePassesThrough() {
         val v = eval(rate = Double.NaN)
-        assertFalse(v.applied)
-        assertTrue(v.rateOutUph.isNaN())
+        assertFalse(v.wouldCap)
+        assertTrue(v.rateInUph.isNaN())
+    }
+
+    /**
+     * The open question of this object, made countable. A declared meal is the only thing stopping
+     * the cap here, and before this field a tick like it left no trace that said so.
+     */
+    @Test
+    fun aMealExemptedTickSaysThatTheRuleWouldOtherwiseHaveCapped() {
+        val v = eval(declaredMeal = true)
+        assertFalse(v.wouldCap, "the meal exempts it")
+
+        assertTrue(v.wouldCapButForMeal, "but the rule itself holds")
+    }
+
+    @Test
+    fun withoutAMealTheTwoAgree() {
+        val v = eval(declaredMeal = false)
+        assertTrue(v.wouldCap)
+        assertFalse(v.wouldCapButForMeal, "it is not 'but for the meal' when there is no meal")
+    }
+
+    /** A rate at or under the profile basal is never a candidate, meal or no meal. */
+    @Test
+    fun aRateUnderTheProfileIsNeverCapableOfBeingCapped() {
+        val v = eval(rate = 0.40, declaredMeal = true)
+        assertFalse(v.wouldCap)
+        assertFalse(v.wouldCapButForMeal)
+        assertEquals(null, v.capUph)
+    }
+
+    /**
+     * The export gap that made the exemption unmeasurable: the cap was written only when it would
+     * be taken, so an exempted tick carried nothing to compare against.
+     */
+    @Test
+    fun theCapIsWrittenEvenWhenTheMealExemptsTheTick() {
+        assertEquals(0.60, eval(declaredMeal = true).capUph)
+        assertEquals(0.60, eval(declaredMeal = false).capUph)
     }
 }

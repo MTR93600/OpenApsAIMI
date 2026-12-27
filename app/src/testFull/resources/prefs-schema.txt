@@ -467,7 +467,6 @@ key_aimi_basal_converge_one_sided|BooleanKey|true
 key_aimi_basal_prediction_brake|BooleanKey|true
 key_aimi_basal_projected_error|BooleanKey|true
 key_aimi_basal_slew_limit|BooleanKey|true
-key_aimi_basal_stack_terminal_cap|BooleanKey|true
 key_aimi_basal_terminal_invariants|BooleanKey|true
 key_aimi_context_enabled|BooleanKey|true
 key_aimi_context_llm_enabled|BooleanKey|true

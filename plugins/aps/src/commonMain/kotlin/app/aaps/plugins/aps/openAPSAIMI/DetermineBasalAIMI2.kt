@@ -3029,13 +3029,12 @@ class DetermineBasalaimiSMB2 @Inject constructor(
 
     private fun stackTerminalJson(v: BasalStackTerminalCap.Verdict): JsonObject = JsonObj().apply {
         put("would_cap", v.wouldCap)
-        put("applied", v.applied)
         put("rate_in_uph", v.rateInUph)
-        put("rate_out_uph", v.rateOutUph)
         v.capUph?.let { put("cap_uph", it) }
         v.stackDropMgdl?.let { put("stack_drop_mgdl", it) }
         v.bgMinusFloorMgdl?.let { put("bg_minus_floor_mgdl", it) }
         put("declared_meal_exempt", v.declaredMealExempt)
+        put("would_cap_but_for_meal", v.wouldCapButForMeal)
     }.build()
 
     /** CoffeeRiseMode verdict for the current glucose, kept for the export. */
@@ -7736,7 +7735,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             put("armed", preferences.get(BooleanKey.OApsAIMIDynamicBasalStackCap))
             work.lastDynamicStackCapEngine?.let { put("engine_pi", stackCapJson(it)) }
             work.lastDynamicStackCapSetTemp?.let { put("set_temp", stackCapJson(it)) }
-            put("terminal_armed", preferences.get(BooleanKey.OApsAIMIBasalStackTerminalCap))
             work.lastStackTerminalVerdict?.let { put("terminal", stackTerminalJson(it)) }
             // Rate after every writer of this tick, the synchronous Sentinel auditor included. An
             // external auditor answers later, on its own thread, so its rate is not in this value.
@@ -11273,9 +11271,14 @@ class DetermineBasalaimiSMB2 @Inject constructor(
         }
         rate = terminal.rateUph
 
-        // Same stack rule as the multiplier cap above, on the rate itself. Shadow unless armed: the
-        // verdict is exported on every tick, see BasalStackTerminalCap for why it is off by default.
-        // Same IOB and ISF as setTempStackCap, so both verdicts agree.
+        // Same stack rule as the multiplier cap above, on the rate itself. **Observation only.**
+        // It was behind an opt-in key until 2026-12-27. Over 46 days the rule marked risk, a low
+        // followed 7.7 % of the ticks it would have capped against 3.4 % of comparable ones, but it
+        // could not pick WHICH insulin to remove: the mean cut was 3.15 U/h before a low and
+        // 3.16 U/h before none, and 92 % of the 5.5 U a day it would have taken sat in front of no
+        // low at all. A brake that is right 8 % of the time is not a brake, so the key went and the
+        // apply path with it. What stayed is the measurement, now pointed at the live question:
+        // `wouldCapButForMeal`, the ticks where only the declared meal stops the cap.
         val stackTerminal = BasalStackTerminalCap.evaluate(
             rateUph = rate,
             profileBasalUph = profile.current_basal,
@@ -11283,17 +11286,8 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             iobU = work.iob.toDouble(),
             isfMgdlPerU = stackCapIsf(),
             declaredMealActive = declaredMealWindowActive(),
-            armed = preferences.get(BooleanKey.OApsAIMIBasalStackTerminalCap),
         )
         work.lastStackTerminalVerdict = stackTerminal
-        if (stackTerminal.applied) {
-            work.consoleLog.add(
-                "🔒 STACK_CAP_TERMINAL ${aimiFmt2(stackTerminal.rateInUph)}→${aimiFmt2(stackTerminal.rateOutUph)}U/h " +
-                    "IOB×ISF=${aimiFmt0(stackTerminal.stackDropMgdl ?: 0.0)} ≥ BG−70",
-            )
-            rT.reason.append(" [STACK_CAP_TERMINAL ${aimiFmt2(stackTerminal.rateInUph)}→${aimiFmt2(stackTerminal.rateOutUph)}U/h]")
-            rate = stackTerminal.rateOutUph
-        }
         // 🏃 The activity ceiling, last of all: everything that can raise the rate (the dynamic multiplier,
         // the PKPD boost, AdaptiveBasal, the endocrine amp, the coffee floor) has run. Placed only at the
         // merge point, it was a ceiling before a multiplier and bounded nothing. Lowers only.

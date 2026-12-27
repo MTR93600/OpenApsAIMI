@@ -5662,7 +5662,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIDiaGovernorEnabled value=false
             READ key=BooleanKey.OApsAIMIBasalChannelSafetyGuards value=false
             READ key=BooleanKey.OApsAIMIDynamicBasalStackCap value=false
-            READ key=BooleanKey.OApsAIMIBasalStackTerminalCap value=false
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=BooleanKey.OApsAIMIRecursiveBeliefAuthority value=false
             READ key=BooleanKey.OApsAIMIRecursiveBeliefWavelet value=false
@@ -6295,7 +6294,6 @@ class ShellDecisionTraceTest {
             READ key=BooleanKey.OApsAIMIDiaGovernorEnabled value=false
             READ key=BooleanKey.OApsAIMIBasalChannelSafetyGuards value=false
             READ key=BooleanKey.OApsAIMIDynamicBasalStackCap value=false
-            READ key=BooleanKey.OApsAIMIBasalStackTerminalCap value=false
             READ key=DoubleKey.OApsAIMIHighBg value=0.00
             READ key=BooleanKey.OApsAIMIRecursiveBeliefAuthority value=false
             READ key=BooleanKey.OApsAIMIRecursiveBeliefWavelet value=false
