@@ -475,6 +475,11 @@ private val migration38to39 = object : Migration(38, 39) {
         MIGRATION_38_TO_39_COLUMNS
             .filter { column -> column.substringAfter('`').substringBefore('`') !in existing }
             .forEach { column -> connection.execSQL("ALTER TABLE `$TABLE_AIMI_ML_SAMPLES` ADD COLUMN $column") }
+        // Every migration ends with this, and leaving it out breaks the upgrade rather than the new
+        // column: the indexes it drops are still created by older versions, Room refuses an index it
+        // does not expect, and it only checks when a migration runs - so the fault surfaces on the
+        // NEXT version bump, far from whatever added them.
+        dropCustomIndexes(connection)
     }
 }
 

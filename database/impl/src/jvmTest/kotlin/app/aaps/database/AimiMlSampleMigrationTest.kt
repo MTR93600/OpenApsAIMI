@@ -79,6 +79,38 @@ class AimiMlSampleMigrationTest {
         }
     }
 
+    /**
+     * The trap this closes: real databases carry indices Room does not expect - `index_carbs_end` and
+     * its four siblings, created by older versions. Room only checks the schema when a migration
+     * runs, so an index added long ago is silent until the NEXT version bump, and then it fails the
+     * upgrade with a message about a table the new migration never touched. Every migration ends
+     * with `dropCustomIndexes` for that reason; the one written on 2026-12-27 did not, and the
+     * failure landed in an iOS engine test about heart rate windows.
+     */
+    @Test
+    fun `the last migration drops the indices Room does not expect`() {
+        val migrated = driver.open("$directory/customIndexes.db")
+        try {
+            migration(36, 37).migrate(migrated)
+            migration(37, 38).migrate(migrated)
+            // A database that reached 38 and had the index put back, as the real ones have. Only
+            // the index matters here, so the table is the smallest one that can carry it.
+            migrated.execSQL("CREATE TABLE IF NOT EXISTS `carbs` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp` INTEGER NOT NULL)")
+            migrated.execSQL("CREATE INDEX IF NOT EXISTS `index_carbs_end` ON `carbs` (`timestamp`)")
+
+            migration(38, DATABASE_VERSION).migrate(migrated)
+
+            val left = buildSet {
+                migrated.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE '%_end'").use {
+                    while (it.step()) add(it.getText(0))
+                }
+            }
+            assertThat(left).isEmpty()
+        } finally {
+            migrated.close()
+        }
+    }
+
     @Test
     fun `migration 38 to 39 gives the columns and indices of schema 39`() {
         val migrated = driver.open("$directory/migrated39.db")

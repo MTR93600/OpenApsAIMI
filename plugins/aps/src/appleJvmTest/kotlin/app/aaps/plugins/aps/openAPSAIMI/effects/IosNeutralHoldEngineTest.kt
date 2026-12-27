@@ -293,7 +293,7 @@ class IosNeutralHoldEngineTest {
         assertFalse(log.contains(IosNeutralLog.TPO), log.toString())
         assertNull(neutral.tpoInsulinReqU)
         assertTrue(log.contains(IosNeutralLog.WEARABLE), log.toString())
-        assertFalse(log.any { it.contains("Exception") })
+        assertFalse(log.any { it.contains("Exception") }, log.toString())
     }
 
     private fun assertLowPredictionRuntime(neutral: IosNeutralAimiEngine) {
