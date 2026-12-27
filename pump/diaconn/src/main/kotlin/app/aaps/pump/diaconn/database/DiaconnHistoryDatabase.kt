@@ -26,7 +26,12 @@ abstract class DiaconnHistoryDatabase : RoomDatabase() {
                 DiaconnHistoryDatabase::class.java,
                 "diaconn_database.db"
             )
-                .fallbackToDestructiveMigration(false)
+                // This database has no migration at all, so every OLDER version still has to be
+                // recreated - that is what the list holds. What it no longer allows is the other
+                // direction: a file written by a NEWER build used to be recreated in silence, so
+                // going back to an older build lost the history without a word. Room now refuses
+                // to open it, which is visible and undone by reinstalling the newer build.
+                .fallbackToDestructiveMigrationFrom(false, *(1 until VERSION).toList().toIntArray())
                 .build()
     }
 }
