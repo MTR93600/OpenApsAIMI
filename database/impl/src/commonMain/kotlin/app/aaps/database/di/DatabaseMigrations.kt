@@ -509,3 +509,24 @@ internal val databaseMigrations: Array<Migration> = arrayOf(
     migration37to38,
     migration38to39,
 )
+
+/**
+ * The versions Room may still wipe, because no migration can carry them forward.
+ *
+ * Every platform builder used to call `fallbackToDestructiveMigration`, which lets Room recreate the
+ * tables whenever it cannot migrate - INCLUDING when the file was written by a NEWER build. Measured
+ * on 2026-12-27: an older build opened such a file, said nothing, and the rows were gone. A user who
+ * installs a version that bumps [app.aaps.database.DATABASE_VERSION] and then goes back loses their
+ * history silently.
+ *
+ * Passing these versions to `fallbackToDestructiveMigrationFrom` keeps the net exactly where it is
+ * needed and nowhere else: a database older than the first migration still cannot be carried
+ * forward, so wiping it is the only way to open the app at all; a database from the future now makes
+ * Room refuse to open instead. Refusing is visible and reversible - reinstall the newer build - and
+ * an empty history is neither.
+ *
+ * Derived from [databaseMigrations] rather than written down, so adding or removing the oldest
+ * migration moves this with it.
+ */
+val versionsWithoutMigrationPath: IntArray =
+    (1 until databaseMigrations.minOf { it.startVersion }).toList().toIntArray()

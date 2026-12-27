@@ -34,7 +34,7 @@ open class AppDatabaseBuilder {
                     createCustomIndexes(connection)
                 }
             })
-            .fallbackToDestructiveMigration(false)
+            .fallbackToDestructiveMigrationFrom(false, *versionsWithoutMigrationPath)
             .build()
 
     /**
@@ -55,6 +55,6 @@ open class AppDatabaseBuilder {
                     createCustomIndexes(connection)
                 }
             })
-            .fallbackToDestructiveMigration(false)
+            .fallbackToDestructiveMigrationFrom(false, *versionsWithoutMigrationPath)
             .build()
 }

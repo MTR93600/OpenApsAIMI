@@ -89,7 +89,7 @@ class IosAppDatabaseBuilder(
                     createCustomIndexes(connection)
                 }
             })
-            .fallbackToDestructiveMigration(false)
+            .fallbackToDestructiveMigrationFrom(false, *versionsWithoutMigrationPath)
             .build()
 
     /**

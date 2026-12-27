@@ -67,7 +67,7 @@ class JvmAppDatabaseBuilder {
                     createCustomIndexes(connection)
                 }
             })
-            .fallbackToDestructiveMigration(false)
+            .fallbackToDestructiveMigrationFrom(false, *versionsWithoutMigrationPath)
             .build()
 
     /**
