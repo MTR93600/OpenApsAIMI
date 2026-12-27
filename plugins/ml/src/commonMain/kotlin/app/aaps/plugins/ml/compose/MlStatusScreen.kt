@@ -525,7 +525,11 @@ private fun ModelList(
                 }
             )
             registry.rows.forEach { row ->
-                BodyText(stringResource(MlStrings.ml_model_row, row.shortId, stringResource(row.state.label(texts))))
+                // The row of the trial model must not read its registry state: that state is SHADOW
+                // or READY and says "its value is not used", which is the opposite of what a trial
+                // does.
+                val state = if (row.onTrial) MlStrings.ml_model_state_direct_trial else row.state.label(texts)
+                BodyText(stringResource(MlStrings.ml_model_row, row.shortId, stringResource(state)))
                 val action = rowAction(row, section)
                 if (action != null) {
                     OutlinedButton(

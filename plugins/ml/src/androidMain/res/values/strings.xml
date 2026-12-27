@@ -131,6 +131,7 @@
     <string name="ml_model_list_empty">No model yet. The phone trains one when it has collected enough data, at most once a day. A new model is only watched and changes no dose, so AIMI uses its usual value.</string>
     <string name="ml_model_row" comment="%1$s = short model id, %2$s = state of the model in plain words. Example: aimi-20261122…: being watched, its value is not used">%1$s: %2$s</string>
     <string name="ml_model_state_shadow">silent evaluation, being watched, its value is not used</string>
+    <string name="ml_model_state_direct_trial">on direct trial, its value sets the SMB</string>
     <string name="ml_model_state_ready">ready, it passed the checks and waits for you to turn it on. Its value is not used yet</string>
     <string name="ml_model_state_active">active, chosen to replace the usual value (the line above says if it is used now)</string>
     <string name="ml_model_state_retired">retired, no longer in use</string>

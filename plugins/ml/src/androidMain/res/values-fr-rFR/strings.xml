@@ -121,6 +121,7 @@
     <string name="ml_model_list_empty">Aucun modèle pour l\'instant. Le téléphone en entraîne un quand il a collecté assez de données, au plus une fois par jour. Un nouveau modèle est seulement observé et ne change aucune dose, donc AIMI utilise sa valeur habituelle.</string>
     <string name="ml_model_row">%1$s : %2$s</string>
     <string name="ml_model_state_shadow">évaluation silencieuse, sous surveillance, sa valeur n\'est pas utilisée</string>
+    <string name="ml_model_state_direct_trial">en essai direct, sa valeur fixe le SMB</string>
     <string name="ml_model_state_ready">prêt, il a passé les contrôles et attend que vous l\'activiez. Sa valeur n\'est pas encore utilisée</string>
     <string name="ml_model_state_active">actif, choisi pour remplacer la valeur habituelle (la ligne au-dessus dit s\'il est utilisé maintenant)</string>
     <string name="ml_model_state_retired">retiré, n\'est plus utilisé</string>

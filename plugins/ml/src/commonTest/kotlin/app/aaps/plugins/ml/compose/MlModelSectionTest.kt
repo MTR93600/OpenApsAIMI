@@ -349,6 +349,23 @@ class MlModelSectionTest {
         assertNull(noModel.trialModelId)
     }
 
+    /**
+     * The row of the trial model used to keep its registry label, "silent evaluation, being watched,
+     * its value is not used", one line under the sentence that says the trial sets the SMB. Only the
+     * trial model is marked, and it is matched on the full id, not on the shortened one.
+     */
+    @Test
+    fun only_the_row_of_the_trial_model_is_marked_as_on_trial() {
+        val r = registry(entry("shadow-1", ModelState.SHADOW, t0 + 1), entry("shadow-2", ModelState.SHADOW, t0))
+        val base = status(switchOn = true, registry = RegistryStatus.Known(r, activeBound = false, activeServed = false))
+
+        assertTrue(assertIs<MlRegistryView.Models>(base.toModelSection().registry).rows.none { it.onTrial })
+
+        val rows = assertIs<MlRegistryView.Models>(base.toModelSection(trial("shadow-1")).registry).rows
+        assertEquals(listOf("shadow-1"), rows.filter { it.onTrial }.map { it.modelId })
+        assertEquals(ModelState.SHADOW, rows.first { it.onTrial }.state, "the registry state is kept, the screen just does not print it")
+    }
+
     /** The section carries the trial it decided with, so the block below the sentence cannot disagree. */
     @Test
     fun the_section_carries_the_trial_it_decided_with() {

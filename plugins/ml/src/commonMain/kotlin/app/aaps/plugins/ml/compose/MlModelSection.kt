@@ -147,9 +147,13 @@ enum class MlActiveUse {
     IN_USE,
 }
 
-/** One model of the list. [modelId] is the full id, for the turn on gesture; the screen shows [shortId]. */
+/**
+ * One model of the list. [modelId] is the full id, for the turn on gesture; the screen shows
+ * [shortId]. [onTrial] is true for the model of a running direct trial: its row must not read its
+ * registry state, because that state says the value is not used while the trial is setting the SMB.
+ */
 @Immutable
-data class MlModelRow(val shortId: String, val state: ModelState, val modelId: String)
+data class MlModelRow(val shortId: String, val state: ModelState, val modelId: String, val onTrial: Boolean = false)
 
 /**
  * What happened on one kind of loop run. One string per kind. [codes] keeps the raw outcome
@@ -240,21 +244,22 @@ private fun ModelEntry.rank(): Int = when (state) {
 }
 
 /**
- * [trialShortId] is the short id of the model on direct trial, or null. It comes first in
- * [MlActiveUse] because the tick asks the trial first, so it decides the value whether or not the
- * registry has an ACTIVE model.
+ * [trialId] is the FULL id of the model on direct trial, or null - full, so a row is matched on the
+ * whole id and not on the shortened one two models could share. It comes first in [MlActiveUse]
+ * because the tick asks the trial first, so it decides the value whether or not the registry has an
+ * ACTIVE model.
  */
-internal fun RegistryStatus.toView(switch: MlSwitchState, kernelAvailable: Boolean, trialShortId: String? = null): MlRegistryView = when (this) {
+internal fun RegistryStatus.toView(switch: MlSwitchState, kernelAvailable: Boolean, trialId: String? = null): MlRegistryView = when (this) {
     RegistryStatus.NotReadable -> MlRegistryView.NotReadable
     is RegistryStatus.Known    -> {
         val models = registry.models.sortedWith(compareBy<ModelEntry> { it.rank() }.thenByDescending { it.createdAtMs })
         if (models.isEmpty()) MlRegistryView.NoModel
         else MlRegistryView.Models(
-            rows = models.map { MlModelRow(shortModelId(it.modelId), it.state, it.modelId) },
+            rows = models.map { MlModelRow(shortModelId(it.modelId), it.state, it.modelId, onTrial = it.modelId == trialId) },
             activeModelId = registry.active?.let { shortModelId(it.modelId) },
-            trialModelId = trialShortId,
+            trialModelId = trialId?.let { shortModelId(it) },
             activeUse = when {
-                trialShortId != null                  -> MlActiveUse.DIRECT_TRIAL
+                trialId != null                       -> MlActiveUse.DIRECT_TRIAL
                 registry.active == null               -> MlActiveUse.NONE
                 !activeBound                          -> MlActiveUse.NOT_BOUND
                 switch == MlSwitchState.OFF           -> MlActiveUse.SWITCH_OFF
@@ -286,12 +291,12 @@ internal fun MlServingStatus.toModelSection(trial: MlTrialView? = null): MlModel
     }
     // A trial decides only while it is allowed and names a model: `MlAimiTrial.modelId()` already
     // returns null when the setting is off, so turning the setting off takes the sentence back.
-    val trialShortId = trial?.takeIf { it.allowed }?.shortId
+    val trialId = trial?.takeIf { it.allowed }?.modelId
     return MlModelSection(
         trial = trial,
         kernelAvailable = kernelAvailable,
         switch = switch,
-        registry = registry.toView(switch, kernelAvailable, trialShortId),
+        registry = registry.toView(switch, kernelAvailable, trialId),
         lastOutcome = last,
         outcomes = rows,
         folderPath = folder.shownPath,
