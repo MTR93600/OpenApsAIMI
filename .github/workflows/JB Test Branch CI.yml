@@ -47,12 +47,12 @@ jobs:
 
           if [ -n "$S_KEYSTORE_SET" ]; then
             echo "🔐 Decoding KEYSTORE_SET..."
-            DECODED=$(printf '\%s' "$S_KEYSTORE_SET" | base64 -d)
+            DECODED=$(printf '%s' "$S_KEYSTORE_SET" | base64 -d)
 
-            emit_masked KEYSTORE_BASE64   "$(printf '\%s' "$DECODED" | cut -d'|' -f1)"
-            emit_masked KEYSTORE_PASSWORD "$(printf '\%s' "$DECODED" | cut -d'|' -f2)"
-            emit_masked KEY_ALIAS         "$(printf '\%s' "$DECODED" | cut -d'|' -f3)"
-            emit_masked KEY_PASSWORD      "$(printf '\%s' "$DECODED" | cut -d'|' -f4)"
+            emit_masked KEYSTORE_BASE64   "$(printf '%s' "$DECODED" | cut -d'|' -f1)"
+            emit_masked KEYSTORE_PASSWORD "$(printf '%s' "$DECODED" | cut -d'|' -f2)"
+            emit_masked KEY_ALIAS         "$(printf '%s' "$DECODED" | cut -d'|' -f3)"
+            emit_masked KEY_PASSWORD      "$(printf '%s' "$DECODED" | cut -d'|' -f4)"
 
             echo "✅ Keystore parameters extracted from KEYSTORE_SET"
           else
@@ -94,7 +94,7 @@ jobs:
       - name: Decode keystore file
         run: |
           mkdir -p "$RUNNER_TEMP/keystore"
-          echo "$KEYSTORE_BASE64" \vert{} base64 -d > "$RUNNER_TEMP/keystore/keystore.jks"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/keystore/keystore.jks"
 
       - name: Validating keystore, alias and password
         run: |
@@ -122,7 +122,6 @@ jobs:
           rm -f "$JARSIGNER_LOG" dummy.jar
           echo "✅ Keystore, alias, and key password are valid."
 
-          rm -f "$KEYTOOL_LOG"
           echo "✅ Keystore and credentials validated."
 
       - name: Decode GDrive OAuth2 secrets
@@ -136,11 +135,20 @@ jobs:
           }
 
           echo "🔐 Decoding GDRIVE_OAUTH2..."
-          DECODED=$(printf '\%s' "$GDRIVE_OAUTH2" | base64 -d)
+          DECODED=$(printf '%s' "$GDRIVE_OAUTH2" | base64 -d)
 
-          emit_masked GDRIVE_CLIENT_ID     "$(printf '\%s' "$DECODED" | cut -d'|' -f1)"
-          emit_masked GDRIVE_CLIENT_SECRET "$(printf '\%s' "$DECODED" | cut -d'|' -f2)"
-          emit_masked GDRIVE_REFRESH_TOKEN "$(printf '\%s' "$DECODED" | cut -d'|' -f3)"
+          CLIENT_ID="$(printf '%s' "$DECODED" | cut -d'|' -f1)"
+          CLIENT_SECRET="$(printf '%s' "$DECODED" | cut -d'|' -f2)"
+          REFRESH_TOKEN="$(printf '%s' "$DECODED" | cut -d'|' -f3)"
+
+          if [ -z "$CLIENT_ID" ] || [ -z "$CLIENT_SECRET" ] || [ -z "$REFRESH_TOKEN" ]; then
+            echo "❌ GDRIVE_OAUTH2 did not decode into 3 pipe-delimited fields: CLIENT_ID|CLIENT_SECRET|REFRESH_TOKEN"
+            exit 1
+          fi
+
+          emit_masked GDRIVE_CLIENT_ID     "$CLIENT_ID"
+          emit_masked GDRIVE_CLIENT_SECRET "$CLIENT_SECRET"
+          emit_masked GDRIVE_REFRESH_TOKEN "$REFRESH_TOKEN"
 
           echo "✅ GDRIVE_CLIENT_ID, GDRIVE_CLIENT_SECRET, and GDRIVE_REFRESH_TOKEN extracted from GDRIVE_OAUTH2"
 
@@ -154,12 +162,12 @@ jobs:
             -d grant_type=refresh_token)
           ACCESS_TOKEN=$(echo "$TOKEN_RESPONSE" | jq -r .access_token)
           echo "::add-mask::$ACCESS_TOKEN"
-          if [ -z "$ACCESS_TOKEN" ] \vert{}\vert{} [ "$ACCESS_TOKEN" = "null" ]; then
+          if [ -z "$ACCESS_TOKEN" ] || [ "$ACCESS_TOKEN" = "null" ]; then
             echo "❌ Failed to get access token."
             echo "$TOKEN_RESPONSE"
             exit 1
           fi
-          echo "ACCESS_TOKEN=$ACCESS_TOKEN" >> $GITHUB_ENV
+          echo "ACCESS_TOKEN=$ACCESS_TOKEN" >> "$GITHUB_ENV"
           echo "✅ Access token obtained."
 
       - name: Checkout source code
@@ -168,26 +176,26 @@ jobs:
       - name: Load jdk versions
         run: |
           JAVA_VERSION=$(jq -r '.default' .github/jdk-map.json)
-          echo "JAVA_VERSION=$JAVA_VERSION" >> $GITHUB_ENV
+          echo "JAVA_VERSION=$JAVA_VERSION" >> "$GITHUB_ENV"
 
       - name: Set BUILD_VARIANT
         run: |
           BUILD_VARIANT="${{ github.event.inputs.buildVariant }}"
-          echo "BUILD_VARIANT=$BUILD_VARIANT" >> $GITHUB_ENV
-          VARIANT_FLAVOR=$(echo "$BUILD_VARIANT" \vert{} sed -E 's/(Release\vert{}Debug)$//' | tr '[:upper:]' '[:lower:]')
-          VARIANT_TYPE=$(echo "$BUILD_VARIANT" \vert{} grep -oE '(Release\vert{}Debug)$' | tr '[:upper:]' '[:lower:]')
-          echo "VARIANT_FLAVOR=$VARIANT_FLAVOR" >> $GITHUB_ENV
-          echo "VARIANT_TYPE=$VARIANT_TYPE" >> $GITHUB_ENV
+          echo "BUILD_VARIANT=$BUILD_VARIANT" >> "$GITHUB_ENV"
+          VARIANT_FLAVOR=$(echo "$BUILD_VARIANT" | sed -E 's/(Release|Debug)$//' | tr '[:upper:]' '[:lower:]')
+          VARIANT_TYPE=$(echo "$BUILD_VARIANT" | grep -oE '(Release|Debug)$' | tr '[:upper:]' '[:lower:]')
+          echo "VARIANT_FLAVOR=$VARIANT_FLAVOR" >> "$GITHUB_ENV"
+          echo "VARIANT_TYPE=$VARIANT_TYPE" >> "$GITHUB_ENV"
           VERSION_SUFFIX=""
           if [[ "$VARIANT_FLAVOR" != "full" ]]; then VERSION_SUFFIX="$VARIANT_FLAVOR"; fi
           if [[ "$VARIANT_TYPE" == "debug" ]]; then VERSION_SUFFIX="$VERSION_SUFFIX-debug"; fi
           if [[ -n "$VERSION_SUFFIX" && "$VERSION_SUFFIX" != -* ]]; then VERSION_SUFFIX="-$VERSION_SUFFIX"; fi
-          echo "VERSION_SUFFIX=$VERSION_SUFFIX" >> $GITHUB_ENV
+          echo "VERSION_SUFFIX=$VERSION_SUFFIX" >> "$GITHUB_ENV"
 
       - name: Extract VERSION
         run: |
           BRANCH_NAME=$(git rev-parse --abbrev-ref HEAD)
-          if echo "$BRANCH_NAME" \vert{} grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
+          if echo "$BRANCH_NAME" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
             VERSION="$BRANCH_NAME"
           else
             VERSION=$(grep 'val
