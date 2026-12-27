@@ -128,3 +128,35 @@ fun Project.registerKeyStrings(stringOwner: String) {
         }
     }
 }
+
+/**
+ * Registers [CheckHandTranslationsTask] for this module and makes `check` run it.
+ *
+ * Only for a module whose own string files are outside Crowdin and are translated by hand. Call it
+ * in the module's build file, after [registerKeyStrings]:
+ *
+ * ```
+ * registerKeyStrings("aps")
+ * checkHandTranslations()
+ * ```
+ *
+ * It takes no file list. The task asks `crowdin.yml` which of this module's files are already
+ * someone else's job and guards the rest, so a new hand-written string file is guarded the day it
+ * is added rather than the day somebody remembers to list it.
+ *
+ * Do NOT call it in a module whose strings nobody translates by hand - the pump drivers, for
+ * example. It would fail the build and the only way out would be to translate them.
+ */
+fun Project.checkHandTranslations(locales: List<String> = listOf("fr-rFR")) {
+    val modulePath = path
+    val relativeRes = "${modulePath.removePrefix(":").replace(':', '/')}/src/androidMain/res"
+    val task = tasks.register<CheckHandTranslationsTask>("checkHandTranslations") {
+        resDir.set(layout.projectDirectory.dir("src/androidMain/res"))
+        crowdinConfig.set(rootProject.layout.projectDirectory.file("crowdin.yml"))
+        valuesPathInCrowdin.set("$relativeRes/values")
+        moduleLabel.set(modulePath)
+        this.locales.set(locales)
+        reportFile.set(layout.buildDirectory.file("reports/handTranslations/report.txt"))
+    }
+    tasks.matching { it.name == "check" }.configureEach { dependsOn(task) }
+}

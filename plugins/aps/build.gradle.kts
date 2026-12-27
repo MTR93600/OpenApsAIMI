@@ -10,6 +10,9 @@ plugins {
 }
 
 registerKeyStrings("aps")
+// The AIMI strings of this module are not in crowdin.yml, so their French is written by hand.
+// This fails the build when English gains a string that French has not got.
+checkHandTranslations()
 
 kotlin {
     android {
