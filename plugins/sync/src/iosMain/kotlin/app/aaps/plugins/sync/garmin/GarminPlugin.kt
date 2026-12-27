@@ -107,6 +107,15 @@ class GarminPlugin(
     private val serverGate = GarminLock()
     private var reportedMissingBridge = false
 
+    /**
+     * True while the last push found nobody to send to, so the reason is written once and not on
+     * every glucose. Cleared as soon as a push has a target again.
+     *
+     * Without it [deliver] returns in silence when the registry is empty, and an iPhone that has
+     * stopped waking the watch looks exactly like one that never had to.
+     */
+    private var reportedNoPushTarget = false
+
     private val callback = object : ConnectIqCallback {
         override fun devicesReplaced(encoded: String) {
             scope.launch { onDevicesReplaced(encoded) }
@@ -298,9 +307,23 @@ class GarminPlugin(
     private fun deliver(plan: ConnectIqPlan, reason: String) {
         plan.log?.let { aapsLogger.warn(LTag.GARMIN, it) }
         if (plan.send.isEmpty()) {
+            // Say why. A watch that is never woken and a watch that needs no waking both end here,
+            // and only the device count tells them apart.
+            if (!reportedNoPushTarget) {
+                reportedNoPushTarget = true
+                val known = state.withLock { devices.size }
+                val pushable = state.withLock { devices.values.count { it.status.canPush } }
+                aapsLogger.info(
+                    LTag.GARMIN,
+                    "push has no target ($reason): $known device(s) known, $pushable can be pushed to. " +
+                        "A registry emptied by a reinstall looks like this, and the watch is then only " +
+                        "heard from when the person touches it.",
+                )
+            }
             if (plan.released > 0) pushCover.release(plan.released)
             return
         }
+        reportedNoPushTarget = false
         val companion = ConnectIqRegistry.companion
         if (companion == null) {
             if (!reportedMissingBridge) {
@@ -366,7 +389,13 @@ class GarminPlugin(
     private fun setupHttpServerLocked() {
         if (preferences.get(GarminBooleanKey.LocalHttpServer)) {
             val port = preferences.get(GarminIntKey.LocalHttpPort)
-            if (server?.port == port) return
+            if (server?.port == port) {
+                // A heartbeat, not noise: without it the only line this function ever writes is the
+                // one for a port change, so a log with no Garmin traffic cannot say whether the
+                // server is listening and the watch is quiet, or the server is gone.
+                aapsLogger.debug(LTag.GARMIN, "HTTP server already listening on $port")
+                return
+            }
             aapsLogger.info(LTag.GARMIN, "starting HTTP server on $port")
             server?.close()
             server = IosGarminHttpServer(aapsLogger, port, scope, ::answer).also { it.start() }
