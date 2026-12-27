@@ -133,6 +133,7 @@
     <string name="ml_model_active_no_engine">%1$s est marqué actif, mais il n\'est pas utilisé maintenant car le moteur de modèle n\'est pas disponible sur ce téléphone. AIMI utilise sa valeur habituelle.</string>
     <string name="ml_model_active_not_served">%1$s est marqué actif, mais il n\'est pas utilisé maintenant. Son fichier n\'est peut-être pas encore chargé et vérifié, il a peut-être été arrêté par sécurité, ou la liste des modèles n\'a pas été vérifiée dans les 10 dernières minutes. AIMI utilise sa valeur habituelle.</string>
     <string name="ml_model_none_in_use">Aucun modèle n\'est utilisé. AIMI utilise sa valeur habituelle.</string>
+    <string name="ml_model_direct_trial">Un essai direct est en cours : %1$s. Tant que son modèle est chargé, c\'est lui qui fixe le SMB, pas la valeur habituelle. Sur ce chemin, seul Max SMB le borne.</string>
 
     <!-- Turn a model on or off (spec 7 section 2.2: only a gesture of the user turns a model on). -->
     <string name="ml_model_turn_on">Activer</string>

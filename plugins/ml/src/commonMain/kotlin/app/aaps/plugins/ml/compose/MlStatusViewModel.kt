@@ -250,7 +250,7 @@ class MlStatusViewModel(
             val (status, record) = withContext(aapsIoDispatcher) { adjuster.readServingStatus(MlModelHost.AIMI) to adjuster.readTrainingRecord() }
             val trial = adjuster.readTrialStatus().toTrialView(status.registry)
             AimiRead(
-                model = status.toModelSection().copy(trial = trial),
+                model = status.toModelSection(trial),
                 // The trial holds every automatic run, so the training part must say so.
                 training = status.toTrainingSection(record, now, trialRunning = trial?.startMs != null),
             )

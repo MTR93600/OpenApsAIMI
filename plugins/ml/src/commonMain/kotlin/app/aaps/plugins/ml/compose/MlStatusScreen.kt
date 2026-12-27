@@ -337,6 +337,8 @@ private enum class ModelTexts(
     val activeNoEngine: TextRef,
     val activeNotServed: TextRef,
     val noneInUse: TextRef,
+    /** The sentence for a running direct trial. Null for a host that has no trial. */
+    val directTrial: TextRef?,
     val runsTitle: TextRef,
     val runsNone: TextRef,
     val runsUsual: TextRef,
@@ -369,6 +371,7 @@ private enum class ModelTexts(
         activeNoEngine = MlStrings.ml_model_active_no_engine,
         activeNotServed = MlStrings.ml_model_active_not_served,
         noneInUse = MlStrings.ml_model_none_in_use,
+        directTrial = MlStrings.ml_model_direct_trial,
         runsTitle = MlStrings.ml_model_runs_title,
         runsNone = MlStrings.ml_model_runs_none,
         runsUsual = MlStrings.ml_model_runs_usual,
@@ -400,6 +403,8 @@ private enum class ModelTexts(
         activeNoEngine = MlStrings.ml_smb_model_active_no_engine,
         activeNotServed = MlStrings.ml_smb_model_active_not_served,
         noneInUse = MlStrings.ml_smb_model_none_in_use,
+        // The OpenAPS SMB path has no direct trial: MlResidualPath never asks one.
+        directTrial = null,
         runsTitle = MlStrings.ml_smb_model_runs_title,
         runsNone = MlStrings.ml_smb_model_runs_none,
         runsUsual = MlStrings.ml_smb_model_runs_usual,
@@ -502,17 +507,21 @@ private fun ModelList(
         )
         MlRegistryView.NoModel     -> BodyText(stringResource(texts.listEmpty))
         is MlRegistryView.Models   -> {
-            val active = registry.activeModelId
+            // `activeUse` already carries the whole decision, trial included, so there is no
+            // second test on `activeModelId` here: it is null exactly when the branch is NONE.
+            val active = registry.activeModelId.orEmpty()
             BodyText(
-                if (active == null) stringResource(texts.noneInUse)
-                else when (registry.activeUse) {
-                    MlActiveUse.NONE       -> stringResource(texts.noneInUse)
-                    MlActiveUse.NOT_BOUND  -> stringResource(texts.inUseNotBound, active)
-                    MlActiveUse.SWITCH_OFF -> stringResource(texts.activeSwitchOff, active)
-                    MlActiveUse.PLUGIN_OFF -> stringResource(texts.activePluginOff, active)
-                    MlActiveUse.NO_ENGINE  -> stringResource(texts.activeNoEngine, active)
-                    MlActiveUse.NOT_SERVED -> stringResource(texts.activeNotServed, active)
-                    MlActiveUse.IN_USE     -> stringResource(texts.inUse, active)
+                when (registry.activeUse) {
+                    MlActiveUse.DIRECT_TRIAL -> texts.directTrial
+                        ?.let { stringResource(it, registry.trialModelId.orEmpty()) }
+                        ?: stringResource(texts.noneInUse)
+                    MlActiveUse.NONE         -> stringResource(texts.noneInUse)
+                    MlActiveUse.NOT_BOUND    -> stringResource(texts.inUseNotBound, active)
+                    MlActiveUse.SWITCH_OFF   -> stringResource(texts.activeSwitchOff, active)
+                    MlActiveUse.PLUGIN_OFF   -> stringResource(texts.activePluginOff, active)
+                    MlActiveUse.NO_ENGINE    -> stringResource(texts.activeNoEngine, active)
+                    MlActiveUse.NOT_SERVED   -> stringResource(texts.activeNotServed, active)
+                    MlActiveUse.IN_USE       -> stringResource(texts.inUse, active)
                 }
             )
             registry.rows.forEach { row ->

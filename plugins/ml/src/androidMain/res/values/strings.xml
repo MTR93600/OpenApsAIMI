@@ -143,6 +143,7 @@
     <string name="ml_model_active_no_engine" comment="%1$s = short model id">%1$s is marked active, but it is not used now because the model engine is not available on this phone. AIMI uses its usual value.</string>
     <string name="ml_model_active_not_served" comment="%1$s = short model id">%1$s is marked active, but it is not used now. Its file may not be loaded and checked yet, it may have been stopped for safety, or the list of models was not checked in the last 10 minutes. AIMI uses its usual value.</string>
     <string name="ml_model_none_in_use">No model is in use. AIMI uses its usual value.</string>
+    <string name="ml_model_direct_trial" comment="%1$s=short model id, for example aimi-v3-37aa…. Shown while a direct trial runs, in place of the sentence about the active model.">A direct trial runs: %1$s. While its model is loaded, that model sets the SMB, not the usual value. On this path only Max SMB bounds it.</string>
 
     <!-- Turn a model on or off (spec 7 section 2.2: only a gesture of the user turns a model on). -->
     <string name="ml_model_turn_on" comment="Button on a model that is ready, and the confirm button of its dialog">Turn on</string>

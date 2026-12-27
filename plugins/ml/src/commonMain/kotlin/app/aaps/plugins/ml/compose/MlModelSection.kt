@@ -95,18 +95,35 @@ sealed interface MlRegistryView {
      * The models of the registry: the active one first, then the challenger, then the others, newest
      * first.
      * - [activeModelId]: the short id of the ACTIVE model, null when there is none.
-     * - [activeUse]: whether the ACTIVE model gives the value now, and if not, why.
+     * - [activeUse]: which model gives the value now, and if none does, why.
+     * - [trialModelId]: the short id of the model on direct trial, null when no trial runs.
      */
-    data class Models(val rows: List<MlModelRow>, val activeModelId: String?, val activeUse: MlActiveUse) : MlRegistryView
+    data class Models(
+        val rows: List<MlModelRow>,
+        val activeModelId: String?,
+        val activeUse: MlActiveUse,
+        val trialModelId: String? = null,
+    ) : MlRegistryView
 }
 
 /**
- * Whether the ACTIVE model of the registry gives the value now. The screen says "in use" only for
- * [IN_USE], which needs the same conditions as the tick: switch on, plugin on, engine available, model
- * turned on on this phone, and served by the holder ([RegistryStatus.Known.activeServed]). The first
- * condition that fails gives the reason, in the order of this enum.
+ * Which model gives the value now. The screen says "in use" only for [IN_USE], which needs the same
+ * conditions as the tick: switch on, plugin on, engine available, model turned on on this phone, and
+ * served by the holder ([RegistryStatus.Known.activeServed]). The first condition that fails gives the
+ * reason, in the order of this enum.
  */
 enum class MlActiveUse {
+
+    /**
+     * A model runs on a direct trial, so IT gives the value, whatever the registry holds.
+     *
+     * First of this enum because the tick asks the trial first: `MlAimiPath.compute` returns the
+     * answer of the trial model before it ever reads the registry, so a trial wins over an ACTIVE
+     * model as well as over no model at all. The screen used to miss this completely - the trial is
+     * kept in its own setting and never written to the registry, so the registry said "no model is
+     * in use" while the trial was setting the SMB.
+     */
+    DIRECT_TRIAL,
 
     /** The registry has no ACTIVE model. */
     NONE,
@@ -222,7 +239,12 @@ private fun ModelEntry.rank(): Int = when (state) {
     ModelState.REJECTED    -> 4
 }
 
-internal fun RegistryStatus.toView(switch: MlSwitchState, kernelAvailable: Boolean): MlRegistryView = when (this) {
+/**
+ * [trialShortId] is the short id of the model on direct trial, or null. It comes first in
+ * [MlActiveUse] because the tick asks the trial first, so it decides the value whether or not the
+ * registry has an ACTIVE model.
+ */
+internal fun RegistryStatus.toView(switch: MlSwitchState, kernelAvailable: Boolean, trialShortId: String? = null): MlRegistryView = when (this) {
     RegistryStatus.NotReadable -> MlRegistryView.NotReadable
     is RegistryStatus.Known    -> {
         val models = registry.models.sortedWith(compareBy<ModelEntry> { it.rank() }.thenByDescending { it.createdAtMs })
@@ -230,7 +252,9 @@ internal fun RegistryStatus.toView(switch: MlSwitchState, kernelAvailable: Boole
         else MlRegistryView.Models(
             rows = models.map { MlModelRow(shortModelId(it.modelId), it.state, it.modelId) },
             activeModelId = registry.active?.let { shortModelId(it.modelId) },
+            trialModelId = trialShortId,
             activeUse = when {
+                trialShortId != null                  -> MlActiveUse.DIRECT_TRIAL
                 registry.active == null               -> MlActiveUse.NONE
                 !activeBound                          -> MlActiveUse.NOT_BOUND
                 switch == MlSwitchState.OFF           -> MlActiveUse.SWITCH_OFF
@@ -243,8 +267,16 @@ internal fun RegistryStatus.toView(switch: MlSwitchState, kernelAvailable: Boole
     }
 }
 
-/** The pure part of the model section of one host: from the real state to what the screen shows. Same rules for both hosts. */
-internal fun MlServingStatus.toModelSection(): MlModelSection {
+/**
+ * The pure part of the model section of one host: from the real state to what the screen shows. Same
+ * rules for both hosts.
+ *
+ * [trial] is passed in rather than put on the result afterwards, so ONE function decides what the
+ * section says. It used to be attached with `copy(trial = ...)` after this function had already
+ * written "no model is in use", and the two could not agree because neither could see the other.
+ * Only the AIMI host has a trial; the OpenAPS SMB host passes null.
+ */
+internal fun MlServingStatus.toModelSection(trial: MlTrialView? = null): MlModelSection {
     val rows = outcomeRows(outcomeCounts)
     val last = lastOutcome?.let { MlOutcomeRow(outcomeKind(it), outcomeCounts[it] ?: 0L, listOf(MlOutcomeCode(it, outcomeCounts[it] ?: 0L))) }
     val switch = when {
@@ -252,10 +284,14 @@ internal fun MlServingStatus.toModelSection(): MlModelSection {
         !pluginOn -> MlSwitchState.ON_PLUGIN_OFF
         else      -> MlSwitchState.ON
     }
+    // A trial decides only while it is allowed and names a model: `MlAimiTrial.modelId()` already
+    // returns null when the setting is off, so turning the setting off takes the sentence back.
+    val trialShortId = trial?.takeIf { it.allowed }?.shortId
     return MlModelSection(
+        trial = trial,
         kernelAvailable = kernelAvailable,
         switch = switch,
-        registry = registry.toView(switch, kernelAvailable),
+        registry = registry.toView(switch, kernelAvailable, trialShortId),
         lastOutcome = last,
         outcomes = rows,
         folderPath = folder.shownPath,

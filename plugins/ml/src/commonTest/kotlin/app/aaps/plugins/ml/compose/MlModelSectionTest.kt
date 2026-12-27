@@ -281,4 +281,81 @@ class MlModelSectionTest {
         assertNull(none.folderPath)
         assertFalse(none.folderIsFallback)
     }
+
+    private fun trial(modelId: String?, allowed: Boolean = true) = MlTrialView(
+        allowed = allowed,
+        modelId = modelId,
+        shortId = modelId?.let { shortModelId(it) },
+        startMs = modelId?.let { t0 },
+        stops = 0L,
+        lastStopMs = null,
+        lastStopReason = null,
+        dailyShortId = null,
+        daily = emptyList(),
+        vetoEvents = null,
+    )
+
+    /**
+     * The fault these three tests close: the trial is kept in its own setting and never written to
+     * the registry, so the section said "no model is in use" while the trial was setting the SMB.
+     */
+    @Test
+    fun a_running_trial_is_named_instead_of_saying_that_no_model_is_used() {
+        val r = registry(entry("shadow-1", ModelState.SHADOW, t0))
+        val base = status(switchOn = true, registry = RegistryStatus.Known(r, activeBound = false, activeServed = false))
+
+        val silent = assertIs<MlRegistryView.Models>(base.toModelSection().registry)
+        assertEquals(MlActiveUse.NONE, silent.activeUse, "no trial: the registry has no ACTIVE model")
+        assertNull(silent.trialModelId)
+
+        val running = assertIs<MlRegistryView.Models>(base.toModelSection(trial("shadow-1")).registry)
+        assertEquals(MlActiveUse.DIRECT_TRIAL, running.activeUse)
+        assertEquals("shadow-1", running.trialModelId)
+    }
+
+    /**
+     * The worse half of the same fault. `MlAimiPath.compute` returns the answer of the trial model
+     * before it reads the registry, so a trial beats an ACTIVE model too - and the screen named the
+     * ACTIVE one, which is not the model deciding.
+     */
+    @Test
+    fun a_trial_wins_over_an_active_model_and_the_screen_names_the_trial_model() {
+        val r = registry(entry("active-1", ModelState.ACTIVE, t0 + 2), entry("shadow-1", ModelState.SHADOW, t0))
+        val base = status(switchOn = true, registry = RegistryStatus.Known(r, activeBound = true, activeServed = true))
+
+        assertEquals(MlActiveUse.IN_USE, assertIs<MlRegistryView.Models>(base.toModelSection().registry).activeUse)
+
+        val running = assertIs<MlRegistryView.Models>(base.toModelSection(trial("shadow-1")).registry)
+        assertEquals(MlActiveUse.DIRECT_TRIAL, running.activeUse, "the trial decides, not the ACTIVE model")
+        assertEquals("shadow-1", running.trialModelId)
+        assertEquals("active-1", running.activeModelId, "the ACTIVE model is still listed, it just does not decide")
+    }
+
+    /**
+     * Turning the setting off takes the sentence back, because `MlAimiTrial.modelId()` stops naming
+     * a model at the same moment the tick stops asking it.
+     */
+    @Test
+    fun a_trial_that_is_not_allowed_decides_nothing() {
+        val r = registry(entry("shadow-1", ModelState.SHADOW, t0))
+        val base = status(switchOn = true, registry = RegistryStatus.Known(r, activeBound = false, activeServed = false))
+
+        val off = assertIs<MlRegistryView.Models>(base.toModelSection(trial("shadow-1", allowed = false)).registry)
+        assertEquals(MlActiveUse.NONE, off.activeUse)
+        assertNull(off.trialModelId)
+
+        val noModel = assertIs<MlRegistryView.Models>(base.toModelSection(trial(null)).registry)
+        assertEquals(MlActiveUse.NONE, noModel.activeUse, "allowed, but no model on trial")
+        assertNull(noModel.trialModelId)
+    }
+
+    /** The section carries the trial it decided with, so the block below the sentence cannot disagree. */
+    @Test
+    fun the_section_carries_the_trial_it_decided_with() {
+        val r = registry(entry("shadow-1", ModelState.SHADOW, t0))
+        val base = status(switchOn = true, registry = RegistryStatus.Known(r, activeBound = false, activeServed = false))
+        val section = base.toModelSection(trial("shadow-1"))
+        assertEquals("shadow-1", section.trial?.shortId)
+        assertNull(base.toModelSection().trial, "a host with no trial carries none")
+    }
 }
