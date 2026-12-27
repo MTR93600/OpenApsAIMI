@@ -16,6 +16,11 @@ import app.aaps.plugins.ml.compose.MlModelHost
  * - [registry]: `readForStatus` of the holder of [host].
  * - [outcomeCounts], [lastOutcome]: `outcomeCounts()` and `lastOutcome()` of the path of [host]. In
  *   memory only, so they start again from zero when the app restarts.
+ * - [lastAnswer], [lastTickMs]: `lastAnswer()` and `lastTickMs()` of the path of [host]. Evidence of
+ *   which model really gave the value and on which run, so the screen can say a model is in
+ *   production instead of working it out from settings. Equal timestamps mean the model answered the
+ *   most recent run. In memory only, like the counts, so both are null again after a restart until
+ *   the first loop run.
  * - [folder]: [MlModelFolder.location], the same folder for both hosts.
  */
 class MlServingStatus(
@@ -26,5 +31,7 @@ class MlServingStatus(
     val registry: RegistryStatus,
     val outcomeCounts: Map<String, Long>,
     val lastOutcome: String?,
+    val lastAnswer: MlLastAnswer? = null,
+    val lastTickMs: Long? = null,
     val folder: MlModelLocation,
 )

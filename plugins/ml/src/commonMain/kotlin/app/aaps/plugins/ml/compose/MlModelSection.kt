@@ -9,6 +9,7 @@ import app.aaps.plugins.ml.aimi.AimiTrialStatus
 import app.aaps.plugins.ml.aimi.AimiTrialTexts
 import app.aaps.plugins.ml.aimi.MlAimiPath
 import app.aaps.plugins.ml.residual.MlResidualPath
+import app.aaps.plugins.ml.serving.MlLastAnswer
 import app.aaps.plugins.ml.serving.MlServingStatus
 import app.aaps.plugins.ml.serving.ModelSnapshot
 import app.aaps.plugins.ml.serving.RegistryStatus
@@ -115,15 +116,36 @@ sealed interface MlRegistryView {
 enum class MlActiveUse {
 
     /**
-     * A model runs on a direct trial, so IT gives the value, whatever the registry holds.
+     * A model runs on a direct trial AND it gave the value on the last loop run. In production.
      *
      * First of this enum because the tick asks the trial first: `MlAimiPath.compute` returns the
      * answer of the trial model before it ever reads the registry, so a trial wins over an ACTIVE
      * model as well as over no model at all. The screen used to miss this completely - the trial is
      * kept in its own setting and never written to the registry, so the registry said "no model is
      * in use" while the trial was setting the SMB.
+     *
+     * This one is said on evidence, not on the setting: `MlServingStatus.lastAnswer` names the model
+     * that really answered, and its run must be the last run the path saw.
      */
     DIRECT_TRIAL,
+
+    /**
+     * A trial is set, but no loop run has happened yet, so nothing is known.
+     *
+     * The evidence lives in memory and starts empty, so this is what the screen shows for a few
+     * minutes after the app starts. Saying "it is not answering" there would be a lie: it has not
+     * been asked.
+     */
+    DIRECT_TRIAL_NO_RUN,
+
+    /**
+     * A trial is set and the loop ran, but the trial did NOT give the value on that run.
+     *
+     * The usual reason is the one the tick logs as `OUTCOME_TRIAL_NOT_LOADED`: the model file is not
+     * loaded, so the ordinary path answered. Before this state existed the screen announced the
+     * trial anyway.
+     */
+    DIRECT_TRIAL_SILENT,
 
     /** The registry has no ACTIVE model. */
     NONE,
@@ -142,6 +164,14 @@ enum class MlActiveUse {
 
     /** The holder does not serve it now: file not loaded or checked yet, stopped for safety, or list not checked recently. */
     NOT_SERVED,
+
+    /**
+     * Every condition is met, but the ACTIVE model did not give the value on the last loop run.
+     *
+     * Conditions are a setup; this is what happened. The two can differ, and when they do the user
+     * needs to be told the model is NOT in production, whatever the settings say.
+     */
+    NOT_ANSWERING,
 
     /** The ACTIVE model is used on the loop runs of its host, within every limit of the host. */
     IN_USE,
@@ -248,8 +278,18 @@ private fun ModelEntry.rank(): Int = when (state) {
  * whole id and not on the shortened one two models could share. It comes first in [MlActiveUse]
  * because the tick asks the trial first, so it decides the value whether or not the registry has an
  * ACTIVE model.
+ *
+ * [answeredLastRun] is what the serving path recorded for the LAST run it saw, or null when no model
+ * answered it. [sawARun] says whether there has been a run at all. Together they turn "a model is set
+ * up to answer" into "a model answered", which is the only thing that means in production.
  */
-internal fun RegistryStatus.toView(switch: MlSwitchState, kernelAvailable: Boolean, trialId: String? = null): MlRegistryView = when (this) {
+internal fun RegistryStatus.toView(
+    switch: MlSwitchState,
+    kernelAvailable: Boolean,
+    trialId: String? = null,
+    answeredLastRun: MlLastAnswer? = null,
+    sawARun: Boolean = false,
+): MlRegistryView = when (this) {
     RegistryStatus.NotReadable -> MlRegistryView.NotReadable
     is RegistryStatus.Known    -> {
         val models = registry.models.sortedWith(compareBy<ModelEntry> { it.rank() }.thenByDescending { it.createdAtMs })
@@ -259,13 +299,18 @@ internal fun RegistryStatus.toView(switch: MlSwitchState, kernelAvailable: Boole
             activeModelId = registry.active?.let { shortModelId(it.modelId) },
             trialModelId = trialId?.let { shortModelId(it) },
             activeUse = when {
-                trialId != null                       -> MlActiveUse.DIRECT_TRIAL
+                trialId != null && !sawARun           -> MlActiveUse.DIRECT_TRIAL_NO_RUN
+                trialId != null                       ->
+                    if (answeredLastRun?.modelId == trialId) MlActiveUse.DIRECT_TRIAL else MlActiveUse.DIRECT_TRIAL_SILENT
                 registry.active == null               -> MlActiveUse.NONE
                 !activeBound                          -> MlActiveUse.NOT_BOUND
                 switch == MlSwitchState.OFF           -> MlActiveUse.SWITCH_OFF
                 switch == MlSwitchState.ON_PLUGIN_OFF -> MlActiveUse.PLUGIN_OFF
                 !kernelAvailable                      -> MlActiveUse.NO_ENGINE
                 !activeServed                         -> MlActiveUse.NOT_SERVED
+                // Before the first run there is no evidence either way. Saying "not answering" then
+                // would read as a fault, so the set up answer stands until a run contradicts it.
+                sawARun && answeredLastRun?.modelId != registry.active?.modelId -> MlActiveUse.NOT_ANSWERING
                 else                                  -> MlActiveUse.IN_USE
             },
         )
@@ -292,11 +337,14 @@ internal fun MlServingStatus.toModelSection(trial: MlTrialView? = null): MlModel
     // A trial decides only while it is allowed and names a model: `MlAimiTrial.modelId()` already
     // returns null when the setting is off, so turning the setting off takes the sentence back.
     val trialId = trial?.takeIf { it.allowed }?.modelId
+    // Evidence, not setup: an answer counts only when it belongs to the LAST run the path saw. That
+    // comparison replaces a freshness window, which would have been a number to guess and to tune.
+    val answeredLastRun = lastAnswer?.takeIf { it.atMs == lastTickMs }
     return MlModelSection(
         trial = trial,
         kernelAvailable = kernelAvailable,
         switch = switch,
-        registry = registry.toView(switch, kernelAvailable, trialId),
+        registry = registry.toView(switch, kernelAvailable, trialId, answeredLastRun, sawARun = lastTickMs != null),
         lastOutcome = last,
         outcomes = rows,
         folderPath = folder.shownPath,

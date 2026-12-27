@@ -122,6 +122,7 @@
     <string name="ml_model_row">%1$s : %2$s</string>
     <string name="ml_model_state_shadow">évaluation silencieuse, sous surveillance, sa valeur n\'est pas utilisée</string>
     <string name="ml_model_state_direct_trial">en essai direct, sa valeur fixe le SMB</string>
+    <string name="ml_model_state_direct_trial_silent">en essai direct, mais il n\'a pas donné la valeur au dernier tour de boucle</string>
     <string name="ml_model_state_ready">prêt, il a passé les contrôles et attend que vous l\'activiez. Sa valeur n\'est pas encore utilisée</string>
     <string name="ml_model_state_active">actif, choisi pour remplacer la valeur habituelle (la ligne au-dessus dit s\'il est utilisé maintenant)</string>
     <string name="ml_model_state_retired">retiré, n\'est plus utilisé</string>
@@ -134,7 +135,10 @@
     <string name="ml_model_active_no_engine">%1$s est marqué actif, mais il n\'est pas utilisé maintenant car le moteur de modèle n\'est pas disponible sur ce téléphone. AIMI utilise sa valeur habituelle.</string>
     <string name="ml_model_active_not_served">%1$s est marqué actif, mais il n\'est pas utilisé maintenant. Son fichier n\'est peut-être pas encore chargé et vérifié, il a peut-être été arrêté par sécurité, ou la liste des modèles n\'a pas été vérifiée dans les 10 dernières minutes. AIMI utilise sa valeur habituelle.</string>
     <string name="ml_model_none_in_use">Aucun modèle n\'est utilisé. AIMI utilise sa valeur habituelle.</string>
-    <string name="ml_model_direct_trial">Un essai direct est en cours : %1$s. Tant que son modèle est chargé, c\'est lui qui fixe le SMB, pas la valeur habituelle. Sur ce chemin, seul Max SMB le borne.</string>
+    <string name="ml_model_direct_trial">Un essai direct est en production : %1$s a donné la valeur au dernier tour de boucle. C\'est lui qui fixe le SMB, pas la valeur habituelle, et sur ce chemin seul Max SMB le borne.</string>
+    <string name="ml_model_direct_trial_no_run">Un essai direct est réglé sur %1$s, mais aucun tour de boucle n\'a eu lieu depuis le démarrage de l\'application. On ne sait pas encore s\'il donne la valeur.</string>
+    <string name="ml_model_direct_trial_silent">Un essai direct est réglé sur %1$s, mais il n\'a pas donné la valeur au dernier tour de boucle : AIMI a utilisé sa valeur habituelle. Le fichier du modèle n\'est probablement pas chargé.</string>
+    <string name="ml_model_not_answering">%1$s est activé et servi, mais il n\'a pas donné la valeur au dernier tour de boucle. AIMI a utilisé sa valeur habituelle.</string>
 
     <!-- Turn a model on or off (spec 7 section 2.2: only a gesture of the user turns a model on). -->
     <string name="ml_model_turn_on">Activer</string>
@@ -273,6 +277,7 @@
     <string name="ml_smb_model_active_no_engine">%1$s est marqué comme actif, mais il n\'est pas utilisé en ce moment car le moteur de modèles n\'est pas disponible sur ce téléphone. OpenAPS SMB utilise son SMB habituel.</string>
     <string name="ml_smb_model_active_not_served">%1$s est marqué comme actif, mais il n\'est pas utilisé en ce moment. Son fichier n\'est peut-être pas encore chargé et vérifié, il a peut-être été arrêté pour des raisons de sécurité, ou la liste des modèles n\'a pas été vérifiée au cours des 10 dernières minutes. OpenAPS SMB utilise son SMB habituel.</string>
     <string name="ml_smb_model_none_in_use">Aucun modèle n\'est utilisé. OpenAPS SMB utilise son SMB habituel.</string>
+    <string name="ml_smb_model_not_answering">%1$s est activé et servi, mais il n\'a pas donné l\'ajustement au dernier tour de boucle. OpenAPS SMB a utilisé son SMB habituel.</string>
     <string name="ml_smb_model_turn_on_what">Ce qui change : à chaque tour de boucle OpenAPS SMB où OpenAPS SMB donne un SMB (un petit bolus automatique), ce modèle peut y ajouter un peu d\'insuline ou en retirer un peu.</string>
     <string name="ml_smb_model_turn_on_limits">Quelle quantité : au plus 0,05 U par SMB, et au plus un quart du SMB décidé par OpenAPS SMB. Dans une situation avec seulement une partie des données (voir « Données par situation »), au plus la moitié de cela. Dans une situation sans assez de données, rien.</string>
     <string name="ml_smb_model_turn_on_never_creates">Il ne donne jamais de SMB quand OpenAPS SMB n\'en donne pas.</string>

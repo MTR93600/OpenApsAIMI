@@ -198,6 +198,60 @@ class MlAimiPathTest {
         assertEquals(0.3, MlAimiPath.composeDirect(-0.2, 0.3, 1.0), 1e-12)
     }
 
+    /**
+     * The evidence the status screen reads. Without it the screen worked out whether a model was in
+     * production from settings, and announced a trial that was setting nothing - so this has to be
+     * written by the tick itself, on the tick, or the screen goes back to guessing.
+     */
+    @Test
+    fun the_path_records_which_model_answered_and_on_which_run() = runTest {
+        val s = setup(trialId = { "s1" }, onDirect = { _, _ -> })
+        shadowOnly(s)
+        s.kernel.residual = { KernelResult.Ok(0.3f) }
+
+        assertNull(s.path.lastAnswer(), "nothing has run yet")
+        assertNull(s.path.lastTickMs(), "nothing has run yet")
+
+        // First tick: the trial model is not loaded, so the usual path answers and the trial does not.
+        val first = clock - 5 * minute
+        assertNull(s.path.answer(request(first), first).value)
+        assertEquals(first, s.path.lastTickMs(), "the run is recorded even when no model answers")
+        assertNull(s.path.lastAnswer(), "no model gave the value on that run")
+        runCurrent()
+
+        // Second tick: the model is loaded and answers. Both stamps now agree, which is what the
+        // screen reads as "in production".
+        assertNotNull(s.path.answer(request(clock), clock).value)
+        val answer = assertNotNull(s.path.lastAnswer())
+        assertEquals("s1", answer.modelId)
+        assertEquals(MlAimiPath.OUTCOME_TRIAL, answer.outcome)
+        assertEquals(clock, answer.atMs)
+        assertEquals(clock, s.path.lastTickMs())
+    }
+
+    /**
+     * A run the switch refused still moves the tick stamp, so an older answer stops counting. That
+     * is what stops the screen from showing a trial as in production after it has gone quiet.
+     */
+    @Test
+    fun a_run_that_gives_no_answer_leaves_the_old_answer_behind_the_tick() = runTest {
+        var on = true
+        val s = setup(switchOn = { on }, trialId = { "s1" }, onDirect = { _, _ -> })
+        shadowOnly(s)
+        s.kernel.residual = { KernelResult.Ok(0.3f) }
+        val first = clock - 5 * minute
+        s.path.answer(request(first), first)
+        runCurrent()
+        assertNotNull(s.path.answer(request(clock), clock).value)
+        assertEquals(s.path.lastTickMs(), s.path.lastAnswer()!!.atMs, "in production")
+
+        on = false
+        val later = clock + 5 * minute
+        assertNull(s.path.answer(request(later), later).value)
+        assertEquals(later, s.path.lastTickMs())
+        assertEquals(clock, s.path.lastAnswer()!!.atMs, "the old answer is kept, but it is now behind the tick")
+    }
+
     @Test
     fun the_trial_model_answers_directly_without_the_cap_even_in_shadow() = runTest {
         val direct = mutableListOf<Pair<Long, Double>>()

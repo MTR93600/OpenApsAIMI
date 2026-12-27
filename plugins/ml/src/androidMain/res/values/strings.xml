@@ -132,6 +132,7 @@
     <string name="ml_model_row" comment="%1$s = short model id, %2$s = state of the model in plain words. Example: aimi-20261122…: being watched, its value is not used">%1$s: %2$s</string>
     <string name="ml_model_state_shadow">silent evaluation, being watched, its value is not used</string>
     <string name="ml_model_state_direct_trial">on direct trial, its value sets the SMB</string>
+    <string name="ml_model_state_direct_trial_silent">on direct trial, but it did not give the value on the last loop run</string>
     <string name="ml_model_state_ready">ready, it passed the checks and waits for you to turn it on. Its value is not used yet</string>
     <string name="ml_model_state_active">active, chosen to replace the usual value (the line above says if it is used now)</string>
     <string name="ml_model_state_retired">retired, no longer in use</string>
@@ -144,7 +145,10 @@
     <string name="ml_model_active_no_engine" comment="%1$s = short model id">%1$s is marked active, but it is not used now because the model engine is not available on this phone. AIMI uses its usual value.</string>
     <string name="ml_model_active_not_served" comment="%1$s = short model id">%1$s is marked active, but it is not used now. Its file may not be loaded and checked yet, it may have been stopped for safety, or the list of models was not checked in the last 10 minutes. AIMI uses its usual value.</string>
     <string name="ml_model_none_in_use">No model is in use. AIMI uses its usual value.</string>
-    <string name="ml_model_direct_trial" comment="%1$s=short model id, for example aimi-v3-37aa…. Shown while a direct trial runs, in place of the sentence about the active model.">A direct trial runs: %1$s. While its model is loaded, that model sets the SMB, not the usual value. On this path only Max SMB bounds it.</string>
+    <string name="ml_model_direct_trial" comment="%1$s=short model id, for example aimi-v3-37aa…. Shown while a direct trial runs, in place of the sentence about the active model.">A direct trial is in production: %1$s gave the value on the last loop run. It sets the SMB, not the usual value, and on this path only Max SMB bounds it.</string>
+    <string name="ml_model_direct_trial_no_run" comment="%1$s=short model id. Shown just after the app starts, before any loop run.">A direct trial is set on %1$s, but no loop run has happened since the app started. Whether it gives the value is not known yet.</string>
+    <string name="ml_model_direct_trial_silent" comment="%1$s=short model id. Shown when a trial is set but the tick answered without it.">A direct trial is set on %1$s, but it did not give the value on the last loop run, so AIMI used its usual value. The model file is most likely not loaded.</string>
+    <string name="ml_model_not_answering" comment="%1$s=short model id. Every setting is right, but the model did not answer.">%1$s is turned on and served, but it did not give the value on the last loop run. AIMI used its usual value.</string>
 
     <!-- Turn a model on or off (spec 7 section 2.2: only a gesture of the user turns a model on). -->
     <string name="ml_model_turn_on" comment="Button on a model that is ready, and the confirm button of its dialog">Turn on</string>
@@ -284,6 +288,7 @@
     <string name="ml_smb_model_active_no_engine" comment="%1$s = short model id">%1$s is marked active, but it is not used now because the model engine is not available on this phone. OpenAPS SMB uses its usual SMB.</string>
     <string name="ml_smb_model_active_not_served" comment="%1$s = short model id">%1$s is marked active, but it is not used now. Its file may not be loaded and checked yet, it may have been stopped for safety, or the list of models was not checked in the last 10 minutes. OpenAPS SMB uses its usual SMB.</string>
     <string name="ml_smb_model_none_in_use">No model is in use. OpenAPS SMB uses its usual SMB.</string>
+    <string name="ml_smb_model_not_answering" comment="%1$s=short model id.">%1$s is turned on and served, but it did not give the adjustment on the last loop run. OpenAPS SMB used its usual SMB.</string>
     <string name="ml_smb_model_turn_on_what">What changes: on each OpenAPS SMB loop run where OpenAPS SMB gives an SMB (a small automatic bolus), this model can add a little insulin to it or remove a little from it.</string>
     <string name="ml_smb_model_turn_on_limits">How much: at most 0.05 U per SMB, and at most a quarter of the SMB that OpenAPS SMB decided. In a situation with only some data (see \"Data per situation\"), at most half of that. In a situation without enough data, nothing.</string>
     <string name="ml_smb_model_turn_on_never_creates">It never gives an SMB when OpenAPS SMB does not give one.</string>

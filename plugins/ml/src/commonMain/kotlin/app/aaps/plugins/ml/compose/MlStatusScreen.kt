@@ -337,8 +337,12 @@ private enum class ModelTexts(
     val activeNoEngine: TextRef,
     val activeNotServed: TextRef,
     val noneInUse: TextRef,
-    /** The sentence for a running direct trial. Null for a host that has no trial. */
+    /** The sentences for a direct trial. Null for a host that has no trial. */
     val directTrial: TextRef?,
+    val directTrialNoRun: TextRef?,
+    val directTrialSilent: TextRef?,
+    /** Every setting is right, but the model did not answer the last loop run. */
+    val notAnswering: TextRef,
     val runsTitle: TextRef,
     val runsNone: TextRef,
     val runsUsual: TextRef,
@@ -372,6 +376,9 @@ private enum class ModelTexts(
         activeNotServed = MlStrings.ml_model_active_not_served,
         noneInUse = MlStrings.ml_model_none_in_use,
         directTrial = MlStrings.ml_model_direct_trial,
+        directTrialNoRun = MlStrings.ml_model_direct_trial_no_run,
+        directTrialSilent = MlStrings.ml_model_direct_trial_silent,
+        notAnswering = MlStrings.ml_model_not_answering,
         runsTitle = MlStrings.ml_model_runs_title,
         runsNone = MlStrings.ml_model_runs_none,
         runsUsual = MlStrings.ml_model_runs_usual,
@@ -405,6 +412,9 @@ private enum class ModelTexts(
         noneInUse = MlStrings.ml_smb_model_none_in_use,
         // The OpenAPS SMB path has no direct trial: MlResidualPath never asks one.
         directTrial = null,
+        directTrialNoRun = null,
+        directTrialSilent = null,
+        notAnswering = MlStrings.ml_smb_model_not_answering,
         runsTitle = MlStrings.ml_smb_model_runs_title,
         runsNone = MlStrings.ml_smb_model_runs_none,
         runsUsual = MlStrings.ml_smb_model_runs_usual,
@@ -512,23 +522,28 @@ private fun ModelList(
             val active = registry.activeModelId.orEmpty()
             BodyText(
                 when (registry.activeUse) {
-                    MlActiveUse.DIRECT_TRIAL -> texts.directTrial
-                        ?.let { stringResource(it, registry.trialModelId.orEmpty()) }
-                        ?: stringResource(texts.noneInUse)
-                    MlActiveUse.NONE         -> stringResource(texts.noneInUse)
-                    MlActiveUse.NOT_BOUND    -> stringResource(texts.inUseNotBound, active)
-                    MlActiveUse.SWITCH_OFF   -> stringResource(texts.activeSwitchOff, active)
-                    MlActiveUse.PLUGIN_OFF   -> stringResource(texts.activePluginOff, active)
-                    MlActiveUse.NO_ENGINE    -> stringResource(texts.activeNoEngine, active)
-                    MlActiveUse.NOT_SERVED   -> stringResource(texts.activeNotServed, active)
-                    MlActiveUse.IN_USE       -> stringResource(texts.inUse, active)
+                    MlActiveUse.DIRECT_TRIAL        -> trialText(texts.directTrial, texts, registry)
+                    MlActiveUse.DIRECT_TRIAL_NO_RUN -> trialText(texts.directTrialNoRun, texts, registry)
+                    MlActiveUse.DIRECT_TRIAL_SILENT -> trialText(texts.directTrialSilent, texts, registry)
+                    MlActiveUse.NONE                -> stringResource(texts.noneInUse)
+                    MlActiveUse.NOT_BOUND           -> stringResource(texts.inUseNotBound, active)
+                    MlActiveUse.SWITCH_OFF          -> stringResource(texts.activeSwitchOff, active)
+                    MlActiveUse.PLUGIN_OFF          -> stringResource(texts.activePluginOff, active)
+                    MlActiveUse.NO_ENGINE           -> stringResource(texts.activeNoEngine, active)
+                    MlActiveUse.NOT_SERVED          -> stringResource(texts.activeNotServed, active)
+                    MlActiveUse.NOT_ANSWERING       -> stringResource(texts.notAnswering, active)
+                    MlActiveUse.IN_USE              -> stringResource(texts.inUse, active)
                 }
             )
             registry.rows.forEach { row ->
                 // The row of the trial model must not read its registry state: that state is SHADOW
                 // or READY and says "its value is not used", which is the opposite of what a trial
                 // does.
-                val state = if (row.onTrial) MlStrings.ml_model_state_direct_trial else row.state.label(texts)
+                val state = when {
+                    row.onTrial && registry.activeUse == MlActiveUse.DIRECT_TRIAL -> MlStrings.ml_model_state_direct_trial
+                    row.onTrial                                                   -> MlStrings.ml_model_state_direct_trial_silent
+                    else                                                          -> row.state.label(texts)
+                }
                 BodyText(stringResource(MlStrings.ml_model_row, row.shortId, stringResource(state)))
                 val action = rowAction(row, section)
                 if (action != null) {
@@ -891,6 +906,17 @@ private fun MlSwitchState.label(texts: ModelTexts): TextRef = when (this) {
     MlSwitchState.ON            -> texts.switchOn
     MlSwitchState.ON_PLUGIN_OFF -> texts.switchOnPluginOff
 }
+
+/**
+ * One of the three trial sentences, with the short id of the model on trial.
+ *
+ * The fallback is dead by construction - only the AIMI host is ever given a trial, and only that
+ * host has these texts - and is there so a host without them renders its ordinary sentence rather
+ * than nothing.
+ */
+@Composable
+private fun trialText(text: TextRef?, texts: ModelTexts, registry: MlRegistryView.Models): String =
+    if (text != null) stringResource(text, registry.trialModelId.orEmpty()) else stringResource(texts.noneInUse)
 
 private fun ModelState.label(texts: ModelTexts): TextRef = when (this) {
     ModelState.SHADOW      -> MlStrings.ml_model_state_shadow

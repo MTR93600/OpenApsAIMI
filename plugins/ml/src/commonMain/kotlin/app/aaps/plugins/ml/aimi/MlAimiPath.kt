@@ -23,6 +23,7 @@ import app.aaps.plugins.ml.residual.MlCoverageFacts
 import app.aaps.plugins.ml.residual.MlResidualModelHolder
 import app.aaps.plugins.ml.serving.LoadedModel
 import app.aaps.plugins.ml.serving.MlSmbTickFacts
+import app.aaps.plugins.ml.serving.MlLastAnswer
 import app.aaps.plugins.ml.serving.ModelSnapshot
 import app.aaps.plugins.ml.serving.ServedModelHolder
 import kotlinx.datetime.DayOfWeek
@@ -86,12 +87,24 @@ class MlAimiPath(
     private val lock = AapsLock()
     private val counts = mutableMapOf<String, Long>()
     private var lastOutcome: String? = null
+    private var lastTickMs: Long? = null
+    private var lastAnswer: MlLastAnswer? = null
 
     /** How many ticks ended with each outcome (for the status screen and the tests). */
     fun outcomeCounts(): Map<String, Long> = lock.withLock { counts.toMap() }
 
     /** The outcome of the last tick, or null before the first one. */
     fun lastOutcome(): String? = lock.withLock { lastOutcome }
+
+    /**
+     * The last tick this path was asked about, or null before the first one. Written even when the
+     * tick gives no answer, so it can be compared with [lastAnswer]: equal means the model answered
+     * the most recent run and is in production; different means it has stopped answering.
+     */
+    fun lastTickMs(): Long? = lock.withLock { lastTickMs }
+
+    /** The last model that gave the value, with the run it gave it on. Null until one does. */
+    fun lastAnswer(): MlLastAnswer? = lock.withLock { lastAnswer }
 
     fun answer(request: MlSmbRequest, nowMs: Long): Answer =
         try {
@@ -103,6 +116,7 @@ class MlAimiPath(
 
     private fun compute(request: MlSmbRequest, nowMs: Long): Answer {
         if (request.hostId != HOST || request.headMode != MlHeadMode.VALUE) return none(OUTCOME_NOT_VALUE_HOST)
+        lock.withLock { lastTickMs = request.timestamp }
         if (!isInferenceOn()) {
             holder.onSwitchOff(nowMs)
             return none(OUTCOME_SWITCH_OFF)
@@ -163,7 +177,7 @@ class MlAimiPath(
         val valueU = compose(baselineU, residualU, capU, maxSmb)
         return if (active) {
             holder.recordActiveTick(answering, request.timestamp, valueU - baselineU)
-            outcome(OUTCOME_ACTIVE)
+            outcome(OUTCOME_ACTIVE, answering.modelId, request.timestamp)
             Answer(
                 MlSmbValue(valueU, answering.modelId, MlValueState.ACTIVE),
                 withCap.copy(
@@ -174,7 +188,7 @@ class MlAimiPath(
                 ),
             )
         } else {
-            outcome(OUTCOME_SHADOW)
+            outcome(OUTCOME_SHADOW, answering.modelId, request.timestamp)
             Answer(
                 MlSmbValue(valueU, answering.modelId, MlValueState.SHADOW),
                 withCap.copy(pluginValueU = valueU, predictedShadowU = valueU, shadowModelId = answering.modelId),
@@ -214,7 +228,7 @@ class MlAimiPath(
         }
         val valueU = composeDirect(tfliteU, residualU, maxSmb)
         onDirect(request.timestamp, valueU)
-        outcome(OUTCOME_TRIAL)
+        outcome(OUTCOME_TRIAL, model.modelId, request.timestamp)
         return Answer(
             MlSmbValue(valueU, model.modelId, MlValueState.ACTIVE, direct = true),
             noAnswer.copy(
@@ -288,10 +302,16 @@ class MlAimiPath(
         return Answer(null, decision)
     }
 
-    /** Counts [reason] and logs it only when it differs from the last tick, so the log is not flooded. */
-    private fun outcome(reason: String) {
+    /**
+     * Counts [reason] and logs it only when it differs from the last tick, so the log is not flooded.
+     *
+     * [answeredBy] and [atMs] are given only by the returns where a model really gave the value, so
+     * [lastAnswer] holds evidence of what happened and not of what was set up.
+     */
+    private fun outcome(reason: String, answeredBy: String? = null, atMs: Long? = null) {
         val changed = lock.withLock {
             counts[reason] = (counts[reason] ?: 0L) + 1L
+            if (answeredBy != null && atMs != null) lastAnswer = MlLastAnswer(answeredBy, reason, atMs)
             val changed = lastOutcome != reason
             lastOutcome = reason
             changed

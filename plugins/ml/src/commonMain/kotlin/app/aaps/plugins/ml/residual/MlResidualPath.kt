@@ -20,6 +20,7 @@ import app.aaps.plugins.aimilearning.registry.TickModelSelector
 import app.aaps.plugins.ml.MlTickDecision
 import app.aaps.plugins.ml.kernel.KernelFailure
 import app.aaps.plugins.ml.kernel.KernelResult
+import app.aaps.plugins.ml.serving.MlLastAnswer
 import app.aaps.plugins.ml.serving.MlSmbTickFacts
 import app.aaps.plugins.ml.aimi.MlAimiPath
 import kotlinx.datetime.DayOfWeek
@@ -79,12 +80,20 @@ class MlResidualPath(
     private val lock = AapsLock()
     private val counts = mutableMapOf<String, Long>()
     private var lastOutcome: String? = null
+    private var lastTickMs: Long? = null
+    private var lastAnswer: MlLastAnswer? = null
 
     /** How many ticks ended with each outcome (for the status screen and the tests). */
     fun outcomeCounts(): Map<String, Long> = lock.withLock { counts.toMap() }
 
     /** The outcome of the last tick, or null before the first one. */
     fun lastOutcome(): String? = lock.withLock { lastOutcome }
+
+    /** The last tick this path was asked about. Compare with [lastAnswer] to tell a model that still answers from one that stopped. */
+    fun lastTickMs(): Long? = lock.withLock { lastTickMs }
+
+    /** The last model that gave the adjustment, with the run it gave it on. Null until one does. */
+    fun lastAnswer(): MlLastAnswer? = lock.withLock { lastAnswer }
 
     fun answer(request: MlSmbRequest, nowMs: Long): Answer =
         try {
@@ -96,6 +105,7 @@ class MlResidualPath(
 
     private fun compute(request: MlSmbRequest, nowMs: Long): Answer {
         if (request.hostId != HOST || request.headMode != MlHeadMode.RESIDUAL) return none(OUTCOME_NOT_RESIDUAL_HOST)
+        lock.withLock { lastTickMs = request.timestamp }
         if (!isSwitchOn()) {
             holder.onSwitchOff(nowMs)
             return none(OUTCOME_SWITCH_OFF)
@@ -140,7 +150,7 @@ class MlResidualPath(
         }
         val adjustmentU = residualU.coerceIn(-capU, capU)
         holder.recordActiveTick(active, request.timestamp, adjustmentU)
-        outcome(OUTCOME_ACTIVE)
+        outcome(OUTCOME_ACTIVE, active.modelId, request.timestamp)
         return Answer(
             MlSmbAdjustment(adjustmentU = adjustmentU, capU = capU, modelId = active.modelId),
             noAnswer.copy(
@@ -189,10 +199,15 @@ class MlResidualPath(
         return Answer(null, decision)
     }
 
-    /** Counts [reason] and logs it only when it differs from the last tick, so the log is not flooded. */
-    private fun outcome(reason: String) {
+    /**
+     * Counts [reason] and logs it only when it differs from the last tick, so the log is not flooded.
+     *
+     * [answeredBy] and [atMs] are given only by the return where a model really gave the adjustment.
+     */
+    private fun outcome(reason: String, answeredBy: String? = null, atMs: Long? = null) {
         val changed = lock.withLock {
             counts[reason] = (counts[reason] ?: 0L) + 1L
+            if (answeredBy != null && atMs != null) lastAnswer = MlLastAnswer(answeredBy, reason, atMs)
             val changed = lastOutcome != reason
             lastOutcome = reason
             changed

@@ -375,6 +375,8 @@ class MlSmbAdjusterImpl(
                 registry = holder.readForStatus(now),
                 outcomeCounts = valuePath.outcomeCounts(),
                 lastOutcome = valuePath.lastOutcome(),
+                lastAnswer = valuePath.lastAnswer(),
+                lastTickMs = valuePath.lastTickMs(),
                 folder = modelFolder.location(),
             )
 
@@ -386,6 +388,8 @@ class MlSmbAdjusterImpl(
                 registry = residualHolder.readForStatus(now),
                 outcomeCounts = residualPath.outcomeCounts(),
                 lastOutcome = residualPath.lastOutcome(),
+                lastAnswer = residualPath.lastAnswer(),
+                lastTickMs = residualPath.lastTickMs(),
                 folder = modelFolder.location(),
             )
         }

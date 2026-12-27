@@ -252,7 +252,7 @@ class MlStatusViewModel(
             AimiRead(
                 model = status.toModelSection(trial),
                 // The trial holds every automatic run, so the training part must say so.
-                training = status.toTrainingSection(record, now, trialRunning = trial?.startMs != null),
+                training = status.toTrainingSection(record, now, trialRunning = trial.startMs != null),
             )
         } catch (e: CancellationException) {
             throw e
