@@ -454,6 +454,11 @@ internal val MIGRATION_37_TO_38_COLUMNS: List<String> = listOf(
  * (`CREATE TABLE IF NOT EXISTS`) and a plain `ADD COLUMN` here failed with "duplicate column name",
  * so the app could not open its database any more.
  */
+/** Version 39 adds the outcome code of the tick, the only field that tells a direct trial from an ACTIVE run. */
+internal val MIGRATION_38_TO_39_COLUMNS: List<String> = listOf(
+    "`tickOutcome` TEXT",
+)
+
 private val migration37to38 = object : Migration(37, 38) {
     override fun migrate(connection: SQLiteConnection) {
         val existing = columnNames(connection, TABLE_AIMI_ML_SAMPLES)
@@ -461,6 +466,15 @@ private val migration37to38 = object : Migration(37, 38) {
             .filter { column -> column.substringAfter('`').substringBefore('`') !in existing }
             .forEach { column -> connection.execSQL("ALTER TABLE `$TABLE_AIMI_ML_SAMPLES` ADD COLUMN $column") }
         dropCustomIndexes(connection)
+    }
+}
+
+private val migration38to39 = object : Migration(38, 39) {
+    override fun migrate(connection: SQLiteConnection) {
+        val existing = columnNames(connection, TABLE_AIMI_ML_SAMPLES)
+        MIGRATION_38_TO_39_COLUMNS
+            .filter { column -> column.substringAfter('`').substringBefore('`') !in existing }
+            .forEach { column -> connection.execSQL("ALTER TABLE `$TABLE_AIMI_ML_SAMPLES` ADD COLUMN $column") }
     }
 }
 
@@ -488,4 +502,5 @@ internal val databaseMigrations: Array<Migration> = arrayOf(
     migration35to36,
     migration36to37,
     migration37to38,
+    migration38to39,
 )

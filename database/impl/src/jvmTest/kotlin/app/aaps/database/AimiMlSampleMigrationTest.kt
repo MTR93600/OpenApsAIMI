@@ -5,7 +5,9 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import app.aaps.database.di.JvmAppDatabaseBuilder
+import app.aaps.database.DATABASE_VERSION
 import app.aaps.database.di.MIGRATION_37_TO_38_COLUMNS
+import app.aaps.database.di.MIGRATION_38_TO_39_COLUMNS
 import app.aaps.database.di.databaseMigrations
 import app.aaps.database.entities.AimiMlSample
 import app.aaps.database.entities.TABLE_AIMI_ML_SAMPLES
@@ -78,7 +80,28 @@ class AimiMlSampleMigrationTest {
     }
 
     @Test
-    fun `Room opens a version 37 database, migrates it to 38 and keeps the old rows`() = runTest {
+    fun `migration 38 to 39 gives the columns and indices of schema 39`() {
+        val migrated = driver.open("$directory/migrated39.db")
+        val expected = driver.open("$directory/expected39.db")
+        try {
+            migration(36, 37).migrate(migrated)
+            migration(37, 38).migrate(migrated)
+            migration(38, 39).migrate(migrated)
+            sampleTableStatements(SCHEMA_39).forEach { expected.execSQL(it) }
+
+            assertThat(columnsOf(migrated)).isEqualTo(columnsOf(expected))
+            assertThat(columnsOf(migrated)).hasSize(54 + MIGRATION_37_TO_38_COLUMNS.size + MIGRATION_38_TO_39_COLUMNS.size)
+            assertThat(indexSqlOf(migrated)).isEqualTo(indexSqlOf(expected))
+            val migratedTableSql = tableSqlOf(migrated).replace(" DEFAULT 'RESIDUAL'", "").replace(" DEFAULT 0", "")
+            assertThat(migratedTableSql).isEqualTo(tableSqlOf(expected))
+        } finally {
+            migrated.close()
+            expected.close()
+        }
+    }
+
+    @Test
+    fun `Room opens a version 37 database, migrates it to the current version and keeps the old rows`() = runTest {
         val path = "$directory/aaps.db"
         val old = driver.open(path)
         try {
@@ -98,7 +121,7 @@ class AimiMlSampleMigrationTest {
 
         val database = JvmAppDatabaseBuilder().provideAppDatabase(path)
         try {
-            // The first query opens the database: Room runs 37 -> 38, then checks every table
+            // The first query opens the database: Room runs 37 -> current, then checks every table
             // against the entities and throws on any difference.
             assertThat(database.aimiMlSampleDao.countForAlgorithm(HOST)).isEqualTo(1)
             // The old row has no meal signal data, so the old rule counts it: a known context that
@@ -123,7 +146,9 @@ class AimiMlSampleMigrationTest {
             }
             migrated.prepare("PRAGMA user_version").use { statement ->
                 assertThat(statement.step()).isTrue()
-                assertThat(statement.getLong(0)).isEqualTo(38L)
+                // The current version, not a literal: this checks that Room ran every migration,
+                // and it does not have to be edited again at the next one.
+                assertThat(statement.getLong(0)).isEqualTo(DATABASE_VERSION.toLong())
             }
         } finally {
             migrated.close()
@@ -155,7 +180,7 @@ class AimiMlSampleMigrationTest {
 
         val database = JvmAppDatabaseBuilder().provideAppDatabase(path)
         try {
-            // Room runs 36 -> 37 -> 38 and checks every table against the entities.
+            // Room runs 36 -> current and checks every table against the entities.
             assertThat(database.aimiMlSampleDao.countForAlgorithm(HOST)).isEqualTo(1)
         } finally {
             database.close()
@@ -170,7 +195,7 @@ class AimiMlSampleMigrationTest {
                 assertThat(statement.getLong(1)).isEqualTo(1L)
                 assertThat(statement.getLong(2)).isEqualTo(42L)
             }
-            assertThat(columnsOf(migrated)).hasSize(54 + MIGRATION_37_TO_38_COLUMNS.size)
+            assertThat(columnsOf(migrated)).hasSize(54 + MIGRATION_37_TO_38_COLUMNS.size + MIGRATION_38_TO_39_COLUMNS.size)
         } finally {
             migrated.close()
         }
@@ -275,5 +300,6 @@ class AimiMlSampleMigrationTest {
         const val SCHEMA_36 = "src/androidDeviceTest/assets/app.aaps.database.AppDatabase/36.json"
         const val SCHEMA_37 ="src/androidDeviceTest/assets/app.aaps.database.AppDatabase/37.json"
         const val SCHEMA_38 = "src/androidDeviceTest/assets/app.aaps.database.AppDatabase/38.json"
+        const val SCHEMA_39 = "src/androidDeviceTest/assets/app.aaps.database.AppDatabase/39.json"
     }
 }

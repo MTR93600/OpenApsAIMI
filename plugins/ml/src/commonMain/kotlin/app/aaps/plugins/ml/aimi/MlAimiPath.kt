@@ -106,12 +106,21 @@ class MlAimiPath(
     /** The last model that gave the value, with the run it gave it on. Null until one does. */
     fun lastAnswer(): MlLastAnswer? = lock.withLock { lastAnswer }
 
+    /**
+     * The answer of this tick, with its outcome code attached to the decision.
+     *
+     * [compute] calls [outcome] exactly once on every return, so the code read straight afterwards
+     * belongs to THIS tick. Ticks are serialized by the loop; two at once would already mix up the
+     * counters, which this reads from.
+     */
     fun answer(request: MlSmbRequest, nowMs: Long): Answer =
         try {
-            compute(request, nowMs)
+            val answer = compute(request, nowMs)
+            Answer(answer.value, answer.decision.copy(tickOutcome = lastOutcome()))
         } catch (e: Exception) {
-            outcome("$OUTCOME_ERROR${e::class.simpleName}")
-            Answer(null, MlTickDecision.BASELINE)
+            val reason = "$OUTCOME_ERROR${e::class.simpleName}"
+            outcome(reason)
+            Answer(null, MlTickDecision.BASELINE.copy(tickOutcome = reason))
         }
 
     private fun compute(request: MlSmbRequest, nowMs: Long): Answer {

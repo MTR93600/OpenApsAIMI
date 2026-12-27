@@ -95,9 +95,11 @@ class MlResidualPath(
     /** The last model that gave the adjustment, with the run it gave it on. Null until one does. */
     fun lastAnswer(): MlLastAnswer? = lock.withLock { lastAnswer }
 
+    /** The answer of this tick, with its outcome code attached: [compute] calls [outcome] once on every return. */
     fun answer(request: MlSmbRequest, nowMs: Long): Answer =
         try {
-            compute(request, nowMs)
+            val answer = compute(request, nowMs)
+            Answer(answer.adjustment, answer.decision.copy(tickOutcome = lastOutcome()))
         } catch (e: Exception) {
             outcome("$OUTCOME_ERROR${e::class.simpleName}")
             Answer(null, MlTickDecision.BASELINE)

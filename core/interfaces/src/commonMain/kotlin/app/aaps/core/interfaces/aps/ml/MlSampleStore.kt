@@ -217,6 +217,15 @@ data class MlSample(
     val headMode: MlHeadMode = MlHeadMode.RESIDUAL,
     /** Full SMB proposed by a VALUE model on this tick (shadow or active), in U. null = no answer. */
     val pluginValueU: Double? = null,
+    /**
+     * The outcome code of the serving path on this tick, for example `answered_trial`,
+     * `answered_active` or `baseline_zero`. Null when the host does not report one.
+     *
+     * The only field that says which way the path went. A direct trial and an ordinary ACTIVE run
+     * write the same phase, the same decision origin, a value and a model id; nothing else tells
+     * them apart, and the trial is the one the stage 0 cap does not bound.
+     */
+    val tickOutcome: String? = null,
     val steps5m: Int? = null,
     val steps10m: Int? = null,
     val steps15m: Int? = null,

@@ -629,6 +629,7 @@ class MlCapture(
             // Spec 7 section 6: the value of the VALUE model that answered (SHADOW or ACTIVE), or null.
             headMode = r.headMode,
             pluginValueU = d.pluginValueU,
+            tickOutcome = d.tickOutcome,
             steps5m = steps.values[0],
             steps10m = steps.values[1],
             steps15m = steps.values[2],

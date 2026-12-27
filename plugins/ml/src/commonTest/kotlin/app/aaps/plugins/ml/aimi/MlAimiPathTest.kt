@@ -44,6 +44,7 @@ import kotlin.math.round
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -196,6 +197,34 @@ class MlAimiPathTest {
         assertEquals(0.0, MlAimiPath.composeDirect(0.6, -1.0, 2.0), 1e-12)
         assertEquals(1.0, MlAimiPath.composeDirect(0.6, 0.8, 1.0), 1e-12)
         assertEquals(0.3, MlAimiPath.composeDirect(-0.2, 0.3, 1.0), 1e-12)
+    }
+
+    /**
+     * The field that makes a direct trial findable in the sample table.
+     *
+     * Without it a trial row and an ordinary ACTIVE row are identical - same phase, same decision
+     * origin, a value and a model id - so no measurement of a trial was possible, and a row that
+     * contradicts the code could not be told from one that does not.
+     */
+    @Test
+    fun the_decision_carries_the_outcome_code_of_the_tick() = runTest {
+        val s = setup(trialId = { "s1" }, onDirect = { _, _ -> })
+        shadowOnly(s)
+        s.kernel.residual = { KernelResult.Ok(0.3f) }
+
+        // First tick: no answer yet, and the decision still says why rather than leaving it blank.
+        val first = clock - 5 * minute
+        val firstOutcome = s.path.answer(request(first), first).decision.tickOutcome
+        assertNotNull(firstOutcome, "a run with no answer still carries its reason")
+        assertNotEquals(MlAimiPath.OUTCOME_TRIAL, firstOutcome)
+        runCurrent()
+
+        // Second tick: the trial answers, and the row can now be found as a trial.
+        assertEquals(MlAimiPath.OUTCOME_TRIAL, s.path.answer(request(clock), clock).decision.tickOutcome)
+
+        // A run the host asked for nothing on: the reason is recorded, not left to be guessed.
+        val zero = clock + 5 * minute
+        assertEquals(MlAimiPath.OUTCOME_BASELINE_ZERO, s.path.answer(request(zero, uamModelU = 0.0), zero).decision.tickOutcome)
     }
 
     /**
@@ -444,7 +473,9 @@ class MlAimiPathTest {
         val other = setup()
         twoActivated(other)
         assertNull(other.path.answer(request(clock, hostId = HostModelKind.HOST_OPENAPS_SMB), clock).value)
-        assertEquals(MlTickDecision.BASELINE, other.path.answer(request(clock, hostId = HostModelKind.HOST_OPENAPS_SMB), clock).decision)
+        // The decision now carries WHY the path gave nothing, so the stored row says it too.
+        val otherHost = other.path.answer(request(clock, hostId = HostModelKind.HOST_OPENAPS_SMB), clock).decision
+        assertEquals(MlTickDecision.BASELINE.copy(tickOutcome = MlAimiPath.OUTCOME_NOT_VALUE_HOST), otherHost)
         assertEquals(0, s.kernel.predictions + other.kernel.predictions)
     }
 

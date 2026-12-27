@@ -110,7 +110,19 @@ data class AimiMlSample(
      * Minutes from the last meal signal to the tick: 0 to 119 for a signal, 120 when the host looked
      * and found none, null when unknown (rows from before version 38, or a host that does not look).
      */
-    var mealSignalAgeMin: Int? = null
+    var mealSignalAgeMin: Int? = null,
+    /**
+     * The outcome code of the serving path on this tick, for example `answered_trial`,
+     * `answered_active`, `answered_shadow` or `baseline_zero`. Null for a row written before version
+     * 39, or by a host that does not report one.
+     *
+     * It is the only field that says WHICH WAY the plugin answered. Without it a direct-trial row
+     * and an ordinary ACTIVE row are identical: both carry `phase = ACTIVE`, `decisionOrigin = ML`,
+     * a `pluginValueU` and an `activeModelId`, while only the first is unbounded by the stage 0 cap.
+     * Measuring a trial was impossible for exactly this reason, and so was telling a row that
+     * contradicts the code from one that does not.
+     */
+    var tickOutcome: String? = null
 ) : DBEntry, DBEntryWithTime {
 
     // The names below are stored as text: never rename a value.
