@@ -928,7 +928,9 @@ private fun ModelState.label(texts: ModelTexts): TextRef = when (this) {
 }
 
 private fun MlOutcomeKind.label(texts: ModelTexts): TextRef = when (this) {
+    MlOutcomeKind.ANSWERED_TRIAL   -> MlStrings.ml_outcome_answered_trial
     MlOutcomeKind.ANSWERED_ACTIVE  -> texts.answeredActive
+    MlOutcomeKind.TRIAL_NOT_LOADED -> MlStrings.ml_outcome_trial_not_loaded
     MlOutcomeKind.ANSWERED_SHADOW  -> MlStrings.ml_outcome_answered_shadow
     MlOutcomeKind.SWITCH_OFF       -> MlStrings.ml_outcome_switch_off
     MlOutcomeKind.NO_MODEL         -> MlStrings.ml_outcome_no_model

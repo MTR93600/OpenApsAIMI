@@ -202,8 +202,18 @@ data class MlOutcomeCode(val code: String, val count: Long)
  */
 enum class MlOutcomeKind(val groupsCodes: Boolean = false) {
 
+    /**
+     * The direct trial gave the value on this run. First, because these are the runs where a model
+     * really set the dose - and until 2026-12-27 they had no kind at all and fell into [OTHER],
+     * which put the most important ticks of the screen in the bucket meant for codes nobody reads.
+     */
+    ANSWERED_TRIAL,
+
     ANSWERED_ACTIVE,
     ANSWERED_SHADOW,
+
+    /** A trial was set, but its model was not loaded, so the ordinary path answered instead. */
+    TRIAL_NOT_LOADED,
     SWITCH_OFF,
     NO_MODEL(groupsCodes = true),
     ACTIVE_NOT_BOUND,
@@ -226,6 +236,8 @@ enum class MlOutcomeKind(val groupsCodes: Boolean = false) {
 
 /** The kind of the raw outcome [code] of [MlAimiPath] or [MlResidualPath]. */
 internal fun outcomeKind(code: String): MlOutcomeKind = when {
+    code == MlAimiPath.OUTCOME_TRIAL                                                 -> MlOutcomeKind.ANSWERED_TRIAL
+    code == MlAimiPath.OUTCOME_TRIAL_NOT_LOADED                                      -> MlOutcomeKind.TRIAL_NOT_LOADED
     code == MlAimiPath.OUTCOME_ACTIVE                                                -> MlOutcomeKind.ANSWERED_ACTIVE
     code == MlAimiPath.OUTCOME_SHADOW                                                -> MlOutcomeKind.ANSWERED_SHADOW
     code == MlAimiPath.OUTCOME_SWITCH_OFF                                            -> MlOutcomeKind.SWITCH_OFF

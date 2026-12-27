@@ -256,6 +256,8 @@
     <string name="ml_model_run_row" comment="%1$s = what happened, in plain words, %2$d = number of loop runs. Example: The switch was off, the model was not asked: 120">%1$s: %2$d</string>
     <string name="ml_model_run_code" comment="Shown in small text for support. %1$s = raw technical code, do not translate it, %2$d = number of loop runs. Example: no_model:NO_MODEL (120)">%1$s (%2$d)</string>
     <string name="ml_outcome_answered_active">The model you turned on gave the value</string>
+    <string name="ml_outcome_answered_trial">The direct trial gave the value</string>
+    <string name="ml_outcome_trial_not_loaded">A direct trial was set, but its model was not loaded, so the usual value was used</string>
     <string name="ml_outcome_answered_shadow">A model in silent evaluation answered, its value was only recorded</string>
     <string name="ml_outcome_switch_off">The switch was off, the model was not asked</string>
     <string name="ml_outcome_no_model">No model could be used</string>

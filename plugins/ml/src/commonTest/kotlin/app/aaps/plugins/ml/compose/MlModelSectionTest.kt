@@ -58,6 +58,8 @@ class MlModelSectionTest {
     @Test
     fun every_known_outcome_constant_has_its_own_kind() {
         val known = mapOf(
+            MlAimiPath.OUTCOME_TRIAL to MlOutcomeKind.ANSWERED_TRIAL,
+            MlAimiPath.OUTCOME_TRIAL_NOT_LOADED to MlOutcomeKind.TRIAL_NOT_LOADED,
             MlAimiPath.OUTCOME_ACTIVE to MlOutcomeKind.ANSWERED_ACTIVE,
             MlAimiPath.OUTCOME_SHADOW to MlOutcomeKind.ANSWERED_SHADOW,
             MlAimiPath.OUTCOME_SWITCH_OFF to MlOutcomeKind.SWITCH_OFF,
@@ -72,6 +74,24 @@ class MlModelSectionTest {
         known.forEach { (code, kind) -> assertEquals(kind, outcomeKind(code), code) }
         // One kind per constant: no two constants share a label.
         assertEquals(known.size, known.values.toSet().size)
+    }
+
+    /**
+     * The runs where the trial really set the dose used to be filed under OTHER, the bucket for
+     * codes the screen does not know - the most important ticks in the least readable row.
+     */
+    @Test
+    fun a_run_the_trial_dosed_is_not_filed_under_other() {
+        assertEquals(MlOutcomeKind.ANSWERED_TRIAL, outcomeKind(MlAimiPath.OUTCOME_TRIAL))
+        assertEquals(MlOutcomeKind.TRIAL_NOT_LOADED, outcomeKind(MlAimiPath.OUTCOME_TRIAL_NOT_LOADED))
+
+        val rows = outcomeRows(mapOf(MlAimiPath.OUTCOME_TRIAL to 12L, MlAimiPath.OUTCOME_ACTIVE to 3L))
+        assertEquals(
+            listOf(MlOutcomeKind.ANSWERED_TRIAL, MlOutcomeKind.ANSWERED_ACTIVE),
+            rows.map { it.kind },
+            "a dosed trial reads first, before the active model"
+        )
+        assertEquals(12L, rows.first().count)
     }
 
     @Test
