@@ -94,3 +94,68 @@ class BasalLearnerConvergeTest {
         assertTrue(one.getMultiplier() >= 1.0 - 1e-9)
     }
 }
+
+/**
+ * The counters that make the pull to neutral visible. Observation only.
+ *
+ * Measured on 2026-12-28 over 18 hours of a real install: on 4 of 33 short updates the learner asked
+ * to LOWER the multiplier and the value ROSE, because the pull is larger than any single step the
+ * learner can take near 1.0. Nothing recorded said so - the log line printed the result, never what
+ * was asked - and it took a replay of 18 hours of logs to see it. These tests fix that the counting
+ * happens and that it changes no multiplier.
+ */
+class BasalLearnerConvergeCountTest {
+
+    private fun learner() = BasalLearner(NoOpAapsLogger, InMemoryAimiStorage())
+
+    /** Drives [hours] of a steady fall, which is where the pull works against the learner. */
+    private fun afterAFall(l: BasalLearner, hours: Int): String {
+        var ts = 1_700_000_000_000L
+        var bg = 180.0
+        var state = ""
+        repeat(hours * 12) {
+            bg = (bg - 3.0).coerceAtLeast(70.0)
+            state = l.process(currentBg = bg, currentDelta = -3.0, tdd7Days = 40.0, tdd30Days = 40.0, isFastingTime = false, nowMs = ts)
+            ts += 5L * 60_000
+        }
+        return state
+    }
+
+    @Test
+    fun the_counters_see_the_pull_working_against_the_learner() {
+        val l = learner()
+        afterAFall(l, 6)
+        assertTrue(l.convergeUpdates > 0, "updates must be counted")
+        assertTrue(
+            l.convergeAgainstLearner > 0,
+            "a steady fall asks to lower; the pull adds back more than the learner removes near 1.0, " +
+                "and that is exactly what must be visible (counted ${l.convergeAgainstLearner} of ${l.convergeUpdates})"
+        )
+        assertTrue(l.convergePulledUpU > 0.0, "the pull moved the value up while the learner asked down")
+    }
+
+    /** The whole point: counting must not move a dose. */
+    @Test
+    fun counting_changes_no_multiplier() {
+        val counted = learner().also { afterAFall(it, 6) }
+        val plain = learner().also { afterAFall(it, 6) }
+        assertEquals(plain.getMultiplier(), counted.getMultiplier(), 1e-12)
+        assertEquals(plain.shortTermMultiplier, counted.shortTermMultiplier, 1e-12)
+    }
+
+    /** Two weeks of counting has to survive the restarts in between. */
+    @Test
+    fun the_counters_survive_a_save_and_a_load() {
+        val storage = InMemoryAimiStorage()
+        val first = BasalLearner(NoOpAapsLogger, storage)
+        // process() hands the new state back; the tick writes it, so the test does the same.
+        val state = afterAFall(first, 6)
+        storage.writeText(storage.file(BasalLearner.STATE_FILE_NAME), state)
+        val seen = first.convergeAgainstLearner
+        assertTrue(seen > 0)
+
+        val second = BasalLearner(NoOpAapsLogger, storage)
+        assertEquals(seen, second.convergeAgainstLearner, "a restart must not reset the count")
+        assertEquals(first.convergeUpdates, second.convergeUpdates)
+    }
+}

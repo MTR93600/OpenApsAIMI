@@ -94,6 +94,12 @@ class BasalLearner @Inject constructor(
     // === Lot 4 — exclusion post-hypo ===
     /** Horodatage de la dernière hypo signalée par [onHypoDetected]. */
     private var lastHypoDetectedAt = 0L
+
+    /** Observation only, see [countConverge]. Kept in the state file so two weeks of it survive a restart. */
+    internal var convergeUpdates = 0L; private set
+    internal var convergeAgainstLearner = 0L; private set
+    internal var convergePulledUpU = 0.0; private set
+    internal var convergePulledDownU = 0.0; private set
     /** Nombre d'échantillons écartés de l'apprentissage moyen/long depuis le démarrage (télémétrie). */
     private var postHypoExcludedSamples = 0L
 
@@ -340,6 +346,34 @@ class BasalLearner @Inject constructor(
         else        -> value
     }
 
+    /**
+     * Counts what the pull to neutral did to what the learner asked for. Observation only: it changes
+     * no multiplier and no dose.
+     *
+     * Why it exists. Measured on 2026-12-28 over 18 hours of one install: on 4 of 33 short updates the
+     * learner asked to LOWER the multiplier and the value ROSE, once on a weighted error of -3.55,
+     * because [NEUTRAL_CONVERGENCE_STEP] is larger than any single step the learner can make near 1.0.
+     * Nothing recorded says so - the log line prints the result, never what was asked - and it took 18
+     * hours of logs and a replay to see it. These counters make the next person see it in a day.
+     *
+     * The numbers are meant to answer one question that is NOT an engineering one: a separated safety
+     * cut would have to be re-sized, and by how much is a decision for the person and their care team,
+     * on data rather than on an opinion.
+     *
+     * @param before the value the learner produced, before the pull.
+     * @param after the value really kept, after the pull and the clamp.
+     * @param adjustment what the learner asked for on this update: above 1 to raise, below 1 to lower.
+     */
+    private fun countConverge(before: Double, after: Double, adjustment: Double) {
+        convergeUpdates++
+        val moved = after - before
+        if (moved > 1e-9) convergePulledUpU += moved
+        if (moved < -1e-9) convergePulledDownU += -moved
+        val askedDown = adjustment < 1.0 && moved > 1e-9
+        val askedUp = adjustment > 1.0 && moved < -1e-9
+        if (askedDown || askedUp) convergeAgainstLearner++
+    }
+
     // === Private Update Functions ===
 
     private fun updateShortTerm(now: Long) {
@@ -360,12 +394,12 @@ class BasalLearner @Inject constructor(
         }
 
         val newValue = shortTermMultiplier * adjustment
-        shortTermMultiplier = ema(shortTermMultiplier, newValue, ALPHA_SHORT)
-            .let { converge(it) }
-            .coerceIn(CLAMP_MIN, CLAMP_MAX)
+        val wanted = ema(shortTermMultiplier, newValue, ALPHA_SHORT)
+        shortTermMultiplier = converge(wanted).coerceIn(CLAMP_MIN, CLAMP_MAX)
+        countConverge(wanted, shortTermMultiplier, adjustment)
 
         log.debug(LTag.AIMI, "BasalLearner: Short-term update. WeightedError=${aimiFmt2(weightedError)}, " +
-            "Adjustment=$adjustment, NewMultiplier=${fmt3(shortTermMultiplier)}")
+            "Adjustment=$adjustment, Wanted=${fmt3(wanted)}, NewMultiplier=${fmt3(shortTermMultiplier)}")
     }
 
     private fun updateMediumTerm(now: Long) {
@@ -393,9 +427,9 @@ class BasalLearner @Inject constructor(
         }
 
         val newValue = mediumTermMultiplier * adjustment
-        mediumTermMultiplier = ema(mediumTermMultiplier, newValue, ALPHA_MEDIUM)
-            .let { converge(it) }
-            .coerceIn(CLAMP_MIN, CLAMP_MAX)
+        val wanted = ema(mediumTermMultiplier, newValue, ALPHA_MEDIUM)
+        mediumTermMultiplier = converge(wanted).coerceIn(CLAMP_MIN, CLAMP_MAX)
+        countConverge(wanted, mediumTermMultiplier, adjustment)
 
         log.debug(LTag.AIMI, "BasalLearner: Medium-term update. AvgBG=${aimiFmt0(avgBg)}, " +
             "WeightedError=${aimiFmt2(weightedError)}, NewMultiplier=${fmt3(mediumTermMultiplier)}")
@@ -430,13 +464,13 @@ class BasalLearner @Inject constructor(
         }
 
         val newValue = longTermMultiplier * adjustment
-        longTermMultiplier = ema(longTermMultiplier, newValue, ALPHA_LONG)
-            .let { converge(it) }
-            .coerceIn(CLAMP_MIN, CLAMP_MAX)
+        val wanted = ema(longTermMultiplier, newValue, ALPHA_LONG)
+        longTermMultiplier = converge(wanted).coerceIn(CLAMP_MIN, CLAMP_MAX)
+        countConverge(wanted, longTermMultiplier, adjustment)
 
         log.info(LTag.AIMI, "BasalLearner: Long-term update. TDD7/30=${aimiFmt2(tdd7Days/max(1.0, tdd30Days))}, " +
             "AvgFastingBG=${aimiFmt0(avgFastingBg)}, FastingSlope=${aimiFmt2(fastingScore)}, " +
-            "NewMultiplier=${fmt3(longTermMultiplier)}")
+            "Wanted=${fmt3(wanted)}, NewMultiplier=${fmt3(longTermMultiplier)}")
     }
 
     // === Helper Functions ===
@@ -500,6 +534,10 @@ class BasalLearner @Inject constructor(
             lastShortUpdate = json.optLongCompat("lastShortUpdate", 0L)
             lastMediumUpdate = json.optLongCompat("lastMediumUpdate", 0L)
             lastLongUpdate = json.optLongCompat("lastLongUpdate", 0L)
+            convergeUpdates = json.optLongCompat("convergeUpdates", 0L)
+            convergeAgainstLearner = json.optLongCompat("convergeAgainstLearner", 0L)
+            convergePulledUpU = json.optDoubleCompat("convergePulledUpU", 0.0)
+            convergePulledDownU = json.optDoubleCompat("convergePulledDownU", 0.0)
             log.info(LTag.AIMI, "BasalLearner: ✅ Loaded multipliers S=${fmt3(shortTermMultiplier)} " +
                 "M=${fmt3(mediumTermMultiplier)} L=${fmt3(longTermMultiplier)}")
         } catch (e: Exception) {
@@ -515,6 +553,11 @@ class BasalLearner @Inject constructor(
         put("lastShortUpdate", lastShortUpdate)
         put("lastMediumUpdate", lastMediumUpdate)
         put("lastLongUpdate", lastLongUpdate)
+        // Observation only, see countConverge. Not read by any decision.
+        put("convergeUpdates", convergeUpdates)
+        put("convergeAgainstLearner", convergeAgainstLearner)
+        put("convergePulledUpU", convergePulledUpU)
+        put("convergePulledDownU", convergePulledDownU)
     }.toString()
 
     fun statusSnapshot(): StatusSnapshot = statusRef!!
