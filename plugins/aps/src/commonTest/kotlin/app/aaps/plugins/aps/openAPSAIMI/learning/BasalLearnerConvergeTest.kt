@@ -36,6 +36,7 @@ class BasalLearnerConvergeTest {
                 tdd7Days = 40.0,
                 tdd30Days = 40.0,
                 isBaselineWindow = false,
+                insulinBlocked = false,
                 nowMs = ts,
             )
             ts += 5L * 60_000
@@ -91,6 +92,7 @@ class BasalLearnerConvergeTest {
                     tdd7Days = 40.0,
                     tdd30Days = 40.0,
                     isBaselineWindow = false,
+                    insulinBlocked = false,
                     nowMs = ts,
                 )
             }
@@ -127,7 +129,7 @@ class BasalLearnerConvergeCountTest {
             bg = (bg - 3.0).coerceAtLeast(70.0)
             state = l.process(
                 currentBg = bg, currentDelta = -3.0, tdd7Days = 40.0, tdd30Days = 40.0,
-                isBaselineWindow = false, nowMs = ts,
+                isBaselineWindow = false, insulinBlocked = false, nowMs = ts,
             )
             ts += 5L * 60_000
         }
@@ -197,6 +199,7 @@ class BasalLearnerLongArmTest {
                 l.process(
                     currentBg = 150.0, currentDelta = -1.5, tdd7Days = 40.0, tdd30Days = 40.0,
                     isBaselineWindow = true, nowMs = ts,
+                    insulinBlocked = false,
                 )
                 ts += 5L * 60_000
             }
@@ -248,6 +251,7 @@ class BasalLearnerMediumArmTest {
                 l.process(
                     currentBg = 80.0, currentDelta = -0.2, tdd7Days = 40.0, tdd30Days = 40.0,
                     isBaselineWindow = false, nowMs = ts,
+                    insulinBlocked = false,
                 )
                 ts += 5L * 60_000
             }
@@ -290,6 +294,7 @@ class BasalLearnerMediumArmTest {
             l.process(
                 currentBg = 110.0, currentDelta = 0.0, tdd7Days = 40.0, tdd30Days = 40.0,
                 isBaselineWindow = false, nowMs = ts,
+                insulinBlocked = false,
             )
             ts += 5L * 60_000
         }
@@ -298,5 +303,60 @@ class BasalLearnerMediumArmTest {
             afterTheCalm > afterTheCut,
             "the pull no longer undoes a hypo cut: $afterTheCut -> $afterTheCalm"
         )
+    }
+}
+
+/**
+ * A tick the loop was not allowed to dose on teaches nothing.
+ *
+ * The case that made this necessary: a declared activity context can hold an exercise lockout for
+ * hours, during which nothing reaches the pump whatever the basal chain asks for. The learner used
+ * to read the rise that follows as "the basal is too low". It is the same shape as the post-hypo
+ * window the class already had - glucose moving for a cause other than the basal.
+ */
+class BasalLearnerBlockedSamplesTest {
+
+    private fun learner() = BasalLearner(NoOpAapsLogger, InMemoryAimiStorage())
+
+    /** A long, strong rise - the signal that asks every arm to raise the basal. */
+    private fun aRiseFor(l: BasalLearner, hours: Int, blocked: Boolean) {
+        var ts = 1_700_000_000_000L
+        var value = 150.0
+        repeat(hours * 12) {
+            value = (value + 1.0).coerceAtMost(260.0)
+            l.process(
+                currentBg = value, currentDelta = 1.0, tdd7Days = 40.0, tdd30Days = 40.0,
+                isBaselineWindow = false, insulinBlocked = blocked, nowMs = ts,
+            )
+            ts += 5L * 60_000
+        }
+    }
+
+    @Test
+    fun a_rise_the_loop_could_not_dose_on_moves_nothing() {
+        val l = learner()
+        aRiseFor(l, hours = 8, blocked = true)
+        val s = l.statusSnapshot()
+        assertEquals(1.0, s.shortTermMultiplier, "the short arm learned from a blocked rise")
+        assertEquals(1.0, s.mediumTermMultiplier, "the medium arm learned from a blocked rise")
+        assertEquals(1.0, s.longTermMultiplier, "the slow arm learned from a blocked rise")
+    }
+
+    /** The control. The same rise, allowed to dose, must still teach the learner. */
+    @Test
+    fun the_same_rise_still_teaches_when_the_loop_may_dose() {
+        val l = learner()
+        aRiseFor(l, hours = 8, blocked = false)
+        assertTrue(
+            l.statusSnapshot().mediumTermMultiplier > 1.0,
+            "the control failed: an allowed rise must still raise the medium arm"
+        )
+    }
+
+    @Test
+    fun the_blocked_ticks_are_counted() {
+        val l = learner()
+        aRiseFor(l, hours = 2, blocked = true)
+        assertEquals(24L, l.blockedSamples)
     }
 }

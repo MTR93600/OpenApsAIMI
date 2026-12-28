@@ -4429,7 +4429,10 @@ class ShellDecisionTraceTest {
         whenever(learner.mediumTermMultiplier).thenReturn(1.0)
         whenever(learner.longTermMultiplier).thenReturn(1.0)
         // The learner gives its state to save back as text. The tick makes a record of it.
-        whenever(learner.process(any(), any(), any(), any(), any(), any())).thenReturn("{}")
+        // Seven matchers, one per parameter of `process`: bg, delta, tdd7, tdd30, isBaselineWindow,
+        // insulinBlocked, nowMs. `any()` on the flag on purpose - the stub must answer on a blocked
+        // tick as well, or it would return null there.
+        whenever(learner.process(any(), any(), any(), any(), any(), any(), any())).thenReturn("{}")
         whenever(learner.onHypoDetected(any())).thenReturn("{}")
         return learner
     }

@@ -103,6 +103,13 @@ class BasalLearner @Inject constructor(
     /** Nombre d'échantillons écartés de l'apprentissage moyen/long depuis le démarrage (télémétrie). */
     private var postHypoExcludedSamples = 0L
 
+    /**
+     * How many ticks were dropped because the loop was not allowed to dose. Observation only, and a
+     * number worth watching: one declared activity context was measured blocking 42 ticks in a row.
+     * See the KDoc of the `insulinBlocked` parameter of [process].
+     */
+    internal var blockedSamples = 0L; private set
+
     // === Configuration ===
     companion object {
         /** The file that holds the state of this learner. The learner reads it at its start; the shell writes it. */
@@ -197,6 +204,25 @@ class BasalLearner @Inject constructor(
          * reduction (0.885 against 0.978). Night is a time; a meal detection is an outcome.
          */
         isBaselineWindow: Boolean,
+        /**
+         * True when the loop was not allowed to dose on this tick, so the glucose that follows says
+         * nothing about whether the basal multiplier is right.
+         *
+         * Today the only such state is the exercise lockout of a declared activity context, which
+         * turns SMB off and zeroes or caps the basal whatever the engine asked for.
+         *
+         * Why this had to exist. Measured on one install: a lockout that held for about three and a
+         * half hours let no insulin reach the pump at all, and this class read the rise that
+         * followed as evidence that the basal was too low. The medium arm's next update drew 48 % of
+         * its weight from inside the lockout, which turned its branch from x0.94 (lower) into x1.12
+         * (raise, the strongest one it has), and the arm then took that upward step for real.
+         *
+         * It is the same shape as the post-hypo window above, and for the same reason: a stretch of
+         * glucose that moved for a cause other than the basal. The difference is that a lockout is
+         * longer and the short arm cannot usefully react to it either - it has no dose to give - so
+         * a blocked sample is kept out of ALL THREE arms, not only the medium and long ones.
+         */
+        insulinBlocked: Boolean,
         nowMs: Long,
     ): String {
         val now = nowMs
@@ -213,11 +239,19 @@ class BasalLearner @Inject constructor(
         // Les échantillons de la fenêtre sont écartés des buffers moyen/long ; le terme court continue de
         // les voir, car c'est lui qui doit réagir vite à l'hypo.
         val inPostHypoWindow = now - lastHypoDetectedAt < postHypoExclusionMs
-        shortTermBuffer.add(observation)
-        if (inPostHypoWindow) {
-            postHypoExcludedSamples++
+        if (insulinBlocked) {
+            // Nothing learns from this tick. See the KDoc of [insulinBlocked]: the dose was refused
+            // by a rule outside this class, so the glucose that follows measures that rule, not the
+            // basal. A long block empties the short buffer by its own two-hour prune, and
+            // `updateShortTerm` then returns early, which is what we want.
+            blockedSamples++
         } else {
-            mediumTermBuffer.add(observation)
+            shortTermBuffer.add(observation)
+            if (inPostHypoWindow) {
+                postHypoExcludedSamples++
+            } else {
+                mediumTermBuffer.add(observation)
+            }
         }
 
         // Prune old data
@@ -239,7 +273,7 @@ class BasalLearner @Inject constructor(
         }
 
         // === LONG-TERM UPDATE (every 24 hours, fasting-based) ===
-        if (isBaselineWindow && currentBg > 70.0 && !inPostHypoWindow) {
+        if (isBaselineWindow && currentBg > 70.0 && !inPostHypoWindow && !insulinBlocked) {
             fastingSamples++
             fastingSlopeSum += currentDelta
             fastingBgSum += currentBg

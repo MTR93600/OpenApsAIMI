@@ -6785,7 +6785,6 @@ class DetermineBasalaimiSMB2 @Inject constructor(
 
         // --- Update Learners BEFORE building final result ---
         val currentHour = tickHourOrWallClock()
-        val anyMealActive = work.mealTime || bfastTime || lunchTime || dinnerTime || highCarbTime
         val isNight = currentHour >= 22 || currentHour <= 6
 
         // Read before the learner works, because `converge` runs inside `process`. See
@@ -6804,6 +6803,10 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 // Night alone: the meal part filtered on the shape of a rise, so it kept only the
                 // samples that did not rise. See BasalLearner.process.
                 isBaselineWindow = isNight,
+                // The exercise lockout of a declared activity context turns SMB off and zeroes or
+                // caps the basal, so this tick measures that rule and not the basal. See the KDoc of
+                // the parameter. It is read here, after the decide stage has set it.
+                insulinBlocked = work.exerciseInsulinLockoutActive,
                 nowMs = b.ctx.currentTime,
             ),
         )

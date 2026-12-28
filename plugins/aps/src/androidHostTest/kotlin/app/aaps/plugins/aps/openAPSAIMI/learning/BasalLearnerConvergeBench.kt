@@ -105,6 +105,7 @@ class BasalLearnerConvergeBench {
                 tdd7Days = 40.0,
                 tdd30Days = 40.0,
                 isBaselineWindow = hour in 2..6,
+                insulinBlocked = false,
                 nowMs = s.ts,
             )
             out.add(learner.getMultiplier())
