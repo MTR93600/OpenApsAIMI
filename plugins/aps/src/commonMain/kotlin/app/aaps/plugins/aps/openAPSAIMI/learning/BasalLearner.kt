@@ -324,6 +324,10 @@ class BasalLearner @Inject constructor(
      * medium  ema(1.0, 1.0 x 1.12, 0.15) = 0.85 + 0.1680 = 1.018     then -0.02 -> 1.0
      * ```
      *
+     * The medium line is kept because it is the arithmetic that made the decision, but since
+     * 2026-12-28 it is history: [converge] is applied to the SHORT arm only. The medium and long
+     * arms do not call it, so this flag changes nothing for them. See [updateMediumTerm].
+     *
      * so the gradual path returns exactly 1.0 however long the rising signal lasts, and the learner can
      * lower the basal but not raise it. Only `onPersistentHyper` gets above 1.0, because its x1.10 skips
      * this function; it then decays at 0.02 per 30-minute update, so about 2.5 h.
@@ -350,6 +354,15 @@ class BasalLearner @Inject constructor(
      */
     internal var postHypoExclusionMs: Long = POST_HYPO_EXCLUSION_MS
 
+    /**
+     * The pull to neutral. Called from [updateShortTerm] and from nowhere else.
+     *
+     * It belongs to the short arm because the short arm is the only one something else writes:
+     * `onHypoDetected` multiplies it by 0.90 outside this function, and without the pull that cut
+     * would never come back on calm glucose. The medium and long arms have no such cut to undo, and
+     * the pull was larger than every step either of them can take, so it floored both at exactly
+     * 1.0. They stopped calling this on 2026-12-28; see [updateMediumTerm] and [updateLongTerm].
+     */
     private fun converge(value: Double): Double = if (oneSidedConverge && value > 1.0) value else when {
         value > 1.0 -> max(1.0, value - NEUTRAL_CONVERGENCE_STEP)
         value < 1.0 -> min(1.0, value + NEUTRAL_CONVERGENCE_STEP)
@@ -437,9 +450,20 @@ class BasalLearner @Inject constructor(
         }
 
         val newValue = mediumTermMultiplier * adjustment
+        // No pull to neutral on this arm either, for the same reason as [updateLongTerm]. The pull
+        // exists to undo the x0.90 that onHypoDetected puts on the SHORT term; nothing writes this
+        // arm except the update below, so there is no cut here to undo. And the pull is larger than
+        // every step this arm can take: with ALPHA_MEDIUM = 0.15 the widest branch is x0.90, so the
+        // largest step down from 1.0 is 0.15 x 0.10 = 0.0150 against a pull of 0.0200. The arm could
+        // never go below 1.0, however long the evidence lasted.
+        // Measured 2026-12-28 by replaying this class over a real 48.5-day corpus, 18 538 ticks and
+        // 188 medium updates: as it shipped the arm sat below 1.0 on 0 of 188 updates, with an exact
+        // minimum of 1.0000; without the pull it is below 1.0 on 58 of 188 (31 %), minimum 0.9747.
+        // The arm ends at 1.0557 instead of 1.0832, and its maximum falls from 1.1389 to 1.1100, so
+        // it becomes less extreme on both sides. It weighs 35 % of the combined multiplier, so that
+        // is about -0.9 % on what reaches the pump. No effect on glucose was measured.
         val wanted = ema(mediumTermMultiplier, newValue, ALPHA_MEDIUM)
-        mediumTermMultiplier = converge(wanted).coerceIn(CLAMP_MIN, CLAMP_MAX)
-        countConverge(wanted, mediumTermMultiplier, adjustment)
+        mediumTermMultiplier = wanted.coerceIn(CLAMP_MIN, CLAMP_MAX)
 
         log.debug(LTag.AIMI, "BasalLearner: Medium-term update. AvgBG=${aimiFmt0(avgBg)}, " +
             "WeightedError=${aimiFmt2(weightedError)}, NewMultiplier=${fmt3(mediumTermMultiplier)}")

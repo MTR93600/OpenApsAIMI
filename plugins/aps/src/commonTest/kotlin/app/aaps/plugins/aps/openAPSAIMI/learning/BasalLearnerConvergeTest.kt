@@ -24,9 +24,8 @@ class BasalLearnerConvergeTest {
     private fun learner(oneSided: Boolean) =
         BasalLearner(NoOpAapsLogger, InMemoryAimiStorage()).also { it.oneSidedConverge = oneSided }
 
-    /** Feeds a steady, strong rise and returns the multiplier after [hours]. */
-    private fun afterARise(oneSided: Boolean, hours: Int): Double {
-        val l = learner(oneSided)
+    /** Feeds a steady, strong rise for [hours] into [l]. */
+    private fun riseFor(l: BasalLearner, hours: Int) {
         var ts = 1_700_000_000_000L
         var bg = 120.0
         repeat(hours * 12) {
@@ -41,8 +40,11 @@ class BasalLearnerConvergeTest {
             )
             ts += 5L * 60_000
         }
-        return l.getMultiplier()
     }
+
+    /** Feeds a steady, strong rise and returns the combined multiplier after [hours]. */
+    private fun afterARise(oneSided: Boolean, hours: Int): Double =
+        learner(oneSided).also { riseFor(it, hours) }.getMultiplier()
 
     @Test
     fun theUpwardStepIsSmallerThanThePullBackToNeutral() {
@@ -53,10 +55,18 @@ class BasalLearnerConvergeTest {
         assertTrue(mediumStep < 0.02, "medium step $mediumStep should be under the 0.02 pull, and it is")
     }
 
+    /**
+     * Since 2026-12-28 `converge` is called from `updateShortTerm` only, so this holds the SHORT arm
+     * and not the whole learner. The medium arm is free in both directions now, and after the same
+     * six hours it carries the combined multiplier to 1.00315 instead of exactly 1.0. That is the
+     * two-sided configuration, which is not the default; with `oneSidedConverge` on, which is the
+     * default, the ceiling was already gone from every arm.
+     */
     @Test
-    fun twoSidedConvergeHoldsTheLearnerAtTheProfileBasal() {
-        // Six hours of a steady strong rise still leave the gradual path at exactly 1.0.
-        assertEquals(1.0, afterARise(oneSided = false, hours = 6))
+    fun twoSidedConvergeHoldsTheShortArmAtTheProfileBasal() {
+        val l = learner(oneSided = false)
+        riseFor(l, hours = 6)
+        assertEquals(1.0, l.statusSnapshot().shortTermMultiplier)
     }
 
     @Test
@@ -115,7 +125,10 @@ class BasalLearnerConvergeCountTest {
         var state = ""
         repeat(hours * 12) {
             bg = (bg - 3.0).coerceAtLeast(70.0)
-            state = l.process(currentBg = bg, currentDelta = -3.0, tdd7Days = 40.0, tdd30Days = 40.0, isBaselineWindow = false, nowMs = ts)
+            state = l.process(
+                currentBg = bg, currentDelta = -3.0, tdd7Days = 40.0, tdd30Days = 40.0,
+                isBaselineWindow = false, nowMs = ts,
+            )
             ts += 5L * 60_000
         }
         return state
@@ -208,5 +221,82 @@ class BasalLearnerLongArmTest {
         nightsAboveTarget(l, 200)
         val v = l.statusSnapshot().longTermMultiplier
         assertTrue(v in 0.70..2.0, "out of its clamp: $v")
+    }
+}
+
+/**
+ * The medium arm had the same floor as the slow one, and for the same reason.
+ *
+ * Every branch of `updateMediumTerm` produces a step smaller than the pull to neutral: with
+ * `ALPHA_MEDIUM = 0.15` the widest branch is `x0.90`, so the largest step down from 1.0 is
+ * `0.15 x 0.10 = 0.0150` against a pull of `0.0200`. The arm could never cross below 1.0, however
+ * long the evidence lasted. Replayed over a real 48.5-day corpus it wanted to be below 1.0 on 58 of
+ * 188 updates and was held at exactly 1.0000 every time.
+ */
+class BasalLearnerMediumArmTest {
+
+    private fun learner() = BasalLearner(NoOpAapsLogger, InMemoryAimiStorage())
+
+    /**
+     * Runs [blocks] windows of six hours of calm, low glucose. That is the `avgBg < 85` and
+     * `weightedError <= 0.5` branch, so the arm is asked to lower on every update.
+     */
+    private fun lowAndCalm(l: BasalLearner, blocks: Int) {
+        var ts = 1_700_000_000_000L
+        repeat(blocks) {
+            repeat(72) {                      // six hours, one sample every five minutes
+                l.process(
+                    currentBg = 80.0, currentDelta = -0.2, tdd7Days = 40.0, tdd30Days = 40.0,
+                    isBaselineWindow = false, nowMs = ts,
+                )
+                ts += 5L * 60_000
+            }
+        }
+    }
+
+    @Test
+    fun the_medium_arm_can_now_go_below_neutral() {
+        val l = learner()
+        lowAndCalm(l, 20)
+        val v = l.statusSnapshot().mediumTermMultiplier
+        assertTrue(v < 1.0, "the medium arm must be able to lower the basal; it stayed at $v")
+    }
+
+    /** The guard that keeps this honest: it must still be bounded. */
+    @Test
+    fun the_medium_arm_stays_inside_its_clamp() {
+        val l = learner()
+        lowAndCalm(l, 400)
+        val v = l.statusSnapshot().mediumTermMultiplier
+        assertTrue(v in 0.70..2.0, "out of its clamp: $v")
+    }
+
+    /**
+     * The pull still does its one real job. `onHypoDetected` cuts the SHORT arm by 10 % outside
+     * `converge`, and that cut must come back on calm glucose, or a single low would hold the basal
+     * down for ever.
+     */
+    @Test
+    fun a_hypo_cut_on_the_short_arm_still_comes_back() {
+        val l = learner()
+        var ts = 1_700_000_000_000L
+        l.onHypoDetected(ts)
+        val afterTheCut = l.statusSnapshot().shortTermMultiplier
+        assertTrue(afterTheCut < 1.0, "the cut did not happen: $afterTheCut")
+        // Four hours of calm glucose, which is `adjustment = 1.0` - an algebraic no-op without the
+        // pull. Started after the three-hour window that keeps post-hypo samples out of the buffers.
+        ts += 4L * 3_600_000
+        repeat(96) {
+            l.process(
+                currentBg = 110.0, currentDelta = 0.0, tdd7Days = 40.0, tdd30Days = 40.0,
+                isBaselineWindow = false, nowMs = ts,
+            )
+            ts += 5L * 60_000
+        }
+        val afterTheCalm = l.statusSnapshot().shortTermMultiplier
+        assertTrue(
+            afterTheCalm > afterTheCut,
+            "the pull no longer undoes a hypo cut: $afterTheCut -> $afterTheCalm"
+        )
     }
 }
