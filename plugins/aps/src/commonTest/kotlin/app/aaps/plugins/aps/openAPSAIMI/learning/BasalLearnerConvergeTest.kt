@@ -36,7 +36,7 @@ class BasalLearnerConvergeTest {
                 currentDelta = 3.0,
                 tdd7Days = 40.0,
                 tdd30Days = 40.0,
-                isFastingTime = false,
+                isBaselineWindow = false,
                 nowMs = ts,
             )
             ts += 5L * 60_000
@@ -80,7 +80,7 @@ class BasalLearnerConvergeTest {
                     currentDelta = 0.0,
                     tdd7Days = 40.0,
                     tdd30Days = 40.0,
-                    isFastingTime = false,
+                    isBaselineWindow = false,
                     nowMs = ts,
                 )
             }
@@ -115,7 +115,7 @@ class BasalLearnerConvergeCountTest {
         var state = ""
         repeat(hours * 12) {
             bg = (bg - 3.0).coerceAtLeast(70.0)
-            state = l.process(currentBg = bg, currentDelta = -3.0, tdd7Days = 40.0, tdd30Days = 40.0, isFastingTime = false, nowMs = ts)
+            state = l.process(currentBg = bg, currentDelta = -3.0, tdd7Days = 40.0, tdd30Days = 40.0, isBaselineWindow = false, nowMs = ts)
             ts += 5L * 60_000
         }
         return state
@@ -157,5 +157,56 @@ class BasalLearnerConvergeCountTest {
         val second = BasalLearner(NoOpAapsLogger, storage)
         assertEquals(seen, second.convergeAgainstLearner, "a restart must not reset the count")
         assertEquals(first.convergeUpdates, second.convergeUpdates)
+    }
+}
+
+/**
+ * The slow arm could not move, and it weighs a quarter of the combined multiplier.
+ *
+ * With `ALPHA_LONG` = 0.10 and two buckets each bounded to 10 %, its largest step down is
+ * `0.10 x 0.19 = 0.019`, against a pull to neutral of 0.020. So every decision it took downward was
+ * erased on the same update. Measured 2026-12-28 on 31 nights of one install: the rule said "lower"
+ * on 23 of them and the arm stayed at exactly 1.000.
+ *
+ * The pull exists for the short term only - `onHypoDetected` multiplies THAT arm by 0.90 and the cut
+ * would otherwise never come back. Nothing writes this arm but its own update, so there was nothing
+ * here to undo.
+ */
+class BasalLearnerLongArmTest {
+
+    private fun learner() = BasalLearner(NoOpAapsLogger, InMemoryAimiStorage())
+
+    /** Runs [days] of nights that sit above target and drift down, which asks the slow arm to lower. */
+    private fun nightsAboveTarget(l: BasalLearner, days: Int) {
+        var ts = 1_700_000_000_000L
+        repeat(days) {
+            repeat(60) {                      // five hours of night, one sample every five minutes
+                l.process(
+                    currentBg = 150.0, currentDelta = -1.5, tdd7Days = 40.0, tdd30Days = 40.0,
+                    isBaselineWindow = true, nowMs = ts,
+                )
+                ts += 5L * 60_000
+            }
+            ts += 19L * 3_600_000             // the rest of the day, no baseline samples
+        }
+    }
+
+    @Test
+    fun the_slow_arm_can_now_leave_neutral() {
+        val l = learner()
+        nightsAboveTarget(l, 20)
+        assertTrue(
+            l.statusSnapshot().longTermMultiplier != 1.0,
+            "the slow arm must be able to move; it stayed at ${l.statusSnapshot().longTermMultiplier}"
+        )
+    }
+
+    /** The guard that keeps this honest: it must still be bounded. */
+    @Test
+    fun the_slow_arm_stays_inside_its_clamp() {
+        val l = learner()
+        nightsAboveTarget(l, 200)
+        val v = l.statusSnapshot().longTermMultiplier
+        assertTrue(v in 0.70..2.0, "out of its clamp: $v")
     }
 }

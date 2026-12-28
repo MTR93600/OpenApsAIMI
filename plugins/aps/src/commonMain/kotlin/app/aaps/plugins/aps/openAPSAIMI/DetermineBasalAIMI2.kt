@@ -6801,7 +6801,9 @@ class DetermineBasalaimiSMB2 @Inject constructor(
                 currentDelta = delta.toDouble(),
                 tdd7Days = b.tdd7Days,
                 tdd30Days = resolveTdd30DaysForLearner(b.tdd7Days),
-                isFastingTime = isNight && !anyMealActive,
+                // Night alone: the meal part filtered on the shape of a rise, so it kept only the
+                // samples that did not rise. See BasalLearner.process.
+                isBaselineWindow = isNight,
                 nowMs = b.ctx.currentTime,
             ),
         )

@@ -104,7 +104,7 @@ class BasalLearnerConvergeBench {
                 currentDelta = s.delta,
                 tdd7Days = 40.0,
                 tdd30Days = 40.0,
-                isFastingTime = hour in 2..6,
+                isBaselineWindow = hour in 2..6,
                 nowMs = s.ts,
             )
             out.add(learner.getMultiplier())

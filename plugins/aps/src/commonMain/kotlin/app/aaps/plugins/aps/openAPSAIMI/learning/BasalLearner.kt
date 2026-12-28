@@ -186,7 +186,17 @@ class BasalLearner @Inject constructor(
         currentDelta: Double,
         tdd7Days: Double,
         tdd30Days: Double,
-        isFastingTime: Boolean,
+        /**
+         * The window the slow arm may learn its baseline from. It is the NIGHT, and nothing else.
+         *
+         * It used to be `isNight && !anyMealActive`, and the meal part is read off the shape of a
+         * glucose RISE, so the samples kept were the ones that did not rise. Measured 2026-12-28 on
+         * one install: night ticks have a mean delta of -0.354, the filtered subset **-1.776**, five
+         * times more negative. The arm needs a positive slope to raise the basal, from a sample
+         * selected to be negative, and over 31 nights the filter alone was worth 9 points of basal
+         * reduction (0.885 against 0.978). Night is a time; a meal detection is an outcome.
+         */
+        isBaselineWindow: Boolean,
         nowMs: Long,
     ): String {
         val now = nowMs
@@ -229,7 +239,7 @@ class BasalLearner @Inject constructor(
         }
 
         // === LONG-TERM UPDATE (every 24 hours, fasting-based) ===
-        if (isFastingTime && currentBg > 70.0 && !inPostHypoWindow) {
+        if (isBaselineWindow && currentBg > 70.0 && !inPostHypoWindow) {
             fastingSamples++
             fastingSlopeSum += currentDelta
             fastingBgSum += currentBg
@@ -464,9 +474,16 @@ class BasalLearner @Inject constructor(
         }
 
         val newValue = longTermMultiplier * adjustment
+        // No pull to neutral on this arm. The pull exists for one reason, written in the KDoc of
+        // NEUTRAL_CONVERGENCE_STEP: onHypoDetected multiplies the SHORT term by 0.90 and that cut
+        // would otherwise never come back on calm glucose. Nothing writes this arm except the update
+        // below, so there is no cut here to undo - and the pull was larger than anything this arm
+        // can do. With ALPHA_LONG = 0.10 and two buckets bounded to +-10 %, its largest step down is
+        // 0.10 x 0.19 = 0.019 against a pull of 0.020, so it could never go below 1.0 at all.
+        // Measured 2026-12-28 on 31 nights of one install: the rule said "lower" on 23 of them and
+        // the arm stayed at exactly 1.000, while it weighs a quarter of the combined multiplier.
         val wanted = ema(longTermMultiplier, newValue, ALPHA_LONG)
-        longTermMultiplier = converge(wanted).coerceIn(CLAMP_MIN, CLAMP_MAX)
-        countConverge(wanted, longTermMultiplier, adjustment)
+        longTermMultiplier = wanted.coerceIn(CLAMP_MIN, CLAMP_MAX)
 
         log.info(LTag.AIMI, "BasalLearner: Long-term update. TDD7/30=${aimiFmt2(tdd7Days/max(1.0, tdd30Days))}, " +
             "AvgFastingBG=${aimiFmt0(avgFastingBg)}, FastingSlope=${aimiFmt2(fastingScore)}, " +
