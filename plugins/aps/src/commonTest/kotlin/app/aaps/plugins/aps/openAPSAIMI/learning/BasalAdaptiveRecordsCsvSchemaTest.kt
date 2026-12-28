@@ -37,7 +37,7 @@ class BasalAdaptiveRecordsCsvSchemaTest {
 
         assertTrue(appended)
         val lines = storage.readLines(storage.file(BasalAdaptiveRecordsCsv.FILE_NAME))
-        assertTrue(lines[0].endsWith("appliedBasalMultiplier,hMult,nMult,nSource"), lines[0])
+        assertTrue(lines[0].endsWith("appliedBasalMultiplier,hMult,nMult,nSource,govTag"), lines[0])
         assertEquals(rowOne, lines[1])
         assertEquals(rowTwo, lines[2])
         assertEquals(4, lines.size, lines.toString())
@@ -98,7 +98,7 @@ class BasalAdaptiveRecordsCsvSchemaTest {
 
         val lines = storage.readLines(storage.file(BasalAdaptiveRecordsCsv.FILE_NAME))
         assertTrue(lines[0].startsWith("timestamp,bg,eventualBg"), lines[0])
-        assertTrue(lines[0].endsWith("appliedBasalMultiplier,hMult,nMult,nSource"), lines[0])
+        assertTrue(lines[0].endsWith("appliedBasalMultiplier,hMult,nMult,nSource,govTag"), lines[0])
     }
 
     @Test
@@ -109,6 +109,6 @@ class BasalAdaptiveRecordsCsvSchemaTest {
 
         val lines = storage.readLines(storage.file(BasalAdaptiveRecordsCsv.FILE_NAME))
         assertEquals(2, lines.size, lines.toString())
-        assertTrue(lines[0].endsWith("appliedBasalMultiplier,hMult,nMult,nSource"), lines[0])
+        assertTrue(lines[0].endsWith("appliedBasalMultiplier,hMult,nMult,nSource,govTag"), lines[0])
     }
 }

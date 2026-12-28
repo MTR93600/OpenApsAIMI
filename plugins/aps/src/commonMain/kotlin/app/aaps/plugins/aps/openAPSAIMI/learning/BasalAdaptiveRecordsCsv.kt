@@ -26,7 +26,12 @@ internal class BasalAdaptiveRecordsCsv(private val storage: AimiStorage) {
             // written before this change keeps parsing: the parser reads by name and guards on the
             // required block only. `basalScale` is NOT replaced; it still holds the heuristic
             // fallback the trainer anchors on today. See BasalNeuralLearner.recordRow.
-            ",appliedBasalMultiplier,hMult,nMult,nSource"
+            ",appliedBasalMultiplier,hMult,nMult,nSource" +
+            // Which decision point wrote the row. There are three, and a tick used to be able to
+            // write one row at each with the same tick clock, the earlier ones carrying a basal the
+            // pump never ran. Only the last row of a tick survives now, and this column says where
+            // it came from, so the question can be checked in the data instead of in the code.
+            ",govTag"
 
     /**
      * Appends one row, after the header was brought up to date.

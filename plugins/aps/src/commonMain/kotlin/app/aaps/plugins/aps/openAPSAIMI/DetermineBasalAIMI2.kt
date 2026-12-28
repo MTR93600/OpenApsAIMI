@@ -15437,11 +15437,30 @@ class DetermineBasalaimiSMB2 @Inject constructor(
             hMult = lastHMult,
             nMult = lastNMult,
             nSource = lastNSource,
+            govTag = govTag,
         )
         // The learner writes no file: its row goes back to the shell as a record.
-        recordRow?.let { row -> work.effects += AimiTickRecords.basalAdaptiveRow(row) }
-        // After the row, so that the training the shell starts sees the row of this tick.
-        work.effects += AimiTickRequests.trainBasalModel()
+        //
+        // ONE row per tick, and it is the LAST one. This function has three call sites - the main
+        // post-engine path, the logDecisionFinal early exits and the T3C path - and a tick that
+        // passes more than one of them used to append a row at each, all carrying the same tick
+        // clock. Measured on a 48.5-day corpus: 11.5 % of the rows were such repeats (832 pairs and
+        // 205 triples), and the EARLIER row is the wrong one - compared with the rate the pump
+        // really ran, its median error is 1.500 U/h against 0.096 U/h for the later row. The trainer
+        // was being taught a basal that never left the phone, so the row is now replaced in place
+        // instead of added, which keeps the value of the final decision.
+        recordRow?.let { row ->
+            val record = AimiTickRecords.basalAdaptiveRow(row)
+            val already = work.effects.indexOfFirst {
+                it is AimiTickEffect.Record && it.stream == AimiTickRecords.BASAL_ADAPTIVE_ROW
+            }
+            if (already >= 0) work.effects[already] = record else work.effects += record
+        }
+        // After the row, so that the training the shell starts sees the row of this tick. Asked for
+        // once, for the same reason as the row above.
+        if (work.effects.none { it is AimiTickEffect.Request && it.name == AimiTickRequests.TRAIN_BASAL_MODEL }) {
+            work.effects += AimiTickRequests.trainBasalModel()
+        }
         work.consoleLog.add(
             basalGovLine(
                 govTag = govTag,

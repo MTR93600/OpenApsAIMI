@@ -497,6 +497,12 @@ class BasalNeuralLearner @Inject constructor(
         nMult: Double = Double.NaN,
         /** Which source answered for N: `neural`, `heuristic` or `disabled`. */
         nSource: String = "unknown",
+        /**
+         * Which decision point asked for the row: the main path after the engine, a
+         * `logDecisionFinal` early exit, or the T3C path. It is written as the last column so the
+         * corpus says where each row came from, instead of leaving the question to the code.
+         */
+        govTag: String = "unknown",
     ): String? {
         val isT3cActive = preferences.get(BooleanKey.OApsAIMIT3cBrittleMode)
         val isAdaptiveBasalActive = preferences.get(BooleanKey.OApsAIMIT3cAdaptiveBasalEnabled)
@@ -560,6 +566,7 @@ class BasalNeuralLearner @Inject constructor(
                 hMult = hMult,
                 nMult = nMult,
                 nSource = nSource,
+                govTag = govTag,
             )
         } catch (e: Exception) {
             log.error("LEARNER_LOG", "Failed to build the record: ${e.message}")
@@ -586,12 +593,13 @@ class BasalNeuralLearner @Inject constructor(
         hMult: Double,
         nMult: Double,
         nSource: String,
+        govTag: String,
     ): String {
         val physio = if (physioFeatures.size == neutralPhysioFeatures.size) physioFeatures else neutralPhysioFeatures
         return "$nowMs,$bg,$eventualBg,$basal,$target,$accel,$duraMin,$duraAvg,$iob," +
             "$internalAggressivenessFactor,$internalBasalScalingFactor,${physio.joinToString(",")}," +
             "$bolusInsulinU,$cobGrams," +
-            "$appliedBasalMultiplier,$hMult,$nMult,$nSource\n"
+            "$appliedBasalMultiplier,$hMult,$nMult,$nSource,$govTag\n"
     }
 
     private fun updateGovernanceWindow(
