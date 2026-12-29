@@ -1732,6 +1732,27 @@ interface PersistenceLayer {
      */
     suspend fun insertVersionChangeIfChanged(versionName: String, versionCode: Int, gitRemote: String?, commitHash: String?)
 
+    // PreferenceChange
+
+    /**
+     * Records that a preference took a new value.
+     *
+     * Nothing used to write this table, although its entity, its DAO, the purge rule and the
+     * Nightscout reader were all there. One device of 43 days held 0 rows in it against 55 version
+     * changes and 8835 user entries, so "this setting was never changed" could not be told apart
+     * from "no change was ever recorded". An audit of 26 settings had to answer the second while it
+     * read like the first.
+     *
+     * A row means the value CHANGED. The caller is expected to drop a write that sets the value it
+     * already has, or the loop's own repeated writes would fill the table. A row does NOT mean a
+     * person made the change: the engine writes preferences too.
+     *
+     * @param timestamp when the value changed
+     * @param key the preference key, as it is stored
+     * @param value the new value, as text
+     */
+    suspend fun insertPreferenceChange(timestamp: Long, key: String, value: String)
+
     /**
      * Get list of db changed records in db since time
      *

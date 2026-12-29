@@ -258,6 +258,7 @@ internal class LearnerColdPersistence : PersistenceLayer {
     override suspend fun getLastStepsCountFromTimeToTime(startTime: Long, endTime: Long): SC? = unused()
     override suspend fun insertOrUpdateStepsCounts(stepsCounts: List<SC>): TransactionResult<SC> = unused()
     override suspend fun insertVersionChangeIfChanged(versionName: String, versionCode: Int, gitRemote: String?, commitHash: String?) { unused() }
+    override suspend fun insertPreferenceChange(timestamp: Long, key: String, value: String) { unused() }
     override suspend fun collectNewEntriesSince(since: Long, until: Long, limit: Int, offset: Int): NE = unused()
     override suspend fun getApsResultCloseTo(timestamp: Long): APSResult? = unused()
     override suspend fun getApsResults(start: Long, end: Long): List<APSResult> = unused()

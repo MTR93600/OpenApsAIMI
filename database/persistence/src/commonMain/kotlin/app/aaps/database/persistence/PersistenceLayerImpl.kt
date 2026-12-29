@@ -136,6 +136,7 @@ import app.aaps.database.transactions.UpdateNsIdTemporaryBasalTransaction
 import app.aaps.database.transactions.UpdateNsIdTemporaryTargetTransaction
 import app.aaps.database.transactions.UpdateNsIdTherapyEventTransaction
 import app.aaps.database.transactions.UserEntryTransaction
+import app.aaps.database.transactions.PreferenceChangeTransaction
 import app.aaps.database.transactions.VersionChangeTransaction
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
@@ -2677,6 +2678,10 @@ class PersistenceLayerImpl(
     // VersionChange
     override suspend fun insertVersionChangeIfChanged(versionName: String, versionCode: Int, gitRemote: String?, commitHash: String?) = withContext(aapsIoDispatcher) {
         repository.runTransactionSuspend(VersionChangeTransaction(versionName, versionCode, gitRemote, commitHash))
+    }
+
+    override suspend fun insertPreferenceChange(timestamp: Long, key: String, value: String) = withContext(aapsIoDispatcher) {
+        repository.runTransactionSuspend(PreferenceChangeTransaction(timestamp, key, value))
     }
 
     override suspend fun collectNewEntriesSince(since: Long, until: Long, limit: Int, offset: Int): NE = withContext(aapsIoDispatcher) {

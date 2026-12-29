@@ -53,11 +53,16 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.concurrent.Volatile
 import kotlin.math.max
@@ -122,6 +127,53 @@ class PreferencesImpl(
     override fun getSyncKeys(): List<NonPreferenceKey> =
         prefsList.filter { it.sync != null }
 
+    /**
+     * Where the preference history is written from. It outlives every write, and a write never waits
+     * for it: a row of history must not be able to delay or fail a setting.
+     */
+    private val historyScope = CoroutineScope(
+        SupervisorJob() + aapsIoDispatcher +
+            // History only, so a row that cannot be written must not reach the default handler and
+            // take the app down with it. The miss is visible in the table: the row is simply absent.
+            CoroutineExceptionHandler { _, _ -> }
+    )
+
+    /** Counts the rows this instance could not write. Observation only, and it is never read back. */
+    internal var historyWriteFailures = 0L
+        private set
+
+    /**
+     * Records that a preference took a NEW value, in the `preferenceChanges` table.
+     *
+     * Until this existed nothing in the repository ever wrote that table, although its entity, its
+     * DAO, a purge rule and a Nightscout reader were all there. On one device of 43 days it held 0
+     * rows against 55 version changes and 8835 user entries, so "this setting was never moved off
+     * its default" could not be told from "no change was ever recorded". An audit of 26 settings
+     * had to answer the second while it read like the first.
+     *
+     * Two limits to keep in mind when reading the table:
+     *  - Only a real change is written. The caller compares with the current value first, because
+     *    the engine rewrites some preferences on a loop tick and every one of those writes would
+     *    otherwise become a row.
+     *  - A row says the value changed, NOT that a person changed it. The engine writes preferences
+     *    too; `TpoSessionManager` is one such writer. Telling the two apart needs the writer to say
+     *    who it is, which this does not add.
+     *
+     * The composed keys are left out on purpose. They carry per-argument machinery, and one of them
+     * is written by [onLocalSyncedWrite] on every synced write, so recording them would double the
+     * table with sync stamps.
+     */
+    private fun recordChange(key: String, value: String) {
+        historyScope.launch {
+            try {
+                persistenceLayer.insertPreferenceChange(dateUtil.now(), key, value)
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                // History only. A setting must still be saved when its row cannot be.
+                historyWriteFailures++
+            }
+        }
+    }
+
     /** Local edit of a synced key: bump its monotonic modified stamp and signal the publisher. */
     private fun onLocalSyncedWrite(key: NonPreferenceKey) {
         if (key.sync?.direction != SyncDirection.Bidirectional) return
@@ -161,9 +213,11 @@ class PreferencesImpl(
         if (sp.contains(key.key)) sp.getBoolean(key.key, key.defaultValue) else null
 
     override fun put(key: BooleanNonPreferenceKey, value: Boolean) {
+        val changed = get(key) != value
         sp.putBoolean(key.key, value)
         booleanFlows[key.key]?.value = value
         onLocalSyncedWrite(key)
+        if (changed) recordChange(key.key, value.toString())
     }
 
     override fun putRemote(key: BooleanNonPreferenceKey, value: Boolean, version: Long) {
@@ -195,10 +249,12 @@ class PreferencesImpl(
         if (sp.contains(key.key)) sp.getString(key.key, key.defaultValue) else null
 
     override fun put(key: StringNonPreferenceKey, value: String) {
+        val changed = get(key) != value
         sp.putString(key.key, value)
         stringFlows[key.key]?.value = value
         onLocalSyncedWrite(key)
         if (key.key == StringKey.GeneralUnits.key) refreshUnitDoubleFlows()
+        if (changed) recordChange(key.key, value.toString())
     }
 
     override fun putRemote(key: StringNonPreferenceKey, value: String, version: Long) {
@@ -223,9 +279,11 @@ class PreferencesImpl(
         if (sp.contains(key.key)) sp.getDouble(key.key, key.defaultValue) else null
 
     override fun put(key: DoubleNonPreferenceKey, value: Double) {
+        val changed = get(key) != value
         sp.putDouble(key.key, value)
         doubleFlows[key.key]?.value = value
         onLocalSyncedWrite(key)
+        if (changed) recordChange(key.key, value.toString())
     }
 
     override fun putRemote(key: DoubleNonPreferenceKey, value: Double, version: Long) {
@@ -263,9 +321,11 @@ class PreferencesImpl(
         if (sp.contains(key.key)) profileUtil().valueInCurrentUnitsDetect(sp.getDouble(key.key, key.defaultValue)) else null
 
     override fun put(key: UnitDoublePreferenceKey, value: Double) {
+        val changed = get(key) != value
         sp.putDouble(key.key, value)
         unitDoubleFlows[key.key]?.value = get(key)
         onLocalSyncedWrite(key)
+        if (changed) recordChange(key.key, value.toString())
     }
 
     override fun putRemote(key: UnitDoublePreferenceKey, value: Double, version: Long) {
@@ -304,9 +364,11 @@ class PreferencesImpl(
         if (sp.contains(key.key)) sp.getInt(key.key, key.defaultValue) else null
 
     override fun put(key: IntNonPreferenceKey, value: Int) {
+        val changed = get(key) != value
         sp.putInt(key.key, value)
         intFlows[key.key]?.value = value
         onLocalSyncedWrite(key)
+        if (changed) recordChange(key.key, value.toString())
     }
 
     override fun putRemote(key: IntNonPreferenceKey, value: Int, version: Long) {
@@ -359,9 +421,11 @@ class PreferencesImpl(
         if (sp.contains(key.key)) sp.getLong(key.key, key.defaultValue) else null
 
     override fun put(key: LongNonPreferenceKey, value: Long) {
+        val changed = get(key) != value
         sp.putLong(key.key, value)
         longFlows[key.key]?.value = value
 
+        if (changed) recordChange(key.key, value.toString())
     }
 
     override fun observe(key: LongNonPreferenceKey): StateFlow<Long> =
