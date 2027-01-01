@@ -118,6 +118,32 @@ behaviour and the wire formats are ported into Kotlin:
 
 
 -------------------------------------------------------------------------------
+3b. Binary tables in src/commonMain/resources/libre3/
+-------------------------------------------------------------------------------
+
+All 36 files come from the MIT LibreCRKit tree at the pin above
+(Sources/LibreCRKit/Resources/RuntimeTables). They are read only through
+`libre3ReadTable` / `libre3HasTable`, so they can be replaced by a download
+later without a change to the driver. Without them the first pairing is
+refused, with the names of the missing files.
+
+  phone_cert_162b.bin (162 bytes, family prefix 03 03) - the phone certificate
+  sent during the first pairing. The sibling with prefix 03 00 is refused by
+  live sensors and is not used.
+  libaes_*.bin (9 files) - the table banks of the block maker of the pairing
+  messages.
+  phase5_keysched_region_274000.bin - the static region that the phase 5 key
+  schedule reads.
+  sbox_19bit_lib_986819.bin and child23_ttable_b_ext_976ea8_100000.bin - the
+  two large lookup tables that each step of the first pairing scheme reads.
+  firstpair_*.bin (23 files) - the tables of the first pairing scheme.
+
+The upstream states that these tables come from clean-room research on the
+sensor maker's own library, and that they are the same for every user and
+install. See section 5 b.
+
+
+-------------------------------------------------------------------------------
 4. What is NOT in this module
 -------------------------------------------------------------------------------
 
@@ -133,10 +159,11 @@ behaviour and the wire formats are ported into Kotlin:
 
   a. Both upstreams are MIT, so the licence side of the port is simple: keep the
      two copyright notices above and ship this NOTICE.
-  b. The code in crypto/LibAes* and crypto/firstpair/ ports the upstream's
-     description of routines of the sensor maker's own library. Its constants
-     are addresses and offsets in that library. The upstream states that this
-     comes from clean-room research. MIT covers the upstream authors' own
+  b. The tables of section 3b, and the code in crypto/LibAes* and
+     crypto/firstpair/, come from the upstream's description of the sensor
+     maker's own library. The constants in that code are addresses and
+     offsets in that library. The upstream states that this comes from
+     clean-room research. MIT covers the upstream authors' own
      contribution; it cannot grant rights that the upstream did not hold. This
      is a residual risk and a maintainer decision, not a licence question.
   c. Licence review is separate from safety and regulation. An MIT port does not
