@@ -276,37 +276,26 @@ class Libre3SensorStore(
         lock.withLock { prefs.edit { putString(KEY_SENSOR_CHANGE_SERIAL, serialNumber) } }
     }
 
-    /** Forgets the sensor and its keys. Used when the user starts a different sensor. */
-    fun clear() {
-        // The receiver id and its unique text stay, because this phone keeps its identity.
-        lock.withLock {
-            prefs.editAndWait {
-                remove(KEY_SERIAL)
-                remove(KEY_MAC)
-                remove(KEY_PIN)
-                remove(KEY_GENERATION)
-                remove(KEY_WARMUP_MINUTES)
-                remove(KEY_WEAR_MINUTES)
-                remove(KEY_ACTIVATED_AT)
-                remove(KEY_LAST_LIFE_COUNT)
-                remove(KEY_PHASE5_RAW_KEY)
-                remove(KEY_K_ENC)
-                remove(KEY_IV_ENC)
-                remove(KEY_SENSOR_CHANGE_SERIAL)
-            }
-        }
-    }
-
     /**
-     * Wipes this slot's file completely.
+     * Forgets how to reach the sensor: its address, PIN and keys. [loadIdentity] gives null after it, so no link starts.
+     * Nothing is written to the sensor, so it keeps running and another app can scan it (the user's "Forget this
+     * sensor").
      *
-     * Only for a pre-soak file. It must never be called on the production file: that one also holds
-     * the receiver id of this phone, and this call would take it away. A pre-soak file does not hold
-     * the receiver id at all, so nothing shared can be lost here.
+     * The serial, the last life counter and the sensor change mark stay: when the same sensor is scanned again, no
+     * reading is stored twice and its sensor change is not recorded again (acceptance B4, B5). A different sensor resets
+     * them in [saveIdentityAndWait].
      *
      * @return true only when the change really reached the disk.
      */
-    fun clearAll(): Boolean = lock.withLock { prefs.editAndWait { clear() } }
+    fun forgetPairing(): Boolean = lock.withLock {
+        prefs.editAndWait {
+            remove(KEY_MAC)
+            remove(KEY_PIN)
+            remove(KEY_PHASE5_RAW_KEY)
+            remove(KEY_K_ENC)
+            remove(KEY_IV_ENC)
+        }
+    }
 
     /**
      * Keeps this slot's collect-only progress, so a restart does not send a warming pre-soak back to

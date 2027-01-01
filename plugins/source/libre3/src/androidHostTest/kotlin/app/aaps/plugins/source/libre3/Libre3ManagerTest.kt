@@ -361,4 +361,22 @@ class Libre3ManagerTest {
         assertThat(alert.raisedAt).isEqualTo(ending)
         assertThat(alert.lifetime).isEqualTo(AlertLifetime.EVENT)
     }
+
+    /** The user's "Forget this sensor": the link ends, nothing is written to the sensor, and the marks of the sensor stay. */
+    @Test
+    fun `a forgotten sensor has no link, and the same sensor scanned again stores nothing twice`() = runTest {
+        val manager = activeManager()
+        give(reading(lifeCount = 120))
+
+        manager.forgetSensor()
+        runCurrent()
+
+        assertThat(links.single().closed).isTrue()
+        assertThat(manager.identity.value).isNull()
+        assertThat(manager.attention.value).isEqualTo(CgmAttention.NOT_PAIRED)
+        // The same sensor comes back with its old marks: reading 120 and its sensor change are not stored again.
+        Libre3SensorStore(prefs).saveIdentityAndWait(IDENTITY)
+        assertThat(Libre3SensorStore(prefs).loadLastLifeCount()).isEqualTo(120)
+        assertThat(Libre3SensorStore(prefs).loadSensorChangeLoggedSerial()).isEqualTo(IDENTITY.serialNumber)
+    }
 }

@@ -1,5 +1,6 @@
 package app.aaps.plugins.source.libre3
 
+import app.aaps.core.data.model.GV
 import app.aaps.core.data.ue.DriverLogSource
 import app.aaps.core.interfaces.alerts.Alert
 import app.aaps.core.interfaces.alerts.AlertLifetime
@@ -142,6 +143,11 @@ class Libre3Manager(
 
     private val _problemSince = MutableStateFlow<Long?>(null)
 
+    private val _lastReading = MutableStateFlow<GV?>(null)
+
+    /** The last reading that was stored in this run, for the status screen, or null. */
+    val lastReading: StateFlow<GV?> = _lastReading.asStateFlow()
+
     private val _lastStatus = MutableStateFlow<Libre3PatchStatus?>(null)
 
     /** The last health message of the sensor, or null. */
@@ -251,6 +257,27 @@ class Libre3Manager(
         }
     }
 
+    /**
+     * Forgets the sensor: the link ends and AAPS no longer reaches the sensor. Nothing is written to the sensor, so it
+     * keeps running and its own app, or another phone, can scan it again. A new NFC scan in AAPS takes it back.
+     */
+    fun forgetSensor() {
+        Libre3Log.i("$SESSION: the user forgets the sensor")
+        scope.launch {
+            mutex.withLock {
+                closeLink()
+                store.forgetPairing()
+                _identity.value = store.loadIdentity()
+                _stoppedReason.value = null
+                _stoppedAt.value = null
+                _fault.value = null
+                unknownInARow = 0
+                _lastStatus.value = null
+                _lastReading.value = null
+            }
+        }
+    }
+
     // ---- the link ----
 
     override fun onGlucose(reading: Libre3GlucoseReading) {
@@ -350,6 +377,7 @@ class Libre3Manager(
             return
         }
         // The marks move only after the reading reached the database.
+        _lastReading.value = value
         store.saveLastLifeCount(reading.lifeCount)
         if (insertion != null) store.saveSensorChangeLoggedSerial(identity.serialNumber)
         Libre3Log.i("$BG: stored ${value.value} mg/dL at ${value.timestamp} life=${reading.lifeCount} sensorChange=${insertion != null}")

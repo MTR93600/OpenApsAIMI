@@ -7,12 +7,17 @@ import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.plugin.PermissionGroup
 import app.aaps.core.interfaces.plugin.PluginBase
 import app.aaps.core.interfaces.plugin.PluginDescription
+import app.aaps.core.interfaces.pump.ble.BleCentral
 import app.aaps.core.interfaces.pump.bluetoothPermissionGroup
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.source.BgSourceGroup
 import app.aaps.core.interfaces.source.CgmAttention
 import app.aaps.core.interfaces.source.CgmDriver
 import app.aaps.core.interfaces.source.CgmSensorState
+import app.aaps.core.ui.compose.pump.BleReadyCheck
+import app.aaps.plugins.source.libre3.compose.IcPluginLibre3
+import app.aaps.plugins.source.libre3.compose.Libre3ComposeContent
+import app.aaps.plugins.source.libre3.ports.Libre3Phone
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -30,10 +35,15 @@ class Libre3SourcePlugin(
     rh: TextResolver,
     aapsLogger: AAPSLogger,
     notificationManager: NotificationManager,
+    bleReadyCheck: BleReadyCheck,
+    bleCentral: BleCentral,
+    phone: Libre3Phone,
     private val manager: Libre3Manager
 ) : PluginBase(
     PluginDescription()
         .mainType(PluginType.BGSOURCE)
+        .composeContent { _ -> Libre3ComposeContent(rh.gs(Libre3Strings.libre3_name), bleReadyCheck, bleCentral, phone) }
+        .icon(IcPluginLibre3)
         .pluginName(Libre3Strings.libre3_name)
         .preferencesVisibleInSimpleMode(false)
         .description(Libre3Strings.libre3_description),

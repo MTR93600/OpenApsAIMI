@@ -1,5 +1,7 @@
 plugins {
     id("kmp-android-library")
+    alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.metro)
 }
 
@@ -29,9 +31,23 @@ kotlin {
             implementation(project(":core:data"))
             implementation(project(":core:interfaces"))
             implementation(project(":core:keys"))
+            implementation(project(":core:ui"))
+            // The readings list that every BG source shows, as the Libre 2, Dexcom G7 and Eversense drivers
+            implementation(project(":plugins:source"))
+
+            api(libs.jetbrains.compose.runtime)
+            api(libs.jetbrains.compose.foundation)
+            api(libs.jetbrains.compose.ui)
+            api(libs.jetbrains.compose.material3)
+            api(libs.jetbrains.lifecycle.viewmodel.compose)
+            api(libs.jetbrains.lifecycle.runtime.compose)
+            implementation(libs.jetbrains.compose.material.icons.extended)
         }
         jvmSharedMain.dependencies {
             implementation(libs.org.slf4j.api)
+        }
+        androidMain.dependencies {
+            implementation(libs.androidx.activity.compose)
         }
         iosMain.dependencies {
             implementation(libs.cryptography.core)
