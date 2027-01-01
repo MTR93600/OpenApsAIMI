@@ -3,6 +3,7 @@ package app.aaps.plugins.source.libre3
 import app.aaps.core.data.model.GV
 import app.aaps.core.data.ue.DriverLogSource
 import app.aaps.core.interfaces.alerts.Alert
+import app.aaps.core.interfaces.alerts.AlertAction
 import app.aaps.core.interfaces.alerts.AlertLifetime
 import app.aaps.core.interfaces.alerts.Alerts
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
@@ -236,8 +237,20 @@ class Libre3Manager(
     /** Raises and resolves the alerts. Only changed under [mutex]. */
     private var alertWatch: Job? = null
 
-    /** The alerts raised now, by key. Only used by [alertWatch], and by [stopAlertWatch] after it stopped. */
-    private var raised: Map<String, Libre3AlertRules.Wanted> = emptyMap()
+    /**
+     * The alerts raised now, by key, with whether they carry the switch to the second sensor. Only used by [alertWatch],
+     * and by [stopAlertWatch] after it stopped.
+     */
+    private var raised: Map<String, Pair<Libre3AlertRules.Wanted, Boolean>> = emptyMap()
+
+    /**
+     * The step on the "sensor error", "sensor ended" and "sensor stopped early" alerts while there is a second sensor to
+     * switch to, as the Dexcom G7 driver has it. The sensor in use gives the loop nothing then, so the switch loses
+     * nothing; it checks its rules again.
+     */
+    private val switchToSecondAction = AlertAction(Libre3Strings.libre3_alert_action_switch_to_second) {
+        promote(allowEarly = true) !is PromotionResult.Rejected
+    }
 
     /** No sensor, or a link that waits for a new NFC scan: only the user can fix that. */
     val attention: StateFlow<CgmAttention?> by lazy {
@@ -740,7 +753,8 @@ class Libre3Manager(
      * with the times of the sensor (A4).
      */
     private fun watchAlerts(): Job = scope.launch {
-        combine(identity, _fault, _stoppedAt) { sensor, fault, stoppedAt -> Triple(sensor, fault, stoppedAt) }
+        // The second sensor too: it puts the switch on the alerts of a sensor that gives nothing, and takes it off again.
+        combine(identity, _fault, _stoppedAt, stagingIdentity, _stagingFailed) { sensor, fault, stoppedAt, _, _ -> Triple(sensor, fault, stoppedAt) }
             .collectLatest { (sensor, fault, stoppedAt) ->
                 while (true) {
                     val now = dateUtil.now()
@@ -755,12 +769,13 @@ class Libre3Manager(
 
     /** Raises what is new or changed, and resolves what is gone (A6). */
     private fun applyAlerts(wanted: List<Libre3AlertRules.Wanted>) {
-        val next = wanted.associateBy { it.key }
+        val canSwitch = _stagingIdentity.value != null && !_stagingFailed.value
+        val next = wanted.associate { it.key to (it to (canSwitch && it.kind in SWITCHABLE)) }
         (raised.keys - next.keys).forEach { key ->
             Libre3Log.i("$SESSION: alert $key resolved")
             alerts.resolve(Libre3AlertKind.SOURCE, key)
         }
-        next.values.filter { raised[it.key] != it }.forEach { alert ->
+        next.values.filter { raised[it.first.key] != it }.forEach { (alert, withSwitch) ->
             Libre3Log.i("$SESSION: alert ${alert.key} raised since=${alert.raisedAt}")
             alerts.raise(
                 Alert(
@@ -770,6 +785,7 @@ class Libre3Manager(
                     title = alert.kind.title,
                     text = textOf(alert),
                     raisedAt = alert.raisedAt,
+                    action = switchToSecondAction.takeIf { withSwitch },
                     // "Ends soon" is a message to read: the sensor never says that it has passed (A9).
                     lifetime = if (alert.kind == Libre3AlertKind.SENSOR_ENDING) AlertLifetime.EVENT else AlertLifetime.CONDITION
                 )
@@ -812,5 +828,8 @@ class Libre3Manager(
     private companion object {
 
         const val MINUTE_MS = 60_000L
+
+        /** The alerts of a sensor in use that gives the loop nothing: they carry the switch to the second sensor. */
+        val SWITCHABLE = setOf(Libre3AlertKind.SENSOR_ERROR, Libre3AlertKind.SENSOR_ENDED, Libre3AlertKind.SENSOR_ENDED_EARLY)
     }
 }

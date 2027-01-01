@@ -596,4 +596,47 @@ class Libre3ManagerTest {
         assertThat(Libre3SensorStore(prefs).loadIdentity()?.serialNumber).isEqualTo(second.serialNumber)
         assertThat(Libre3SensorStore(prefs).loadTakenIntoUse()).isGreaterThan(0L)
     }
+
+    // ---- the switch on the alerts ----
+
+    /** As the Dexcom G7: the alarm of a sensor that gives nothing has the switch to the second sensor, and it switches. */
+    @Test
+    fun `the alert of an ended sensor carries the switch to the second sensor`() = test {
+        clockAtSecond(30)
+        managerWithSecond()
+
+        listeners.last().onPatchStatus(status(error = 5))
+        runCurrent()
+
+        val alert = raised.getValue(Libre3AlertKind.SENSOR_ENDED_EARLY.id)
+        val action = alert.action!!
+        assertThat(action.run()).isTrue()
+        runCurrent()
+        assertThat(Libre3SensorStore(prefs).loadIdentity()?.serialNumber).isEqualTo(second.serialNumber)
+    }
+
+    @Test
+    fun `without a second sensor the alert has no switch`() = test {
+        activeManager()
+
+        listeners.last().onPatchStatus(status(error = 5))
+        runCurrent()
+
+        assertThat(raised.getValue(Libre3AlertKind.SENSOR_ENDED_EARLY.id).action).isNull()
+    }
+
+    /** A second sensor that reports a fault can never take over, so the alert loses the switch. */
+    @Test
+    fun `a failed second sensor takes the switch off the alert`() = test {
+        clockAtSecond(30)
+        managerWithSecond()
+        listeners.last().onPatchStatus(status(error = 5))
+        runCurrent()
+        assertThat(raised.getValue(Libre3AlertKind.SENSOR_ENDED_EARLY.id).action).isNotNull()
+
+        stagingListeners.last().onPatchStatus(status(error = 3, life = 31))
+        runCurrent()
+
+        assertThat(raised.getValue(Libre3AlertKind.SENSOR_ENDED_EARLY.id).action).isNull()
+    }
 }

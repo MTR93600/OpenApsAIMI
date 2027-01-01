@@ -116,4 +116,5 @@
     <string name="libre3_auto_switch_hours_summary">Hours after the scan of the second sensor before AAPS switches to it by itself.</string>
     <string name="libre3_alert_sensor_switched">Libre 3 second sensor in use</string>
     <string name="libre3_alert_sensor_switched_text" comment="%1$s=serial number of the sensor. Example: AAPS switched to sensor 0RRC989AQ. Its values now go to the loop.">AAPS switched to sensor %1$s. Its values now go to the loop.</string>
+    <string name="libre3_alert_action_switch_to_second" comment="Button on the sensor error and sensor ended alarms">Switch to the second sensor</string>
 </resources>
