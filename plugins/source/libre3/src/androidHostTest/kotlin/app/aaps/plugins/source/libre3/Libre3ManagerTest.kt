@@ -2,9 +2,14 @@ package app.aaps.plugins.source.libre3
 
 import app.aaps.core.data.model.GV
 import app.aaps.core.data.model.SourceSensor
+import app.aaps.core.interfaces.alerts.Alert
+import app.aaps.core.interfaces.alerts.AlertLifetime
+import app.aaps.core.interfaces.alerts.Alerts
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.source.CgmAttention
 import app.aaps.core.interfaces.utils.DateUtil
+import app.aaps.plugins.source.libre3.alerts.Libre3AlertKind
+import app.aaps.plugins.source.libre3.alerts.Libre3AlertRules
 import app.aaps.plugins.source.libre3.ble.Libre3LinkListener
 import app.aaps.plugins.source.libre3.ble.Libre3LinkState
 import app.aaps.plugins.source.libre3.identity.Libre3SensorIdentity
@@ -15,6 +20,8 @@ import app.aaps.plugins.source.libre3.nfc.Libre3NfcSession
 import app.aaps.plugins.source.libre3.nfc.Libre3NfcTag
 import app.aaps.plugins.source.libre3.nfc.Libre3NfcTransceiver
 import app.aaps.plugins.source.libre3.parse.Libre3GlucoseReading
+import app.aaps.plugins.source.libre3.parse.Libre3PatchState
+import app.aaps.plugins.source.libre3.parse.Libre3PatchStatus
 import app.aaps.plugins.source.libre3.parse.Libre3SensorCondition
 import app.aaps.plugins.source.libre3.parse.Libre3Trend
 import app.aaps.plugins.source.libre3.ports.Libre3Link
@@ -24,6 +31,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -88,6 +96,14 @@ class Libre3ManagerTest {
         }
     }
 
+    /** The alerts raised and not resolved, by key. */
+    private val raised = mutableMapOf<String, Alert>()
+    private val alerts: Alerts = mock {
+        on { raise(any()) } doAnswer { call -> (call.arguments[0] as Alert).let { raised[it.key] = it }; Unit }
+        on { resolve(any(), any()) } doAnswer { call -> raised.remove(call.arguments[1] as String); Unit }
+        on { resolveAll(any()) } doAnswer { raised.clear(); Unit }
+    }
+
     /** The settings file of the sensor: it stays over an app restart. */
     private val prefs = MemorySensorPrefs()
     private val links = mutableListOf<FakeLink>()
@@ -97,7 +113,7 @@ class Libre3ManagerTest {
     private fun TestScope.manager(): Libre3Manager {
         virtualTime = { testScheduler.currentTime }
         val store = Libre3SensorStore(prefs)
-        return Libre3Manager(dateUtil, persistence, store, factory, Libre3NfcSession(store, nowMs = ::now), StandardTestDispatcher(testScheduler))
+        return Libre3Manager(dateUtil, persistence, alerts, store, factory, Libre3NfcSession(store, nowMs = ::now), StandardTestDispatcher(testScheduler))
     }
 
     private fun TestScope.activeManager(): Libre3Manager {
@@ -265,5 +281,84 @@ class Libre3ManagerTest {
 
         assertThat(manager.scan(tag, Libre3NfcConsent(ByteArray(8), activate = true))).isEqualTo(Libre3ScanOutcome.NotActive)
         assertThat(touched).isFalse()
+    }
+
+    // ---- the alerts (acceptance, section A) ----
+
+    private fun status(error: Int = 0, state: Int = 4, life: Int = 4000) = Libre3PatchStatus(
+        lifeCount = life, errorData = error, eventData = 0, index = 0, patchState = Libre3PatchState(state),
+        currentLifeCount = life, stackDisconnectReason = 0, appDisconnectReason = 0,
+    )
+
+    private fun TestScope.give(status: Libre3PatchStatus) {
+        listeners.last().onPatchStatus(status)
+        runCurrent()
+    }
+
+    @Test
+    fun `a fault of the sensor is raised at the time of the sensor and resolved when it is gone`() = runTest {
+        val manager = activeManager()
+
+        give(status(error = 3, life = 4000))
+
+        val alert = raised.getValue(Libre3AlertKind.SENSOR_ERROR.id)
+        assertThat(alert.raisedAt).isEqualTo(START + 4000 * MINUTE)
+        assertThat(alert.lifetime).isEqualTo(AlertLifetime.CONDITION)
+        assertThat(manager.hasSensorError()).isTrue()
+
+        give(status(life = 4001))
+        assertThat(raised).isEmpty()
+        assertThat(manager.hasSensorError()).isFalse()
+    }
+
+    @Test
+    fun `a code the driver does not know counts only from the second message in a row`() = runTest {
+        activeManager()
+
+        give(status(error = 99, life = 4000))
+        assertThat(raised).isEmpty()
+
+        give(status(error = 99, life = 4001))
+        assertThat(raised.keys).containsExactly(Libre3AlertKind.SENSOR_ERROR.id)
+    }
+
+    @Test
+    fun `a transmission problem raises nothing`() = runTest {
+        activeManager()
+
+        give(status(error = 7))
+
+        assertThat(raised).isEmpty()
+    }
+
+    @Test
+    fun `a refused link is raised, and a stopped driver resolves all its alerts`() = runTest {
+        val manager = activeManager()
+        val stoppedAt = now()
+
+        listeners.last().onStopped("the sensor refused this phone")
+        runCurrent()
+        assertThat(raised.getValue(Libre3AlertKind.PAIRING_LOST.id).raisedAt).isEqualTo(stoppedAt)
+
+        manager.setActive(false)
+        runCurrent()
+        assertThat(raised).isEmpty()
+    }
+
+    @Test
+    fun `the end of life is announced 12 hours before, as a message to read`() = runTest {
+        activeManager()
+        val end = START + IDENTITY.wearDurationMinutes * MINUTE
+        val ending = end - Libre3AlertRules.ENDING_LEAD_MS
+
+        advanceTimeBy(ending - now() - MINUTE)
+        runCurrent()
+        assertThat(raised).isEmpty()
+
+        advanceTimeBy(2 * MINUTE)
+        runCurrent()
+        val alert = raised.getValue(Libre3AlertKind.SENSOR_ENDING.id)
+        assertThat(alert.raisedAt).isEqualTo(ending)
+        assertThat(alert.lifetime).isEqualTo(AlertLifetime.EVENT)
     }
 }

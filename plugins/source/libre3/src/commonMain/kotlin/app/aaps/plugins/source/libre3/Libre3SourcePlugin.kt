@@ -55,8 +55,8 @@ class Libre3SourcePlugin(
         manager.setActive(false)
     }
 
-    /** The sensor is linked but gives no reading that can be used. */
-    override fun hasSensorError(): Boolean = manager.hasProblem()
+    /** The sensor is linked but gives no reading that can be used, or it reported a fault or its end. */
+    override fun hasSensorError(): Boolean = manager.hasSensorError()
 
     /** The sensor age limits follow it (acceptance B7: the source reports it, core decides). 0 while no sensor is known. */
     override val sensorLifetimeHours: StateFlow<Int> get() = manager.sensorLifetimeHours

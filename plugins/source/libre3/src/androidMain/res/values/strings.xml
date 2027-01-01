@@ -2,4 +2,15 @@
 <resources>
     <string name="libre3_name">Libre 3 / 3 Plus / Select</string>
     <string name="libre3_description">Read glucose values directly from a FreeStyle Libre 3, Libre 3 Plus or Libre Select sensor, over NFC and Bluetooth. No other app is needed.</string>
+
+    <string name="libre3_alert_sensor_error">Libre 3 sensor error</string>
+    <string name="libre3_alert_sensor_error_text">The sensor reports a fault and gives no glucose values. Replace the sensor.</string>
+    <string name="libre3_alert_pairing_lost">Libre 3 sensor not connected</string>
+    <string name="libre3_alert_pairing_lost_text">The sensor does not accept this phone any more. Scan the sensor again with the phone.</string>
+    <string name="libre3_alert_sensor_ending">Libre 3 sensor ends soon</string>
+    <string name="libre3_alert_sensor_ending_text" comment="%1$s=time of day when the sensor ends. Example: The sensor ends at 14:30.">The sensor ends at %1$s. Have a new sensor ready.</string>
+    <string name="libre3_alert_sensor_ended">Libre 3 sensor ended</string>
+    <string name="libre3_alert_sensor_ended_text">The sensor has reached the end of its life and gives no more glucose values. Replace the sensor.</string>
+    <string name="libre3_alert_sensor_ended_early">Libre 3 sensor stopped early</string>
+    <string name="libre3_alert_sensor_ended_early_text">The sensor stopped before the end of its life and gives no more glucose values. Replace the sensor.</string>
 </resources>

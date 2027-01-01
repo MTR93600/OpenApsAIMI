@@ -1,16 +1,23 @@
 package app.aaps.plugins.source.libre3
 
 import app.aaps.core.data.ue.DriverLogSource
+import app.aaps.core.interfaces.alerts.Alert
+import app.aaps.core.interfaces.alerts.AlertLifetime
+import app.aaps.core.interfaces.alerts.Alerts
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.source.CgmAttention
 import app.aaps.core.interfaces.source.CgmSensorState
 import app.aaps.core.interfaces.source.CgmWarmup
 import app.aaps.core.interfaces.utils.DateUtil
+import app.aaps.core.keys.interfaces.TextRef
+import app.aaps.core.keys.interfaces.TextRef.Companion.withArgs
 import app.aaps.plugins.source.libre3.Libre3LogMarkers.BG
 import app.aaps.plugins.source.libre3.Libre3LogMarkers.ERROR
 import app.aaps.plugins.source.libre3.Libre3LogMarkers.NFC
 import app.aaps.plugins.source.libre3.Libre3LogMarkers.SESSION
+import app.aaps.plugins.source.libre3.alerts.Libre3AlertKind
+import app.aaps.plugins.source.libre3.alerts.Libre3AlertRules
 import app.aaps.plugins.source.libre3.ble.Libre3LinkListener
 import app.aaps.plugins.source.libre3.ble.Libre3LinkState
 import app.aaps.plugins.source.libre3.identity.Libre3SensorIdentity
@@ -24,6 +31,7 @@ import app.aaps.plugins.source.libre3.nfc.Libre3NfcSession
 import app.aaps.plugins.source.libre3.nfc.Libre3NfcTag
 import app.aaps.plugins.source.libre3.parse.Libre3GlucoseReading
 import app.aaps.plugins.source.libre3.parse.Libre3PatchStatus
+import app.aaps.plugins.source.libre3.parse.Libre3SensorError
 import app.aaps.plugins.source.libre3.ports.Libre3Link
 import app.aaps.plugins.source.libre3.ports.Libre3LinkFactory
 import app.aaps.plugins.source.libre3.warmup.Libre3WarmupClock
@@ -38,12 +46,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -85,6 +95,7 @@ sealed interface Libre3ScanOutcome {
 class Libre3Manager(
     private val dateUtil: DateUtil,
     private val persistenceLayer: PersistenceLayer,
+    private val alerts: Alerts,
     private val store: Libre3SensorStore,
     private val linkFactory: Libre3LinkFactory,
     private val nfc: Libre3NfcSession,
@@ -136,6 +147,19 @@ class Libre3Manager(
     /** The last health message of the sensor, or null. */
     val lastStatus: StateFlow<Libre3PatchStatus?> = _lastStatus.asStateFlow()
 
+    /** Since when the link waits for a new NFC scan: the time the driver saw it stop, for the alert (A4). */
+    private val _stoppedAt = MutableStateFlow<Long?>(null)
+
+    /** What the health messages say, see [Libre3AlertRules.faultOf]. Only changed under [mutex]. */
+    private val _fault = MutableStateFlow<Libre3AlertRules.SensorFault?>(null)
+    private var unknownInARow = 0
+
+    /** Raises and resolves the alerts. Only changed under [mutex]. */
+    private var alertWatch: Job? = null
+
+    /** The alerts raised now, by key. Only used by [alertWatch], and by [stopAlertWatch] after it stopped. */
+    private var raised: Map<String, Libre3AlertRules.Wanted> = emptyMap()
+
     /** No sensor, or a link that waits for a new NFC scan: only the user can fix that. */
     val attention: StateFlow<CgmAttention?> by lazy {
         combine(identity, stoppedReason, ::attentionOf).stateIn(scope, SharingStarted.Eagerly, attentionOf(identity.value, stoppedReason.value))
@@ -167,13 +191,22 @@ class Libre3Manager(
     /** True while the sensor is linked but gives no reading that can be used. */
     fun hasProblem(): Boolean = _problemSince.value != null
 
+    /** A problem, or a fault or an end that the sensor reported. */
+    fun hasSensorError(): Boolean = hasProblem() || _fault.value != null
+
     /** Called by the plugin. When active, the link runs and readings go to the database. */
     fun setActive(value: Boolean) {
         Libre3Log.i("$SESSION: active=$value")
         active = value
         scope.launch {
             mutex.withLock {
-                if (active) startLink() else closeLink()
+                if (active) {
+                    startLink()
+                    if (alertWatch?.isActive != true) alertWatch = watchAlerts()
+                } else {
+                    closeLink()
+                    stopAlertWatch()
+                }
             }
         }
     }
@@ -206,8 +239,11 @@ class Libre3Manager(
                     closeLink()
                     _identity.value = store.loadIdentity()
                     _stoppedReason.value = null
+                    _stoppedAt.value = null
                     _problemSince.value = null
                     _lastStatus.value = null
+                    _fault.value = null
+                    unknownInARow = 0
                     if (outcome.result.readyForBle && active) startLink()
                 }
                 Libre3ScanOutcome.Stored(outcome.result)
@@ -237,6 +273,7 @@ class Libre3Manager(
             return
         }
         _stoppedReason.value = null
+        _stoppedAt.value = null
         val created = linkFactory.create(store, this)
         link = created
         linkObserver = scope.launch { created.state.collect { _linkState.value = it } }
@@ -263,6 +300,7 @@ class Libre3Manager(
                         is Event.Status  -> handleStatus(event.status)
                         is Event.Stopped -> if (event.link === link) {
                             _stoppedReason.value = event.reason
+                            _stoppedAt.value = dateUtil.now()
                             closeLink()
                         }
                     }
@@ -317,11 +355,87 @@ class Libre3Manager(
         Libre3Log.i("$BG: stored ${value.value} mg/dL at ${value.timestamp} life=${reading.lifeCount} sensorChange=${insertion != null}")
     }
 
-    /** Under [mutex]. What the health messages mean for the alerts comes with them. */
+    /** Under [mutex]. */
     private fun handleStatus(status: Libre3PatchStatus) {
         if (!active) return
         _lastStatus.value = status
         Libre3Log.i("$SESSION: sensor status life=${status.currentLifeCount} error=${status.sensorError} state=${status.patchState}")
+        val identity = _identity.value ?: return
+        val raw = Libre3AlertRules.faultOf(status)
+        // A code this driver does not know counts only from the second message in a row.
+        val fault = if (raw == Libre3AlertRules.Fault.ERROR && status.sensorError == Libre3SensorError.UNKNOWN) {
+            unknownInARow++
+            raw.takeIf { unknownInARow >= Libre3AlertRules.UNKNOWN_ERRORS_TO_FAIL }
+        } else {
+            unknownInARow = 0
+            raw
+        }
+        val current = _fault.value
+        _fault.value = when {
+            fault == null            -> null
+            current?.fault == fault  -> current // the same problem keeps the time it began
+            else                     -> Libre3AlertRules.SensorFault(fault, Libre3AlertRules.timeOf(status, identity, dateUtil.now()))
+        }
+    }
+
+    // ---- the alerts (acceptance, section A) ----
+
+    /**
+     * Raises and resolves the alerts. Checks again when the sensor, its health or the link changes, and when the clock
+     * alone changes the result ([Libre3AlertRules.nextChangeMs]). The first pass raises again what the sensor still has,
+     * with the times of the sensor (A4).
+     */
+    private fun watchAlerts(): Job = scope.launch {
+        combine(identity, _fault, _stoppedAt) { sensor, fault, stoppedAt -> Triple(sensor, fault, stoppedAt) }
+            .collectLatest { (sensor, fault, stoppedAt) ->
+                while (true) {
+                    val now = dateUtil.now()
+                    applyAlerts(Libre3AlertRules.wanted(sensor, fault, stoppedAt, now))
+                    val next = Libre3AlertRules.nextChangeMs(sensor, now) ?: break
+                    delay(next - now)
+                }
+            }
+    }
+
+    /** Raises what is new or changed, and resolves what is gone (A6). */
+    private fun applyAlerts(wanted: List<Libre3AlertRules.Wanted>) {
+        val next = wanted.associateBy { it.key }
+        (raised.keys - next.keys).forEach { key ->
+            Libre3Log.i("$SESSION: alert $key resolved")
+            alerts.resolve(Libre3AlertKind.SOURCE, key)
+        }
+        next.values.filter { raised[it.key] != it }.forEach { alert ->
+            Libre3Log.i("$SESSION: alert ${alert.key} raised since=${alert.raisedAt}")
+            alerts.raise(
+                Alert(
+                    kind = alert.kind,
+                    key = alert.key,
+                    severity = alert.kind.severity,
+                    title = alert.kind.title,
+                    text = textOf(alert),
+                    raisedAt = alert.raisedAt,
+                    // "Ends soon" is a message to read: the sensor never says that it has passed (A9).
+                    lifetime = if (alert.kind == Libre3AlertKind.SENSOR_ENDING) AlertLifetime.EVENT else AlertLifetime.CONDITION
+                )
+            )
+        }
+        raised = next
+    }
+
+    private fun textOf(alert: Libre3AlertRules.Wanted): TextRef = when (alert.kind) {
+        Libre3AlertKind.SENSOR_ENDING      -> Libre3Strings.libre3_alert_sensor_ending_text.withArgs(dateUtil.timeString(alert.endAtMs ?: alert.raisedAt))
+        Libre3AlertKind.SENSOR_ENDED       -> Libre3Strings.libre3_alert_sensor_ended_text
+        Libre3AlertKind.SENSOR_ENDED_EARLY -> Libre3Strings.libre3_alert_sensor_ended_early_text
+        Libre3AlertKind.PAIRING_LOST       -> Libre3Strings.libre3_alert_pairing_lost_text
+        else                               -> Libre3Strings.libre3_alert_sensor_error_text
+    }
+
+    /** Under [mutex]. A stopped driver resolves all its alerts: nobody else could end them (A6). */
+    private suspend fun stopAlertWatch() {
+        alertWatch?.cancelAndJoin()
+        alertWatch = null
+        raised = emptyMap()
+        alerts.resolveAll(Libre3AlertKind.SOURCE)
     }
 
     private fun attentionOf(identity: Libre3SensorIdentity?, stoppedReason: String?): CgmAttention? =
