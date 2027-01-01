@@ -20,6 +20,7 @@
     <string name="libre3_scan">Scan sensor</string>
     <string name="libre3_forget_sensor">Forget this sensor</string>
     <string name="libre3_forget_confirm">AAPS will stop reading this sensor. Nothing is changed on the sensor: it keeps running, and the Libre app can scan it again. To read it in AAPS again, scan it again.</string>
+    <string name="libre3_one_phone_note">The sensor goes with an export of the settings. After an import on another phone, turn Libre 3 off on this phone: two phones with the same sensor take it from each other, and the glucose values stop.</string>
     <string name="libre3_only_one_app">Only one app can connect to the sensor. AAPS takes the sensor from the Libre app, Juggluco or xDrip+.</string>
 
     <string name="libre3_banner_no_sensor">No sensor. Start a new sensor, or scan the sensor you wear.</string>

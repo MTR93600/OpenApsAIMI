@@ -42,6 +42,9 @@ kotlin {
             api(libs.jetbrains.lifecycle.viewmodel.compose)
             api(libs.jetbrains.lifecycle.runtime.compose)
             implementation(libs.jetbrains.compose.material.icons.extended)
+            // The sensor state is one JSON object in a registered preference, as the Eversense driver keeps its state
+            implementation(project.dependencies.platform(libs.kotlinx.serialization.bom))
+            implementation(libs.kotlinx.serialization.json)
         }
         jvmSharedMain.dependencies {
             implementation(libs.org.slf4j.api)

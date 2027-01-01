@@ -4,14 +4,14 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The name of the settings file of the sensor. It is the file of the earlier version of the driver: a sensor that runs
- * stays paired over an update of AAPS. A new name would lose the PIN and the pairing key, and the sensor in use could
- * only be taken back with a new NFC scan. So the name is fixed here.
+ * The name of the settings file of the earlier version of the driver. The driver imports it once into the AAPS
+ * preferences, so a sensor that runs stays paired over an update. A new name here would lose the PIN and the pairing
+ * key of that sensor.
  */
 class Libre3SensorStoreFileTest {
 
     @Test
-    fun theFileOfTheSensorKeepsItsName() {
+    fun theFileOfTheEarlierDriverKeepsItsName() {
         assertEquals("libre3_sensor_store", Libre3SensorStore.prefsFileName())
     }
 }

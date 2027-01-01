@@ -55,6 +55,8 @@ class RawPreferenceStoreScanTest {
 
         "plugins/source/eversense/src/androidMain/kotlin/app/aaps/plugins/eversense/di/EversenseAndroidRegistration.kt" to
             "reads the whole legacy Eversense device store, which EversenseStateStore imports once; new state is a registered, non-exported preference",
+        "plugins/source/libre3/src/androidMain/kotlin/app/aaps/plugins/source/libre3/di/Libre3AndroidRegistration.kt" to
+            "reads the whole store of the earlier Libre 3 driver, which Libre3PreferenceSensorPrefs imports once; new state is a registered, exported preference",
 
         // --- Moves the whole store, not a setting ---
         // These are the import, the export and the cloud copies of them. They are SUPPOSED to see every
@@ -131,12 +133,6 @@ class RawPreferenceStoreScanTest {
         // only place that opens it.
         "plugins/source/dexcomg7/driver/src/androidMain/kotlin/app/aaps/plugins/dexcomg7/driver/identity/G7SensorPrefsAndroid.kt" to
             "Dexcom ONE+ / G7 sensor identity, including the pairing key. Live device state like the Insight pairing above, so it needs a migration, not a removal. 14 keys, in one file per sensor slot (production or pre-soak sensor), so the move needs registered per-slot keys plus a migration that copies from the old file and keeps it until the move is confirmed on a real sensor. Whether the keys are exportable (a sensor would then survive a change of phone, but the pairing key would be in the export file) needs an answer before it moves.",
-        // Added with the Libre 3 driver, for the same reason as the Dexcom G7 line above: the driver's own sensor state
-        // (the sensor identity, the PIN and the pairing key) in one preference file, the file of the earlier version of
-        // the driver, so a sensor that runs stays paired over an update. The store is shared code and never touches the
-        // file; this Android adapter is the only place that opens it. A new phone takes the sensor over with an NFC scan.
-        "plugins/source/libre3/src/androidMain/kotlin/app/aaps/plugins/source/libre3/identity/AndroidLibre3SensorPrefs.kt" to
-            "Libre 3 sensor identity, including the PIN and the pairing key. Live device state like the Dexcom G7 line above, so it needs a migration, not a removal: registered keys plus a migration that copies from the old file and keeps it until the move is confirmed on a real sensor. Whether the keys are exportable needs the same answer as for the Dexcom G7.",
     )
 
     @Test
