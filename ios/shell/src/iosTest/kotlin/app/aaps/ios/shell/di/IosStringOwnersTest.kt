@@ -17,6 +17,7 @@ import app.aaps.plugins.smoothing.SmoothingStrings
 import app.aaps.plugins.dexcomg7.DexcomG7Strings
 import app.aaps.plugins.eversense.EversenseStrings
 import app.aaps.plugins.source.libre2.Libre2Strings
+import app.aaps.plugins.source.libre3.Libre3Strings
 import app.aaps.plugins.source.SourceStrings
 import app.aaps.plugins.sync.SyncStrings
 import app.aaps.pump.carelevo.CarelevoStrings
@@ -106,6 +107,7 @@ class IosStringOwnersTest {
             DexcomG7Strings.dexcom_g7_native,
             EversenseStrings.source_eversense,
             Libre2Strings.libre2_name,
+            Libre3Strings.libre3_name,
             SyncStrings.a11y_otp_qr_code,
             VirtualStrings.virtual_pump_type,
             CarelevoStrings.carelevo_description,

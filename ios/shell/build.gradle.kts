@@ -47,6 +47,7 @@ val migratedModules = listOf(
     ":plugins:source:dexcomg7:libkeks",
     ":plugins:source:eversense",
     ":plugins:source:libre2",
+    ":plugins:source:libre3",
     ":plugins:sync",
     ":pump:carelevo",
     ":pump:carelevo:emulator",
