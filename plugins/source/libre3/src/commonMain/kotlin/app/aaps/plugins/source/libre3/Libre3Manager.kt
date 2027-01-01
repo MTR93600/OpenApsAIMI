@@ -92,7 +92,6 @@ sealed interface Libre3ScanOutcome {
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @SingleIn(AppScope::class)
-@Inject
 class Libre3Manager(
     private val dateUtil: DateUtil,
     private val persistenceLayer: PersistenceLayer,
@@ -100,8 +99,19 @@ class Libre3Manager(
     private val store: Libre3SensorStore,
     private val linkFactory: Libre3LinkFactory,
     private val nfc: Libre3NfcSession,
-    dispatcher: CoroutineDispatcher = Dispatchers.Default
+    /** Where the driver runs. A test gives the dispatcher of its virtual time. */
+    dispatcher: CoroutineDispatcher
 ) : Libre3LinkListener {
+
+    @Inject
+    constructor(
+        dateUtil: DateUtil,
+        persistenceLayer: PersistenceLayer,
+        alerts: Alerts,
+        store: Libre3SensorStore,
+        linkFactory: Libre3LinkFactory,
+        nfc: Libre3NfcSession
+    ) : this(dateUtil, persistenceLayer, alerts, store, linkFactory, nfc, Dispatchers.Default)
 
     /**
      * The last guard: an error that a job did not catch is logged, and the app keeps running. Without this handler such

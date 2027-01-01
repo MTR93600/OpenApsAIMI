@@ -55,9 +55,9 @@ kotlin {
                 // Feature plugins self-register into the plugin map. This list moved here from `:app`
                 // with the navigation graph that routes to them; `api` so `:app` still builds its
                 // graph against them. Adding or removing a plugin stays an edit in settings.gradle.
-                // Exception: :plugins:source:libre2 reads the sensor itself, so `:app` links it only in the
-                // full and pumpcontrol flavours. A plugin listed here is in every flavour.
-                val flavourPlugins = setOf(":plugins:source:libre2")
+                // Exception: :plugins:source:libre2 and :plugins:source:libre3 read the sensor themselves, so
+                // `:app` links them only in the full and pumpcontrol flavours. A plugin listed here is in every flavour.
+                val flavourPlugins = setOf(":plugins:source:libre2", ":plugins:source:libre3")
                 rootProject.subprojects
                     .filter { it.path.startsWith(":plugins:") && it.path !in flavourPlugins && it.buildFile.exists() && it.path !in PLUGIN_LIBRARIES }
                     .forEach { api(project(it.path)) }

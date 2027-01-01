@@ -28,8 +28,9 @@ class ContributedPluginsTest {
 
     @Test
     fun `every contributed plugin appears under its order key`() {
-        // 560 is Libre 2, which only the full and pumpcontrol flavours link: `Libre2PluginKeyTest` in `src/testFull`.
-        assertThat(plugins.keys - LIBRE2_KEY).containsExactly(
+        // 447 is Libre 3 and 560 is Libre 2, which only the full and pumpcontrol flavours link: `Libre3PluginKeyTest` and
+        // `Libre2PluginKeyTest` in `src/testFull`.
+        assertThat(plugins.keys - LIBRE3_KEY - LIBRE2_KEY).containsExactly(
             // persistent notification
             0,
             // iob/cob calculator, built in MainPluginsBindings. The history browser's second one is
@@ -200,5 +201,8 @@ class ContributedPluginsTest {
 
         /** The key of `Libre2SourcePlugin`. */
         const val LIBRE2_KEY = 560
+
+        /** The key of `Libre3SourcePlugin`. */
+        const val LIBRE3_KEY = 447
     }
 }

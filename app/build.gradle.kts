@@ -235,6 +235,11 @@ dependencies {
         "fullImplementation"(it)
         "pumpcontrolImplementation"(it)
     }
+    // The same for the Libre 3 driver.
+    rootProject.findProject(":plugins:source:libre3")?.let {
+        "fullImplementation"(it)
+        "pumpcontrolImplementation"(it)
+    }
 
     implementation(libs.androidx.core)
     implementation(libs.androidx.lifecycle.process)
