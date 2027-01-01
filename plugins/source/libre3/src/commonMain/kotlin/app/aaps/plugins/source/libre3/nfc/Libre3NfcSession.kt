@@ -18,7 +18,51 @@ import kotlin.time.Clock
 fun interface Libre3NfcTransceiver {
 
     /** @throws Libre3NfcException when the tag does not answer or answers with an error. */
-    fun transceive(frame: ByteArray): ByteArray
+    suspend fun transceive(frame: ByteArray): ByteArray
+}
+
+/**
+ * A sensor in the NFC field, as the phone gave it to the app. This is the one part of a scan that
+ * is the phone's own: it opens the link and carries the bytes. What is sent is decided in
+ * [Libre3NfcSession].
+ */
+interface Libre3NfcTag {
+
+    /** The NFC uid of the tag. A consent is for this tag only. */
+    val id: ByteArray
+
+    /**
+     * Opens the link to the tag for [block], and closes it after it, also after an error. The
+     * calls can block, so the caller runs this off the main thread.
+     *
+     * @throws Libre3NfcException when the tag is of another kind than NFC-V, or the link is lost
+     */
+    suspend fun <T> connected(block: suspend (Libre3NfcTransceiver) -> T): T
+}
+
+/**
+ * The user's yes for one tag. Without it nothing is written to a sensor: a new sensor is not
+ * activated, and a running one is not taken from the app that holds it.
+ *
+ * @param activate true when the user agreed to start a new sensor. A yes to pair a running sensor
+ *   does not start a new one.
+ */
+class Libre3NfcConsent(val tagId: ByteArray, val activate: Boolean)
+
+/** What one scan gave. */
+sealed interface Libre3NfcOutcome {
+
+    /**
+     * Only the patch info was read and nothing was written: the user has to agree first. Scan again
+     * with a [Libre3NfcConsent] for [tagId].
+     *
+     * @param activate true for a new sensor, which the scan would start. False for a running one,
+     *   which the scan would take from the app that holds it.
+     */
+    class NeedsConsent(val serialNumber: String, val activate: Boolean, val tagId: ByteArray) : Libre3NfcOutcome
+
+    /** The sensor was activated or taken over, and its pairing data was stored. */
+    class Stored(val result: Libre3NfcScanResult) : Libre3NfcOutcome
 }
 
 /** What one NFC scan produced. */
@@ -34,6 +78,7 @@ data class Libre3NfcScanResult(
 
 /**
  * Runs the whole NFC step: read the sensor, activate it or take it over, then store what came back.
+ * Nothing is written to the sensor without the user's [Libre3NfcConsent] for that tag.
  *
  * The order matters and is a safety rule. The PIN is written to disk, and the write is awaited,
  * before the result says [Libre3NfcScanResult.readyForBle]. A sensor that was taken over but whose
@@ -43,8 +88,8 @@ data class Libre3NfcScanResult(
  * `a86b92f`. On Android the whole frame is built by hand, because `NfcV.transceive` does not add
  * the flag, the command code and the manufacturer code for us.
  *
- * ⚠️ ASYNC IMPACT: [scan] blocks while the tag answers. Call it from an input output thread, never
- * from the main thread and never from the Bluetooth executor.
+ * ⚠️ ASYNC IMPACT: [scan] blocks while the tag answers. Call it on an input output dispatcher, never
+ * on the main thread.
  */
 class Libre3NfcSession(
     private val store: () -> Libre3IdentityStore,
@@ -61,11 +106,17 @@ class Libre3NfcSession(
         this({ store }, nowMs)
 
     /**
-     * @param transceiver link to the tag that is being held against the phone.
-     * @return what was read and stored.
+     * @param tag the tag that is being held against the phone.
+     * @param consent the user's yes, or null. A yes for another tag counts as no yes.
+     * @return what was read and stored, or that the user has to agree first.
      * @throws Libre3NfcException when the tag is not a Libre 3, or an answer cannot be read.
      */
-    fun scan(transceiver: Libre3NfcTransceiver): Libre3NfcScanResult {
+    suspend fun scan(tag: Libre3NfcTag, consent: Libre3NfcConsent?): Libre3NfcOutcome {
+        val tagId = tag.id
+        return tag.connected { transceiver -> scan(transceiver, tagId, consent) }
+    }
+
+    private suspend fun scan(transceiver: Libre3NfcTransceiver, tagId: ByteArray, consent: Libre3NfcConsent?): Libre3NfcOutcome {
         // The slot is read once, so a screen where the user changes the slot in the middle of a
         // scan can never read one file and then write the other.
         val identityStore = store()
@@ -93,7 +144,7 @@ class Libre3NfcSession(
 
         // The last moment at which this sensor is still untouched. One step further the activation
         // command replaces the PIN and the store drops the old sensor's keys, so a sensor that the
-        // other slot already holds has to be refused here and nowhere later — invariant I4.
+        // other slot already holds has to be refused here and nowhere later.
         if (veto(patchInfo.serialNumber)) {
             Libre3Log.w(
                 "${Libre3LogMarkers.NFC}: scan stopped, serial=${Libre3LogMask.serial(patchInfo.serialNumber)} " +
@@ -106,6 +157,17 @@ class Libre3NfcSession(
         }
 
         val command = patchInfo.recommendedCommand
+        // The command writes to the sensor: it starts a new one, or takes a running one from the app
+        // that holds it. Either only with the user's yes for this tag.
+        val activate = command == Libre3NfcUids.CMD_ACTIVATE
+        val agreed = consent != null && consent.tagId.contentEquals(tagId) && (consent.activate || !activate)
+        if (!agreed) {
+            Libre3Log.i(
+                "${Libre3LogMarkers.NFC}: nothing written, consent needed, serial=${Libre3LogMask.serial(patchInfo.serialNumber)} " +
+                    "activate=$activate consentGiven=${consent != null}",
+            )
+            return Libre3NfcOutcome.NeedsConsent(patchInfo.serialNumber, activate, tagId)
+        }
         val startedAtMs = nowMs()
         // The sensor keeps the time it is given, so it must be phone time in whole seconds. One
         // second is taken off, like the upstream code, so the sensor never gets a time that is at
@@ -144,12 +206,14 @@ class Libre3NfcSession(
         if (!stored) {
             Libre3Log.e("${Libre3LogMarkers.ERROR}: sensor could not be stored, Bluetooth stays blocked")
         }
-        return Libre3NfcScanResult(
-            patchInfo = patchInfo,
-            commandUsed = command,
-            activation = activation,
-            identity = identity,
-            readyForBle = stored,
+        return Libre3NfcOutcome.Stored(
+            Libre3NfcScanResult(
+                patchInfo = patchInfo,
+                commandUsed = command,
+                activation = activation,
+                identity = identity,
+                readyForBle = stored,
+            )
         )
     }
 
