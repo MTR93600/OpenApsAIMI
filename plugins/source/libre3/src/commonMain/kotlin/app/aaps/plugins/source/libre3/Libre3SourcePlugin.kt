@@ -1,0 +1,68 @@
+package app.aaps.plugins.source.libre3
+
+import app.aaps.core.data.plugin.PluginType
+import app.aaps.core.data.ue.LogSource
+import app.aaps.core.interfaces.logging.AAPSLogger
+import app.aaps.core.interfaces.notifications.NotificationManager
+import app.aaps.core.interfaces.plugin.PermissionGroup
+import app.aaps.core.interfaces.plugin.PluginBase
+import app.aaps.core.interfaces.plugin.PluginDescription
+import app.aaps.core.interfaces.pump.bluetoothPermissionGroup
+import app.aaps.core.interfaces.resources.TextResolver
+import app.aaps.core.interfaces.source.BgSourceGroup
+import app.aaps.core.interfaces.source.CgmAttention
+import app.aaps.core.interfaces.source.CgmDriver
+import app.aaps.core.interfaces.source.CgmSensorState
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * BG source that reads a FreeStyle Libre 3, Libre 3 Plus or Libre Select sensor directly: NFC to start the sensor or
+ * take it over, then one value every minute over Bluetooth. No other app is needed.
+ *
+ * A sensor is calibrated in the factory, so it takes no calibration (`CalibrationMode.AAPS`, the default).
+ */
+@SingleIn(AppScope::class)
+@Inject
+class Libre3SourcePlugin(
+    rh: TextResolver,
+    aapsLogger: AAPSLogger,
+    notificationManager: NotificationManager,
+    private val manager: Libre3Manager
+) : PluginBase(
+    PluginDescription()
+        .mainType(PluginType.BGSOURCE)
+        .pluginName(Libre3Strings.libre3_name)
+        .preferencesVisibleInSimpleMode(false)
+        .description(Libre3Strings.libre3_description),
+    aapsLogger, rh, notificationManager
+), CgmDriver {
+
+    override val logSources: List<LogSource> = listOf(Libre3LogSource)
+
+    override val sourceGroup = BgSourceGroup.DIRECT
+
+    /** AAPS reads the sensor itself, so urgent low exists (`_docs/ALARMS.md`, decision 20). */
+    override val attention: StateFlow<CgmAttention?> get() = manager.attention
+
+    override suspend fun onStart() {
+        manager.setActive(true)
+    }
+
+    override suspend fun onStop() {
+        manager.setActive(false)
+    }
+
+    /** The sensor is linked but gives no reading that can be used. */
+    override fun hasSensorError(): Boolean = manager.hasProblem()
+
+    /** The sensor age limits follow it (acceptance B7: the source reports it, core decides). 0 while no sensor is known. */
+    override val sensorLifetimeHours: StateFlow<Int> get() = manager.sensorLifetimeHours
+
+    /** The warm-up and a problem of the sensor, for the overview. Lazy, so building the plugin does not read the store. */
+    override val sensorState: StateFlow<CgmSensorState> by lazy { manager.sensorState }
+
+    override fun requiredPermissions(): List<PermissionGroup> = listOfNotNull(bluetoothPermissionGroup())
+}

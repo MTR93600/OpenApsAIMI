@@ -81,6 +81,7 @@ object StringOwnerModules {
         StringOwnerModule("dexcomG7", "app.aaps.plugins.dexcomg7"),
         StringOwnerModule("eversense", "app.aaps.plugins.eversense"),
         StringOwnerModule("libre2", "app.aaps.plugins.source.libre2", pumpDriver = true),
+        StringOwnerModule("libre3", "app.aaps.plugins.source.libre3", pumpDriver = true),
         StringOwnerModule("sync", "app.aaps.plugins.sync"),
         StringOwnerModule("virtual", "app.aaps.pump.virtual"),
         StringOwnerModule("carelevo", "app.aaps.pump.carelevo", pumpDriver = true),

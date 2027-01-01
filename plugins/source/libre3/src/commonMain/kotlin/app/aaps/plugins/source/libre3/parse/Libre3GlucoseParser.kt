@@ -57,7 +57,7 @@ enum class Libre3QualityIssue {
     /** The sensor has run for its whole life. */
     SENSOR_EXPIRED,
 
-    /** The number is outside anything that can be shown. */
+    /** The sensor gave no number in its range: it says only "low" or "high", or nothing. */
     GLUCOSE_UNAVAILABLE,
 
     /** The sensor marked the reading itself as bad. */
@@ -85,8 +85,11 @@ enum class Libre3QualityIssue {
  * parser is the truth for these offsets.
  *
  * @param lifeCount minutes since the sensor started. Also the anti repeat marker.
- * @param glucoseMgdl the number to show and to use, already mapped into the shown range, or null
- *   when the sensor sent nothing usable.
+ * @param glucoseMgdl the number in mg/dL, or null when it is outside what the sensor can measure
+ *   ([Libre3GlucoseParser.MIN_MGDL] to [Libre3GlucoseParser.MAX_MGDL]). Below and above that the
+ *   sensor only says "low" or "high". That is no reading: a 39 or a 501 given to the loop would be
+ *   dosed on as a real value (`_docs/CGM_DRIVER_ACCEPTANCE.md`, B2).
+ * @param uncappedGlucoseMgdl the number as the sensor sent it, for the log only.
  * @param rateOfChangeMgdlPerMinute how fast it moves, or null when the sensor did not say.
  */
 data class Libre3GlucoseReading(
@@ -137,6 +140,9 @@ data class Libre3GlucoseReading(
 /** Raised when a block of bytes is not a reading. */
 class Libre3ParseException(message: String) : Exception(message)
 
+/** How far after the phone time a reading may be: a sensor clock a little ahead is allowed (B1). */
+const val MAX_FUTURE_MS = 2L * 60_000L
+
 /**
  * Turns a reading into the sample the plugin ingests, or refuses it.
  *
@@ -153,11 +159,13 @@ class Libre3ParseException(message: String) : Exception(message)
  * @param wearMinutes how long this sensor may run, from the NFC step. It has no default on
  *   purpose: a missing whole life switches the expiry check off, so the caller must say what it
  *   knows, even if the answer is that it knows nothing.
+ * @param nowMs the phone time. A reading more than [MAX_FUTURE_MS] after it is refused.
  * @return the sample, or null when this reading may not be used.
  */
 fun Libre3GlucoseReading.toSampleOrNull(
     activatedAtMs: Long,
     wearMinutes: Int?,
+    nowMs: Long,
     warmupMinutes: Int = Libre3WarmupClock.DEFAULT_WARMUP_MINUTES,
 ): Libre3GlucoseSample? {
     val clock = Libre3WarmupClock(
@@ -170,11 +178,13 @@ fun Libre3GlucoseReading.toSampleOrNull(
     // the only safe answer: the caller has to learn the start time first.
     if (activatedAtMs <= 0L) return null
     if (!isUsable(clock)) return null
-    // The number that may be used is the one mapped into the shown range, never the raw one.
     val usableMgdl = glucoseMgdl ?: return null
+    val timestampMs = Libre3WarmupClock.sampleTimeMs(activatedAtMs, lifeCount)
+    // A reading from the future would make each real one look "not newer" until the clock passes it (B1).
+    if (timestampMs > nowMs + MAX_FUTURE_MS) return null
     return Libre3GlucoseSample(
         mgdl = usableMgdl.toDouble(),
-        timestampMs = Libre3WarmupClock.sampleTimeMs(activatedAtMs, lifeCount),
+        timestampMs = timestampMs,
         lifeCount = lifeCount,
         trendArrowRaw = trend.arrowName,
         rateOfChangeMgdlPerMin = rateOfChangeMgdlPerMinute,
@@ -197,11 +207,11 @@ object Libre3GlucoseParser {
 
     const val PLAINTEXT_SIZE = 29
 
-    /** Below this the sensor is only saying "low". It is shown as this number. */
-    const val DISPLAY_MIN_MGDL = 39
+    /** The lowest number the sensor measures. Below it the sensor only says "low". */
+    const val MIN_MGDL = 40
 
-    /** Above this the sensor is only saying "high". It is shown as this number. */
-    const val DISPLAY_MAX_MGDL = 501
+    /** The highest number the sensor measures. Above it the sensor only says "high". */
+    const val MAX_MGDL = 500
 
     /** The value that means "no rate of change was measured". */
     const val RATE_OF_CHANGE_MISSING = Short.MIN_VALUE.toInt()
@@ -217,7 +227,7 @@ object Libre3GlucoseParser {
 
         return Libre3GlucoseReading(
             lifeCount = u16(plaintext, 0),
-            glucoseMgdl = displayValue(uncapped),
+            glucoseMgdl = uncapped.takeIf { it in MIN_MGDL..MAX_MGDL },
             uncappedGlucoseMgdl = uncapped,
             rateOfChangeMgdlPerMinute = if (rateRaw == RATE_OF_CHANGE_MISSING) null else rateRaw / 100.0,
             trend = Libre3Trend.fromBits(trendAndStatus and 0x07),
@@ -227,19 +237,6 @@ object Libre3GlucoseParser {
             actionable = (trendAndStatus and 0x08) != 0,
             trendAndStatusByte = trendAndStatus,
         )
-    }
-
-    /**
-     * Maps what the sensor sent into what may be shown and used.
-     *
-     * 1 to 38 becomes 39, 39 to 501 stays as it is, 502 to 999 becomes 501, and anything else
-     * means the sensor had no number to give.
-     */
-    fun displayValue(rawMgdl: Int): Int? = when (rawMgdl) {
-        in 1 until DISPLAY_MIN_MGDL     -> DISPLAY_MIN_MGDL
-        in DISPLAY_MIN_MGDL..DISPLAY_MAX_MGDL -> rawMgdl
-        in 502 until 1000               -> DISPLAY_MAX_MGDL
-        else                            -> null
     }
 
     private fun u16(data: ByteArray, offset: Int): Int =

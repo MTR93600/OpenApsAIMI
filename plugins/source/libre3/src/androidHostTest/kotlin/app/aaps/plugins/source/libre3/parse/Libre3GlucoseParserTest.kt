@@ -65,10 +65,10 @@ class Libre3GlucoseParserTest {
     }
 
     @Test
-    fun `a very high reading is cut to the top of the shown range, whatever the packed word says`() {
+    fun `a very high reading is no number the loop may use, whatever the packed word says`() {
         val parsed = Libre3GlucoseParser.parse(reading(uncappedMgdl = 700, packedGlucose = 120))
 
-        assertThat(parsed.glucoseMgdl).isEqualTo(501)
+        assertThat(parsed.glucoseMgdl).isNull()
         assertThat(parsed.uncappedGlucoseMgdl).isEqualTo(700)
     }
 
@@ -106,17 +106,18 @@ class Libre3GlucoseParserTest {
     }
 
     @Test
-    fun `the shown range follows the sensor rules`() {
-        assertThat(Libre3GlucoseParser.displayValue(0)).isNull()
-        assertThat(Libre3GlucoseParser.displayValue(1)).isEqualTo(39)
-        assertThat(Libre3GlucoseParser.displayValue(38)).isEqualTo(39)
-        assertThat(Libre3GlucoseParser.displayValue(39)).isEqualTo(39)
-        assertThat(Libre3GlucoseParser.displayValue(100)).isEqualTo(100)
-        assertThat(Libre3GlucoseParser.displayValue(501)).isEqualTo(501)
-        assertThat(Libre3GlucoseParser.displayValue(502)).isEqualTo(501)
-        assertThat(Libre3GlucoseParser.displayValue(999)).isEqualTo(501)
-        assertThat(Libre3GlucoseParser.displayValue(1000)).isNull()
-        assertThat(Libre3GlucoseParser.displayValue(65535)).isNull()
+    fun `only a number the sensor measures is a reading, a low or a high is not cut to 39 or 501`() {
+        fun mgdl(raw: Int) = Libre3GlucoseParser.parse(reading(uncappedMgdl = raw)).glucoseMgdl
+
+        assertThat(mgdl(0)).isNull()
+        assertThat(mgdl(1)).isNull()
+        assertThat(mgdl(39)).isNull()
+        assertThat(mgdl(40)).isEqualTo(40)
+        assertThat(mgdl(100)).isEqualTo(100)
+        assertThat(mgdl(500)).isEqualTo(500)
+        assertThat(mgdl(501)).isNull()
+        assertThat(mgdl(999)).isNull()
+        assertThat(mgdl(65535)).isNull()
     }
 
     @Test
@@ -143,6 +144,9 @@ class Libre3GlucoseParserTest {
     // ---- the gate that decides what may reach the loop ----
 
     private val activeClock = Libre3WarmupClock(lifeCountMinutes = 120, warmupMinutes = 60, wearMinutes = 21600)
+
+    /** A phone time long after each reading of these tests, so none of them is in the future. */
+    private val later = 1_777_216_508_000L + 30L * 24 * 60 * 60_000L
 
     @Test
     fun `a good reading from an active sensor may be used`() {
@@ -215,7 +219,7 @@ class Libre3GlucoseParserTest {
         val activatedAt = 1_777_216_508_000L
         val parsed = Libre3GlucoseParser.parse(reading(lifeCount = 120, uncappedMgdl = 142))
 
-        val sample = parsed.toSampleOrNull(activatedAt, wearMinutes = 21600, warmupMinutes = 60)
+        val sample = parsed.toSampleOrNull(activatedAt, wearMinutes = 21600, nowMs = later, warmupMinutes = 60)
 
         assertThat(sample).isNotNull()
         assertThat(sample!!.mgdl).isEqualTo(142.0)
@@ -228,30 +232,40 @@ class Libre3GlucoseParserTest {
     fun `a reading during warm-up never becomes a sample`() {
         val parsed = Libre3GlucoseParser.parse(reading(lifeCount = 30))
 
-        assertThat(parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = 21600, warmupMinutes = 60)).isNull()
+        assertThat(parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = 21600, nowMs = later, warmupMinutes = 60)).isNull()
     }
 
     @Test
     fun `a reading from a finished sensor never becomes a sample`() {
         val parsed = Libre3GlucoseParser.parse(reading(lifeCount = 21700))
 
-        assertThat(parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = 21600, warmupMinutes = 60)).isNull()
+        assertThat(parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = 21600, nowMs = later, warmupMinutes = 60)).isNull()
     }
 
     @Test
     fun `a reading the sensor marked as bad never becomes a sample`() {
         val parsed = Libre3GlucoseParser.parse(reading(packedFlags = 0x8000))
 
-        assertThat(parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = 21600, warmupMinutes = 60)).isNull()
+        assertThat(parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = 21600, nowMs = later, warmupMinutes = 60)).isNull()
     }
 
     @Test
-    fun `a sample never carries the raw number, only the one that may be shown`() {
-        val parsed = Libre3GlucoseParser.parse(reading(lifeCount = 120, uncappedMgdl = 700))
+    fun `a low or a high reading never becomes a sample`() {
+        val low = Libre3GlucoseParser.parse(reading(lifeCount = 120, uncappedMgdl = 30))
+        val high = Libre3GlucoseParser.parse(reading(lifeCount = 120, uncappedMgdl = 700))
 
-        val sample = parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = 21600, warmupMinutes = 60)
+        assertThat(low.toSampleOrNull(1_777_216_508_000L, wearMinutes = 21600, nowMs = later, warmupMinutes = 60)).isNull()
+        assertThat(high.toSampleOrNull(1_777_216_508_000L, wearMinutes = 21600, nowMs = later, warmupMinutes = 60)).isNull()
+    }
 
-        assertThat(sample!!.mgdl).isEqualTo(501.0)
+    @Test
+    fun `a reading more than two minutes ahead of the phone never becomes a sample`() {
+        val activatedAt = 1_777_216_508_000L
+        val parsed = Libre3GlucoseParser.parse(reading(lifeCount = 120, uncappedMgdl = 142))
+        val readingTime = activatedAt + 120 * 60_000L
+
+        assertThat(parsed.toSampleOrNull(activatedAt, wearMinutes = 21600, nowMs = readingTime - MAX_FUTURE_MS, warmupMinutes = 60)).isNotNull()
+        assertThat(parsed.toSampleOrNull(activatedAt, wearMinutes = 21600, nowMs = readingTime - MAX_FUTURE_MS - 1, warmupMinutes = 60)).isNull()
     }
 
     @Test
@@ -260,7 +274,7 @@ class Libre3GlucoseParserTest {
         // an argument out.
         val parsed = Libre3GlucoseParser.parse(reading(lifeCount = 10))
 
-        assertThat(parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = null)).isNull()
+        assertThat(parsed.toSampleOrNull(1_777_216_508_000L, wearMinutes = null, nowMs = later)).isNull()
     }
 
     @Test

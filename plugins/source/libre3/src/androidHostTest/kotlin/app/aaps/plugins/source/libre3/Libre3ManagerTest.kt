@@ -1,0 +1,269 @@
+package app.aaps.plugins.source.libre3
+
+import app.aaps.core.data.model.GV
+import app.aaps.core.data.model.SourceSensor
+import app.aaps.core.interfaces.db.PersistenceLayer
+import app.aaps.core.interfaces.source.CgmAttention
+import app.aaps.core.interfaces.utils.DateUtil
+import app.aaps.plugins.source.libre3.ble.Libre3LinkListener
+import app.aaps.plugins.source.libre3.ble.Libre3LinkState
+import app.aaps.plugins.source.libre3.identity.Libre3SensorIdentity
+import app.aaps.plugins.source.libre3.identity.Libre3SensorStore
+import app.aaps.plugins.source.libre3.identity.MemorySensorPrefs
+import app.aaps.plugins.source.libre3.nfc.Libre3NfcConsent
+import app.aaps.plugins.source.libre3.nfc.Libre3NfcSession
+import app.aaps.plugins.source.libre3.nfc.Libre3NfcTag
+import app.aaps.plugins.source.libre3.nfc.Libre3NfcTransceiver
+import app.aaps.plugins.source.libre3.parse.Libre3GlucoseReading
+import app.aaps.plugins.source.libre3.parse.Libre3SensorCondition
+import app.aaps.plugins.source.libre3.parse.Libre3Trend
+import app.aaps.plugins.source.libre3.ports.Libre3Link
+import app.aaps.plugins.source.libre3.ports.Libre3LinkFactory
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.stub
+
+/**
+ * What the driver stores from what the link gives (`_docs/CGM_DRIVER_ACCEPTANCE.md`, B1 to B5), and when the link runs.
+ * The real store, in memory; a link that the test drives; a database that writes down each insert.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class Libre3ManagerTest {
+
+    private companion object {
+
+        const val MINUTE = 60_000L
+        const val START = 1_777_216_508_000L
+
+        val IDENTITY = Libre3SensorIdentity(
+            serialNumber = "0RRC989AQ", bleAddress = "CC:22:DF:B8:F9:58", blePin = byteArrayOf(1, 2, 3, 4), receiverId = 42,
+            generation = 1, warmupMinutes = 60, wearDurationMinutes = 15 * 24 * 60, activatedAtMs = START,
+        )
+    }
+
+    private class FakeLink : Libre3Link {
+
+        override val state = MutableStateFlow(Libre3LinkState.IDLE)
+        var connects = 0
+        var closed = false
+
+        override fun connect() {
+            connects++
+        }
+
+        override suspend fun close() {
+            closed = true
+        }
+    }
+
+    /** One insert: the values and the sensor change. */
+    private data class Insert(val values: List<GV>, val sensorChange: Long?)
+
+    /**
+     * The phone time at the start of a test. It goes on with the virtual time of the test: a clock that stands still
+     * would keep a wait for the end of the warm-up from ever ending, and the test would hang.
+     */
+    private var start = START + 3 * 24 * 60 * MINUTE
+    private var virtualTime: () -> Long = { 0L }
+    private fun now(): Long = start + virtualTime()
+    private val dateUtil: DateUtil = mock { on { now() } doAnswer { now() } }
+    private val inserts = mutableListOf<Insert>()
+    private var databaseFails = false
+    private val persistence: PersistenceLayer = mock<PersistenceLayer>().stub {
+        on { insertCgmSourceData(any(), any(), any(), anyOrNull()) } doAnswer { call ->
+            if (databaseFails) error("disk full")
+            @Suppress("UNCHECKED_CAST")
+            inserts += Insert(call.arguments[1] as List<GV>, call.arguments[3] as Long?)
+            PersistenceLayer.TransactionResult()
+        }
+    }
+
+    /** The settings file of the sensor: it stays over an app restart. */
+    private val prefs = MemorySensorPrefs()
+    private val links = mutableListOf<FakeLink>()
+    private val listeners = mutableListOf<Libre3LinkListener>()
+    private val factory = Libre3LinkFactory { _, listener -> listeners += listener; FakeLink().also { links += it } }
+
+    private fun TestScope.manager(): Libre3Manager {
+        virtualTime = { testScheduler.currentTime }
+        val store = Libre3SensorStore(prefs)
+        return Libre3Manager(dateUtil, persistence, store, factory, Libre3NfcSession(store, nowMs = ::now), StandardTestDispatcher(testScheduler))
+    }
+
+    private fun TestScope.activeManager(): Libre3Manager {
+        Libre3SensorStore(prefs).saveIdentityAndWait(IDENTITY)
+        return manager().also {
+            it.setActive(true)
+            runCurrent()
+        }
+    }
+
+    private fun reading(lifeCount: Int, mgdl: Int? = 142, quality: Boolean = true) = Libre3GlucoseReading(
+        lifeCount = lifeCount, glucoseMgdl = mgdl, uncappedGlucoseMgdl = mgdl ?: 700, rateOfChangeMgdlPerMinute = null,
+        trend = Libre3Trend.STABLE, sensorCondition = Libre3SensorCondition.OK, dataQualityGood = quality, actionable = true, trendAndStatusByte = 0,
+    )
+
+    private fun TestScope.give(reading: Libre3GlucoseReading) {
+        listeners.last().onGlucose(reading)
+        runCurrent()
+    }
+
+    @Test
+    fun `a good reading is stored as Libre 3 at the sensor time, with the sensor change at its start`() = runTest {
+        activeManager()
+
+        give(reading(lifeCount = 120, mgdl = 142))
+
+        assertThat(inserts).hasSize(1)
+        val value = inserts[0].values.single()
+        assertThat(value.value).isEqualTo(142.0)
+        assertThat(value.timestamp).isEqualTo(START + 120 * MINUTE)
+        assertThat(value.sourceSensor).isEqualTo(SourceSensor.LIBRE_3)
+        assertThat(inserts[0].sensorChange).isEqualTo(START)
+    }
+
+    @Test
+    fun `the sensor change is recorded once, also after an app restart`() = runTest {
+        activeManager()
+        give(reading(lifeCount = 120))
+        give(reading(lifeCount = 121))
+
+        manager().setActive(true)
+        runCurrent()
+        give(reading(lifeCount = 122))
+
+        assertThat(inserts.map { it.sensorChange }).containsExactly(START, null, null).inOrder()
+    }
+
+    @Test
+    fun `a reading that came already is stored once, also after an app restart`() = runTest {
+        activeManager()
+        give(reading(lifeCount = 120))
+        give(reading(lifeCount = 120))
+
+        manager().setActive(true)
+        runCurrent()
+        give(reading(lifeCount = 120))
+
+        assertThat(inserts).hasSize(1)
+    }
+
+    @Test
+    fun `a low or a high is not stored, and shows as a problem of the sensor until a good reading`() = runTest {
+        val manager = activeManager()
+
+        give(reading(lifeCount = 120, mgdl = null))
+
+        assertThat(inserts).isEmpty()
+        assertThat(manager.hasProblem()).isTrue()
+        assertThat(manager.sensorState.value.problemSinceMs).isEqualTo(now())
+
+        give(reading(lifeCount = 121, mgdl = 80))
+        assertThat(inserts).hasSize(1)
+        assertThat(manager.hasProblem()).isFalse()
+    }
+
+    @Test
+    fun `a reading in the warm-up is not stored and is no problem`() = runTest {
+        start = START + 30 * MINUTE
+        val manager = activeManager()
+
+        give(reading(lifeCount = 30))
+
+        assertThat(inserts).isEmpty()
+        assertThat(manager.hasProblem()).isFalse()
+        assertThat(manager.sensorState.value.warmup?.endsAtMs).isEqualTo(START + 60 * MINUTE)
+    }
+
+    @Test
+    fun `a reading that the database did not take is stored at the next try`() = runTest {
+        activeManager()
+        databaseFails = true
+
+        give(reading(lifeCount = 120))
+        assertThat(inserts).isEmpty()
+
+        databaseFails = false
+        give(reading(lifeCount = 121))
+        // The first one failed, so the sensor change and the restart mark did not move: both come with the next one.
+        assertThat(inserts).hasSize(1)
+        assertThat(inserts[0].sensorChange).isEqualTo(START)
+    }
+
+    @Test
+    fun `nothing is stored and no link runs while Libre 3 is not the BG source`() = runTest {
+        Libre3SensorStore(prefs).saveIdentityAndWait(IDENTITY)
+        val manager = manager()
+        runCurrent()
+
+        assertThat(links).isEmpty()
+
+        manager.setActive(true)
+        runCurrent()
+        assertThat(links.single().connects).isEqualTo(1)
+
+        manager.setActive(false)
+        runCurrent()
+        assertThat(links.single().closed).isTrue()
+        listeners.last().onGlucose(reading(lifeCount = 120))
+        runCurrent()
+        assertThat(inserts).isEmpty()
+    }
+
+    @Test
+    fun `without a sensor there is no link, and the user is asked to pair`() = runTest {
+        val manager = manager()
+        manager.setActive(true)
+        runCurrent()
+
+        assertThat(links).isEmpty()
+        assertThat(manager.attention.value).isEqualTo(CgmAttention.NOT_PAIRED)
+        assertThat(manager.sensorLifetimeHours.value).isEqualTo(0)
+    }
+
+    @Test
+    fun `the sensor lifetime is the life read over NFC, with no grace period`() = runTest {
+        val manager = activeManager()
+
+        assertThat(manager.sensorLifetimeHours.value).isEqualTo(15 * 24)
+        assertThat(manager.attention.value).isNull()
+    }
+
+    @Test
+    fun `a link that stops for good asks the user to scan the sensor again`() = runTest {
+        val manager = activeManager()
+
+        listeners.last().onStopped("the sensor refused this phone")
+        runCurrent()
+
+        assertThat(links.single().closed).isTrue()
+        assertThat(manager.stoppedReason.value).isEqualTo("the sensor refused this phone")
+        assertThat(manager.attention.value).isEqualTo(CgmAttention.NOT_PAIRED)
+    }
+
+    @Test
+    fun `a scan while Libre 3 is not the BG source reads nothing`() = runTest {
+        val manager = manager()
+        var touched = false
+        val tag = object : Libre3NfcTag {
+            override val id = ByteArray(8)
+            override suspend fun <T> connected(block: suspend (Libre3NfcTransceiver) -> T): T {
+                touched = true
+                error("not to be read")
+            }
+        }
+
+        assertThat(manager.scan(tag, Libre3NfcConsent(ByteArray(8), activate = true))).isEqualTo(Libre3ScanOutcome.NotActive)
+        assertThat(touched).isFalse()
+    }
+}

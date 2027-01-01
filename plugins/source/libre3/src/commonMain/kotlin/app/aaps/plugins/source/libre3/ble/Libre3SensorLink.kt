@@ -29,6 +29,7 @@ import app.aaps.plugins.source.libre3.parse.Libre3GlucoseReading
 import app.aaps.plugins.source.libre3.parse.Libre3ParseException
 import app.aaps.plugins.source.libre3.parse.Libre3PatchStatus
 import app.aaps.plugins.source.libre3.parse.Libre3PatchStatusParser
+import app.aaps.plugins.source.libre3.ports.Libre3Link
 import app.aaps.plugins.source.libre3.reconnect.Libre3ReconnectPolicy
 import app.aaps.plugins.source.libre3.reconnect.Libre3RecoveryAction
 import app.aaps.plugins.source.libre3.reconnect.Libre3ScanBudget
@@ -126,10 +127,10 @@ class Libre3SensorLink(
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val timeSource: TimeSource = TimeSource.Monotonic,
     dispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
-) {
+) : Libre3Link {
 
     private val _state = MutableStateFlow(Libre3LinkState.IDLE)
-    val state: StateFlow<Libre3LinkState> = _state.asStateFlow()
+    override val state: StateFlow<Libre3LinkState> = _state.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private var loop: Job? = null
@@ -138,7 +139,7 @@ class Libre3SensorLink(
     @Volatile private var closed = false
 
     /** Starts the loop for the sensor in [store]. A loop that runs already is ended first. */
-    fun connect() {
+    override fun connect() {
         if (closed) return
         val before = loop
         before?.cancel()
@@ -149,7 +150,7 @@ class Libre3SensorLink(
     }
 
     /** Ends the loop and the link. Link level only: nothing is written to the sensor. */
-    suspend fun close() {
+    override suspend fun close() {
         closed = true
         scope.cancel()
         // Also when the caller is cancelled meanwhile: a new link to the sensor must find this one closed.

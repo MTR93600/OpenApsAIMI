@@ -1,6 +1,9 @@
 plugins {
     id("kmp-android-library")
+    alias(libs.plugins.metro)
 }
+
+registerKeyStrings("libre3")
 
 // The FreeStyle Libre 3 / 3 Plus driver in one module, as the Libre 2 driver: the protocol, and later the link, the
 // emulator and the AAPS plugin with its screens. The code is in commonMain. What differs per platform is behind
@@ -9,6 +12,7 @@ plugins {
 kotlin {
     android {
         namespace = "app.aaps.plugins.source.libre3"
+        androidResources { enable = true }
         withHostTest { isIncludeAndroidResources = true; isReturnDefaultValues = true }
     }
 
@@ -22,7 +26,9 @@ kotlin {
         jvmMain.get().dependsOn(jvmSharedMain)
 
         commonMain.dependencies {
+            implementation(project(":core:data"))
             implementation(project(":core:interfaces"))
+            implementation(project(":core:keys"))
         }
         jvmSharedMain.dependencies {
             implementation(libs.org.slf4j.api)
@@ -43,6 +49,8 @@ kotlin {
             implementation(libs.org.junit.jupiter.api)
             implementation(libs.com.google.truth)
             implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.org.mockito.junit.jupiter)
+            implementation(libs.org.mockito.kotlin)
             runtimeOnly(libs.org.junit.platform.launcher)
         }
     }
