@@ -2,16 +2,22 @@ package app.aaps.plugins.source.libre3.compose
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import app.aaps.core.interfaces.pump.ble.BleCentral
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.ComposablePluginContent
@@ -27,12 +33,15 @@ import app.aaps.plugins.source.compose.BgSourceComposeContent
 import app.aaps.plugins.source.libre3.Libre3Strings
 import app.aaps.plugins.source.libre3.ports.Libre3Phone
 
+/** How much text a share may carry, so a long log cannot break the send. */
+private const val MAX_SHARED_CHARACTERS = 200_000
+
 private const val TAB_STATUS = "status"
 private const val TAB_READINGS = "readings"
 
 /**
  * The plugin tab of the Libre 3 source, with the layout of the other CGM drivers: Status (the sensor) and Readings (the
- * list every BG source shows). The scan wizard takes the place of the tabs while it is open.
+ * list every BG source shows). The scan wizard and the driver log take the place of the tabs while they are open.
  */
 class Libre3ComposeContent(
     private val pluginName: String,
@@ -54,6 +63,7 @@ class Libre3ComposeContent(
         val readings = remember { BgSourceComposeContent(title = pluginName) }
         val tabs = rememberPluginTabsState()
         var askForget by remember { mutableStateOf(false) }
+        var showLog by remember { mutableStateOf(false) }
 
         // Asks to turn on Bluetooth and grant the permissions when needed.
         bleReadyCheck.Check(central, onReady = {}, onFailed = {})
@@ -77,11 +87,17 @@ class Libre3ComposeContent(
             return
         }
 
+        if (showLog) {
+            LogScreen(setToolbarConfig, onBack = { showLog = false })
+            return
+        }
+
         val actions = remember(viewModel) {
             Libre3StatusActions(
                 onStart = viewModel::startSensor,
                 onScan = viewModel::scanSensor,
-                onForget = { askForget = true }
+                onForget = { askForget = true },
+                onOpenLog = { showLog = true }
             )
         }
         PluginTabsContent(
@@ -132,5 +148,39 @@ class Libre3ComposeContent(
                 )
             )
         }
+    }
+
+    /** The driver log, opened from Status. Back returns to the tabs. */
+    @Composable
+    private fun LogScreen(setToolbarConfig: (ToolbarConfig) -> Unit, onBack: () -> Unit) {
+        val viewModel: Libre3LogViewModel = metroViewModel()
+        val title = stringResource(Libre3Strings.libre3_log)
+        var reloads by remember { mutableIntStateOf(0) }
+        var lines by remember { mutableStateOf(emptyList<String>()) }
+        LaunchedEffect(Unit) {
+            setToolbarConfig(
+                ToolbarConfig(
+                    title = title,
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(CoreUiStrings.back))
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { reloads++ }) {
+                            Icon(Icons.Filled.Refresh, contentDescription = stringResource(Libre3Strings.libre3_log_refresh))
+                        }
+                        IconButton(
+                            enabled = lines.isNotEmpty(),
+                            onClick = { phone.shareLog(lines.joinToString("\n").takeLast(MAX_SHARED_CHARACTERS)) }
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = stringResource(Libre3Strings.libre3_log_share))
+                        }
+                    }
+                )
+            )
+        }
+        NavigationBackHandler(state = rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = true, onBackCompleted = onBack)
+        Libre3LogScreen(viewModel = viewModel, reloads = reloads, onLinesChanged = { lines = it })
     }
 }

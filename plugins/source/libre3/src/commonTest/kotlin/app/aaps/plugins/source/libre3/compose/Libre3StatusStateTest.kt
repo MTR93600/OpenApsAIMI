@@ -44,7 +44,7 @@ class Libre3StatusStateTest {
     }
 
     private val format = Libre3StatusFormat(rh = NameResolver, glucose = { "bg$it" }, time = { "time$it" }, dateTime = { "date$it" })
-    private val actions = Libre3StatusActions(onStart = {}, onScan = {}, onForget = {})
+    private val actions = Libre3StatusActions(onStart = {}, onScan = {}, onForget = {}, onOpenLog = {})
 
     private fun input(
         identity: Libre3SensorIdentity? = IDENTITY,
@@ -65,7 +65,8 @@ class Libre3StatusStateTest {
         assertEquals(Libre3Phase.NO_SENSOR, Libre3StatusState.phase(input(identity = null)))
         assertEquals(name(Libre3Strings.libre3_banner_no_sensor), screen.statusBanner?.text)
         assertEquals(listOf(name(Libre3Strings.libre3_start)), screen.primaryActions.map { it.label })
-        assertTrue(screen.managementActions.isEmpty())
+        // The driver log is there also without a sensor: it helps to find out why a scan failed.
+        assertEquals(listOf(name(Libre3Strings.libre3_log)), screen.managementActions.map { it.label })
     }
 
     @Test
@@ -77,7 +78,7 @@ class Libre3StatusStateTest {
         assertEquals(NameResolver.gs(Libre3Strings.libre3_reading_at, "bg112.0", "time${START + 100 * MINUTE}"), rows[name(Libre3Strings.libre3_row_last_reading)])
         assertEquals("0RRC989AQ", rows[name(Libre3Strings.libre3_row_serial)])
         assertEquals("date$END", rows[name(Libre3Strings.libre3_row_ends)])
-        assertEquals(listOf(name(Libre3Strings.libre3_forget_sensor)), screen.managementActions.map { it.label })
+        assertEquals(listOf(name(Libre3Strings.libre3_log), name(Libre3Strings.libre3_forget_sensor)), screen.managementActions.map { it.label })
     }
 
     @Test

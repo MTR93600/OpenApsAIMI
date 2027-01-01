@@ -77,5 +77,10 @@
     <string name="libre3_scan_failed_read">The sensor did not answer. Hold the phone still against the sensor and try again.</string>
     <string name="libre3_scan_failed_not_stored">AAPS could not store the sensor on this phone. Scan the sensor again.</string>
     <string name="libre3_scan_failed_other_slot">This sensor is already used in AAPS.</string>
-    <string name="libre3_log_share">Share the Libre 3 log</string>
+    <string name="libre3_log">Driver log</string>
+    <string name="libre3_log_refresh">Refresh</string>
+    <string name="libre3_log_share">Share the log</string>
+    <string name="libre3_log_note">These are the lines of the Libre 3 driver in the app log file. They are kept when the app restarts.</string>
+    <string name="libre3_log_empty">Nothing yet. Lines appear here as soon as the driver starts working.</string>
+    <string name="libre3_log_count" comment="%1$d=how many lines are shown. Example: 320 lines">%1$d lines</string>
 </resources>

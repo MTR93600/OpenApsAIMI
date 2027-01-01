@@ -46,7 +46,8 @@ class Libre3StatusActions(
     val onStart: () -> Unit,
     /** Opens the wizard for the sensor on the body, that needs a scan to be connected again. */
     val onScan: () -> Unit,
-    val onForget: () -> Unit
+    val onForget: () -> Unit,
+    val onOpenLog: () -> Unit
 )
 
 /** Turns a [Libre3StatusInput] into the shared pump overview, as the other CGM drivers show theirs. Pure: no clock, no driver. */
@@ -78,6 +79,7 @@ object Libre3StatusState {
                 ScreenAction(label = rh.gs(Libre3Strings.libre3_start), onClick = actions.onStart)
             ),
             managementActions = listOfNotNull(
+                ScreenAction(label = rh.gs(Libre3Strings.libre3_log), onClick = actions.onOpenLog),
                 ScreenAction(label = rh.gs(Libre3Strings.libre3_forget_sensor), onClick = actions.onForget).takeIf { input.identity != null }
             )
         )
