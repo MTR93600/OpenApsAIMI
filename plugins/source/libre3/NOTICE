@@ -1,0 +1,147 @@
+THIRD-PARTY / UPSTREAM NOTICE
+=============================
+Module: :plugins:source:libre3 (FreeStyle Libre 3 / 3 Plus / Select driver)
+
+AndroidAPS is licensed under the GNU Affero General Public License v3 (see the
+repository root LICENSE.txt). The Libre 3 protocol code in this module is ported
+from two upstream projects that are both licensed under the MIT License. MIT
+code may be included in an AGPL-3 combined work. The MIT copyright and
+permission notices must travel with the distribution, so they are reproduced in
+full below.
+
+
+-------------------------------------------------------------------------------
+1. LibreCRKit — protocol owner (NFC, pairing, crypto, data plane)
+-------------------------------------------------------------------------------
+
+Project:     LibreCRKit
+Repository:  https://github.com/airedev326/LibreCRKit
+License:     MIT License (file LICENSE at repository root)
+Copyright:   Copyright (c) 2026 LibreCRKit contributors
+
+Pins:
+  Studied / ported from: a86b92f9e0807b2a6e12a896360833aeef49f5ba
+                         ("Improve NFC scan alert message with clearer
+                          sensor-placement hint")
+  Earlier pin of record: 66920c6d5a0d13c3047a1920d514c26b19e87cb4
+                         (the pin seen in the Loop Package.resolved; the delta to
+                          a86b92f is additive and touches scanner, session,
+                          PatchStatus and PairingFlow only)
+  Note:                  upstream main had moved on to 9efa81e when this port
+                         was made. The port stays on a86b92f. The repository
+                         is no longer available at the URL above.
+
+MIT License text (LibreCRKit):
+
+  MIT License
+
+  Copyright (c) 2026 LibreCRKit contributors
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+
+-------------------------------------------------------------------------------
+2. LibreLoop — live handshake rules, CCCD set, key storage
+-------------------------------------------------------------------------------
+
+Project:     LibreLoop
+Repository:  https://github.com/LoopKit/LibreLoop
+License:     MIT License (file LICENSE at repository root)
+Copyright:   Copyright (c) 2026 loopkitdev
+
+Pin:
+  Studied / ported from: e4a4642dde228ef705e20548b391bec6bcfbbf9a (branch main)
+
+MIT License text (LibreLoop):
+
+  MIT License
+
+  Copyright (c) 2026 loopkitdev
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+
+-------------------------------------------------------------------------------
+3. What is ported into this module
+-------------------------------------------------------------------------------
+
+Nothing is a verbatim Swift copy, and the Swift trees are not vendored. The
+behaviour and the wire formats are ported into Kotlin:
+
+  nfc/        <- LibreCRKit NFCActivationCommand.swift, NFCActivationModels.swift,
+                 Libre3ReceiverID.swift
+  crypto/     <- LibreCRKit LibAES.swift, AESCCM.swift, SessionKey.swift,
+                 ChallengeMessage.swift, Phase5KeySchedule.swift, PhoneCert.swift,
+                 DataPlaneCrypto.swift
+  crypto/firstpair/
+              <- LibreCRKit Crypto/FirstPairSourceSlice.swift and the files
+                 next to it
+  session/, gatt/
+              <- LibreCRKit LibreSensorGATT.swift, PairingFlow.swift;
+                 LibreLoop LibreLoopPairingService.swift,
+                 LibreLoopSensorMonitor.swift, LibreLoopKeychain.swift
+  parse/, warmup/
+              <- LibreCRKit RealtimeGlucoseReading.swift, PatchStatus.swift,
+                 DataPlaneDecoder.swift, SensorLifecycle.swift
+
+
+-------------------------------------------------------------------------------
+4. What is NOT in this module
+-------------------------------------------------------------------------------
+
+  * No Abbott shared object (.so), no Abbott APK content and no Abbott binary
+    of any kind is shipped or loaded.
+  * No Juggluco source (Java, C++, tables or certificate loaders).
+  * No Libre 2 / Libre 2 Plus protocol code.
+
+
+-------------------------------------------------------------------------------
+5. Notes for the maintainers (not legal advice)
+-------------------------------------------------------------------------------
+
+  a. Both upstreams are MIT, so the licence side of the port is simple: keep the
+     two copyright notices above and ship this NOTICE.
+  b. The code in crypto/LibAes* and crypto/firstpair/ ports the upstream's
+     description of routines of the sensor maker's own library. Its constants
+     are addresses and offsets in that library. The upstream states that this
+     comes from clean-room research. MIT covers the upstream authors' own
+     contribution; it cannot grant rights that the upstream did not hold. This
+     is a residual risk and a maintainer decision, not a licence question.
+  c. Licence review is separate from safety and regulation. An MIT port does not
+     make this driver approved for medical use.
+  d. Re-read both LICENSE files if either pin moves, and keep the pins in
+     sections 1 and 2 in step with the ported code.
+
+End of NOTICE
