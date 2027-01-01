@@ -13,14 +13,11 @@ object Libre3LogMarkers {
     const val NFC = "LIBRE3_NFC"
     const val SESSION = "LIBRE3_SESSION"
     const val PAIRING = "LIBRE3_PAIRING"
-    const val WARMUP = "LIBRE3_WARMUP"
     const val BG = "LIBRE3_BG"
     const val ERROR = "LIBRE3_ERROR"
     const val SCAN = "LIBRE3_SCAN"
     const val RECONNECT = "LIBRE3_RECONNECT"
-    const val PRESOAK = "LIBRE3_PRESOAK"
 
     /** Step by step trace of one pairing attempt. See `Libre3PairingTrace`. */
     const val TRACE = "LIBRE3_TRACE"
-    const val STUB = "LIBRE3_DRIVER_STUB"
 }

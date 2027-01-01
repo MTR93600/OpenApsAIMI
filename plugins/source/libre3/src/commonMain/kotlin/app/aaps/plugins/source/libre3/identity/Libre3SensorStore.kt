@@ -43,7 +43,7 @@ interface Libre3SessionStore {
      *
      * An implementation must only ever return a sensor whose PIN write really finished. The
      * session leans on that: it treats "a sensor is stored" as "its PIN is safely on the disk",
-     * and hard ban 8 of the plan says no connect may start before that write has landed. An
+     * and no connect may start before that write has landed. An
      * implementation that returned a half written sensor would break that rule silently.
      */
     fun loadIdentity(): Libre3SensorIdentity?
@@ -118,8 +118,8 @@ class Libre3SensorStore(
      * It is built once from a fresh random id and then reused, because the sensor binds itself to
      * the receiver that activated it. The test id from the LibreCRKit tests is never used here.
      *
-     * Note for review: the plan asks for the Android Keystore. The Keystore stores keys, not free
-     * text, so this value lives in the app private settings file instead. It is not a secret. It
+     * Not in the Android Keystore: the Keystore stores keys, not free text, so this value lives in
+     * the app private settings file. It is not a secret. It
      * only has to be stable and different from other installs.
      */
     override fun receiverId(): Int = lock.withLock {

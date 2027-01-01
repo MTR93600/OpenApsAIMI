@@ -9,23 +9,24 @@ import app.aaps.plugins.source.libre3.crypto.Libre3PhoneCert
 import app.aaps.plugins.source.libre3.crypto.Libre3RandomSource
 import app.aaps.plugins.source.libre3.crypto.Libre3SensorCert
 import app.aaps.plugins.source.libre3.gatt.Libre3BluetoothUuids
-import app.aaps.plugins.source.libre3.gatt.Libre3GattClient
+import app.aaps.plugins.source.libre3.gatt.Libre3LinkIo
 import app.aaps.plugins.source.libre3.identity.Libre3SensorIdentity
 import app.aaps.plugins.source.libre3.identity.Libre3SessionKeys
 import app.aaps.plugins.source.libre3.identity.Libre3SessionStore
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
 import java.math.BigInteger
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
-import org.junit.jupiter.api.Test
 
 /**
  * The first pairing, run end to end against a written down sensor.
  *
- * The one thing this file exists for is the rule of §10.0 of the plan: **the pairing key must
+ * The one thing this file exists for is this rule: **the pairing key must
  * reach the disk**. A pairing that seems to work but does not store its key leaves a sensor that
  * this phone owns and can never reconnect to, and the only way out for the user is a fresh NFC
  * scan. So a failed write has to fail the whole pairing, and that is pinned here.
@@ -90,14 +91,10 @@ class Libre3BleSessionFirstPairTest {
      *
      * Its own key material is fixed, so the test is repeatable.
      */
-    private class ScriptedSensorLink(private val sensorCert: ByteArray, private val sensorEphemeral: ByteArray) : Libre3GattClient {
+    private class ScriptedSensorLink(private val sensorCert: ByteArray, private val sensorEphemeral: ByteArray) : Libre3LinkIo {
 
         val commandsSent = mutableListOf<Byte>()
         val notifiesTurnedOn = mutableListOf<String>()
-        val authenticationFinished = mutableListOf<Boolean>()
-        val authenticationRefused = mutableListOf<Boolean>()
-        var connected = false
-        var disconnects = 0
         var phase5Wire: ByteArray? = null
         var phase6Wire: ByteArray = ByteArray(0)
 
@@ -106,38 +103,25 @@ class Libre3BleSessionFirstPairTest {
 
         private val certQueue = ArrayDeque(listOf(sensorCert, sensorEphemeral))
 
-        override fun connect(deviceAddress: String) {
-            connected = true
-        }
+        override val isUp = true
 
-        override fun disconnect() {
-            connected = false
-            disconnects += 1
-        }
-
-        override fun isConnected() = connected
-
-        override fun onAuthenticationFinished(succeeded: Boolean, refused: Boolean) {
-            authenticationFinished += succeeded
-            authenticationRefused += refused
-        }
-
-        override fun setNotify(characteristic: String, enabled: Boolean): Boolean {
+        override suspend fun setNotify(characteristic: String, enabled: Boolean): Boolean {
             if (enabled) notifiesTurnedOn.add(characteristic)
             return true
         }
 
-        override fun write(characteristic: String, payload: ByteArray) {
+        override suspend fun write(characteristic: String, payload: ByteArray): Boolean {
             if (characteristic == Libre3BluetoothUuids.SEC_CHALLENGE_DATA) phase5Wire = payload
+            return true
         }
 
-        override fun writeRaw(characteristic: String, payload: ByteArray) {
+        override suspend fun writeRaw(characteristic: String, payload: ByteArray): Boolean {
             commandsSent.add(payload[0])
+            return true
         }
 
-        override fun awaitNotifyRaw(characteristic: String, timeoutMs: Long): ByteArray {
-            // The answer the sensor gives to the command that was just sent. This is the clock of
-            // section 3.3 of the plan, written the other way round.
+        override suspend fun awaitNotifyRaw(characteristic: String, timeoutMs: Long): ByteArray {
+            // The answer the sensor gives to the command that was just sent.
             val answer = when (commandsSent.last()) {
                 Libre3SessionAuth.SEND_CERTIFICATE_LOAD_DONE -> Libre3SessionAuth.CERTIFICATE_ACCEPTED
                 Libre3SessionAuth.GET_CERTIFICATE            -> Libre3SessionAuth.CERTIFICATE_READY
@@ -150,13 +134,13 @@ class Libre3BleSessionFirstPairTest {
             return byteArrayOf(answer)
         }
 
-        override fun awaitNotify(characteristic: String, exactly: Int, timeoutMs: Long): ByteArray = when {
+        override suspend fun awaitNotify(characteristic: String, exactly: Int, timeoutMs: Long): ByteArray = when {
             characteristic == Libre3BluetoothUuids.SEC_CERT_DATA      -> certQueue.removeFirst()
             exactly == Libre3SessionAuth.CHALLENGE_SIZE               -> ByteArray(23) { (it + 0x80).toByte() }
             else                                                      -> phase6Wire
         }
 
-        override fun awaitDataPlaneNotify(timeoutMs: Long): Pair<String, ByteArray>? = null
+        override suspend fun awaitDataPlaneNotify(timeoutMs: Long): Pair<String, ByteArray>? = null
     }
 
     /** A source of bytes that always hands back the same draw, so the pairing is repeatable. */
@@ -242,7 +226,7 @@ class Libre3BleSessionFirstPairTest {
     }
 
     @Test
-    fun `a first pairing stores its key before it reports success`() {
+    fun `a first pairing stores its key before it reports success`() = runTest {
         val ephemeral = Libre3FirstPairEphemeral.make(FixedRandom(capturedEntropy))
         // The sensor's two points. Any real point of the curve will do for this test.
         val sensorEphemeralPoint = Libre3EphemeralKeyPair.randomForReconnect().publicKey65
@@ -263,7 +247,6 @@ class Libre3BleSessionFirstPairTest {
             it.commandsAtWriteTimeSource = { link.commandsSent.toList() }
         }
         val session = Libre3BleSession(
-            gatt = link,
             store = store,
             pairingBlocks = { key -> Libre3AesCcm.standardAes(key) },
             random = FixedRandom(capturedEntropy),
@@ -271,7 +254,7 @@ class Libre3BleSessionFirstPairTest {
         )
         link.phase6Wire = phase6For(expectedKey, ByteArray(16) { (it + 0x80).toByte() }, ByteArray(16) { 0x5A })
 
-        val result = session.open(firstPairAvailable = true)
+        val result = session.open(firstPairAvailable = true) { link }
 
         // The session is really up, so the sensor's last answer decrypted, which needs the very key
         // the phone derived.
@@ -287,81 +270,73 @@ class Libre3BleSessionFirstPairTest {
         assertThat(store.commandsAtWriteTime).doesNotContain(Libre3SessionAuth.START_AUTHORIZATION)
         assertThat(link.phase5Wire).isNotNull()
         assertThat(link.commandsSent).contains(Libre3SessionAuth.START_AUTHORIZATION)
-        assertThat(link.authenticationFinished).containsExactly(true)
     }
 
     @Test
-    fun `a first pairing fails when its key cannot be written`() {
+    fun `a first pairing fails when its key cannot be written`() = runTest {
         val sensorEphemeralPoint = Libre3EphemeralKeyPair.randomForReconnect().publicKey65
         val sensorStaticPoint = Libre3EphemeralKeyPair.randomForReconnect().publicKey65
         val link = ScriptedSensorLink(sensorCertWith(sensorStaticPoint), sensorEphemeralPoint)
         val store = FakeStore(pairingKeyWriteWorks = false).also { it.identity = identity }
         val session = Libre3BleSession(
-            gatt = link,
             store = store,
             pairingBlocks = { key -> Libre3AesCcm.standardAes(key) },
             random = FixedRandom(capturedEntropy),
             sensorCertSigningKeys = listOf(certSignerPoint),
         )
 
-        val result = session.open(firstPairAvailable = true)
+        val result = session.open(firstPairAvailable = true) { link }
 
         assertThat(result).isInstanceOf(Libre3BleSession.Result.Failed::class.java)
         assertThat(store.savedPairingKey).isNull()
         assertThat(store.savedKEnc).isNull()
         assertThat(link.commandsSent).doesNotContain(Libre3SessionAuth.START_AUTHORIZATION)
-        // The key never reached the disk, so authentication itself did not fail.
-        assertThat(link.authenticationFinished).isEmpty()
-        // The link must not be left open behind a failed pairing.
-        assertThat(link.isConnected()).isFalse()
+        // The key never reached the disk, so the sensor did not refuse anything.
+        assertThat((result as Libre3BleSession.Result.Failed).refused).isFalse()
     }
 
     @Test
-    fun `a sensor that already has a key never sees the first pairing command`() {
+    fun `a sensor that already has a key never sees the first pairing command`() = runTest {
         val link = ScriptedSensorLink(ByteArray(140), ByteArray(65))
         val store = FakeStore(storedPairingKey = ByteArray(16) { it.toByte() }).also { it.identity = identity }
         val session = Libre3BleSession(
-            gatt = link,
             store = store,
             pairingBlocks = { key -> Libre3AesCcm.standardAes(key) },
             random = FixedRandom(capturedEntropy),
             sensorCertSigningKeys = listOf(certSignerPoint),
         )
 
-        session.open(firstPairAvailable = true)
+        session.open(firstPairAvailable = true) { link }
 
         assertThat(link.commandsSent).doesNotContain(Libre3SessionAuth.START_AUTHENTICATION)
         assertThat(link.commandsSent.first()).isEqualTo(Libre3SessionAuth.START_AUTHORIZATION)
     }
 
     @Test
-    fun `a sensor whose certificate is not signed by a key we know is refused`() {
+    fun `a sensor whose certificate is not signed by a key we know is refused`() = runTest {
         val sensorEphemeralPoint = Libre3EphemeralKeyPair.randomForReconnect().publicKey65
         val sensorStaticPoint = Libre3EphemeralKeyPair.randomForReconnect().publicKey65
         val link = ScriptedSensorLink(sensorCertWith(sensorStaticPoint, signed = false), sensorEphemeralPoint)
         val store = FakeStore().also { it.identity = identity }
         val session = Libre3BleSession(
-            gatt = link,
             store = store,
             pairingBlocks = { key -> Libre3AesCcm.standardAes(key) },
             random = FixedRandom(capturedEntropy),
             sensorCertSigningKeys = listOf(certSignerPoint),
         )
 
-        val result = session.open(firstPairAvailable = true)
+        val result = session.open(firstPairAvailable = true) { link }
 
         // The pairing stops at the certificate, so no key is derived and none is stored.
         assertThat(result).isInstanceOf(Libre3BleSession.Result.Failed::class.java)
         assertThat(store.writeSeen).isFalse()
         assertThat(store.savedPairingKey).isNull()
         assertThat(link.phase5Wire).isNull()
-        assertThat(link.authenticationFinished).containsExactly(false)
-        assertThat(link.authenticationRefused).containsExactly(true)
-        assertThat(link.isConnected()).isFalse()
+        assertThat((result as Libre3BleSession.Result.Failed).refused).isTrue()
     }
 
     /**
-     * The other half of the §10.0 rule.
+     * The other half of the rule that the pairing key must reach the disk.
      *
      * The key is written before Phase 5 goes out, and the test above pins that. But a sensor that
      * then refuses Phase 5 never authorised this phone, so that key is worthless. If it stayed on
@@ -369,21 +344,20 @@ class Libre3BleSessionFirstPairTest {
      * never seen, and no NFC scan could get out of it. So it has to be dropped again.
      */
     @Test
-    fun `a key is dropped again when the sensor refuses the phase 5 answer`() {
+    fun `a key is dropped again when the sensor refuses the phase 5 answer`() = runTest {
         val sensorEphemeralPoint = Libre3EphemeralKeyPair.randomForReconnect().publicKey65
         val sensorStaticPoint = Libre3EphemeralKeyPair.randomForReconnect().publicKey65
         val link = ScriptedSensorLink(sensorCertWith(sensorStaticPoint), sensorEphemeralPoint)
         link.refusePhase5 = true
         val store = FakeStore().also { it.identity = identity }
         val session = Libre3BleSession(
-            gatt = link,
             store = store,
             pairingBlocks = { key -> Libre3AesCcm.standardAes(key) },
             random = FixedRandom(capturedEntropy),
             sensorCertSigningKeys = listOf(certSignerPoint),
         )
 
-        val result = session.open(firstPairAvailable = true)
+        val result = session.open(firstPairAvailable = true) { link }
 
         assertThat(result).isInstanceOf(Libre3BleSession.Result.Failed::class.java)
         // Written, then dropped again: the next attempt starts a first pairing, not a reconnect.
@@ -391,13 +365,11 @@ class Libre3BleSessionFirstPairTest {
         assertThat(store.clearSeen).isTrue()
         assertThat(store.savedPairingKey).isNull()
         assertThat(store.savedKEnc).isNull()
-        assertThat(link.authenticationFinished).containsExactly(false)
-        assertThat(link.authenticationRefused).containsExactly(true)
-        assertThat(link.isConnected()).isFalse()
+        assertThat((result as Libre3BleSession.Result.Failed).refused).isTrue()
     }
 
     @Test
-    fun `the phase 6 helper and the response parser agree on the wire size`() {
+    fun `the phase 6 helper and the response parser agree on the wire size`() = runTest {
         assertThat(Libre3Phase6Response.WIRE_SIZE).isEqualTo(67)
     }
 }

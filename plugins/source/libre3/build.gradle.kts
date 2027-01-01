@@ -34,6 +34,7 @@ kotlin {
         // Tests that run on every target, iOS too: kotlin.test only, no Truth or JVM classes
         commonTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
         }
         // Hand written: the test convention plugins apply com.android.library, which a multiplatform module cannot.
         getByName("androidHostTest").dependencies {
@@ -41,6 +42,7 @@ kotlin {
             implementation(libs.org.junit.jupiter)
             implementation(libs.org.junit.jupiter.api)
             implementation(libs.com.google.truth)
+            implementation(libs.kotlinx.coroutines.test)
             runtimeOnly(libs.org.junit.platform.launcher)
         }
     }

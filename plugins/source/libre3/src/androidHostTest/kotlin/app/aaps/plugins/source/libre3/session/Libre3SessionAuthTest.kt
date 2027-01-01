@@ -3,8 +3,9 @@ package app.aaps.plugins.source.libre3.session
 import app.aaps.plugins.source.libre3.crypto.Libre3AesCcm
 import app.aaps.plugins.source.libre3.crypto.Libre3Phase6Response
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
+import kotlin.test.assertFailsWith
 
 /**
  * The command clock, played against a written down sensor. No radio, no Android.
@@ -35,15 +36,15 @@ class Libre3SessionAuthTest {
         fun answerCert(payload: ByteArray) = apply { certAnswers.add(payload) }
         fun answerChallenge(payload: ByteArray) = apply { challengeAnswers.add(payload) }
 
-        override fun writeCommand(command: Byte) {
+        override suspend fun writeCommand(command: Byte) {
             commandsSent.add(command)
         }
 
-        override fun write(channel: Libre3HandshakeChannel, payload: ByteArray) {
+        override suspend fun write(channel: Libre3HandshakeChannel, payload: ByteArray) {
             writes.add(channel to payload.size)
         }
 
-        override fun awaitNotify(channel: Libre3HandshakeChannel, expectedSize: Int?): ByteArray {
+        override suspend fun awaitNotify(channel: Libre3HandshakeChannel, expectedSize: Int?): ByteArray {
             val queue = when (channel) {
                 Libre3HandshakeChannel.COMMAND   -> commandAnswers
                 Libre3HandshakeChannel.CERT      -> certAnswers
@@ -66,7 +67,7 @@ class Libre3SessionAuthTest {
     }
 
     @Test
-    fun `a reconnect sends the short command and never the first pairing command`() {
+    fun `a reconnect sends the short command and never the first pairing command`() = runTest {
         val sensor = ScriptedSensor()
             .answerCommand(Libre3SessionAuth.CHALLENGE_LOAD_DONE)
             .answerChallenge(sensorR1 + nonce)
@@ -83,7 +84,7 @@ class Libre3SessionAuthTest {
     }
 
     @Test
-    fun `a reconnect gives back the keys of the new session`() {
+    fun `a reconnect gives back the keys of the new session`() = runTest {
         val sensor = ScriptedSensor()
             .answerCommand(Libre3SessionAuth.CHALLENGE_LOAD_DONE)
             .answerChallenge(sensorR1 + nonce)
@@ -97,7 +98,7 @@ class Libre3SessionAuthTest {
     }
 
     @Test
-    fun `the Phase 5 message goes out as 54 bytes on the challenge channel`() {
+    fun `the Phase 5 message goes out as 54 bytes on the challenge channel`() = runTest {
         val sensor = ScriptedSensor()
             .answerCommand(Libre3SessionAuth.CHALLENGE_LOAD_DONE)
             .answerChallenge(sensorR1 + nonce)
@@ -110,10 +111,10 @@ class Libre3SessionAuthTest {
     }
 
     @Test
-    fun `a reconnect that a sensor refuses does not go on to the first pairing command`() {
+    fun `a reconnect that a sensor refuses does not go on to the first pairing command`() = runTest {
         val sensor = ScriptedSensor().answerCommand(0x07)
 
-        assertThrows<Libre3HandshakeException> {
+        assertFailsWith<Libre3HandshakeException> {
             Libre3SessionAuth(sensor).runCachedReconnect(blePin, phase5Block, phoneR2)
         }
 
@@ -123,14 +124,14 @@ class Libre3SessionAuthTest {
     }
 
     @Test
-    fun `a sensor that echoes the wrong random part is refused`() {
+    fun `a sensor that echoes the wrong random part is refused`() = runTest {
         val sensor = ScriptedSensor()
             .answerCommand(Libre3SessionAuth.CHALLENGE_LOAD_DONE)
             .answerChallenge(sensorR1 + nonce)
             .answerCommand(Libre3SessionAuth.CHALLENGE_LOAD_DONE)
             .answerChallenge(phase6Wire(echoedR2 = ByteArray(16) { 0x55 }))
 
-        val error = assertThrows<Libre3HandshakeException> {
+        val error = assertFailsWith<Libre3HandshakeException> {
             Libre3SessionAuth(sensor).runCachedReconnect(blePin, phase5Block, phoneR2)
         }
 
@@ -139,7 +140,7 @@ class Libre3SessionAuthTest {
     }
 
     @Test
-    fun `the first pairing follows the command order up to the two public points`() {
+    fun `the first pairing follows the command order up to the two public points`() = runTest {
         val sensor = ScriptedSensor()
             .answerCommand(Libre3SessionAuth.CERTIFICATE_ACCEPTED)
             .answerCommand(Libre3SessionAuth.CERTIFICATE_READY)
@@ -163,7 +164,7 @@ class Libre3SessionAuthTest {
     }
 
     @Test
-    fun `after the two public points the last step is the short 0x11 path`() {
+    fun `after the two public points the last step is the short 0x11 path`() = runTest {
         val sensor = ScriptedSensor()
             .answerCommand(Libre3SessionAuth.CERTIFICATE_ACCEPTED)
             .answerCommand(Libre3SessionAuth.CERTIFICATE_READY)
@@ -192,7 +193,7 @@ class Libre3SessionAuthTest {
     }
 
     @Test
-    fun `the first pairing writes the certificate and the padded public point`() {
+    fun `the first pairing writes the certificate and the padded public point`() = runTest {
         val sensor = ScriptedSensor()
             .answerCommand(Libre3SessionAuth.CERTIFICATE_ACCEPTED)
             .answerCommand(Libre3SessionAuth.CERTIFICATE_READY)
@@ -209,10 +210,10 @@ class Libre3SessionAuthTest {
     }
 
     @Test
-    fun `a first pairing stops as soon as the sensor refuses a step`() {
+    fun `a first pairing stops as soon as the sensor refuses a step`() = runTest {
         val sensor = ScriptedSensor().answerCommand(0x06)
 
-        assertThrows<Libre3HandshakeException> {
+        assertFailsWith<Libre3HandshakeException> {
             Libre3SessionAuth(sensor).runFirstPairUntilEphemeral(ByteArray(162), ByteArray(72))
         }
 
@@ -224,38 +225,38 @@ class Libre3SessionAuthTest {
     }
 
     @Test
-    fun `a certificate or a public point of the wrong size is refused before anything is sent`() {
+    fun `a certificate or a public point of the wrong size is refused before anything is sent`() = runTest {
         val sensor = ScriptedSensor()
 
-        assertThrows<IllegalArgumentException> {
+        assertFailsWith<IllegalArgumentException> {
             Libre3SessionAuth(sensor).runFirstPairUntilEphemeral(ByteArray(161), ByteArray(72))
         }
-        assertThrows<IllegalArgumentException> {
+        assertFailsWith<IllegalArgumentException> {
             Libre3SessionAuth(sensor).runFirstPairUntilEphemeral(ByteArray(162), ByteArray(65))
         }
         assertThat(sensor.commandsSent).isEmpty()
     }
 
     @Test
-    fun `a sensor challenge of the wrong size is refused`() {
+    fun `a sensor challenge of the wrong size is refused`() = runTest {
         val sensor = ScriptedSensor()
             .answerCommand(Libre3SessionAuth.CHALLENGE_LOAD_DONE)
             .answerChallenge(ByteArray(22))
 
-        assertThrows<Libre3HandshakeException> {
+        assertFailsWith<Libre3HandshakeException> {
             Libre3SessionAuth(sensor).runCachedReconnect(blePin, phase5Block, phoneR2)
         }
     }
 
     @Test
-    fun `a Phase 6 answer of the wrong size is refused`() {
+    fun `a Phase 6 answer of the wrong size is refused`() = runTest {
         val sensor = ScriptedSensor()
             .answerCommand(Libre3SessionAuth.CHALLENGE_LOAD_DONE)
             .answerChallenge(sensorR1 + nonce)
             .answerCommand(Libre3SessionAuth.CHALLENGE_LOAD_DONE)
             .answerChallenge(ByteArray(Libre3Phase6Response.WIRE_SIZE - 1))
 
-        assertThrows<Exception> {
+        assertFailsWith<Exception> {
             Libre3SessionAuth(sensor).runCachedReconnect(blePin, phase5Block, phoneR2)
         }
     }

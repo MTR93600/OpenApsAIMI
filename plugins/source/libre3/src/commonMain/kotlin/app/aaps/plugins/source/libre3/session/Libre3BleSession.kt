@@ -13,9 +13,10 @@ import app.aaps.plugins.source.libre3.crypto.Libre3RandomSource
 import app.aaps.plugins.source.libre3.crypto.Libre3SensorCert
 import app.aaps.plugins.source.libre3.crypto.Libre3SessionMaterial
 import app.aaps.plugins.source.libre3.gatt.Libre3BluetoothUuids
-import app.aaps.plugins.source.libre3.gatt.Libre3GattClient
+import app.aaps.plugins.source.libre3.gatt.Libre3LinkIo
 import app.aaps.plugins.source.libre3.identity.Libre3SessionStore
 import app.aaps.plugins.source.libre3.parse.Libre3GlucoseFrameAssembler
+import kotlinx.coroutines.CancellationException
 import kotlin.concurrent.Volatile
 
 /**
@@ -43,11 +44,10 @@ fun interface Libre3PairingBlockFactory {
  * 4. Only after the last pairing step, turn the seven data channels off and on again. Without that
  *    the link stays open and no glucose ever arrives.
  *
- * ⚠️ ASYNC IMPACT: [open] blocks until the session is up or has failed. It runs on the driver's
- * own executor, never on the main thread and never on the NFC thread.
+ * The session never opens or closes the link itself. [open] gets a function that connects, and the caller
+ * (`Libre3SensorLink`) closes the link after a failed attempt and when the session ends.
  */
 class Libre3BleSession(
-    private val gatt: Libre3GattClient,
     private val store: Libre3SessionStore,
     private val pairingBlocks: Libre3PairingBlockFactory,
     private val random: Libre3RandomSource = Libre3RandomSource.secure(),
@@ -80,29 +80,32 @@ class Libre3BleSession(
          *
          * @param handshakeReached true when the sensor answered the first pairing message. That
          *   tells the retry policy whether trying the same key again can ever work.
+         * @param refused true when the sensor sent an answer and that answer was wrong, not for a
+         *   timeout or a dropped link.
          */
-        data class Failed(val reason: String, val handshakeReached: Boolean) : Result
+        data class Failed(val reason: String, val handshakeReached: Boolean, val refused: Boolean = false) : Result
     }
 
     /**
      * @param firstPairAvailable whether this build can pair a sensor it has never seen.
+     * @param connect opens the link to the `bleAddress` of the stored sensor and gives it, or null when the sensor could
+     *   not be reached. Called only when the start policy allows a session.
      */
-    fun open(firstPairAvailable: Boolean): Result = try {
-        openOrFail(firstPairAvailable)
-    } catch (t: Throwable) {
-        // Any way out that is not a working session must still drop the link. Android allows only
-        // a few Bluetooth clients per app, and one leaked per failed attempt means that after a
-        // handful of retries nothing can connect again until AAPS is force stopped. Throwable, not
-        // Exception: the first pairing needs a few megabytes, so running out of memory is the one
-        // real case that would otherwise leak the link. An Error still goes on up afterwards,
-        // because this class cannot sensibly carry on after one.
+    suspend fun open(firstPairAvailable: Boolean, connect: suspend (bleAddress: String) -> Libre3LinkIo?): Result = try {
+        openOrFail(firstPairAvailable, connect)
+    } catch (e: CancellationException) {
         clearSessionState()
-        gatt.disconnect()
+        throw e
+    } catch (t: Throwable) {
+        // Throwable, not Exception: the first pairing needs a few megabytes, so running out of memory can happen here.
+        // An Error still goes on up afterwards, because this class cannot sensibly carry on after one. The caller
+        // closes the link in both cases.
+        clearSessionState()
         if (t is Error) throw t
         Result.Failed(t.message ?: "the session could not be opened", handshakeReached = false)
     }
 
-    private fun openOrFail(firstPairAvailable: Boolean): Result {
+    private suspend fun openOrFail(firstPairAvailable: Boolean, connect: suspend (bleAddress: String) -> Libre3LinkIo?): Result {
         val identity = store.loadIdentity()
         val keys = store.loadSessionKeys()
         val decision = Libre3SessionStartPolicy.decide(
@@ -144,21 +147,21 @@ class Libre3BleSession(
 
         glucoseFrames.reset()
 
-        // The link layer looks for the sensor on the air before it connects, so this call also
-        // covers the time the sensor took to show up.
-        gatt.connect(identity.bleAddress)
-        if (!gatt.isConnected()) return failed("the sensor could not be reached", handshakeReached = false)
+        // The caller looks for the sensor on the air before it connects, so this call also covers the time the sensor
+        // took to show up.
+        val io = connect(identity.bleAddress)
+        if (io == null || !io.isUp) return failed("the sensor could not be reached", handshakeReached = false)
         trace.mark("link up")
 
         // The three pairing channels have to listen first, or the answers are lost.
         for (channel in Libre3BluetoothUuids.HANDSHAKE_CHANNELS) {
-            if (!gatt.setNotify(channel, true)) {
+            if (!io.setNotify(channel, true)) {
                 return failed("a pairing channel could not be opened", handshakeReached = false)
             }
         }
         trace.mark("pairing channels open")
 
-        val auth = Libre3SessionAuth(Libre3GattHandshakeTransport(gatt, handshakeTimeoutMs), trace)
+        val auth = Libre3SessionAuth(Libre3GattHandshakeTransport(io, handshakeTimeoutMs), trace)
         val phoneR2 = ByteArray(16).also { random.nextBytes(it) }
 
         val material = try {
@@ -181,37 +184,28 @@ class Libre3BleSession(
                 }
 
                 // The start policy already turned BLOCKED away above, before any link was opened.
-                // This arm only exists to make the `when` cover every case. It still drops the
-                // link, because an exit from here that did not would be the one way out of this
-                // method that leaks a Bluetooth client.
+                // This arm only exists to make the `when` cover every case.
                 Libre3SessionStart.BLOCKED          ->
                     return failed("the start policy blocked the session after the link was open", handshakeReached = false)
             }
         } catch (e: Libre3HandshakeException) {
-            Libre3Log.e("${Libre3LogMarkers.ERROR}: pairing failed, ${e.message}")
-            // The stored pairing key is no longer good when the sensor refused the answer.
-            // A timeout or a dropped link is the same exception with refused false, and the
-            // peripheral id stays so the next attempt can reconnect without a scan.
-            gatt.onAuthenticationFinished(succeeded = false, refused = e.refused)
-            return failed(e.message ?: "the pairing failed", handshakeReached = true)
+            Libre3Log.e("${Libre3LogMarkers.ERROR}: pairing failed, refused=${e.refused}, ${e.message}")
+            return failed(e.message ?: "the pairing failed", handshakeReached = true, refused = e.refused)
         } catch (e: Libre3CryptoException) {
             Libre3Log.e("${Libre3LogMarkers.ERROR}: pairing message could not be read, ${e.message}")
-            // A bad sensor certificate lands here, and so does a missing table. The id stays.
-            gatt.onAuthenticationFinished(succeeded = false)
+            // A bad sensor certificate lands here, and so does a missing table.
             return failed(e.message ?: "the pairing failed", handshakeReached = true)
         }
 
-        gatt.onAuthenticationFinished(succeeded = true)
-
-        // Section 3.6 of the plan asks for these to survive process death, refreshed on every
-        // handshake. Nothing reads them back yet: this version always rebuilds the glucose crypto
-        // from the handshake that just finished, which is why the write is `apply` and not a
-        // blocking one. Only the pairing key above has to be on the disk before we go on.
+        // Kept over a restart of the process, refreshed on every handshake. Nothing reads them back
+        // yet: this version always rebuilds the glucose crypto from the handshake that just
+        // finished, which is why the write is `apply` and not a blocking one. Only the pairing key
+        // above has to be on the disk before we go on.
         store.saveSessionKeys(material.kEnc, material.ivEnc)
         dataPlane = Libre3DataPlaneCrypto(material.kEnc, material.ivEnc)
 
         // Only now. The sensor looks at all seven before it starts sending.
-        if (!armDataChannels()) {
+        if (!armDataChannels(io)) {
             return failed("the sensor did not open its data channels", handshakeReached = true)
         }
         Libre3Log.i("${Libre3LogMarkers.SESSION}: session up, data channels open")
@@ -258,12 +252,11 @@ class Libre3BleSession(
      *   next attempt has no stored key, sends `0x01` again, and that is right.
      * - If the write works and a later step fails, the key is on the disk, so the next attempt
      *   takes the short `0x11` path, which is the only path an already active sensor accepts.
-     *   LibreLoop says plainly that `0x01` on an active sensor fails at Phase 6, and hard ban 4 of
-     *   the plan follows it.
+     *   LibreLoop says plainly that `0x01` on an active sensor fails at Phase 6.
      *
      * @return the session material, or null when the key could not be written.
      */
-    private fun runFirstPair(
+    private suspend fun runFirstPair(
         auth: Libre3SessionAuth,
         setup: FirstPairSetup,
         blePin: ByteArray,
@@ -329,11 +322,10 @@ class Libre3BleSession(
         }
     }
 
-    /** Ends a failed attempt: the session state is undone, the link is dropped, then the reason. */
-    private fun failed(reason: String, handshakeReached: Boolean): Result {
+    /** Ends a failed attempt: the session state is undone, then the reason. The caller closes the link. */
+    private fun failed(reason: String, handshakeReached: Boolean, refused: Boolean = false): Result {
         clearSessionState()
-        gatt.disconnect()
-        return Result.Failed(reason, handshakeReached)
+        return Result.Failed(reason, handshakeReached, refused)
     }
 
     /**
@@ -351,7 +343,7 @@ class Libre3BleSession(
     fun dataPlaneCrypto(): Libre3DataPlaneCrypto? = dataPlane
 
     /**
-     * Ends the session.
+     * Ends the session. The caller closes the link.
      *
      * Link level only. No command is written to the sensor, whatever the reason.
      */
@@ -363,15 +355,14 @@ class Libre3BleSession(
         // A piece of a message left over from this link must never be joined to a piece from the
         // next one.
         glucoseFrames.reset()
-        gatt.disconnect()
         Libre3Log.i("${Libre3LogMarkers.SESSION}: session closed, reason=$reason")
     }
 
     /** Turns the seven data channels off and then on again, in the order the sensor expects. */
-    private fun armDataChannels(): Boolean {
+    private suspend fun armDataChannels(io: Libre3LinkIo): Boolean {
         for (channel in Libre3BluetoothUuids.DATA_PLANE_CHANNELS) {
-            gatt.setNotify(channel, false)
-            if (!gatt.setNotify(channel, true)) {
+            io.setNotify(channel, false)
+            if (!io.setNotify(channel, true)) {
                 Libre3Log.w("${Libre3LogMarkers.SESSION}: channel $channel stayed shut")
                 return false
             }

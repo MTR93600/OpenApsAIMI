@@ -1,10 +1,11 @@
 package app.aaps.plugins.source.libre3.session
 
 import app.aaps.plugins.source.libre3.gatt.Libre3BluetoothUuids
-import app.aaps.plugins.source.libre3.gatt.Libre3GattClient
+import app.aaps.plugins.source.libre3.gatt.Libre3LinkIo
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
+import kotlin.test.assertFailsWith
 
 /**
  * How the handshake reaches the wire.
@@ -23,7 +24,7 @@ import org.junit.jupiter.api.assertThrows
 class Libre3GattHandshakeTransportTest {
 
     /** Records what was asked of the link, and answers from a script. */
-    private class RecordingGatt : Libre3GattClient {
+    private class RecordingGatt : Libre3LinkIo {
 
         val framedWrites = mutableListOf<Pair<String, ByteArray>>()
         val rawWrites = mutableListOf<Pair<String, ByteArray>>()
@@ -32,35 +33,36 @@ class Libre3GattHandshakeTransportTest {
 
         var rawAnswer: ByteArray? = byteArrayOf(0x08)
         var sizedAnswer: ByteArray? = ByteArray(23)
+        var writeWorks = true
 
-        override fun connect(deviceAddress: String) = Unit
-        override fun disconnect() = Unit
-        override fun isConnected(): Boolean = true
-        override fun setNotify(characteristic: String, enabled: Boolean): Boolean = true
+        override var isUp = true
+        override suspend fun setNotify(characteristic: String, enabled: Boolean): Boolean = true
 
-        override fun write(characteristic: String, payload: ByteArray) {
+        override suspend fun write(characteristic: String, payload: ByteArray): Boolean {
             framedWrites.add(characteristic to payload)
+            return writeWorks
         }
 
-        override fun writeRaw(characteristic: String, payload: ByteArray) {
+        override suspend fun writeRaw(characteristic: String, payload: ByteArray): Boolean {
             rawWrites.add(characteristic to payload)
+            return writeWorks
         }
 
-        override fun awaitNotifyRaw(characteristic: String, timeoutMs: Long): ByteArray? {
+        override suspend fun awaitNotifyRaw(characteristic: String, timeoutMs: Long): ByteArray? {
             rawWaits.add(characteristic)
             return rawAnswer
         }
 
-        override fun awaitNotify(characteristic: String, exactly: Int, timeoutMs: Long): ByteArray? {
+        override suspend fun awaitNotify(characteristic: String, exactly: Int, timeoutMs: Long): ByteArray? {
             sizedWaits.add(characteristic to exactly)
             return sizedAnswer
         }
 
-        override fun awaitDataPlaneNotify(timeoutMs: Long): Pair<String, ByteArray>? = null
+        override suspend fun awaitDataPlaneNotify(timeoutMs: Long): Pair<String, ByteArray>? = null
     }
 
     @Test
-    fun `a command goes out on its own, with no place marker in front`() {
+    fun `a command goes out on its own, with no place marker in front`() = runTest {
         val gatt = RecordingGatt()
 
         Libre3GattHandshakeTransport(gatt).writeCommand(0x11)
@@ -73,7 +75,7 @@ class Libre3GattHandshakeTransportTest {
     }
 
     @Test
-    fun `a command answer is read exactly as it arrived`() {
+    fun `a command answer is read exactly as it arrived`() = runTest {
         val gatt = RecordingGatt().apply { rawAnswer = byteArrayOf(0x04, 0x00) }
 
         val answer = Libre3GattHandshakeTransport(gatt).awaitNotify(Libre3HandshakeChannel.COMMAND)
@@ -85,7 +87,7 @@ class Libre3GattHandshakeTransportTest {
     }
 
     @Test
-    fun `a certificate or challenge answer is put back together to its full size`() {
+    fun `a certificate or challenge answer is put back together to its full size`() = runTest {
         val gatt = RecordingGatt()
         val transport = Libre3GattHandshakeTransport(gatt)
 
@@ -99,7 +101,7 @@ class Libre3GattHandshakeTransportTest {
     }
 
     @Test
-    fun `a certificate goes out cut into pieces, not in one write`() {
+    fun `a certificate goes out cut into pieces, not in one write`() = runTest {
         val gatt = RecordingGatt()
 
         Libre3GattHandshakeTransport(gatt).write(Libre3HandshakeChannel.CERT, ByteArray(162))
@@ -110,20 +112,44 @@ class Libre3GattHandshakeTransportTest {
     }
 
     @Test
-    fun `a sensor that says nothing is reported instead of being waited on for ever`() {
+    fun `a sensor that says nothing is reported instead of being waited on for ever`() = runTest {
         val gatt = RecordingGatt().apply { rawAnswer = null }
 
-        assertThrows<Libre3HandshakeException> {
+        assertFailsWith<Libre3HandshakeException> {
             Libre3GattHandshakeTransport(gatt).awaitNotify(Libre3HandshakeChannel.COMMAND)
         }
     }
 
     @Test
-    fun `a dropped link during a wait is reported, not read as an answer`() {
+    fun `a dropped link during a wait is reported, not read as an answer`() = runTest {
         val gatt = RecordingGatt().apply { rawAnswer = ByteArray(0) }
 
-        assertThrows<Libre3HandshakeException> {
+        assertFailsWith<Libre3HandshakeException> {
             Libre3GattHandshakeTransport(gatt).awaitNotify(Libre3HandshakeChannel.COMMAND)
         }
+    }
+
+    @Test
+    fun `a wait that ends with the link says that the link dropped`() = runTest {
+        val gatt = RecordingGatt().apply { rawAnswer = null; isUp = false }
+
+        val error = assertFailsWith<Libre3HandshakeException> {
+            Libre3GattHandshakeTransport(gatt).awaitNotify(Libre3HandshakeChannel.COMMAND)
+        }
+
+        assertThat(error.message).contains("link dropped")
+        assertThat(error.refused).isFalse()
+    }
+
+    @Test
+    fun `a write that did not reach the sensor ends the handshake at once`() = runTest {
+        val gatt = RecordingGatt().apply { writeWorks = false }
+        val transport = Libre3GattHandshakeTransport(gatt)
+
+        assertFailsWith<Libre3HandshakeException> { transport.writeCommand(0x11) }
+        assertFailsWith<Libre3HandshakeException> { transport.write(Libre3HandshakeChannel.CERT, ByteArray(162)) }
+        // Nothing was waited for, so a lost write does not cost the whole answer timeout.
+        assertThat(gatt.rawWaits).isEmpty()
+        assertThat(gatt.sizedWaits).isEmpty()
     }
 }

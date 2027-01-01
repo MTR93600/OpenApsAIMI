@@ -19,17 +19,17 @@ enum class Libre3HandshakeChannel { CERT, CHALLENGE, COMMAND }
 interface Libre3HandshakeTransport {
 
     /** Writes one command byte on the command channel. */
-    fun writeCommand(command: Byte)
+    suspend fun writeCommand(command: Byte)
 
     /** Writes a message on a channel, split into parts by the layer below if needed. */
-    fun write(channel: Libre3HandshakeChannel, payload: ByteArray)
+    suspend fun write(channel: Libre3HandshakeChannel, payload: ByteArray)
 
     /**
      * Waits for the next message on a channel.
      *
      * @param expectedSize the exact size that is expected, or null when any size is fine.
      */
-    fun awaitNotify(channel: Libre3HandshakeChannel, expectedSize: Int? = null): ByteArray
+    suspend fun awaitNotify(channel: Libre3HandshakeChannel, expectedSize: Int? = null): ByteArray
 }
 
 /**
@@ -90,7 +90,7 @@ class Libre3SessionAuth(
      * @param phase5Block the block maker built from the stored pairing key.
      * @param phoneR2 16 fresh random bytes from this phone.
      */
-    fun runCachedReconnect(
+    suspend fun runCachedReconnect(
         blePin: ByteArray,
         phase5Block: Libre3AesBlock,
         phoneR2: ByteArray,
@@ -115,7 +115,7 @@ class Libre3SessionAuth(
      * @param phoneEphemeralPublicKey72 the public point of this session, padded to 72 bytes.
      * @param sensorCertSize how many bytes the sensor's certificate has.
      */
-    fun runFirstPairUntilEphemeral(
+    suspend fun runFirstPairUntilEphemeral(
         phoneCert: ByteArray,
         phoneEphemeralPublicKey72: ByteArray,
         sensorCertSize: Int = SENSOR_CERT_SIZE,
@@ -157,7 +157,7 @@ class Libre3SessionAuth(
      * Shared by the short reconnect and by the last part of a first pairing, so the two paths
      * cannot drift apart.
      */
-    fun runAuthorization(
+    suspend fun runAuthorization(
         blePin: ByteArray,
         phase5Block: Libre3AesBlock,
         phoneR2: ByteArray,
@@ -178,7 +178,7 @@ class Libre3SessionAuth(
      * @param phase5Block the block maker of the pairing plane. It is never the ordinary AES that
      *   the glucose data uses.
      */
-    fun sendPhase5AndReadPhase6(
+    suspend fun sendPhase5AndReadPhase6(
         sensorR1: ByteArray,
         phoneR2: ByteArray,
         blePin: ByteArray,
@@ -222,7 +222,7 @@ class Libre3SessionAuth(
     }
 
     /** Reads the 23 byte message: 16 bytes of sensor random part, then the 7 byte nonce. */
-    private fun readSensorChallenge(): Pair<ByteArray, ByteArray> {
+    private suspend fun readSensorChallenge(): Pair<ByteArray, ByteArray> {
         val wire = transport.awaitNotify(Libre3HandshakeChannel.CHALLENGE, CHALLENGE_SIZE)
         if (wire.size != CHALLENGE_SIZE) {
             throw Libre3HandshakeException(
@@ -238,7 +238,7 @@ class Libre3SessionAuth(
         return sensorR1 to nonce
     }
 
-    private fun expectCommandAnswer(expectedFirstByte: Byte, whatWentWrong: String) {
+    private suspend fun expectCommandAnswer(expectedFirstByte: Byte, whatWentWrong: String) {
         val answer = transport.awaitNotify(Libre3HandshakeChannel.COMMAND)
         if (answer.isEmpty() || answer[0] != expectedFirstByte) {
             val seen = if (answer.isEmpty()) "nothing" else "0x${answer[0].libre3HexUpper()}"

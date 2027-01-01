@@ -1,17 +1,11 @@
 package app.aaps.plugins.source.libre3.gatt
 
 /**
- * How the iOS first connect decides that an advertisement is the stored sensor.
- *
- * Android filters the scan on the Bluetooth address. iOS does not give that address out. A Libre 3
- * sensor puts it in the local name as twelve hex digits with no separators. [nameIsStoredAddress]
- * is that match, and the glucose service still has to be listed. A missing name is not a match.
+ * How a sensor is known by its advertisement. Android finds it by its Bluetooth address. iOS does
+ * not give that address out, but a Libre 3 sensor puts it in its local name as twelve hex digits
+ * with no separators, and [nameIsStoredAddress] is that match.
  */
 object Libre3AdvertisementMatch {
-
-    /** True when [serviceUuids] lists the Libre 3 glucose service. */
-    fun offersGlucoseService(serviceUuids: List<String>): Boolean =
-        serviceUuids.any { it.equals(Libre3BluetoothUuids.SERVICE, ignoreCase = true) }
 
     /**
      * True when [name] is [mac] written as twelve hex digits and nothing else.
