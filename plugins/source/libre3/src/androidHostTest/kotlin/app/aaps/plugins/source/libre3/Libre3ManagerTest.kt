@@ -11,6 +11,7 @@ import app.aaps.core.interfaces.source.CgmSecondSensor
 import app.aaps.core.interfaces.source.PromotionRejectReason
 import app.aaps.core.interfaces.source.PromotionResult
 import app.aaps.core.interfaces.utils.DateUtil
+import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.source.libre3.alerts.Libre3AlertKind
 import app.aaps.plugins.source.libre3.alerts.Libre3AlertRules
 import app.aaps.plugins.source.libre3.ble.Libre3LinkListener
@@ -19,6 +20,8 @@ import app.aaps.plugins.source.libre3.identity.Libre3SensorIdentity
 import app.aaps.plugins.source.libre3.identity.Libre3SensorStore
 import app.aaps.plugins.source.libre3.identity.Libre3Stores
 import app.aaps.plugins.source.libre3.identity.MemorySensorPrefs
+import app.aaps.plugins.source.libre3.keys.Libre3BooleanKey
+import app.aaps.plugins.source.libre3.keys.Libre3IntKey
 import app.aaps.plugins.source.libre3.nfc.Libre3NfcConsent
 import app.aaps.plugins.source.libre3.nfc.Libre3NfcTag
 import app.aaps.plugins.source.libre3.nfc.Libre3NfcTransceiver
@@ -107,6 +110,13 @@ class Libre3ManagerTest {
         on { resolveAll(any()) } doAnswer { raised.clear(); Unit }
     }
 
+    /** The setting of the automatic switch. */
+    private var autoSwitch = false
+    private val preferences: Preferences = mock {
+        on { get(Libre3BooleanKey.AutoSwitch) } doAnswer { autoSwitch }
+        on { get(Libre3IntKey.AutoSwitchHours) } doAnswer { 10 }
+    }
+
     /** The settings of the two sensors: they stay over an app restart. */
     private val prefs = MemorySensorPrefs()
     private val stagingPrefs = MemorySensorPrefs()
@@ -141,7 +151,7 @@ class Libre3ManagerTest {
     private fun TestScope.manager(): Libre3Manager {
         virtualTime = { testScheduler.currentTime }
         val staging = stagingStore().also { currentStagingStore = it }
-        return Libre3Manager(dateUtil, persistence, alerts, Libre3Stores(Libre3SensorStore(prefs), staging), factory, StandardTestDispatcher(testScheduler))
+        return Libre3Manager(dateUtil, persistence, alerts, preferences, Libre3Stores(Libre3SensorStore(prefs), staging), factory, StandardTestDispatcher(testScheduler))
             .also { managers += it }
     }
 
@@ -539,5 +549,51 @@ class Libre3ManagerTest {
         assertThat(stagingStore().loadIdentity()).isNull()
         assertThat(manager.sensorState.value.secondSensor).isNull()
         assertThat(Libre3SensorStore(prefs).loadIdentity()).isEqualTo(IDENTITY)
+    }
+
+    // ---- the automatic switch ----
+
+    @Test
+    fun `with the automatic switch off nothing switches by itself`() = test {
+        clockAtSecond(11 * 60)
+        val manager = managerWithSecond()
+        for (minute in 11 * 60 - 20 until 11 * 60) giveSecond(minute)
+
+        listeners.last().onPatchStatus(status(error = 5))
+        runCurrent()
+
+        assertThat(Libre3SensorStore(prefs).loadIdentity()?.serialNumber).isEqualTo(IDENTITY.serialNumber)
+        assertThat(manager.sensorState.value.secondSensor).isNotNull()
+    }
+
+    /** The sensor in use gives the loop nothing: with the automatic switch on, the second one takes over at once. */
+    @Test
+    fun `the automatic switch takes over at once when the sensor in use ends`() = test {
+        autoSwitch = true
+        clockAtSecond(30)
+        managerWithSecond()
+
+        listeners.last().onPatchStatus(status(error = 5))
+        runCurrent()
+
+        assertThat(Libre3SensorStore(prefs).loadIdentity()?.serialNumber).isEqualTo(second.serialNumber)
+        assertThat(raised.getValue(Libre3AlertKind.SENSOR_SWITCHED.id).lifetime).isEqualTo(AlertLifetime.EVENT)
+    }
+
+    @Test
+    fun `the automatic switch waits for the set hours and for recent readings`() = test {
+        autoSwitch = true
+        clockAtSecond(9 * 60)
+        managerWithSecond()
+        for (minute in 9 * 60 - 15 until 9 * 60) giveSecond(minute)
+        // 9 hours after its scan: too early.
+        assertThat(Libre3SensorStore(prefs).loadIdentity()?.serialNumber).isEqualTo(IDENTITY.serialNumber)
+
+        clockAtSecond(10 * 60 + 15)
+        for (minute in 10 * 60 until 10 * 60 + 15) giveSecond(minute)
+        runCurrent()
+
+        assertThat(Libre3SensorStore(prefs).loadIdentity()?.serialNumber).isEqualTo(second.serialNumber)
+        assertThat(Libre3SensorStore(prefs).loadTakenIntoUse()).isGreaterThan(0L)
     }
 }

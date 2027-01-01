@@ -58,6 +58,9 @@ class Libre3AlertKind private constructor(
         /** The sensor says that it has ended, before the end of its life. No reading. */
         val SENSOR_ENDED_EARLY = Libre3AlertKind("libre3_alert_sensor_ended_early", Libre3Strings.libre3_alert_sensor_ended_early, DosingEffect.NOW)
 
-        val all: List<Libre3AlertKind> = listOf(SENSOR_ERROR, PAIRING_LOST, SENSOR_ENDING, SENSOR_ENDED, SENSOR_ENDED_EARLY)
+        /** The automatic switch took the second sensor into use. A message to read: it does not affect dosing. */
+        val SENSOR_SWITCHED = Libre3AlertKind("libre3_alert_sensor_switched", Libre3Strings.libre3_alert_sensor_switched, DosingEffect.INFO)
+
+        val all: List<Libre3AlertKind> = listOf(SENSOR_ERROR, PAIRING_LOST, SENSOR_ENDING, SENSOR_ENDED, SENSOR_ENDED_EARLY, SENSOR_SWITCHED)
     }
 }

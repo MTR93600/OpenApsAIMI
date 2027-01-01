@@ -15,6 +15,7 @@ import app.aaps.core.interfaces.source.PromotionRejectReason
 import app.aaps.core.interfaces.source.PromotionResult
 import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.core.interfaces.utils.DateUtil
+import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.keys.interfaces.TextRef.Companion.withArgs
 import app.aaps.plugins.source.libre3.Libre3LogMarkers.BG
@@ -28,6 +29,8 @@ import app.aaps.plugins.source.libre3.ble.Libre3LinkState
 import app.aaps.plugins.source.libre3.identity.Libre3SensorIdentity
 import app.aaps.plugins.source.libre3.identity.Libre3SensorStore
 import app.aaps.plugins.source.libre3.identity.Libre3Stores
+import app.aaps.plugins.source.libre3.keys.Libre3BooleanKey
+import app.aaps.plugins.source.libre3.keys.Libre3IntKey
 import app.aaps.plugins.source.libre3.nfc.Libre3NfcConsent
 import app.aaps.plugins.source.libre3.nfc.Libre3NfcException
 import app.aaps.plugins.source.libre3.nfc.Libre3NfcFailure
@@ -40,6 +43,7 @@ import app.aaps.plugins.source.libre3.parse.Libre3PatchStatus
 import app.aaps.plugins.source.libre3.parse.Libre3SensorError
 import app.aaps.plugins.source.libre3.ports.Libre3Link
 import app.aaps.plugins.source.libre3.ports.Libre3LinkFactory
+import app.aaps.plugins.source.libre3.staging.Libre3AutoSwitch
 import app.aaps.plugins.source.libre3.staging.Libre3StagingRules
 import app.aaps.plugins.source.libre3.warmup.Libre3WarmupClock
 import dev.zacsweers.metro.AppScope
@@ -103,6 +107,7 @@ class Libre3Manager(
     private val dateUtil: DateUtil,
     private val persistenceLayer: PersistenceLayer,
     private val alerts: Alerts,
+    private val preferences: Preferences,
     stores: Libre3Stores,
     private val linkFactory: Libre3LinkFactory,
     /** Where the driver runs. A test gives the dispatcher of its virtual time. */
@@ -114,9 +119,10 @@ class Libre3Manager(
         dateUtil: DateUtil,
         persistenceLayer: PersistenceLayer,
         alerts: Alerts,
+        preferences: Preferences,
         stores: Libre3Stores,
         linkFactory: Libre3LinkFactory
-    ) : this(dateUtil, persistenceLayer, alerts, stores, linkFactory, Dispatchers.Default)
+    ) : this(dateUtil, persistenceLayer, alerts, preferences, stores, linkFactory, Dispatchers.Default)
 
     /** The sensor in use. After a switch it holds the sensor that soaked in [stagingStore]. */
     private val store: Libre3SensorStore = stores.production
@@ -180,6 +186,12 @@ class Libre3Manager(
 
     /** The last such reading of the second sensor, in this run, for the freshness rule of the switch. */
     private val _stagingLastReading = MutableStateFlow<GV?>(null)
+
+    /** The readings of the second sensor in the last half hour, as (time, mg/dL), for the automatic switch. Under [mutex]. */
+    private val stagingRecent = ArrayDeque<Pair<Long, Double>>()
+
+    /** The last try of the automatic switch, so a reading each minute does not try each minute. Under [mutex]. */
+    private var lastAutoSwitchTryMs = 0L
 
     /** The second sensor said that it has failed or ended. It cannot come back. Only changed under [mutex]. */
     private val _stagingFailed = MutableStateFlow(false)
@@ -461,6 +473,19 @@ class Libre3Manager(
             resetStaging()
             _stagingIdentity.value = null
             if (active) startLink()
+            if (byAuto) {
+                alerts.raise(
+                    Alert(
+                        kind = Libre3AlertKind.SENSOR_SWITCHED,
+                        key = Libre3AlertKind.SENSOR_SWITCHED.id,
+                        severity = Libre3AlertKind.SENSOR_SWITCHED.severity,
+                        title = Libre3AlertKind.SENSOR_SWITCHED.title,
+                        text = Libre3Strings.libre3_alert_sensor_switched_text.withArgs(staging.serialNumber),
+                        raisedAt = now,
+                        lifetime = AlertLifetime.EVENT
+                    )
+                )
+            }
             PromotionResult.Ok
         } catch (e: CancellationException) {
             throw e
@@ -489,6 +514,36 @@ class Libre3Manager(
         _stagingLastReading.value = null
         _stagingFailed.value = false
         stagingUnknownInARow = 0
+        stagingRecent.clear()
+        lastAutoSwitchTryMs = 0L
+    }
+
+    /**
+     * Under [mutex]. Takes the second sensor into use by itself, when the user turned the automatic switch on
+     * ([Libre3BooleanKey.AutoSwitch]): at once when the sensor in use gives the loop nothing any more, else by
+     * [Libre3AutoSwitch] after the set hours. The switch runs after this event, because it takes the lock itself, and it
+     * checks every rule of the button again.
+     */
+    private fun maybeAutoSwitch() {
+        if (!active || _stagingIdentity.value == null || !preferences.get(Libre3BooleanKey.AutoSwitch)) return
+        val now = dateUtil.now()
+        if (now - lastAutoSwitchTryMs < Libre3AutoSwitch.RETRY_INTERVAL_MS) return
+        val out = sensorInUseOut(now)
+        val decision = if (out) Libre3AutoSwitch.Decision.SWITCH
+        else Libre3AutoSwitch.decide(
+            enabled = true,
+            delayHours = preferences.get(Libre3IntKey.AutoSwitchHours),
+            startMs = _stagingIdentity.value?.activatedAtMs ?: 0L,
+            readings = stagingRecent.toList(),
+            nowMs = now
+        )
+        if (decision != Libre3AutoSwitch.Decision.SWITCH) return
+        lastAutoSwitchTryMs = now
+        Libre3Log.i("$SESSION: automatic switch to the second sensor, sensorInUseOut=$out")
+        scope.launch {
+            val result = promote(allowEarly = false, byAuto = true)
+            if (result !is PromotionResult.Ok) Libre3Log.w("$SESSION: automatic switch not made, $result")
+        }
     }
 
     /** Under [mutex]. */
@@ -516,6 +571,8 @@ class Libre3Manager(
         val identity = if (wearMinutes != stored.wearDurationMinutes) stored.copy(wearDurationMinutes = wearMinutes) else stored
         val value = Libre3Readings.glucoseValueOf(reading, identity, wearMinutes, now, stagingStore.loadLastLifeCount()) ?: return
         stagingStore.saveLastLifeCount(reading.lifeCount)
+        stagingRecent.addLast(value.timestamp to value.value)
+        while (stagingRecent.isNotEmpty() && stagingRecent.first().first < now - Libre3AutoSwitch.RECENT_WINDOW_MS) stagingRecent.removeFirst()
         val count = _stagingReadings.value + 1
         stagingStore.saveSlotProgress(present = true, validReadingCount = count)
         _stagingReadings.value = count
@@ -584,14 +641,15 @@ class Libre3Manager(
                 mutex.withLock {
                     when (event) {
                         is Event.Glucose -> handleReading(event.reading)
-                        is Event.Status  -> handleStatus(event.status)
+                        is Event.Status  -> handleStatus(event.status).also { maybeAutoSwitch() }
                         is Event.Stopped -> if (event.link === link) {
                             _stoppedReason.value = event.reason
                             _stoppedAt.value = dateUtil.now()
                             closeLink()
+                            maybeAutoSwitch()
                         }
 
-                        is Event.StagingGlucose -> handleStagingReading(event.reading)
+                        is Event.StagingGlucose -> handleStagingReading(event.reading).also { maybeAutoSwitch() }
                         is Event.StagingStatus  -> handleStagingStatus(event.status)
                         // The second sensor refused this phone: it needs a new scan, as the sensor in use would.
                         is Event.StagingStopped -> if (event.link === stagingLink) {
@@ -687,6 +745,8 @@ class Libre3Manager(
                 while (true) {
                     val now = dateUtil.now()
                     applyAlerts(Libre3AlertRules.wanted(sensor, fault, stoppedAt, now))
+                    // The end of life comes with the clock, not with an event of the link.
+                    if (sensorInUseOut(now)) mutex.withLock { maybeAutoSwitch() }
                     val next = Libre3AlertRules.nextChangeMs(sensor, now) ?: break
                     delay(next - now)
                 }

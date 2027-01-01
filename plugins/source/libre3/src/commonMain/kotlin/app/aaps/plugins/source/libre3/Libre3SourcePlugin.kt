@@ -5,7 +5,7 @@ import app.aaps.core.data.ue.LogSource
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.plugin.PermissionGroup
-import app.aaps.core.interfaces.plugin.PluginBase
+import app.aaps.core.interfaces.plugin.PluginBaseWithPreferences
 import app.aaps.core.interfaces.plugin.PluginDescription
 import app.aaps.core.interfaces.pump.ble.BleCentral
 import app.aaps.core.interfaces.pump.bluetoothPermissionGroup
@@ -18,9 +18,13 @@ import app.aaps.core.interfaces.source.CgmSensorState
 import app.aaps.core.interfaces.source.PromotionRejectReason
 import app.aaps.core.interfaces.source.PromotionResult
 import app.aaps.core.interfaces.source.SwitchPreview
+import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.core.ui.compose.pump.BleReadyCheck
 import app.aaps.plugins.source.libre3.compose.IcPluginLibre3
 import app.aaps.plugins.source.libre3.compose.Libre3ComposeContent
+import app.aaps.plugins.source.libre3.keys.Libre3BooleanKey
+import app.aaps.plugins.source.libre3.keys.Libre3IntKey
 import app.aaps.plugins.source.libre3.ports.Libre3Phone
 import app.aaps.plugins.source.libre3.staging.Libre3SwitchTexts
 import dev.zacsweers.metro.AppScope
@@ -39,12 +43,13 @@ import kotlinx.coroutines.flow.StateFlow
 class Libre3SourcePlugin(
     rh: TextResolver,
     aapsLogger: AAPSLogger,
+    preferences: Preferences,
     notificationManager: NotificationManager,
     bleReadyCheck: BleReadyCheck,
     bleCentral: BleCentral,
     phone: Libre3Phone,
     private val manager: Libre3Manager
-) : PluginBase(
+) : PluginBaseWithPreferences(
     PluginDescription()
         .mainType(PluginType.BGSOURCE)
         .composeContent { _ -> Libre3ComposeContent(rh.gs(Libre3Strings.libre3_name), bleReadyCheck, bleCentral, phone) }
@@ -52,7 +57,8 @@ class Libre3SourcePlugin(
         .pluginName(Libre3Strings.libre3_name)
         .preferencesVisibleInSimpleMode(false)
         .description(Libre3Strings.libre3_description),
-    aapsLogger, rh, notificationManager
+    ownPreferences = Libre3BooleanKey.entries + Libre3IntKey.entries,
+    aapsLogger = aapsLogger, rh = rh, preferences = preferences, notificationManager = notificationManager
 ), CgmDriver, CgmSecondSensorSwitch {
 
     override val logSources: List<LogSource> = listOf(Libre3LogSource)
@@ -80,6 +86,13 @@ class Libre3SourcePlugin(
     override val sensorState: StateFlow<CgmSensorState> by lazy { manager.sensorState }
 
     override fun requiredPermissions(): List<PermissionGroup> = listOfNotNull(bluetoothPermissionGroup())
+
+    override fun getPreferenceScreenContent() = PreferenceSubScreenDef(
+        key = "bg_source_settings",
+        title = pluginDescription.pluginName!!,
+        items = listOf(Libre3BooleanKey.AutoSwitch, Libre3IntKey.AutoSwitchHours),
+        icon = pluginDescription.icon
+    )
 
     /** A second sensor that soaked first: the calibration in AAPS fits only the finger-sticks from its switch on. */
     override val calibrationSessionStart: Long? get() = manager.calibrationSessionStart
