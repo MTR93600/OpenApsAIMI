@@ -293,6 +293,7 @@ last_versionchecker_warning|VersionCheckerLongKey|true
 lgsThreshold|UnitDoubleKey|true
 libre2_reading_interval|Libre2IntKey|true
 libre3_sensor_state_json|Libre3RuntimeKey|true
+libre3_staging_state_json|Libre3RuntimeKey|true
 local_profile_data|StringNonKey|true
 local_profile_last_change|LongNonKey|true
 location|StringKey|true

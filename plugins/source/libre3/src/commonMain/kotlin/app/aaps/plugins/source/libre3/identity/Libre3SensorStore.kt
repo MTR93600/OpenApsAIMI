@@ -165,6 +165,7 @@ class Libre3SensorStore(
                 remove(KEY_K_ENC)
                 remove(KEY_IV_ENC)
                 remove(KEY_SENSOR_CHANGE_SERIAL)
+                remove(KEY_TAKEN_INTO_USE)
             }
         }
         Libre3Log.i(
@@ -298,6 +299,25 @@ class Libre3SensorStore(
     }
 
     /**
+     * When a sensor that soaked in the pre-soak slot was taken into use, after its start. 0 for a sensor that fed the
+     * loop from its start. The calibration in AAPS fits only the finger-sticks from then on (`BgSource.calibrationSessionStart`).
+     */
+    fun saveTakenIntoUse(epochMs: Long) {
+        lock.withLock { prefs.editAndWait { putLong(KEY_TAKEN_INTO_USE, epochMs) } }
+    }
+
+    /** See [saveTakenIntoUse]. 0 when the sensor fed the loop from its start. */
+    fun loadTakenIntoUse(): Long = prefs.getLong(KEY_TAKEN_INTO_USE, 0L)
+
+    /**
+     * Empties this slot's file. Only for the pre-soak slot, after its sensor was taken into use or given up: that file
+     * does not hold the receiver id of this phone, so nothing shared is lost.
+     *
+     * @return true only when the change really reached the disk.
+     */
+    fun clearSlot(): Boolean = lock.withLock { prefs.editAndWait { clear() } }
+
+    /**
      * Keeps this slot's collect-only progress, so a restart does not send a warming pre-soak back to
      * "no sensor".
      */
@@ -380,37 +400,6 @@ class Libre3SensorStore(
         return written
     }
 
-    /**
-     * Takes over a sensor that another phone activated ("Transfer to another phone").
-     *
-     * Unlike [adopt] it keeps the receiver id of [identity]: the sensor was activated for the other
-     * phone's receiver and only answers that one, and this phone's own id is a different number. The
-     * sensor change is marked as already logged, because the other phone logged it when the sensor
-     * started; logging it again here would date the sensor from the transfer.
-     */
-    fun adoptTransferred(identity: Libre3SensorIdentity, keys: Libre3SessionKeys): Boolean = lock.withLock {
-        val written = prefs.editAndWait {
-            putString(KEY_SERIAL, identity.serialNumber)
-            putString(KEY_MAC, identity.bleAddress)
-            putString(KEY_PIN, encode(identity.blePin))
-            putInt(KEY_RECEIVER_ID, identity.receiverId)
-            putInt(KEY_GENERATION, identity.generation)
-            putInt(KEY_WARMUP_MINUTES, identity.warmupMinutes)
-            putInt(KEY_WEAR_MINUTES, identity.wearDurationMinutes)
-            putLong(KEY_ACTIVATED_AT, identity.activatedAtMs)
-            remove(KEY_LAST_LIFE_COUNT)
-            putString(KEY_SENSOR_CHANGE_SERIAL, identity.serialNumber)
-            keys.phase5RawKey?.let { putString(KEY_PHASE5_RAW_KEY, encode(it)) } ?: remove(KEY_PHASE5_RAW_KEY)
-            keys.kEnc?.let { putString(KEY_K_ENC, encode(it)) } ?: remove(KEY_K_ENC)
-            keys.ivEnc?.let { putString(KEY_IV_ENC, encode(it)) } ?: remove(KEY_IV_ENC)
-        }
-        Libre3Log.i(
-            "${Libre3LogMarkers.SESSION}: sensor taken over from another phone into $prefsName, " +
-                "pairingKey=${keys.phase5RawKey != null} written=$written",
-        )
-        return written
-    }
-
     // The shared Base64: the same alphabet, padded, with no line breaks, so the text already on
     // the disk reads back byte for byte.
     private fun encode(value: ByteArray): String = Base64.encode(value)
@@ -438,6 +427,7 @@ class Libre3SensorStore(
         fun prefsFileName(namespace: String? = null): String =
             if (namespace.isNullOrBlank()) PREFS_NAME else "${PREFS_NAME}_$namespace"
 
+        private const val KEY_TAKEN_INTO_USE = "taken_into_use_at"
         private const val KEY_APP_UUID = "app_uuid"
         private const val KEY_RECEIVER_ID = "receiver_id"
         private const val KEY_SERIAL = "serial"

@@ -13,11 +13,16 @@ import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.source.BgSourceGroup
 import app.aaps.core.interfaces.source.CgmAttention
 import app.aaps.core.interfaces.source.CgmDriver
+import app.aaps.core.interfaces.source.CgmSecondSensorSwitch
 import app.aaps.core.interfaces.source.CgmSensorState
+import app.aaps.core.interfaces.source.PromotionRejectReason
+import app.aaps.core.interfaces.source.PromotionResult
+import app.aaps.core.interfaces.source.SwitchPreview
 import app.aaps.core.ui.compose.pump.BleReadyCheck
 import app.aaps.plugins.source.libre3.compose.IcPluginLibre3
 import app.aaps.plugins.source.libre3.compose.Libre3ComposeContent
 import app.aaps.plugins.source.libre3.ports.Libre3Phone
+import app.aaps.plugins.source.libre3.staging.Libre3SwitchTexts
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -48,7 +53,7 @@ class Libre3SourcePlugin(
         .preferencesVisibleInSimpleMode(false)
         .description(Libre3Strings.libre3_description),
     aapsLogger, rh, notificationManager
-), CgmDriver {
+), CgmDriver, CgmSecondSensorSwitch {
 
     override val logSources: List<LogSource> = listOf(Libre3LogSource)
 
@@ -75,4 +80,18 @@ class Libre3SourcePlugin(
     override val sensorState: StateFlow<CgmSensorState> by lazy { manager.sensorState }
 
     override fun requiredPermissions(): List<PermissionGroup> = listOfNotNull(bluetoothPermissionGroup())
+
+    /** A second sensor that soaked first: the calibration in AAPS fits only the finger-sticks from its switch on. */
+    override val calibrationSessionStart: Long? get() = manager.calibrationSessionStart
+
+    override suspend fun promoteStagingToProduction(allowEarly: Boolean): PromotionResult = manager.promote(allowEarly)
+
+    override suspend fun previewSwitch(): SwitchPreview {
+        val offer = manager.switchOffer()
+        return if (offer != null) SwitchPreview.Offered(offer, Libre3SwitchTexts.confirmation(offer, rh))
+        // No offer: also the early switch is refused, and its reason is the one that the user waits for
+        else SwitchPreview.Refused(manager.switchRefusal(allowEarly = true) ?: PromotionRejectReason.STAGING_NOT_SETTLED)
+    }
+
+    override fun switchResultText(result: PromotionResult): String = rh.gs(Libre3SwitchTexts.result(result))
 }

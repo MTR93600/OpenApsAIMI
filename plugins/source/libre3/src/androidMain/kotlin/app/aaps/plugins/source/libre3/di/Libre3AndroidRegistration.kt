@@ -5,7 +5,6 @@ import app.aaps.core.interfaces.logging.LoggerUtils
 import app.aaps.plugins.source.libre3.ble.Libre3LinkTimer
 import app.aaps.plugins.source.libre3.ble.Libre3WakeAlarm
 import app.aaps.plugins.source.libre3.identity.Libre3LegacyStore
-import app.aaps.plugins.source.libre3.identity.Libre3SensorStore
 import app.aaps.plugins.source.libre3.platform.AndroidLibre3AppLog
 import app.aaps.plugins.source.libre3.platform.AndroidLibre3Phone
 import app.aaps.plugins.source.libre3.ports.Libre3AppLog
@@ -20,14 +19,14 @@ import dev.zacsweers.metro.Provides
 @BindingContainer(includes = [Libre3Registration::class])
 object Libre3AndroidRegistration {
 
-    /** The SharedPreferences file of the earlier version of the driver, read once to import it, then deleted. */
+    /** The SharedPreferences files of the earlier version of the driver, each read once to import it, then deleted. */
     @Provides
     fun legacyStore(context: Context): Libre3LegacyStore = object : Libre3LegacyStore {
-        override fun read(): Map<String, Any?> = context.getSharedPreferences(Libre3SensorStore.prefsFileName(), Context.MODE_PRIVATE).all
+        override fun read(fileName: String): Map<String, Any?> = context.getSharedPreferences(fileName, Context.MODE_PRIVATE).all
 
         // The file goes, not only its values: false when there was none
-        override fun delete() {
-            context.deleteSharedPreferences(Libre3SensorStore.prefsFileName())
+        override fun delete(fileName: String) {
+            context.deleteSharedPreferences(fileName)
         }
     }
 

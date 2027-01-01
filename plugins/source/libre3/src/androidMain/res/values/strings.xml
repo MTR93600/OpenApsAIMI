@@ -84,4 +84,17 @@
     <string name="libre3_log_note">These are the lines of the Libre 3 driver in the app log file. They are kept when the app restarts.</string>
     <string name="libre3_log_empty">Nothing yet. Lines appear here as soon as the driver starts working.</string>
     <string name="libre3_log_count" comment="%1$d=how many lines are shown. Example: 320 lines">%1$d lines</string>
+
+    <string name="libre3_switch_title">Use the second sensor?</string>
+    <string name="libre3_switch_text">The second sensor is ready. From now on its glucose values go to the loop, and AAPS stops reading the sensor in use.</string>
+    <string name="libre3_switch_early_title">Use the second sensor before it is ready?</string>
+    <string name="libre3_switch_early_text">The second sensor has given few values yet. The first hours of a sensor can be less accurate. Check your glucose with a finger-stick if a value does not match how you feel.</string>
+    <string name="libre3_switch_sensor_out_title">Use the second sensor now?</string>
+    <string name="libre3_switch_sensor_out_text">The sensor in use gives no glucose values any more. The second sensor can take over now. Its values go to the loop when they come.</string>
+    <string name="libre3_switch_ok">The second sensor is now the sensor in use.</string>
+    <string name="libre3_switch_follow_up_failed">The sensors were switched, but a step after the switch failed. Check the Libre 3 screen.</string>
+    <string name="libre3_switch_refused_absent">There is no second sensor.</string>
+    <string name="libre3_switch_refused_not_ready">The second sensor is not ready yet. It needs more glucose values.</string>
+    <string name="libre3_switch_refused_no_recent">The second sensor has sent no recent glucose value. Wait until it sends again.</string>
+    <string name="libre3_switch_refused_failed">The second sensor reports a fault or its end. It cannot be used.</string>
 </resources>

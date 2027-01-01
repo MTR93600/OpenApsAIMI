@@ -18,8 +18,8 @@ import org.mockito.kotlin.whenever
  */
 class Libre3PreferenceSensorPrefsTest {
 
-    /** The AAPS preferences of one phone, with only the key of the sensor. */
-    private class Phone(var stored: String? = null) {
+    /** The AAPS preferences of one phone, with only the keys of the two sensors. */
+    private class Phone(var stored: String? = null, var staging: String? = null) {
 
         val preferences: Preferences = mock()
 
@@ -27,22 +27,27 @@ class Libre3PreferenceSensorPrefsTest {
             whenever(preferences.getIfExists(Libre3RuntimeKey.SensorState)).thenAnswer { stored }
             whenever(preferences.get(Libre3RuntimeKey.SensorState)).thenAnswer { stored ?: "{}" }
             doAnswer { stored = it.getArgument(1); null }.whenever(preferences).put(eq(Libre3RuntimeKey.SensorState), any<String>())
+            whenever(preferences.getIfExists(Libre3RuntimeKey.StagingState)).thenAnswer { staging }
+            whenever(preferences.get(Libre3RuntimeKey.StagingState)).thenAnswer { staging ?: "{}" }
+            doAnswer { staging = it.getArgument(1); null }.whenever(preferences).put(eq(Libre3RuntimeKey.StagingState), any<String>())
         }
     }
 
-    /** The SharedPreferences file of the earlier driver, how often it was read, and whether it was deleted. */
-    private class Legacy(var values: Map<String, Any?> = emptyMap()) : Libre3LegacyStore {
+    /** The SharedPreferences files of the earlier driver by name, how often one was read, and which were deleted. */
+    private class Legacy(var values: Map<String, Any?> = emptyMap(), val files: Map<String, Map<String, Any?>> = emptyMap()) : Libre3LegacyStore {
 
         var reads = 0
         var deletes = 0
+        val deleted = mutableListOf<String>()
 
-        override fun read(): Map<String, Any?> {
+        override fun read(fileName: String): Map<String, Any?> {
             reads++
-            return values
+            return files[fileName] ?: values.takeIf { fileName == Libre3SensorStore.prefsFileName() }.orEmpty()
         }
 
-        override fun delete() {
+        override fun delete(fileName: String) {
             deletes++
+            deleted += fileName
         }
     }
 
@@ -136,5 +141,20 @@ class Libre3PreferenceSensorPrefsTest {
         assertThat(newStore.loadLastLifeCount()).isEqualTo(1234)
         val decision = Libre3SessionStartPolicy.decide(hasStoredSensor = true, pinWriteFinished = true, hasPairingKey = true, firstPairAvailable = false)
         assertThat(decision.start).isEqualTo(Libre3SessionStart.CACHED_RECONNECT)
+    }
+
+    /** The pre-soak file of the earlier driver goes into the preference of the second sensor, not into the one in use. */
+    @Test
+    fun `the pre-soak file of the earlier driver is imported as the second sensor`() {
+        val phone = Phone()
+        val stagingFile = Libre3SensorStore.prefsFileName("staging")
+        val legacy = Legacy(files = mapOf(stagingFile to mapOf("serial" to "0SECOND01")))
+
+        val staging = Libre3PreferenceSensorPrefs(legacy, phone.preferences, Libre3RuntimeKey.StagingState, stagingFile)
+
+        assertThat(staging.getString("serial")).isEqualTo("0SECOND01")
+        assertThat(phone.stored).isNull()
+        Libre3PreferenceSensorPrefs(legacy, phone.preferences, Libre3RuntimeKey.StagingState, stagingFile)
+        assertThat(legacy.deleted).containsExactly(stagingFile)
     }
 }

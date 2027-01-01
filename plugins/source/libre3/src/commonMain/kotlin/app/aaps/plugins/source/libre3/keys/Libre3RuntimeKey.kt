@@ -15,7 +15,10 @@ enum class Libre3RuntimeKey(
 ) : StringNonPreferenceKey {
 
     /** The sensor in use: its identity, PIN, pairing key, the receiver id of this phone and the marks of its readings. */
-    SensorState("libre3_sensor_state_json", "{}");
+    SensorState("libre3_sensor_state_json", "{}"),
+
+    /** The second sensor, in its pre-soak: the same as [SensorState], with no receiver id (that is the phone's). */
+    StagingState("libre3_staging_state_json", "{}");
 
     override val exportable = true
 }

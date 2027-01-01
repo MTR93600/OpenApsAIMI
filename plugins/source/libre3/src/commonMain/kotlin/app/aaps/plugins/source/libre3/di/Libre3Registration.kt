@@ -13,9 +13,9 @@ import app.aaps.plugins.source.libre3.compose.Libre3LogViewModel
 import app.aaps.plugins.source.libre3.compose.Libre3ViewModel
 import app.aaps.plugins.source.libre3.identity.Libre3LegacyStore
 import app.aaps.plugins.source.libre3.identity.Libre3PreferenceSensorPrefs
-import app.aaps.plugins.source.libre3.identity.Libre3SensorPrefs
 import app.aaps.plugins.source.libre3.identity.Libre3SensorStore
-import app.aaps.plugins.source.libre3.nfc.Libre3NfcSession
+import app.aaps.plugins.source.libre3.identity.Libre3Stores
+import app.aaps.plugins.source.libre3.keys.Libre3RuntimeKey
 import app.aaps.plugins.source.libre3.ports.Libre3LinkFactory
 import app.aaps.plugins.source.libre3.session.Libre3PairingBlocks
 import dev.zacsweers.metro.AppScope
@@ -59,19 +59,23 @@ object Libre3Registration {
     fun logViewModel(viewModel: Libre3LogViewModel): ViewModel = viewModel
 
     /**
-     * The state of the sensor in a registered preference that goes into the settings export, so an import on another
-     * phone reconnects without an NFC scan. The store of the earlier version of the driver is imported once.
+     * The two sensors, each in a registered preference that goes into the settings export, so an import on another phone
+     * reconnects without an NFC scan. The stores of the earlier version of the driver are imported once. The receiver id
+     * of this phone is only in the store of the sensor in use.
      */
     @Provides
     @SingleIn(AppScope::class)
-    fun prefs(legacy: Libre3LegacyStore, preferences: Preferences): Libre3SensorPrefs = Libre3PreferenceSensorPrefs(legacy, preferences)
+    fun stores(legacy: Libre3LegacyStore, preferences: Preferences): Libre3Stores {
+        val production = Libre3PreferenceSensorPrefs(legacy, preferences, Libre3RuntimeKey.SensorState, Libre3SensorStore.prefsFileName())
+        val staging = Libre3PreferenceSensorPrefs(legacy, preferences, Libre3RuntimeKey.StagingState, Libre3SensorStore.prefsFileName(STAGING))
+        return Libre3Stores(
+            production = Libre3SensorStore(production),
+            staging = Libre3SensorStore(staging, identityPrefs = production, prefsName = Libre3SensorStore.prefsFileName(STAGING))
+        )
+    }
 
-    @Provides
-    @SingleIn(AppScope::class)
-    fun store(prefs: Libre3SensorPrefs): Libre3SensorStore = Libre3SensorStore(prefs)
-
-    @Provides
-    fun nfc(store: Libre3SensorStore): Libre3NfcSession = Libre3NfcSession(store)
+    /** The name of the pre-soak slot in the file of the earlier version of the driver. */
+    private const val STAGING = "staging"
 
     /** Over the Bluetooth of the phone. Each link gets a timer of its own. */
     @Provides

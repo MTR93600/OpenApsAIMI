@@ -29,14 +29,20 @@ import kotlinx.serialization.json.longOrNull
  * The driver writes from its own coroutine and the NFC scan from another; a write is a read, a change and a write of
  * the whole object, so the store lets one through at a time.
  */
-class Libre3PreferenceSensorPrefs(legacy: Libre3LegacyStore, private val preferences: Preferences) : Libre3SensorPrefs {
+class Libre3PreferenceSensorPrefs(
+    legacy: Libre3LegacyStore,
+    private val preferences: Preferences,
+    private val key: Libre3RuntimeKey = Libre3RuntimeKey.SensorState,
+    /** The file of the earlier version that this preference takes over. */
+    legacyFileName: String = Libre3SensorStore.prefsFileName()
+) : Libre3SensorPrefs {
 
     private val lock = AapsLock()
 
     init {
         preferences.registerPreferences(Libre3RuntimeKey.entries)
-        if (preferences.getIfExists(Libre3RuntimeKey.SensorState) == null) {
-            val imported = legacy.read().mapValues { (_, value) ->
+        if (preferences.getIfExists(key) == null) {
+            val imported = legacy.read(legacyFileName).mapValues { (_, value) ->
                 when (value) {
                     is String  -> JsonPrimitive(value)
                     is Number  -> JsonPrimitive(value)
@@ -44,14 +50,14 @@ class Libre3PreferenceSensorPrefs(legacy: Libre3LegacyStore, private val prefere
                     else       -> JsonNull
                 }
             }.filterValues { it != JsonNull }
-            preferences.put(Libre3RuntimeKey.SensorState, JsonObject(imported).toString())
-            Libre3Log.i("${Libre3LogMarkers.SESSION}: sensor state in the preferences, ${imported.size} values from the earlier store")
+            preferences.put(key, JsonObject(imported).toString())
+            Libre3Log.i("${Libre3LogMarkers.SESSION}: ${key.key} in the preferences, ${imported.size} values from the earlier store")
         }
         // Imported at an earlier start: the old copy of the PIN and the pairing key goes
-        else legacy.delete()
+        else legacy.delete(legacyFileName)
     }
 
-    private fun read(): JsonObject = runCatching { Json.parseToJsonElement(preferences.get(Libre3RuntimeKey.SensorState)).jsonObject }
+    private fun read(): JsonObject = runCatching { Json.parseToJsonElement(preferences.get(key)).jsonObject }
         .getOrElse { JsonObject(emptyMap()) }
 
     private fun value(key: String): JsonPrimitive? = lock.withLock { read()[key] as? JsonPrimitive }
@@ -67,7 +73,7 @@ class Libre3PreferenceSensorPrefs(legacy: Libre3LegacyStore, private val prefere
         lock.withLock {
             val updated = if (editor.clearAll) mutableMapOf() else read().toMutableMap()
             editor.changes.forEach { (key, value) -> if (value == null) updated.remove(key) else updated[key] = value }
-            preferences.put(Libre3RuntimeKey.SensorState, JsonObject(updated).toString())
+            preferences.put(key, JsonObject(updated).toString())
         }
         return true
     }

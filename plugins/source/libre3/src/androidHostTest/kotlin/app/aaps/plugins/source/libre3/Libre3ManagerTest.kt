@@ -7,6 +7,9 @@ import app.aaps.core.interfaces.alerts.AlertLifetime
 import app.aaps.core.interfaces.alerts.Alerts
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.source.CgmAttention
+import app.aaps.core.interfaces.source.CgmSecondSensor
+import app.aaps.core.interfaces.source.PromotionRejectReason
+import app.aaps.core.interfaces.source.PromotionResult
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.plugins.source.libre3.alerts.Libre3AlertKind
 import app.aaps.plugins.source.libre3.alerts.Libre3AlertRules
@@ -14,9 +17,9 @@ import app.aaps.plugins.source.libre3.ble.Libre3LinkListener
 import app.aaps.plugins.source.libre3.ble.Libre3LinkState
 import app.aaps.plugins.source.libre3.identity.Libre3SensorIdentity
 import app.aaps.plugins.source.libre3.identity.Libre3SensorStore
+import app.aaps.plugins.source.libre3.identity.Libre3Stores
 import app.aaps.plugins.source.libre3.identity.MemorySensorPrefs
 import app.aaps.plugins.source.libre3.nfc.Libre3NfcConsent
-import app.aaps.plugins.source.libre3.nfc.Libre3NfcSession
 import app.aaps.plugins.source.libre3.nfc.Libre3NfcTag
 import app.aaps.plugins.source.libre3.nfc.Libre3NfcTransceiver
 import app.aaps.plugins.source.libre3.parse.Libre3GlucoseReading
@@ -104,16 +107,52 @@ class Libre3ManagerTest {
         on { resolveAll(any()) } doAnswer { raised.clear(); Unit }
     }
 
-    /** The settings file of the sensor: it stays over an app restart. */
+    /** The settings of the two sensors: they stay over an app restart. */
     private val prefs = MemorySensorPrefs()
+    private val stagingPrefs = MemorySensorPrefs()
+
+    /** The links of the sensor in use, and their listeners. */
     private val links = mutableListOf<FakeLink>()
     private val listeners = mutableListOf<Libre3LinkListener>()
-    private val factory = Libre3LinkFactory { _, listener -> listeners += listener; FakeLink().also { links += it } }
+
+    /** The links of the second sensor, and their listeners. */
+    private val stagingLinks = mutableListOf<FakeLink>()
+    private val stagingListeners = mutableListOf<Libre3LinkListener>()
+
+    private fun stagingStore() = Libre3SensorStore(stagingPrefs, identityPrefs = prefs, prefsName = "staging")
+
+    /** The store of the second sensor that the manager got: the link of each slot is told apart by it. */
+    private var currentStagingStore: Libre3SensorStore? = null
+    private val factory = Libre3LinkFactory { store, listener ->
+        FakeLink().also {
+            if (store === currentStagingStore) {
+                stagingLinks += it
+                stagingListeners += listener
+            } else {
+                links += it
+                listeners += listener
+            }
+        }
+    }
+
+    /** The managers of a test, closed at its end: a driver job that waits on (the minute check of a second sensor) would keep the test from ending. */
+    private val managers = mutableListOf<Libre3Manager>()
 
     private fun TestScope.manager(): Libre3Manager {
         virtualTime = { testScheduler.currentTime }
-        val store = Libre3SensorStore(prefs)
-        return Libre3Manager(dateUtil, persistence, alerts, store, factory, Libre3NfcSession(store, nowMs = ::now), StandardTestDispatcher(testScheduler))
+        val staging = stagingStore().also { currentStagingStore = it }
+        return Libre3Manager(dateUtil, persistence, alerts, Libre3Stores(Libre3SensorStore(prefs), staging), factory, StandardTestDispatcher(testScheduler))
+            .also { managers += it }
+    }
+
+    /** A test in virtual time that closes its managers at its end. */
+    private fun test(body: suspend TestScope.() -> Unit) = runTest {
+        try {
+            body()
+        } finally {
+            managers.forEach { it.close() }
+            managers.clear()
+        }
     }
 
     private fun TestScope.activeManager(): Libre3Manager {
@@ -135,7 +174,7 @@ class Libre3ManagerTest {
     }
 
     @Test
-    fun `a good reading is stored as Libre 3 at the sensor time, with the sensor change at its start`() = runTest {
+    fun `a good reading is stored as Libre 3 at the sensor time, with the sensor change at its start`() = test {
         activeManager()
 
         give(reading(lifeCount = 120, mgdl = 142))
@@ -149,7 +188,7 @@ class Libre3ManagerTest {
     }
 
     @Test
-    fun `the sensor change is recorded once, also after an app restart`() = runTest {
+    fun `the sensor change is recorded once, also after an app restart`() = test {
         activeManager()
         give(reading(lifeCount = 120))
         give(reading(lifeCount = 121))
@@ -162,7 +201,7 @@ class Libre3ManagerTest {
     }
 
     @Test
-    fun `a reading that came already is stored once, also after an app restart`() = runTest {
+    fun `a reading that came already is stored once, also after an app restart`() = test {
         activeManager()
         give(reading(lifeCount = 120))
         give(reading(lifeCount = 120))
@@ -175,7 +214,7 @@ class Libre3ManagerTest {
     }
 
     @Test
-    fun `a low or a high is not stored, and shows as a problem of the sensor until a good reading`() = runTest {
+    fun `a low or a high is not stored, and shows as a problem of the sensor until a good reading`() = test {
         val manager = activeManager()
 
         give(reading(lifeCount = 120, mgdl = null))
@@ -190,7 +229,7 @@ class Libre3ManagerTest {
     }
 
     @Test
-    fun `a reading in the warm-up is not stored and is no problem`() = runTest {
+    fun `a reading in the warm-up is not stored and is no problem`() = test {
         start = START + 30 * MINUTE
         val manager = activeManager()
 
@@ -202,7 +241,7 @@ class Libre3ManagerTest {
     }
 
     @Test
-    fun `a reading that the database did not take is stored at the next try`() = runTest {
+    fun `a reading that the database did not take is stored at the next try`() = test {
         activeManager()
         databaseFails = true
 
@@ -217,7 +256,7 @@ class Libre3ManagerTest {
     }
 
     @Test
-    fun `nothing is stored and no link runs while Libre 3 is not the BG source`() = runTest {
+    fun `nothing is stored and no link runs while Libre 3 is not the BG source`() = test {
         Libre3SensorStore(prefs).saveIdentityAndWait(IDENTITY)
         val manager = manager()
         runCurrent()
@@ -237,7 +276,7 @@ class Libre3ManagerTest {
     }
 
     @Test
-    fun `without a sensor there is no link, and the user is asked to pair`() = runTest {
+    fun `without a sensor there is no link, and the user is asked to pair`() = test {
         val manager = manager()
         manager.setActive(true)
         runCurrent()
@@ -248,7 +287,7 @@ class Libre3ManagerTest {
     }
 
     @Test
-    fun `the sensor lifetime is the life read over NFC, with no grace period`() = runTest {
+    fun `the sensor lifetime is the life read over NFC, with no grace period`() = test {
         val manager = activeManager()
 
         assertThat(manager.sensorLifetimeHours.value).isEqualTo(15 * 24)
@@ -256,7 +295,7 @@ class Libre3ManagerTest {
     }
 
     @Test
-    fun `a link that stops for good asks the user to scan the sensor again`() = runTest {
+    fun `a link that stops for good asks the user to scan the sensor again`() = test {
         val manager = activeManager()
 
         listeners.last().onStopped("the sensor refused this phone")
@@ -268,7 +307,7 @@ class Libre3ManagerTest {
     }
 
     @Test
-    fun `a scan while Libre 3 is not the BG source reads nothing`() = runTest {
+    fun `a scan while Libre 3 is not the BG source reads nothing`() = test {
         val manager = manager()
         var touched = false
         val tag = object : Libre3NfcTag {
@@ -296,7 +335,7 @@ class Libre3ManagerTest {
     }
 
     @Test
-    fun `a fault of the sensor is raised at the time of the sensor and resolved when it is gone`() = runTest {
+    fun `a fault of the sensor is raised at the time of the sensor and resolved when it is gone`() = test {
         val manager = activeManager()
 
         give(status(error = 3, life = 4000))
@@ -312,7 +351,7 @@ class Libre3ManagerTest {
     }
 
     @Test
-    fun `a code the driver does not know counts only from the second message in a row`() = runTest {
+    fun `a code the driver does not know counts only from the second message in a row`() = test {
         activeManager()
 
         give(status(error = 99, life = 4000))
@@ -323,7 +362,7 @@ class Libre3ManagerTest {
     }
 
     @Test
-    fun `a transmission problem raises nothing`() = runTest {
+    fun `a transmission problem raises nothing`() = test {
         activeManager()
 
         give(status(error = 7))
@@ -332,7 +371,7 @@ class Libre3ManagerTest {
     }
 
     @Test
-    fun `a refused link is raised, and a stopped driver resolves all its alerts`() = runTest {
+    fun `a refused link is raised, and a stopped driver resolves all its alerts`() = test {
         val manager = activeManager()
         val stoppedAt = now()
 
@@ -346,7 +385,7 @@ class Libre3ManagerTest {
     }
 
     @Test
-    fun `the end of life is announced 12 hours before, as a message to read`() = runTest {
+    fun `the end of life is announced 12 hours before, as a message to read`() = test {
         activeManager()
         val end = START + IDENTITY.wearDurationMinutes * MINUTE
         val ending = end - Libre3AlertRules.ENDING_LEAD_MS
@@ -364,7 +403,7 @@ class Libre3ManagerTest {
 
     /** The user's "Forget this sensor": the link ends, nothing is written to the sensor, and the marks of the sensor stay. */
     @Test
-    fun `a forgotten sensor has no link, and the same sensor scanned again stores nothing twice`() = runTest {
+    fun `a forgotten sensor has no link, and the same sensor scanned again stores nothing twice`() = test {
         val manager = activeManager()
         give(reading(lifeCount = 120))
 
@@ -378,5 +417,127 @@ class Libre3ManagerTest {
         Libre3SensorStore(prefs).saveIdentityAndWait(IDENTITY)
         assertThat(Libre3SensorStore(prefs).loadLastLifeCount()).isEqualTo(120)
         assertThat(Libre3SensorStore(prefs).loadSensorChangeLoggedSerial()).isEqualTo(IDENTITY.serialNumber)
+    }
+
+    // ---- the second sensor (pre-soak) ----
+
+    private val second = IDENTITY.copy(serialNumber = "0SECOND01", bleAddress = "AA:BB:CC:DD:EE:01", activatedAtMs = START + 2 * 24 * 60 * MINUTE)
+
+    /** A sensor in use and a second sensor, both stored, with Libre 3 the BG source. */
+    private fun TestScope.managerWithSecond(): Libre3Manager {
+        Libre3SensorStore(prefs).saveIdentityAndWait(IDENTITY)
+        stagingStore().saveIdentityAndWait(second)
+        return manager().also {
+            it.setActive(true)
+            runCurrent()
+        }
+    }
+
+    /** A reading of the second sensor, [minutes] after its start. */
+    private fun TestScope.giveSecond(minutes: Int, mgdl: Int? = 120) {
+        stagingListeners.last().onGlucose(reading(lifeCount = minutes, mgdl = mgdl))
+        runCurrent()
+    }
+
+    /** Sets the phone clock to [minutes] after the start of the second sensor. */
+    private fun clockAtSecond(minutes: Int) {
+        start = second.activatedAtMs + minutes * MINUTE - virtualTime()
+    }
+
+    @Test
+    fun `the readings of the second sensor are counted and never stored`() = test {
+        clockAtSecond(105)
+        val manager = managerWithSecond()
+
+        for (minute in 100..104) giveSecond(minute)
+
+        assertThat(inserts).isEmpty()
+        val shown = manager.sensorState.value.secondSensor!!
+        assertThat(shown.readings).isEqualTo(5)
+        assertThat(shown.phase).isEqualTo(CgmSecondSensor.Phase.READY)
+        assertThat(shown.switchOffer).isEqualTo(CgmSecondSensor.SwitchOffer.NORMAL)
+        assertThat(stagingLinks.single().connects).isEqualTo(1)
+
+        // Half an hour with no reading: the overview stops offering the switch, as the rules refuse it.
+        advanceTimeBy(31 * MINUTE)
+        runCurrent()
+        assertThat(manager.sensorState.value.secondSensor!!.switchOffer).isNull()
+    }
+
+    @Test
+    fun `the switch takes the second sensor into use and the calibration starts from the switch`() = test {
+        clockAtSecond(105)
+        val manager = managerWithSecond()
+        for (minute in 100..104) giveSecond(minute)
+        val switchedAt = now()
+
+        assertThat(manager.promote(allowEarly = false)).isEqualTo(PromotionResult.Ok)
+        runCurrent()
+
+        assertThat(Libre3SensorStore(prefs).loadIdentity()?.serialNumber).isEqualTo(second.serialNumber)
+        assertThat(stagingStore().loadIdentity()).isNull()
+        assertThat(manager.calibrationSessionStart).isEqualTo(switchedAt)
+        assertThat(manager.sensorState.value.secondSensor).isNull()
+        // Both old links closed, and the sensor that soaked has a link as the sensor in use.
+        assertThat(links.first().closed).isTrue()
+        assertThat(stagingLinks.single().closed).isTrue()
+        assertThat(links.last().connects).isEqualTo(1)
+        // Its first stored reading records its sensor change at its start.
+        give(reading(lifeCount = 106))
+        assertThat(inserts.single().sensorChange).isEqualTo(second.activatedAtMs)
+    }
+
+    @Test
+    fun `a second sensor that is not ready is refused, and an early switch needs a recent reading`() = test {
+        clockAtSecond(101)
+        val manager = managerWithSecond()
+        giveSecond(100)
+
+        assertThat(manager.promote(allowEarly = false)).isEqualTo(PromotionResult.Rejected(PromotionRejectReason.STAGING_NO_VALID_GLUCOSE))
+        assertThat(manager.switchOffer()).isEqualTo(CgmSecondSensor.SwitchOffer.EARLY)
+
+        // 21 minutes later the early switch is refused: a sensor that went silent must not take over.
+        start += 21 * MINUTE
+        assertThat(manager.promote(allowEarly = true)).isEqualTo(PromotionResult.Rejected(PromotionRejectReason.STAGING_NO_RECENT_GLUCOSE))
+        assertThat(Libre3SensorStore(prefs).loadIdentity()?.serialNumber).isEqualTo(IDENTITY.serialNumber)
+    }
+
+    @Test
+    fun `a second sensor that reports a fault is never taken into use`() = test {
+        clockAtSecond(105)
+        val manager = managerWithSecond()
+        for (minute in 100..104) giveSecond(minute)
+
+        stagingListeners.last().onPatchStatus(status(error = 3, life = 105))
+        runCurrent()
+
+        assertThat(manager.promote(allowEarly = true)).isEqualTo(PromotionResult.Rejected(PromotionRejectReason.STAGING_SENSOR_FAILED))
+        assertThat(manager.switchOffer()).isNull()
+    }
+
+    /** The sensor in use gives the loop nothing: the second one can take over at once, also with no reading yet. */
+    @Test
+    fun `the second sensor takes over at once when the sensor in use has ended`() = test {
+        clockAtSecond(30)
+        val manager = managerWithSecond()
+
+        listeners.last().onPatchStatus(status(error = 5))
+        runCurrent()
+
+        assertThat(manager.switchOffer()).isEqualTo(CgmSecondSensor.SwitchOffer.SENSOR_OUT)
+        assertThat(manager.promote(allowEarly = false)).isEqualTo(PromotionResult.Ok)
+    }
+
+    @Test
+    fun `giving the second sensor up ends its link and forgets it`() = test {
+        val manager = managerWithSecond()
+
+        manager.forgetStaging()
+        runCurrent()
+
+        assertThat(stagingLinks.single().closed).isTrue()
+        assertThat(stagingStore().loadIdentity()).isNull()
+        assertThat(manager.sensorState.value.secondSensor).isNull()
+        assertThat(Libre3SensorStore(prefs).loadIdentity()).isEqualTo(IDENTITY)
     }
 }
