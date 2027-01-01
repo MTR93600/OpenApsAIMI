@@ -53,6 +53,15 @@ interface BgSource : LogSourceOwner {
         get() = CalibrationMode.AAPS
 
     /**
+     * Since when the readings come from the sensor in use, for a calibration in AAPS ([CalibrationMode.AAPS]), or null to
+     * take the last sensor change. Only a source that takes a sensor into use after its start gives it: a second sensor
+     * that soaked while the first one fed the loop. Its sensor change is at its start, so without this the finger-sticks
+     * of the first sensor would fit the second one.
+     */
+    val calibrationSessionStart: Long?
+        get() = null
+
+    /**
      * The finger-stick values this source takes, in mg/dL, when it takes fewer than the calibration dialog offers, or
      * null. The dialog and the master's check then offer only these, so a value the sensor would refuse is refused
      * before the confirmation. Only asked in [CalibrationMode.SOURCE].

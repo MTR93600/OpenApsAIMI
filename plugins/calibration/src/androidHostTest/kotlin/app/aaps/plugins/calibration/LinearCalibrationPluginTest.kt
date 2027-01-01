@@ -114,6 +114,34 @@ class LinearCalibrationPluginTest : TestBase() {
     // ------------ calibrate() ------------
 
     /**
+     * A second sensor soaked while the first one fed the loop: its sensor change is at its start, long before it fed the
+     * loop. The source says when it took it into use, and only the finger-sticks from then on fit it.
+     */
+    @Test
+    fun calibrate_sessionStartOfTheSource_winsOverTheLastSensorChange() = runTest {
+        bgSource(CalibrationMode.AAPS)
+        val takenIntoUse = now - T.hours(3).msecs()
+
+        plugin.calibrate(bucketed(listOf(now to 150.0)), CalibrationContext(sensorSessionStart = takenIntoUse))
+
+        verify(persistenceLayer).getValidCalibrationEntriesSince(takenIntoUse)
+        verify(persistenceLayer, never()).getValidCalibrationEntriesSince(defaultSessionStart)
+    }
+
+    /** Right after the second sensor was taken into use, the warm-up window of the fit holds: no fit yet. */
+    @Test
+    fun calibrate_justAfterTheSourceTookTheSensorIntoUse_returnsIdentity() = runTest {
+        bgSource(CalibrationMode.AAPS)
+        val data = bucketed(listOf(now to 150.0))
+
+        plugin.calibrate(data, CalibrationContext(sensorSessionStart = now - T.mins(30).msecs()))
+
+        assertThat(data.single().calibrated).isNull()
+        verify(persistenceLayer, never()).getValidCalibrationEntriesSince(any())
+    }
+
+
+    /**
      * The plugin was elected while the source left calibration to AAPS. Then the source learned it calibrates itself
      * (the notification reader at its first reading). No fit on top, even before the next election.
      */

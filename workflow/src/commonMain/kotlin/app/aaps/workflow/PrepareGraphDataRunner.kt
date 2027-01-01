@@ -258,7 +258,9 @@ class PrepareGraphDataRunner(
         val workingCopy = dataLock.withLock {
             bucketedData?.map { it.copy(smoothed = null, calibrated = null) }?.toMutableList()
         } ?: return
-        val calibrated = activePlugin.activeCalibration.calibrate(workingCopy, CalibrationContext.NONE)
+        // Before the first plugin election there is no BG source, and reading it throws: no hint then.
+        val sessionStart = runCatching { activePlugin.activeBgSource.calibrationSessionStart }.getOrNull()
+        val calibrated = activePlugin.activeCalibration.calibrate(workingCopy, CalibrationContext(sensorSessionStart = sessionStart))
         val smoothed = activePlugin.activeSmoothing.smooth(calibrated)
         dataLock.withLock {
             bucketedData = smoothed
