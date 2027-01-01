@@ -97,4 +97,16 @@
     <string name="libre3_switch_refused_not_ready">The second sensor is not ready yet. It needs more glucose values.</string>
     <string name="libre3_switch_refused_no_recent">The second sensor has sent no recent glucose value. Wait until it sends again.</string>
     <string name="libre3_switch_refused_failed">The second sensor reports a fault or its end. It cannot be used.</string>
+
+    <string name="libre3_start_second">Pre-soak a second sensor</string>
+    <string name="libre3_tab_second">Second sensor</string>
+    <string name="libre3_switch">Switch to this sensor</string>
+    <string name="libre3_switch_early">Switch now, before it is ready</string>
+    <string name="libre3_second_give_up">Give up the second sensor</string>
+    <string name="libre3_second_give_up_confirm">AAPS will stop reading the second sensor and forget it. Nothing is changed on the sensor. The sensor in use goes on as before.</string>
+    <string name="libre3_second_banner_waiting">Warm-up: waiting for the first glucose value</string>
+    <string name="libre3_second_banner_collecting" comment="%1$d=glucose values received, %2$d=values needed. Example: 3 of 5 glucose values received">%1$d of %2$d glucose values received</string>
+    <string name="libre3_second_banner_ready">Ready. You can switch to this sensor.</string>
+    <string name="libre3_second_banner_failed">The second sensor reports a fault or its end. It cannot be used.</string>
+    <string name="libre3_second_note">The second sensor soaks while the sensor in use feeds the loop. Its values are not used until you switch. A Libre 3 counts its life from the scan, so the pre-soak uses sensor life.</string>
 </resources>

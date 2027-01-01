@@ -183,6 +183,9 @@ class Libre3Manager(
 
     /** The second sensor said that it has failed or ended. It cannot come back. Only changed under [mutex]. */
     private val _stagingFailed = MutableStateFlow(false)
+
+    /** See [_stagingFailed]. */
+    val stagingFailed: StateFlow<Boolean> = _stagingFailed.asStateFlow()
     private var stagingUnknownInARow = 0
 
     // Lazy, so building the DI graph does not read the disk.

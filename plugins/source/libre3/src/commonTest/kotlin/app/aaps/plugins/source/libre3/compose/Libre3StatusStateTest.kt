@@ -122,4 +122,12 @@ class Libre3StatusStateTest {
         val screen = Libre3StatusState.build(input(bluetoothOff = true), format, actions)
         assertEquals(name(Libre3Strings.libre3_banner_bluetooth_off), screen.statusBanner?.text)
     }
+
+    @Test
+    fun aSecondSensorIsOfferedOnlyWithASensorInUseAndNoSecondOne() {
+        val labels = { i: Libre3StatusInput -> Libre3StatusState.build(i, format, actions).primaryActions.map { it.label } }
+        assertTrue(name(Libre3Strings.libre3_start_second) in labels(input()))
+        assertTrue(name(Libre3Strings.libre3_start_second) !in labels(input().copy(hasSecondSensor = true)))
+        assertTrue(name(Libre3Strings.libre3_start_second) !in labels(input(identity = null)))
+    }
 }

@@ -6,15 +6,21 @@ import androidx.lifecycle.viewModelScope
 import app.aaps.core.data.model.GV
 import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.resources.TextResolver
+import app.aaps.core.interfaces.source.CgmSecondSensor
 import app.aaps.core.interfaces.source.CgmSensorState
+import app.aaps.core.interfaces.source.PromotionRejectReason
+import app.aaps.core.interfaces.source.PromotionResult
+import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.ui.compose.pump.tickerFlow
 import app.aaps.plugins.source.libre3.Libre3Manager
+import app.aaps.plugins.source.libre3.Libre3Strings
 import app.aaps.plugins.source.libre3.ble.Libre3LinkState
 import app.aaps.plugins.source.libre3.identity.Libre3SensorIdentity
 import app.aaps.plugins.source.libre3.nfc.Libre3NfcConsent
 import app.aaps.plugins.source.libre3.nfc.Libre3NfcTag
 import app.aaps.plugins.source.libre3.ports.Libre3Phone
+import app.aaps.plugins.source.libre3.staging.Libre3SwitchTexts
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,7 +38,7 @@ class Libre3ViewModel(
     private val profileUtil: ProfileUtil,
     private val dateUtil: DateUtil,
     private val phone: Libre3Phone,
-    rh: TextResolver
+    private val rh: TextResolver
 ) : ViewModel() {
 
     private val _scanning = MutableStateFlow(false)
@@ -53,6 +59,17 @@ class Libre3ViewModel(
     ) { quad, reading, _, _ -> inputOf(quad, reading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), inputOf(Quad(manager.identity.value, manager.linkState.value, manager.sensorState.value, manager.stoppedReason.value), manager.lastReading.value))
 
+    /** What the tab of the second sensor shows, or null when there is no second sensor. */
+    val secondSensor: StateFlow<Libre3SecondSensorInput?> = combine(manager.stagingIdentity, manager.sensorState, manager.stagingFailed) { identity, state, failed ->
+        secondSensorOf(identity, state, failed)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), secondSensorOf(manager.stagingIdentity.value, manager.sensorState.value, manager.stagingFailed.value))
+
+    /** A question to confirm, or what happened: the title and the text of the dialog, or null. */
+    data class Dialog(val title: String, val text: String, val confirm: (() -> Unit)?)
+
+    private val _dialog = MutableStateFlow<Dialog?>(null)
+    val dialog: StateFlow<Dialog?> = _dialog.asStateFlow()
+
     val format: Libre3StatusFormat = Libre3StatusFormat(
         rh = rh,
         glucose = { mgdl -> profileUtil.fromMgdlToStringWithUnits(mgdl) },
@@ -70,6 +87,43 @@ class Libre3ViewModel(
         _wizard.value = Libre3WizardState(Libre3WizardStep.READ)
     }
 
+    /** Opens the wizard for a second sensor, that soaks while the sensor in use feeds the loop. */
+    fun startSecondSensor() {
+        _wizard.value = Libre3WizardState(slot = SensorSlot.STAGING)
+    }
+
+    /**
+     * Asks the user to confirm the switch to the second sensor, with the texts of its offer: the warning of an early
+     * switch too. The switch itself checks the rules again, because time passes until the user confirms.
+     */
+    fun askSwitch() {
+        val offer = manager.switchOffer()
+        if (offer == null) {
+            val reason = manager.switchRefusal(allowEarly = true) ?: PromotionRejectReason.STAGING_NOT_SETTLED
+            _dialog.value = Dialog(rh.gs(Libre3Strings.libre3_tab_second), rh.gs(Libre3SwitchTexts.result(PromotionResult.Rejected(reason))), confirm = null)
+            return
+        }
+        val lines = Libre3SwitchTexts.confirmation(offer, rh)
+        _dialog.value = Dialog(title = lines[0].text, text = lines[1].text) {
+            viewModelScope.launch {
+                val result = manager.promote(allowEarly = offer == CgmSecondSensor.SwitchOffer.EARLY)
+                _dialog.value = Dialog(rh.gs(Libre3Strings.libre3_tab_second), rh.gs(Libre3SwitchTexts.result(result)), confirm = null)
+            }
+        }
+    }
+
+    /** Asks the user to confirm that the second sensor is given up. */
+    fun askGiveUpSecond() {
+        _dialog.value = Dialog(rh.gs(Libre3Strings.libre3_second_give_up), rh.gs(Libre3Strings.libre3_second_give_up_confirm)) {
+            manager.forgetStaging()
+            _dialog.value = null
+        }
+    }
+
+    fun closeDialog() {
+        _dialog.value = null
+    }
+
     fun wizardNext() = _wizard.update { it?.next() }
 
     fun wizardBack() = _wizard.update { it?.back() }
@@ -81,17 +135,17 @@ class Libre3ViewModel(
     /** A sensor in the NFC field while the wizard is open. Only its two scan steps take one. */
     fun onWizardTag(tag: Libre3NfcTag) {
         val state = _wizard.value?.takeIf { it.waitsForScan } ?: return
-        onTag(tag, state.consent)
+        onTag(tag, state.consent, state.slot)
     }
 
-    /** Reads the sensor in [tag]. [consent] is set only after the user agreed, and it is good only for that tag. */
-    private fun onTag(tag: Libre3NfcTag, consent: Libre3NfcConsent?) {
+    /** Reads the sensor in [tag] into [slot]. [consent] is set only after the user agreed, and it is good only for that tag. */
+    private fun onTag(tag: Libre3NfcTag, consent: Libre3NfcConsent?, slot: SensorSlot) {
         // One scan at a time. The check and the set are one step, so two tags that come at the same time do not both scan.
         if (!_scanning.compareAndSet(expect = false, update = true)) return
         _wizard.update { it?.scanStarted() }
         viewModelScope.launch {
             try {
-                val outcome = manager.scan(tag, consent)
+                val outcome = manager.scan(tag, consent, slot)
                 _wizard.update { it?.scanDone(outcome) }
             } finally {
                 _scanning.value = false
@@ -109,8 +163,14 @@ class Libre3ViewModel(
         sensorError = manager.hasSensorError(),
         lastReading = reading,
         bluetoothOff = !phone.isBluetoothOn(),
-        nowMs = dateUtil.now()
+        nowMs = dateUtil.now(),
+        hasSecondSensor = quad.state.secondSensor != null
     )
+
+    private fun secondSensorOf(identity: Libre3SensorIdentity?, state: CgmSensorState, failed: Boolean): Libre3SecondSensorInput? {
+        val shown = state.secondSensor ?: return null
+        return Libre3SecondSensorInput(identity ?: return null, shown, failed)
+    }
 
     private data class Quad(
         val identity: Libre3SensorIdentity?,

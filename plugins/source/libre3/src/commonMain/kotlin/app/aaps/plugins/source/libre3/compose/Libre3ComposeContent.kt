@@ -7,6 +7,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,8 +27,10 @@ import app.aaps.core.ui.compose.PluginTab
 import app.aaps.core.ui.compose.PluginTabsContent
 import app.aaps.core.ui.compose.ToolbarConfig
 import app.aaps.core.ui.compose.dialogs.OkCancelDialog
+import app.aaps.core.ui.compose.dialogs.OkDialog
 import app.aaps.core.ui.compose.metroViewModel
 import app.aaps.core.ui.compose.pump.BleReadyCheck
+import app.aaps.core.ui.compose.pump.PumpOverviewScreen
 import app.aaps.core.ui.compose.rememberPluginTabsState
 import app.aaps.core.ui.compose.stringResource
 import app.aaps.plugins.source.compose.BgSourceComposeContent
@@ -37,6 +41,7 @@ import app.aaps.plugins.source.libre3.ports.Libre3Phone
 private const val MAX_SHARED_CHARACTERS = 200_000
 
 private const val TAB_STATUS = "status"
+private const val TAB_SECOND = "second"
 private const val TAB_READINGS = "readings"
 
 /**
@@ -60,6 +65,8 @@ class Libre3ComposeContent(
         val status by viewModel.status.collectAsStateWithLifecycle()
         val scanning by viewModel.scanning.collectAsStateWithLifecycle()
         val wizard by viewModel.wizard.collectAsStateWithLifecycle()
+        val second by viewModel.secondSensor.collectAsStateWithLifecycle()
+        val dialog by viewModel.dialog.collectAsStateWithLifecycle()
         val readings = remember { BgSourceComposeContent(title = pluginName) }
         val tabs = rememberPluginTabsState()
         var askForget by remember { mutableStateOf(false) }
@@ -97,21 +104,45 @@ class Libre3ComposeContent(
                 onStart = viewModel::startSensor,
                 onScan = viewModel::scanSensor,
                 onForget = { askForget = true },
-                onOpenLog = { showLog = true }
+                onOpenLog = { showLog = true },
+                onStartSecond = viewModel::startSecondSensor
             )
         }
+        val secondActions = remember(viewModel) { Libre3SecondSensorActions(onSwitch = viewModel::askSwitch, onGiveUp = viewModel::askGiveUpSecond) }
         PluginTabsContent(
             state = tabs,
-            tabs = listOf(
+            tabs = listOfNotNull(
                 PluginTab(stringResource(Libre3Strings.libre3_tab_status), key = TAB_STATUS) {
                     PluginToolbar(setToolbarConfig, onNavigateBack, onSettings)
                     Libre3StatusOverview(input = status, format = viewModel.format, actions = actions)
+                },
+                // Only while there is a second sensor in its pre-soak.
+                second?.let { input ->
+                    PluginTab(stringResource(Libre3Strings.libre3_tab_second), key = TAB_SECOND) {
+                        PluginToolbar(setToolbarConfig, onNavigateBack, onSettings)
+                        PumpOverviewScreen(
+                            state = Libre3SecondSensorState.build(input, viewModel.format, secondActions),
+                            customContent = {
+                                Text(
+                                    text = stringResource(Libre3Strings.libre3_second_note),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        )
+                    }
                 },
                 PluginTab(stringResource(Libre3Strings.libre3_tab_readings), key = TAB_READINGS) {
                     readings.Render(setToolbarConfig, onNavigateBack, onSettings)
                 }
             )
         )
+
+        dialog?.let { shown ->
+            val confirm = shown.confirm
+            if (confirm != null) OkCancelDialog(title = shown.title, message = shown.text, onConfirm = confirm, onDismiss = viewModel::closeDialog)
+            else OkDialog(title = shown.title, message = shown.text, onDismiss = viewModel::closeDialog)
+        }
 
         if (askForget) {
             OkCancelDialog(

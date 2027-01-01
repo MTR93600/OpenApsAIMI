@@ -1,5 +1,6 @@
 package app.aaps.plugins.source.libre3.compose
 
+import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.plugins.source.libre3.Libre3ScanOutcome
 import app.aaps.plugins.source.libre3.identity.Libre3SensorIdentity
 import app.aaps.plugins.source.libre3.nfc.Libre3ActivationResponse
@@ -78,6 +79,15 @@ class Libre3WizardStateTest {
         assertEquals(Libre3WizardStep.CONFIRM, write.back().step)
         assertEquals(Libre3WizardStep.READ, write.back().back().step)
         assertEquals(Libre3WizardStep.PREPARE, write.back().back().back().step)
+    }
+
+    /** The wizard of a second sensor keeps its slot over each step, so its scans write into the second slot. */
+    @Test
+    fun theSlotOfASecondSensorStaysOverEachStep() {
+        val write = Libre3WizardState(slot = SensorSlot.STAGING).next().scanDone(askA).next()
+        assertEquals(SensorSlot.STAGING, write.slot)
+        assertEquals(SensorSlot.STAGING, write.back().back().slot)
+        assertEquals(SensorSlot.STAGING, write.scanDone(askB).slot)
     }
 
     private fun stored(readyForBle: Boolean): Libre3ScanOutcome.Stored {

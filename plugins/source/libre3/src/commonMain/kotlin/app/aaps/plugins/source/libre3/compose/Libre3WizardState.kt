@@ -1,5 +1,6 @@
 package app.aaps.plugins.source.libre3.compose
 
+import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.plugins.source.libre3.Libre3ScanOutcome
 import app.aaps.plugins.source.libre3.nfc.Libre3NfcConsent
 import app.aaps.plugins.source.libre3.nfc.Libre3NfcFailure
@@ -40,7 +41,9 @@ data class Libre3WizardState(
     val otherSensor: Boolean = false,
     /** Why the last scan failed. The user can scan again on the same step. */
     val failure: Libre3ScanFailure? = null,
-    val result: Libre3ScanOutcome.Stored? = null
+    val result: Libre3ScanOutcome.Stored? = null,
+    /** Where the sensor goes: it feeds the loop, or it soaks as the second sensor. */
+    val slot: SensorSlot = SensorSlot.PRODUCTION
 ) {
 
     val waitsForScan: Boolean get() = step == Libre3WizardStep.READ || step == Libre3WizardStep.WRITE
@@ -52,14 +55,14 @@ data class Libre3WizardState(
     val askBeforeLeaving: Boolean get() = step == Libre3WizardStep.CONFIRM || step == Libre3WizardStep.WRITE
 
     fun next(): Libre3WizardState = when (step) {
-        Libre3WizardStep.PREPARE -> Libre3WizardState(Libre3WizardStep.READ)
+        Libre3WizardStep.PREPARE -> Libre3WizardState(Libre3WizardStep.READ, slot = slot)
         Libre3WizardStep.CONFIRM -> copy(step = Libre3WizardStep.WRITE, otherSensor = false)
         else                     -> this
     }
 
     fun back(): Libre3WizardState = when (step) {
-        Libre3WizardStep.READ    -> Libre3WizardState(Libre3WizardStep.PREPARE)
-        Libre3WizardStep.CONFIRM -> Libre3WizardState(Libre3WizardStep.READ)
+        Libre3WizardStep.READ    -> Libre3WizardState(Libre3WizardStep.PREPARE, slot = slot)
+        Libre3WizardStep.CONFIRM -> Libre3WizardState(Libre3WizardStep.READ, slot = slot)
         Libre3WizardStep.WRITE   -> copy(step = Libre3WizardStep.CONFIRM, failure = null)
         else                     -> this
     }
@@ -73,7 +76,8 @@ data class Libre3WizardState(
         is Libre3ScanOutcome.NeedsConsent    -> Libre3WizardState(
             step = Libre3WizardStep.CONFIRM,
             asked = outcome,
-            otherSensor = step == Libre3WizardStep.WRITE && asked != null && asked.serialNumber != outcome.serialNumber
+            otherSensor = step == Libre3WizardStep.WRITE && asked != null && asked.serialNumber != outcome.serialNumber,
+            slot = slot
         )
 
         // A sensor that was written to, but whose pairing data did not reach the disk, cannot be reached by Bluetooth.

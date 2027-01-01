@@ -29,7 +29,9 @@ data class Libre3StatusInput(
     val sensorError: Boolean,
     val lastReading: GV?,
     val bluetoothOff: Boolean,
-    val nowMs: Long
+    val nowMs: Long,
+    /** There is a second sensor in its pre-soak. */
+    val hasSecondSensor: Boolean = false
 )
 
 /** How the plain values are written for a person. */
@@ -47,7 +49,9 @@ class Libre3StatusActions(
     /** Opens the wizard for the sensor on the body, that needs a scan to be connected again. */
     val onScan: () -> Unit,
     val onForget: () -> Unit,
-    val onOpenLog: () -> Unit
+    val onOpenLog: () -> Unit,
+    /** Opens the wizard for a second sensor, that soaks while this one feeds the loop. */
+    val onStartSecond: () -> Unit = {}
 )
 
 /** Turns a [Libre3StatusInput] into the shared pump overview, as the other CGM drivers show theirs. Pure: no clock, no driver. */
@@ -76,7 +80,10 @@ object Libre3StatusState {
             infoRows = rows(input, phase, format),
             primaryActions = listOfNotNull(
                 ScreenAction(label = rh.gs(Libre3Strings.libre3_scan), onClick = actions.onScan).takeIf { phase == Libre3Phase.NEEDS_SCAN },
-                ScreenAction(label = rh.gs(Libre3Strings.libre3_start), onClick = actions.onStart)
+                ScreenAction(label = rh.gs(Libre3Strings.libre3_start), onClick = actions.onStart),
+                // A second sensor soaks while a working one feeds the loop; with none in use, a new sensor is started instead.
+                ScreenAction(label = rh.gs(Libre3Strings.libre3_start_second), onClick = actions.onStartSecond)
+                    .takeIf { input.identity != null && !input.hasSecondSensor && phase != Libre3Phase.ENDED }
             ),
             managementActions = listOfNotNull(
                 ScreenAction(label = rh.gs(Libre3Strings.libre3_log), onClick = actions.onOpenLog),
