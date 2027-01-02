@@ -5,10 +5,6 @@ import app.aaps.plugins.source.libre3.Libre3LogMarkers
 import app.aaps.plugins.source.libre3.crypto.Libre3AesBlock
 import app.aaps.plugins.source.libre3.crypto.Libre3CryptoException
 import app.aaps.plugins.source.libre3.crypto.Libre3DataPlaneCrypto
-import app.aaps.plugins.source.libre3.crypto.Libre3FirstPairEphemeral
-import app.aaps.plugins.source.libre3.crypto.Libre3FirstPairMaterial
-import app.aaps.plugins.source.libre3.crypto.Libre3FirstPairPhase5Source
-import app.aaps.plugins.source.libre3.crypto.Libre3PhoneCert
 import app.aaps.plugins.source.libre3.crypto.Libre3RandomSource
 import app.aaps.plugins.source.libre3.crypto.Libre3SensorCert
 import app.aaps.plugins.source.libre3.crypto.Libre3SessionMaterial
@@ -55,7 +51,9 @@ class Libre3BleSession(
      * The keys a sensor certificate must be signed by. The sensor maker's own, unless a test says
      * otherwise. LibreCRKit `PairingFlow` takes the same list for the same reason.
      */
-    private val sensorCertSigningKeys: List<ByteArray> = Libre3SensorCert.KNOWN_SIGNING_KEYS,
+    sensorCertSigningKeys: List<ByteArray> = Libre3SensorCert.KNOWN_SIGNING_KEYS,
+    /** The crypto of the first pairing: the real scheme, or the emulated sensor's own. */
+    private val firstPair: Libre3FirstPairCrypto = Libre3RealFirstPairCrypto(sensorCertSigningKeys),
     /** How long each handshake answer is waited for. Tests pass a short one. */
     private val handshakeTimeoutMs: Long = Libre3GattHandshakeTransport.DEFAULT_TIMEOUT_MS,
 ) {
@@ -127,7 +125,7 @@ class Libre3BleSession(
         // would send the user to scan the sensor again for a fault a scan cannot fix.
         val firstPairSetup = if (decision.start == Libre3SessionStart.FIRST_PAIR) {
             try {
-                prepareFirstPair()
+                firstPair.prepare(random)
             } catch (e: Libre3CryptoException) {
                 Libre3Log.e("${Libre3LogMarkers.ERROR}: no first pairing is possible, ${e.message}")
                 return Result.Failed(
@@ -212,30 +210,6 @@ class Libre3BleSession(
         return Result.Up(material)
     }
 
-    /** What a first pairing needs from this build, all of it ready before any link is opened. */
-    private class FirstPairSetup(
-        val phoneCert: ByteArray,
-        val ephemeral: Libre3FirstPairMaterial,
-        /** The static scalar that belongs to this certificate, or null when it brings none. */
-        val staticScalarWindowOverride: ByteArray?,
-    )
-
-    /**
-     * Gets everything a first pairing needs out of this build.
-     *
-     * @throws Libre3CryptoException when the certificate does not ship, when the scheme cannot
-     *   run, or when no draw of entropy was accepted. None of these is the sensor's doing.
-     */
-    private fun prepareFirstPair(): FirstPairSetup {
-        val phoneCert = Libre3PhoneCert.bundled()
-            ?: throw Libre3CryptoException("the phone certificate does not ship with this build")
-        return FirstPairSetup(
-            phoneCert = phoneCert.raw,
-            ephemeral = Libre3FirstPairEphemeral.make(random),
-            staticScalarWindowOverride = phoneCert.phase5StaticScalarWindowOverride,
-        )
-    }
-
     /**
      * The whole first pairing, and the one thing that must not be skipped afterwards.
      *
@@ -258,45 +232,18 @@ class Libre3BleSession(
      */
     private suspend fun runFirstPair(
         auth: Libre3SessionAuth,
-        setup: FirstPairSetup,
+        setup: Libre3FirstPairStart,
         blePin: ByteArray,
         phoneR2: ByteArray,
         trace: Libre3PairingTrace,
     ): Libre3SessionMaterial? {
-        val ephemeral = setup.ephemeral
         val afterEph = auth.runFirstPairUntilEphemeral(
             phoneCert = setup.phoneCert,
-            phoneEphemeralPublicKey72 = ephemeral.keyPair.publicKeyPadded72,
+            phoneEphemeralPublicKey72 = setup.phoneEphemeralPublicKey72,
         )
+        val pairingKey = setup.pairingKey(afterEph.sensorCert, afterEph.sensorEphemeralPublicKey, trace)
 
-        val sensorCert = Libre3SensorCert.parse(afterEph.sensorCert)
-        // The reference refuses a certificate whose signature does not check out, and so does
-        // this. Going on would build a key from a point nobody vouched for, and the pairing would
-        // fail several steps later for a reason no log could explain.
-        if (!sensorCert.isSignedByKnownKey(sensorCertSigningKeys)) {
-            throw Libre3HandshakeException(
-                "the certificate of this sensor is not signed by a key we know",
-                refused = true,
-            )
-        }
-        trace.bytes("sensor static point", sensorCert.staticPublicKey)
-        val phase5 = Libre3FirstPairPhase5Source.derive(
-            material = ephemeral,
-            sensorEphemeralPublicKey65 = afterEph.sensorEphemeralPublicKey,
-            sensorStaticPublicKey65 = sensorCert.staticPublicKey,
-            staticScalarWindowOverride = setup.staticScalarWindowOverride,
-        )
-        trace.mark(
-            if (setup.staticScalarWindowOverride != null) {
-                "pairing key derived, static scalar from the certificate"
-            } else {
-                "pairing key derived, static scalar from the entry source"
-            }
-        )
-        trace.secret("key derivation source", phase5.source66)
-        trace.secret("pairing key", phase5.rawKey)
-
-        if (!store.savePhase5RawKeyAndWait(phase5.rawKey)) {
+        if (!store.savePhase5RawKeyAndWait(pairingKey)) {
             Libre3Log.e("${Libre3LogMarkers.ERROR}: the new pairing key did not reach the disk")
             return null
         }
@@ -306,7 +253,7 @@ class Libre3BleSession(
         return try {
             auth.runAuthorization(
                 blePin = blePin,
-                phase5Block = pairingBlocks.blockFor(phase5.rawKey),
+                phase5Block = pairingBlocks.blockFor(pairingKey),
                 phoneR2 = phoneR2,
             )
         } catch (e: Libre3Phase5RefusedException) {

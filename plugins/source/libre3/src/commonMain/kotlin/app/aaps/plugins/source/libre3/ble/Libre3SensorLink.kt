@@ -16,7 +16,6 @@ import app.aaps.plugins.source.libre3.Libre3LogMarkers.SCAN
 import app.aaps.plugins.source.libre3.Libre3LogMarkers.SESSION
 import app.aaps.plugins.source.libre3.Libre3LogMask
 import app.aaps.plugins.source.libre3.crypto.Libre3DecryptedPacket
-import app.aaps.plugins.source.libre3.crypto.Libre3FirstPairEphemeral
 import app.aaps.plugins.source.libre3.crypto.Libre3RandomSource
 import app.aaps.plugins.source.libre3.gatt.Libre3AdvertisementMatch
 import app.aaps.plugins.source.libre3.gatt.Libre3BleLinkIo
@@ -36,7 +35,9 @@ import app.aaps.plugins.source.libre3.reconnect.Libre3ScanBudget
 import app.aaps.plugins.source.libre3.reconnect.Libre3StaleLink
 import app.aaps.plugins.source.libre3.session.Libre3BleSession
 import app.aaps.plugins.source.libre3.session.Libre3DisconnectPolicy
+import app.aaps.plugins.source.libre3.session.Libre3FirstPairCrypto
 import app.aaps.plugins.source.libre3.session.Libre3PairingBlockFactory
+import app.aaps.plugins.source.libre3.session.Libre3RealFirstPairCrypto
 import app.aaps.plugins.source.libre3.session.Libre3StartRefusal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -123,7 +124,9 @@ class Libre3SensorLink(
     private val listener: Libre3LinkListener,
     private val timer: Libre3LinkTimer = Libre3LinkTimer { delay(it) },
     private val random: Libre3RandomSource = Libre3RandomSource.secure(),
-    private val firstPairAvailable: () -> Boolean = { Libre3FirstPairEphemeral.isAvailable },
+    /** The crypto of a first pairing: the real scheme, or the one of the emulated sensor. */
+    private val firstPair: Libre3FirstPairCrypto = Libre3RealFirstPairCrypto(),
+    private val firstPairAvailable: () -> Boolean = { firstPair.isAvailable },
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val timeSource: TimeSource = TimeSource.Monotonic,
     dispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
@@ -222,7 +225,7 @@ class Libre3SensorLink(
     private suspend fun oneAttempt(): Outcome = coroutineScope {
         var link: BleLink? = null
         var io: Libre3LinkIo? = null
-        val session = Libre3BleSession(store, pairingBlocks, random)
+        val session = Libre3BleSession(store, pairingBlocks, random, firstPair = firstPair)
         try {
             _state.value = Libre3LinkState.CONNECTING
             val result = session.open(firstPairAvailable()) { address ->
