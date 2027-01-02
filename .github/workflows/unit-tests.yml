@@ -89,7 +89,22 @@ jobs:
         with:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: 'temurin'
-          cache: gradle
+
+      # Not the cache of setup-java. Its key is a hash of the Gradle files, so each change of one of them started a run with
+      # an empty cache: 51 minutes in place of 21 (2026-12 and 2027-01). And it never saves a key twice, so a cache grew
+      # old until the next such change. Here each run on dev and dev41 saves a new cache, and every run starts with the
+      # newest one: of its own branch, or for a pull request of its target branch.
+      - name: Restore the Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-unit-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: gradle-unit-${{ runner.os }}-
+
+      - name: Note the start, for the cleanup of the Gradle cache
+        run: echo "CACHE_SINCE=$(date +%s)000" >> $GITHUB_ENV
 
       # The bit is 100755 in the index and `ios-ci.yml` runs ./gradlew without this, but four other
       # workflows set it anyway. A checkout of a contributor's fork can arrive without it, and the
@@ -143,7 +158,18 @@ jobs:
       # trips Gradle's implicit-dependency validation on `:core:data`'s jvm classes and fails the
       # build before the report is written.
       - name: Aggregate coverage
-        run: ./gradlew --console=plain --no-daemon jacocoAllDebugReport
+        # The last Gradle run of this job, so it also removes from the cache what the job did not use.
+        run: ./gradlew --console=plain --no-daemon -I .github/keep-used-cache.init.gradle jacocoAllDebugReport
+
+      # Only when all tests passed: a run that stopped early did not use everything, and would save a smaller cache.
+      - name: Save the Gradle cache
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/dev41')
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-unit-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # Skipped on fork PRs, which have no secrets. See the job-level env above.
       - name: Upload coverage
@@ -221,3 +247,26 @@ jobs:
             unit-tests.log
             build/reports/jacoco/jacocoAllDebugReport/jacocoAllDebugReport.xml
           retention-days: 7
+
+  # Keeps only the newest Gradle cache of this branch: GitHub gives 10 GB to the whole repository. It is a job of its own,
+  # so that no code of the build runs with the right to delete caches.
+  drop-old-caches:
+    needs: unit-tests
+    if: >-
+      github.repository == 'nightscout/AndroidAPS' && github.event_name == 'push' &&
+      (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/dev41')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the older Gradle caches of this branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key gradle-unit- \
+            --sort created_at --order desc --limit 50 --json id,key --jq '.[1:][] | "\(.id) \(.key)"' |
+          while read -r id key; do
+            echo "deleting $key"
+            # Another run can have deleted it already.
+            gh cache delete "$id" --repo "$GITHUB_REPOSITORY" || true
+          done
