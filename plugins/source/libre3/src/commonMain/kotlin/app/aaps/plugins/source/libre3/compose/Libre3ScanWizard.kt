@@ -13,6 +13,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,7 +52,9 @@ internal class Libre3WizardActions(
     val onNext: () -> Unit,
     val onBack: () -> Unit,
     val onClose: () -> Unit,
-    val onTag: (Libre3NfcTag) -> Unit
+    val onTag: (Libre3NfcTag) -> Unit,
+    /** Scans the emulated sensor, or null with a real one. True puts a new sensor on first. */
+    val onScanEmulated: ((putOnNew: Boolean) -> Unit)? = null
 )
 
 /**
@@ -66,7 +69,8 @@ internal fun Libre3ScanWizard(
     actions: Libre3WizardActions,
     setToolbarConfig: (ToolbarConfig) -> Unit
 ) {
-    val read = { readPhoneState(phone) }
+    val emulated = actions.onScanEmulated != null
+    val read = { readPhoneState(phone, emulated) }
     var ready by remember { mutableStateOf(read()) }
     // The user can come back from the phone's settings, where NFC or Bluetooth was turned on.
     LifecycleResumeEffect(Unit) {
@@ -75,7 +79,7 @@ internal fun Libre3ScanWizard(
     }
     // On for the whole wizard, also on the steps that take no scan: a phone that still touches the sensor would else get
     // the tag again from Android, as a new scan. It also keeps the sensor from the Libre app.
-    if (ready.nfcOn) phone.NfcReader(actions.onTag)
+    if (!emulated && ready.nfcOn) phone.NfcReader(actions.onTag)
 
     WizardScreen(
         currentStep = state.step,
@@ -99,7 +103,8 @@ internal fun Libre3ScanWizard(
     }
 }
 
-private fun readPhoneState(phone: Libre3Phone): PhoneState {
+private fun readPhoneState(phone: Libre3Phone, emulated: Boolean): PhoneState {
+    if (emulated) return PhoneState(hasNfc = true, nfcOn = true, bluetoothAllowed = true, bluetoothOn = true)
     val nfcOn = phone.isNfcOn()
     return PhoneState(hasNfc = nfcOn != null, nfcOn = nfcOn == true, bluetoothAllowed = phone.isBluetoothAllowed(), bluetoothOn = phone.isBluetoothOn())
 }
@@ -154,6 +159,13 @@ private fun ScanStep(
         else if (scanning) Busy(stringResource(Libre3Strings.libre3_scan_reading))
         else Body(stringResource(Libre3Strings.libre3_scan_hold))
         state.failure?.let { Problem(stringResource(failureText(it))) }
+        actions.onScanEmulated?.let { scan ->
+            Body(stringResource(Libre3Strings.libre3_emulated_scan_text))
+            Button(onClick = { scan(false) }, enabled = !scanning, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Libre3Strings.libre3_scan)) }
+            // The second scan is for the sensor the user agreed to.
+            if (state.step == Libre3WizardStep.READ)
+                OutlinedButton(onClick = { scan(true) }, enabled = !scanning, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Libre3Strings.libre3_emulated_scan_new)) }
+        }
     }
 }
 

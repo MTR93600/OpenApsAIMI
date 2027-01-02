@@ -141,6 +141,9 @@ class Libre3Emulator(
     /** The Bluetooth of the phone, with the sensor on the body near it and nothing else. */
     val central = EmulatedBleCentral(scope = scope)
 
+    /** For the Libre 3 screens: the emulator has a Bluetooth switch of its own, for the tests. */
+    val bluetoothOn: Boolean get() = central.adapterState.value == AdapterState.ON
+
     /** The first pairing with this emulator. */
     val firstPair = EmulatedLibre3FirstPair()
 

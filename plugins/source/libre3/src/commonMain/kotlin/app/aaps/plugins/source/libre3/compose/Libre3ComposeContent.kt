@@ -87,7 +87,8 @@ class Libre3ComposeContent(
                         viewModel.closeWizard()
                         tabs.select(TAB_STATUS)
                     },
-                    onTag = viewModel::onWizardTag
+                    onTag = viewModel::onWizardTag,
+                    onScanEmulated = if (viewModel.emulated) viewModel::scanEmulated else null
                 ),
                 setToolbarConfig = setToolbarConfig
             )

@@ -23,6 +23,7 @@ import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.core.ui.compose.pump.BleReadyCheck
 import app.aaps.plugins.source.libre3.compose.IcPluginLibre3
 import app.aaps.plugins.source.libre3.compose.Libre3ComposeContent
+import app.aaps.plugins.source.libre3.di.Libre3EmulatorHost
 import app.aaps.plugins.source.libre3.keys.Libre3BooleanKey
 import app.aaps.plugins.source.libre3.keys.Libre3IntKey
 import app.aaps.plugins.source.libre3.ports.Libre3Phone
@@ -48,11 +49,12 @@ class Libre3SourcePlugin(
     bleReadyCheck: BleReadyCheck,
     bleCentral: BleCentral,
     phone: Libre3Phone,
+    emulatorHost: Libre3EmulatorHost,
     private val manager: Libre3Manager
 ) : PluginBaseWithPreferences(
     PluginDescription()
         .mainType(PluginType.BGSOURCE)
-        .composeContent { _ -> Libre3ComposeContent(rh.gs(Libre3Strings.libre3_name), bleReadyCheck, bleCentral, phone) }
+        .composeContent { _ -> Libre3ComposeContent(rh.gs(Libre3Strings.libre3_name), bleReadyCheck, emulatorHost.emulator?.central ?: bleCentral, phone) }
         .icon(IcPluginLibre3)
         .pluginName(Libre3Strings.libre3_name)
         .preferencesVisibleInSimpleMode(false)

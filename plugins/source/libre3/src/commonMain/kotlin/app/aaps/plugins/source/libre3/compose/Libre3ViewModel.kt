@@ -13,6 +13,7 @@ import app.aaps.core.interfaces.source.PromotionResult
 import app.aaps.core.interfaces.source.SensorSlot
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.ui.compose.pump.tickerFlow
+import app.aaps.plugins.source.libre3.di.Libre3EmulatorHost
 import app.aaps.plugins.source.libre3.Libre3Manager
 import app.aaps.plugins.source.libre3.Libre3Strings
 import app.aaps.plugins.source.libre3.ble.Libre3LinkState
@@ -38,6 +39,7 @@ class Libre3ViewModel(
     private val profileUtil: ProfileUtil,
     private val dateUtil: DateUtil,
     private val phone: Libre3Phone,
+    private val emulatorHost: Libre3EmulatorHost,
     private val rh: TextResolver
 ) : ViewModel() {
 
@@ -155,6 +157,16 @@ class Libre3ViewModel(
 
     fun forgetSensor() = manager.forgetSensor()
 
+    /** True with the `emulate_libre3` option file: the scan steps then have buttons in place of NFC. */
+    val emulated: Boolean get() = emulatorHost.emulator != null
+
+    /** Scans the emulated sensor, as a phone held to it would. With [putOnNew] a new sensor is put on the body first. */
+    fun scanEmulated(putOnNew: Boolean) {
+        val emulator = emulatorHost.emulator ?: return
+        if (putOnNew) emulator.newSensor()
+        onWizardTag(emulator.tag())
+    }
+
     private fun inputOf(quad: Quad, reading: GV?) = Libre3StatusInput(
         identity = quad.identity,
         linkState = quad.link,
@@ -162,7 +174,7 @@ class Libre3ViewModel(
         stoppedReason = quad.stopped,
         sensorError = manager.hasSensorError(),
         lastReading = reading,
-        bluetoothOff = !phone.isBluetoothOn(),
+        bluetoothOff = !(emulatorHost.emulator?.bluetoothOn ?: phone.isBluetoothOn()),
         nowMs = dateUtil.now(),
         hasSecondSensor = quad.state.secondSensor != null
     )

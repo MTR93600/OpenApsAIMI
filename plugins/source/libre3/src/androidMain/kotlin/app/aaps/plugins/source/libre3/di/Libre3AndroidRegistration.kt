@@ -6,8 +6,10 @@ import app.aaps.plugins.source.libre3.ble.Libre3LinkTimer
 import app.aaps.plugins.source.libre3.ble.Libre3WakeAlarm
 import app.aaps.plugins.source.libre3.identity.Libre3LegacyStore
 import app.aaps.plugins.source.libre3.platform.AndroidLibre3AppLog
+import app.aaps.plugins.source.libre3.platform.AndroidLibre3EmulatorFile
 import app.aaps.plugins.source.libre3.platform.AndroidLibre3Phone
 import app.aaps.plugins.source.libre3.ports.Libre3AppLog
+import app.aaps.plugins.source.libre3.ports.Libre3EmulatorFile
 import app.aaps.plugins.source.libre3.ports.Libre3Phone
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
@@ -29,6 +31,9 @@ object Libre3AndroidRegistration {
             context.deleteSharedPreferences(fileName)
         }
     }
+
+    @Provides
+    fun emulatorFile(context: Context): Libre3EmulatorFile = AndroidLibre3EmulatorFile(context)
 
     @Provides
     fun appLog(loggerUtils: LoggerUtils): Libre3AppLog = AndroidLibre3AppLog { loggerUtils.logDirectory }

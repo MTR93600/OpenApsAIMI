@@ -19,7 +19,7 @@ class ExternalOptionFilesTest {
             "emulate_dana_rs_v1", "emulate_dana_rs_v3", "emulate_dana_ble5", "emulate_dana_rs_reject_tbr", "emulate_dana_r", "emulate_dana_r_korean",
             "emulate_dana_r_v2", "emulate_equil", "emulate_diaconn", "emulate_omnipod_dash", "emulate_omnipod_5", "emulate_carelevo",
             "emulate_carelevo_low_battery", "emulate_carelevo_occlusion", "emulate_carelevo_low_battery_alert", "emulate_carelevo_invalid_temperature",
-            "emulate_eversense", "emulate_dexcom_g7", "emulate_libre2", "record_libre2"
+            "emulate_eversense", "emulate_dexcom_g7", "emulate_libre2", "record_libre2", "emulate_libre3"
         )
     }
 
@@ -40,7 +40,7 @@ class ExternalOptionFilesTest {
     /** With an emulated pump the queue does not ask for Bluetooth. An emulated sensor must not count: its pump can be a real one. */
     @Test
     fun `only the emulated pumps need no Bluetooth`() {
-        val sensors = listOf("emulate_eversense", "emulate_dexcom_g7", "emulate_libre2")
+        val sensors = listOf("emulate_eversense", "emulate_dexcom_g7", "emulate_libre2", "emulate_libre3")
 
         val expected = options.map { it.filename }.filter { it.startsWith("emulate_") && it !in sensors }
 
