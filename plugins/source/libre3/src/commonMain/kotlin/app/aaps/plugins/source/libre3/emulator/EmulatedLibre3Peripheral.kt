@@ -203,7 +203,7 @@ internal class EmulatedLibre3Peripheral(
         }
         if (!plaintext.copyOfRange(0, 16).contentEquals(sensorR1)) return null
         if (!plaintext.copyOfRange(32, 36).contentEquals(emulator.pinOf(sensor))) return null
-        s.firstPairKey?.let { emulator.paired(sensor, it) }
+        emulator.sessionUp(sensor, s.firstPairKey)
         val phoneR2 = plaintext.copyOfRange(16, 32)
         val kEnc = emulator.randomBytes(Libre3DataPlaneCrypto.KEY_SIZE)
         val ivEnc = emulator.randomBytes(Libre3DataPlaneCrypto.IV_SIZE)
@@ -214,23 +214,34 @@ internal class EmulatedLibre3Peripheral(
         return sealed.ciphertext + sealed.tag + nonce6
     }
 
-    /** Each minute's reading after the warm-up, and a health message each 5 minutes, for as long as the link holds. */
+    /**
+     * Each minute's reading after the warm-up, and a health message each 5 minutes, for as long as the link holds. A
+     * sensor that has ended sends its health message each minute and no reading.
+     */
     private suspend fun sendData(s: Session) {
         var lastMinute = -1
         while (s.link.isUp) {
             delay(POLL)
-            if (!emulator.reachable(sensor)) return s.link.drop(STATUS_LINK_TIMEOUT)
+            if (!emulator.reachable(sensor) || emulator.linkDropped()) return s.link.drop(STATUS_LINK_TIMEOUT)
             val minute = emulator.minuteOf(sensor)
-            if (minute <= lastMinute) continue
+            if (minute <= lastMinute && !emulator.takeSendNow()) continue
             val first = lastMinute < 0
             lastMinute = minute
-            if (first || minute % STATUS_EVERY_MINUTES == 0) sendFrame(s, Libre3BluetoothUuids.PATCH_STATUS, EmulatedLibre3Format.patchStatus(minute))
-            if (minute >= Libre3Emulator.WARMUP_MINUTES) {
-                val atMs = sensor.activatedAtMs + minute * Libre3Emulator.MINUTE_MS
-                val frame = frameOf(s, EmulatedLibre3Format.glucose(minute, emulator.glucoseAt(atMs)))
-                val split = Libre3GlucoseFrameAssembler.PREFIX_SIZE
-                s.link.send(id(Libre3BluetoothUuids.SERVICE, Libre3BluetoothUuids.GLUCOSE_DATA), frame.copyOfRange(0, split))
-                s.link.send(id(Libre3BluetoothUuids.SERVICE, Libre3BluetoothUuids.GLUCOSE_DATA), frame.copyOfRange(split, frame.size))
+            if (first || minute % STATUS_EVERY_MINUTES == 0 || emulator.ended(sensor, minute))
+                sendFrame(s, Libre3BluetoothUuids.PATCH_STATUS, emulator.statusFor(sensor, minute))
+            when (val send = emulator.readingFor(sensor, minute)) {
+                Libre3Emulator.Send.Nothing,
+                Libre3Emulator.Send.Lost       -> Unit
+
+                Libre3Emulator.Send.Break      -> return s.link.drop(STATUS_LINK_TIMEOUT)
+
+                is Libre3Emulator.Send.Reading -> {
+                    val frame = frameOf(s, send.plaintext)
+                    val split = Libre3GlucoseFrameAssembler.PREFIX_SIZE
+                    val glucose = id(Libre3BluetoothUuids.SERVICE, Libre3BluetoothUuids.GLUCOSE_DATA)
+                    s.link.send(glucose, frame.copyOfRange(0, split))
+                    s.link.send(glucose, frame.copyOfRange(split, frame.size))
+                }
             }
         }
     }

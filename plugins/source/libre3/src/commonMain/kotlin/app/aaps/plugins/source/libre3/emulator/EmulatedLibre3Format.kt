@@ -6,28 +6,35 @@ package app.aaps.plugins.source.libre3.emulator
  */
 internal object EmulatedLibre3Format {
 
+    /** Code and state 6: the sensor was shut down and cannot start again. */
+    private const val ENDED = 6
+
     /** State 4: a sensor that runs normally. */
     private const val PATCH_STATE_ACTIVE: Byte = 0x04
 
     /** Trend bits 3 (stable), and bit 3: the reading may be acted on. */
     private const val TREND_STABLE_ACTIONABLE = 0x03 or 0x08
 
-    /** A reading of 29 bytes: the minute, the packed value, no rate of change, the trend, the value. */
-    fun glucose(minute: Int, mgdl: Int): ByteArray {
+    /**
+     * A reading of 29 bytes: the minute, the packed value, no rate of change, the trend, the value. A reading that is not
+     * [good] has bit 15 of the packed value set: the sensor's own "do not show this" mark.
+     */
+    fun glucose(minute: Int, mgdl: Int, good: Boolean = true): ByteArray {
         val out = ByteArray(29)
         put16(out, 0, minute)
-        put16(out, 2, mgdl and 0x1FFF)
+        put16(out, 2, (mgdl and 0x1FFF) or (if (good) 0 else 0x8000))
         put16(out, 4, RATE_MISSING)
         out[14] = TREND_STABLE_ACTIONABLE.toByte()
         put16(out, 15, mgdl)
         return out
     }
 
-    /** A health message of 12 bytes: the minute, no error, state active. */
-    fun patchStatus(minute: Int): ByteArray {
+    /** A health message of 12 bytes: the minute, then no error and state active, or code and state 6 when it [ended]. */
+    fun patchStatus(minute: Int, ended: Boolean = false): ByteArray {
         val out = ByteArray(12)
         put16(out, 0, minute)
-        out[7] = PATCH_STATE_ACTIVE
+        if (ended) put16(out, 2, ENDED)
+        out[7] = if (ended) ENDED.toByte() else PATCH_STATE_ACTIVE
         put16(out, 8, minute)
         return out
     }
