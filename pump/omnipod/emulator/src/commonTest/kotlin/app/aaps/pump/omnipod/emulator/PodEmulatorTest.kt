@@ -130,6 +130,38 @@ class PodEmulatorTest {
     }
 
     @Test
+    fun `with the short priming a pod asks for a few pulses and has 50 U after it`() {
+        for (productId in listOf(PodEmulator.PRODUCT_ID_DASH, PodEmulator.PRODUCT_ID_OMNIPOD_5)) {
+            emulator = PodEmulator(now = { clock }, productId = productId)
+            emulator.shortPriming = true
+
+            // The second command is the one that the driver sends after a lost answer. It changes nothing.
+            repeat(2) {
+                val unique = send(setUniqueId()) as SetUniqueIdResponse
+                assertEquals(2, unique.numberOfEngagingClutchDrivePulses.toInt())
+                assertEquals(1, unique.numberOfPrimePulses.toInt())
+            }
+            send(bolus(2 * 0.05, PRIME_RATE))
+            clock += 2_000
+            assertEquals(PodStatus.CLUTCH_DRIVE_ENGAGED, status().podStatus)
+            send(basal(50))
+            send(bolus(0.05, PRIME_RATE))
+            clock += 1_000
+
+            val status = status()
+            assertEquals(PodStatus.RUNNING_ABOVE_MIN_VOLUME, status.podStatus)
+            assertEquals(DeliveryStatus.BASAL_ACTIVE, status.deliveryStatus)
+            assertEquals(1000, status.reservoirPulsesRemaining.toInt())
+            assertEquals(3, status.totalPulsesDelivered.toInt())
+
+            // The next pod has its own counts again, and is short too.
+            emulator.replaceWithNewPod()
+            assertEquals(EmulatedPodState.NEW_POD_PULSES, emulator.state.reservoirPulses)
+            assertEquals(2, (send(setUniqueId()) as SetUniqueIdResponse).numberOfEngagingClutchDrivePulses.toInt())
+        }
+    }
+
+    @Test
     fun `Omnipod 5 keeps priming progress across a saved state`() {
         emulator = PodEmulator(now = { clock }, productId = PodEmulator.PRODUCT_ID_OMNIPOD_5)
         send(setUniqueId())

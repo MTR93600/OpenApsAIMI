@@ -43,6 +43,10 @@ class EmulatedPodState {
     /** The phone time of the "set unique id" command. The pod counts its minutes from it. */
     var activatedAt: Long = 0
 
+    /** Pulses of the two priming steps that this pod asks for. Fewer with [PodEmulator.shortPriming]. */
+    var primePulses: Int = PRIME_PULSES
+    var cannulaPulses: Int = CANNULA_PULSES
+
     /** Pulses left in the reservoir, as the pod reports them. */
     var reservoirPulses: Int = NEW_POD_PULSES
 
@@ -161,6 +165,10 @@ class EmulatedPodState {
         /** Pulses of the two priming steps, as a real pod reports them (see `SetUniqueIdResponseTest`). */
         const val PRIME_PULSES = 52
         const val CANNULA_PULSES = 10
+
+        /** NOT AS A REAL POD: the same two steps with [PodEmulator.shortPriming]. */
+        const val SHORT_PRIME_PULSES = 2
+        const val SHORT_CANNULA_PULSES = 1
 
         /**
          * NOT AS A REAL POD. A real pod is filled with 85 U or more, and says only "more than 50 U" until 50 U are left:

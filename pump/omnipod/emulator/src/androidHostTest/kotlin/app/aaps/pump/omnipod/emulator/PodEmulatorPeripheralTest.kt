@@ -13,6 +13,7 @@ import app.aaps.core.interfaces.pump.ble.EmulatedBleCentral
 import app.aaps.core.interfaces.pump.ble.LinkState
 import app.aaps.core.interfaces.pump.ble.ScanFilter
 import app.aaps.core.interfaces.pump.ble.WriteType
+import app.aaps.core.interfaces.pump.emulator.EmulatorSpeed
 import app.aaps.pump.omnipod.common.bledriver.comm.DashBleManager
 import app.aaps.pump.omnipod.common.bledriver.comm.command.BleCommandCTS
 import app.aaps.pump.omnipod.common.bledriver.comm.command.BleCommandHello
@@ -172,6 +173,18 @@ class PodEmulatorPeripheralTest {
             omnipod5.data, setOf(CharacteristicProperty.READ, CharacteristicProperty.WRITE_WITHOUT_RESPONSE, CharacteristicProperty.NOTIFY)
         )
         assertThat(dash.data).isNotEqualTo(omnipod5.data)
+    }
+
+    @Test
+    fun `the priming is short at the fast speed only`() {
+        val pod = pod().peripheral
+        assertThat(pod.emulator.shortPriming).isFalse()
+
+        pod.speed = EmulatorSpeed.FAST
+        assertThat(pod.emulator.shortPriming).isTrue()
+
+        pod.speed = EmulatorSpeed.REAL
+        assertThat(pod.emulator.shortPriming).isFalse()
     }
 
     @Test

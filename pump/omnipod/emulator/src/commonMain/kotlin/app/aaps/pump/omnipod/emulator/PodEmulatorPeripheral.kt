@@ -183,11 +183,15 @@ class PodEmulatorPeripheral(
     // ---- PumpEmulatorControl -------------------------------------------------------------------------------------
 
     /**
-     * Nothing of the radio is shorter at FAST: how long a scan listens is the driver's own time. The pod gives each
-     * pulse in its real time at both speeds, because the driver waits for the end of a bolus and of the priming by its
-     * own clock.
+     * At FAST a new pod asks for a few priming pulses only, see [PodEmulator.shortPriming]. Nothing of the radio is
+     * shorter: how long a scan listens is the driver's own time. The pod gives each pulse in its real time at both speeds,
+     * because the driver waits for the end of a bolus and of the priming by its own clock.
      */
     @Volatile override var speed: EmulatorSpeed = EmulatorSpeed.REAL
+        set(value) {
+            field = value
+            emulator.shortPriming = value == EmulatorSpeed.FAST
+        }
 
     private fun close(pod: PodLink, link: PeripheralLink) {
         pod.up = false

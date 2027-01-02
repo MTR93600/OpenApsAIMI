@@ -140,7 +140,10 @@ abstract class AbstractOmnipodPumpUnderTest<W : OmnipodWizardViewModel>(private 
 
     private companion object {
 
-        /** The driver waits one second for each of the 52 priming pulses, after the scan, the pairing and four commands. */
+        /**
+         * The driver waits one second for each priming pulse, after the scan, the pairing and four commands. The pod asks for
+         * 52 pulses at the real speed, and for a few at the fast speed.
+         */
         const val ACTIVATION_STEP_TIMEOUT = 150_000L
 
         /** The pod gives 4 bits of a sequence number. */

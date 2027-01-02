@@ -16,6 +16,7 @@ import app.aaps.pump.omnipod.common.util.localDateTimeAt
 import app.aaps.pump.omnipod.emulator.EmulatedPodState.Companion.PULSE_UNITS
 import kotlinx.datetime.number
 import kotlinx.serialization.json.Json
+import kotlin.concurrent.Volatile
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -69,6 +70,13 @@ class PodEmulator(
 
     /** The pod takes the next session request, but its answer does not arrive. */
     private var nextSessionAnswerLost = false
+
+    /**
+     * NOT AS A REAL POD. True: a pod asks for a few priming pulses only, from the next "set unique id" command of a new pod
+     * on. Both drivers wait one second for each pulse that the pod asks for, so its activation is a minute shorter. The
+     * driver does the same steps. [PodEmulatorPeripheral] sets it at the fast speed.
+     */
+    @Volatile var shortPriming: Boolean = false
 
     // ---- Test hooks ----------------------------------------------------------------------------------------------
 
@@ -498,6 +506,8 @@ class PodEmulator(
 
     private fun setUniqueId(body: ByteArray): ByteArray {
         val s = state
+        // Only the first time: the driver sends this command again when it got no answer.
+        if (shortPriming && s.uniqueId == null) shortenPriming()
         if (body.size >= 4) s.uniqueId = BigEndianByteBuffer.wrap(body, 0, 4).getInt()
         // A pod that waited too long takes its id, but keeps its status and its minutes: see [exceedActivationTime].
         if (s.podStatus != EmulatedPodState.STATUS_ACTIVATION_TIME_EXCEEDED) {
@@ -509,13 +519,21 @@ class PodEmulator(
             .put(0x01.toByte()).put(0x1b.toByte())
             .putShort(PULSE_VOLUME)
             .put(PULSE_RATE).put(PRIME_PULSE_RATE)
-            .put(EmulatedPodState.PRIME_PULSES.toByte()).put(EmulatedPodState.CANNULA_PULSES.toByte())
+            .put(s.primePulses.toByte()).put(s.cannulaPulses.toByte())
             .put(POD_LIFE_HOURS)
             .put(FIRMWARE).put(BLE_FIRMWARE).put(productId.toByte())
             .put(s.podStatus.toByte())
             .putInt(s.lotNumber).putInt(s.podSequenceNumber)
             .putInt(s.uniqueId ?: NO_ID)
             .array()
+    }
+
+    /** The pulses that the pod does not ask for are not in its reservoir. So 50 U are left after the priming, as always. */
+    private fun shortenPriming() {
+        val s = state
+        s.reservoirPulses -= s.primePulses + s.cannulaPulses - EmulatedPodState.SHORT_PRIME_PULSES - EmulatedPodState.SHORT_CANNULA_PULSES
+        s.primePulses = EmulatedPodState.SHORT_PRIME_PULSES
+        s.cannulaPulses = EmulatedPodState.SHORT_CANNULA_PULSES
     }
 
     private fun versionAnswer(body: ByteArray): ByteArray {
