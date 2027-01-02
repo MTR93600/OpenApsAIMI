@@ -180,6 +180,12 @@ adb -s <serial> shell am instrument -w -r -e killRestart 2 -e class app.aaps.e2e
 Run 1 starts a bolus at real speed, saves the emulator to a file and ends with no cleanup; its process ends with the
 run. Run 2 is a new process on the same database file and settings, with the emulator as saved.
 
+The home screen of the emulator must have no AAPS widget. Android updates a widget as soon as the app process starts, and
+the update builds the graph before the test does. Run 1 then fails with "The graph is already built on another database",
+and run 2 with "e2e-killed-pump.bin: No such file". Look at the end of `adb -s <serial> shell dumpsys appwidget`
+("Widgets:"). On an emulator started with `-read-only`, `adb -s <serial> shell pm clear
+com.google.android.apps.nexuslauncher` removes the widgets for this run only.
+
 ### CI
 
 The scenarios (`@ShardD`) are a work list over the CircleCI emulators, `.circleci/scenario-worker.sh`. Its header
