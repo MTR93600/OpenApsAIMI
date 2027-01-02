@@ -157,7 +157,19 @@ jobs:
         with:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: 'temurin'
-          cache: gradle
+
+      # Not the cache of setup-java, see the same step in unit-tests.yml.
+      - name: Restore the Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-ios-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: gradle-ios-${{ runner.os }}-
+
+      - name: Note the start, for the cleanup of the Gradle cache
+        run: echo "CACHE_SINCE=$(date +%s)000" >> $GITHUB_ENV
 
       # Kotlin/Native downloads its own toolchain on first use; without this every run pays for it.
       # Restore and save are two steps: actions/cache saves only when the job passes, and the save
@@ -231,7 +243,8 @@ jobs:
           # Every module with a populated `commonTest` or `iosTest` belongs here. `:core:keys` is
           # deliberately NOT in the list: its only tests are `androidHostTest`, so its iOS task is
           # SKIPPED. It used to be listed, which read as Apple coverage it never had.
-          ./gradlew --console=plain --no-daemon --max-workers=1 \
+          # The last Gradle run of this job, so it also removes from the cache what the job did not use.
+          ./gradlew --console=plain --no-daemon --max-workers=1 -I .github/keep-used-cache.init.gradle \
             :core:data:iosSimulatorArm64Test :core:nssdk:iosSimulatorArm64Test \
             :core:interfaces:iosSimulatorArm64Test :core:objects:iosSimulatorArm64Test \
             :core:ui:iosSimulatorArm64Test :core:utils:iosSimulatorArm64Test \
@@ -261,6 +274,16 @@ jobs:
             :shared:clientbindings:iosSimulatorArm64Test :shared:impl:iosSimulatorArm64Test \
             :ui:iosSimulatorArm64Test :workflow:iosSimulatorArm64Test \
             | tee test.log
+
+      # Only when all tests passed, see unit-tests.yml.
+      - name: Save the Gradle cache
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/dev41')
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-ios-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # Every module that HAS iOS tests is checked by name. A module added to the run above but not
       # to this list would be free to go SKIPPED again without anyone noticing, which is exactly how
@@ -420,3 +443,26 @@ jobs:
         with:
           path: ~/.konan
           key: ${{ steps.konan-cache.outputs.cache-primary-key }}
+
+  # Keeps only the newest Gradle cache of this branch: GitHub gives 10 GB to the whole repository. It is a job of its own,
+  # so that no code of the build runs with the right to delete caches.
+  drop-old-caches:
+    needs: ios
+    if: >-
+      github.repository == 'nightscout/AndroidAPS' && github.event_name == 'push' &&
+      (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/dev41')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the older Gradle caches of this branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key gradle-ios- \
+            --sort created_at --order desc --limit 50 --json id,key --jq '.[1:][] | "\(.id) \(.key)"' |
+          while read -r id key; do
+            echo "deleting $key"
+            # Another run can have deleted it already.
+            gh cache delete "$id" --repo "$GITHUB_REPOSITORY" || true
+          done

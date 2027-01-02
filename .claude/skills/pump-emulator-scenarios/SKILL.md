@@ -13,7 +13,8 @@ What a driver must pass to count as done (driver rules, emulator, scenarios, scr
 `_docs/PUMP_DRIVER_ACCEPTANCE.md`. This skill is how to build and run it.
 
 Code: `app/src/androidTest/kotlin/app/aaps/e2e/scenario/` (engine `PumpScenario`, shared scenarios
-`AbstractPumpScenarioTest`) and one adapter per pump in `app/src/androidTestPumps/<pump>/`. The test hooks of an
+`AbstractPumpScenarioTest`). The adapter and the test classes of a pump are in its own module, in
+`pump/<pump>/src/appTest/kotlin`. `:app` compiles them, because they start the whole app. The test hooks of an
 emulator are `PumpEmulatorControl` in `:core:interfaces`. The app start, the app restart and the waits are in
 `AppScenario`, which the CGM scenarios use too (see "CGM scenarios").
 
@@ -113,8 +114,8 @@ follows the `pump-driver-v2` skill.
    v2 the test takes the peripheral from the driver's central: `(central as EmulatedBleCentral).devices.single()`.
 3. An adapter `<Pump>PumpUnderTest`: how to pair (through the wizard's own ViewModels from
    `testGraphs.viewModelFactory`, or through its queue commands), how to unpair, how to restore a saved emulator.
-4. A test class `<Pump>ScenarioTest : AbstractPumpScenarioTest()` that returns the adapter. Add the source dir to
-   `pumpTestSources` in `app/build.gradle.kts`. What only a family of drivers does goes in an abstract class between
+4. A test class `<Pump>ScenarioTest : AbstractPumpScenarioTest()` that returns the adapter, in
+   `src/appTest/kotlin` of the pump's module. `app/build.gradle.kts` finds that folder by itself. What only a family of drivers does goes in an abstract class between
    the two, as `AbstractDanaRScenarioTest` for the three DanaR drivers (a wrong driver picked, a temp basal set on the
    pump, the history of every record type, the pump clock, the daily limit, the user options).
 5. The real radio code: the emulator replaces the transport, so the scenarios never run it. A unit test
@@ -178,6 +179,12 @@ adb -s <serial> shell am instrument -w -r -e killRestart 2 -e class app.aaps.e2e
 
 Run 1 starts a bolus at real speed, saves the emulator to a file and ends with no cleanup; its process ends with the
 run. Run 2 is a new process on the same database file and settings, with the emulator as saved.
+
+The home screen of the emulator must have no AAPS widget. Android updates a widget as soon as the app process starts, and
+the update builds the graph before the test does. Run 1 then fails with "The graph is already built on another database",
+and run 2 with "e2e-killed-pump.bin: No such file". Look at the end of `adb -s <serial> shell dumpsys appwidget`
+("Widgets:"). On an emulator started with `-read-only`, `adb -s <serial> shell pm clear
+com.google.android.apps.nexuslauncher` removes the widgets for this run only.
 
 ### CI
 

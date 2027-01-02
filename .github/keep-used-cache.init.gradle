@@ -1,0 +1,16 @@
+// Removes from the Gradle user home all that this job did not use. Without it the saved cache grows with each run.
+// Gradle itself knows when it last used an entry. The time of the file does not show it.
+//
+// Use it only in the last Gradle run of a job: ./gradlew -I .github/keep-used-cache.init.gradle <tasks>
+// CACHE_SINCE is the start of the job, in milliseconds.
+beforeSettings { settings ->
+    def since = Long.parseLong(System.getenv('CACHE_SINCE'))
+    settings.caches {
+        cleanup = Cleanup.ALWAYS
+        releasedWrappers.setRemoveUnusedEntriesOlderThan(since)
+        snapshotWrappers.setRemoveUnusedEntriesOlderThan(since)
+        downloadedResources.setRemoveUnusedEntriesOlderThan(since)
+        createdResources.setRemoveUnusedEntriesOlderThan(since)
+        buildCache.setRemoveUnusedEntriesOlderThan(since)
+    }
+}

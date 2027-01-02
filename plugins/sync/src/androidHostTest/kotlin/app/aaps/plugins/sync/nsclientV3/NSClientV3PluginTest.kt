@@ -272,10 +272,10 @@ internal class NSClientV3PluginTest : TestBaseWithProfile() {
             category = "category",
             subCategory = "subcategory",
             portion = 2.0,
-            carbs = 20,
-            fat = 21,
-            protein = 22,
-            energy = 23,
+            carbs = 20.0,
+            fat = 21.0,
+            protein = 22.0,
+            energy = 23.0,
             unit = "g",
             gi = 25,
             ids = IDs(
@@ -611,10 +611,10 @@ internal class NSClientV3PluginTest : TestBaseWithProfile() {
             category = "category",
             subCategory = "subcategory",
             portion = 2.0,
-            carbs = 20,
-            fat = 21,
-            protein = 22,
-            energy = 23,
+            carbs = 20.0,
+            fat = 21.0,
+            protein = 22.0,
+            energy = 23.0,
             unit = "g",
             gi = 25,
             ids = IDs(nightscoutId = "food-gone")
@@ -941,7 +941,7 @@ internal class NSClientV3PluginTest : TestBaseWithProfile() {
             .thenReturn(Json.encodeToString(LastModified.serializer(), LastModified(LastModified.Collections())))
         whenever(receiverDelegate.blockingReason).thenReturn("Block")
 
-        sut.setPluginEnabledBlocking(PluginType.SYNC, true)
+        runBlocking { sut.setPluginEnabledDirectly(PluginType.SYNC, true) }
 
         val order = inOrder(nsLoadExecutor, nsConnection)
         order.verify(nsLoadExecutor).cancel()

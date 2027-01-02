@@ -59,7 +59,9 @@ class PodEmulatorPeripheral(
     private val aapsLogger: AAPSLogger,
     private val config: Config,
     private val podType: PodType = PodType.DASH,
-    /** Told the address of the pod before, after [replaceWithNewPump]: the central must add this device again, which now has a new address. */
+    /** The public key of the controller with this id, for the signatures of an Omnipod 5 pod: see [PodSide]. */
+    private val controllerPublicKey: (controllerId: Long) -> ByteArray? = { null },
+    /** Told the address of the pod before, when a new pod took its place: the central must add this device again, which now has a new address. */
     private val onNewPod: (old: DeviceId) -> Unit = {}
 ) : EmulatedPeripheral, PumpEmulatorControl, EmulatedPodRadio {
 
@@ -93,8 +95,11 @@ class PodEmulatorPeripheral(
      * pods that ran advertised them: Dash pods their pod id, and an Omnipod 5 pod (firmware 12.0.2) the id of its
      * controller, as `BluetoothServiceUuids.o5AdvertisementUuidForPdmId` builds it (public reports in pull request 2545
      * of LoopKit Loop, November 2026).
+     *
+     * After a deactivation the first scan finds a new pod, see [replaceDeactivatedPod].
      */
     override fun advertisement(): Advertisement? {
+        if (!outOfRange) replaceDeactivatedPod()
         val pod = emulator.state
         if (!reachable(pod)) return null
         val serviceUuids =
@@ -112,7 +117,7 @@ class PodEmulatorPeripheral(
         val newLink = PodLink()
         podLink = newLink
         current = link
-        scope.launch { PodSide(emulator, aapsLogger, config, podType, newLink).serve() }
+        scope.launch { PodSide(emulator, aapsLogger, config, podType, controllerPublicKey, newLink) { close(newLink, link) }.serve() }
         scope.launch { sendToPhone(newLink, link, newLink.cmdToPhone, cmd) }
         scope.launch { sendToPhone(newLink, link, newLink.dataToPhone, data) }
         return true
@@ -149,7 +154,28 @@ class PodEmulatorPeripheral(
         }
     }
 
+    /**
+     * A pod is silent after its deactivation. A real Omnipod 5 pod (firmware 9.0.2, 2026-12-31) then advertised nothing in
+     * 45 seconds, and its link timed out.
+     */
     private fun reachable(pod: EmulatedPodState): Boolean = !outOfRange && pod.podStatus != EmulatedPodState.STATUS_DEACTIVATED
+
+    /**
+     * Puts a new pod in the place of a deactivated one, so the user can activate a pod again without an app start.
+     *
+     * This happens at the next scan and not at the deactivation: the driver first gets its answer, and a test can still read
+     * how the old pod ended. The driver can still have its link to the old pod then, so that link ends here.
+     * A failure that a test prepared for the old pod is gone with it.
+     *
+     * NOT AS A REAL POD: a real new pod comes only when the user fills one.
+     */
+    private fun replaceDeactivatedPod() {
+        val old = device
+        if (!emulator.replaceDeactivatedPod()) return
+        aapsLogger.debug(LTag.PUMPEMULATOR, "Pod: a new pod, because the pod before it is deactivated")
+        breakLink()
+        onNewPod(old)
+    }
 
     /** A 32-bit number as two short service ids, as a Dash pod advertises its pod id, its lot and its sequence number. */
     private fun halves(value: Int): List<String> = value.toUInt().toString(16).padStart(8, '0').let { listOf(it.substring(0, 4), it.substring(4)) }
@@ -157,11 +183,20 @@ class PodEmulatorPeripheral(
     // ---- PumpEmulatorControl -------------------------------------------------------------------------------------
 
     /**
-     * Nothing of the radio is shorter at FAST: how long a scan listens is the driver's own time. The pod gives each
-     * pulse in its real time at both speeds, because the driver waits for the end of a bolus and of the priming by its
-     * own clock.
+     * At FAST a new pod asks for a few priming pulses only, see [PodEmulator.shortPriming]. Nothing of the radio is
+     * shorter: how long a scan listens is the driver's own time. The pod gives each pulse in its real time at both speeds,
+     * because the driver waits for the end of a bolus and of the priming by its own clock.
      */
     @Volatile override var speed: EmulatorSpeed = EmulatorSpeed.REAL
+        set(value) {
+            field = value
+            emulator.shortPriming = value == EmulatorSpeed.FAST
+        }
+
+    private fun close(pod: PodLink, link: PeripheralLink) {
+        pod.up = false
+        link.drop()
+    }
 
     override fun breakLink(): Boolean {
         podLink?.up = false

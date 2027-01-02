@@ -1,0 +1,6 @@
+libre3_emulated_sensor_state_json|Libre3RuntimeKey|false
+libre3_emulated_staging_state_json|Libre3RuntimeKey|false
+libre3_sensor_state_json|Libre3RuntimeKey|true
+libre3_staging_auto_promote_hours|Libre3IntKey|true
+libre3_staging_auto_promote|Libre3BooleanKey|true
+libre3_staging_state_json|Libre3RuntimeKey|true
