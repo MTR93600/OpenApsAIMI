@@ -168,6 +168,7 @@ android {
             ":pump:medtrum" to "src/androidTestPumps/medtrum/kotlin",
             // A CGM driver that only full and pumpcontrol link, see the dependencies below.
             ":plugins:source:libre2" to "src/androidTestCgm/libre2/kotlin",
+            ":plugins:source:libre3" to "src/androidTestCgm/libre3/kotlin",
             ":pump:omnipod:common" to "src/androidTestPumps/omnipod/common/kotlin",
             ":pump:omnipod:dash" to "src/androidTestPumps/omnipod/dash/kotlin",
             ":pump:omnipod:omnipod5" to "src/androidTestPumps/omnipod/omnipod5/kotlin"

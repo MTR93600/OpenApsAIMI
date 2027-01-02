@@ -274,11 +274,14 @@ class Libre3EmulatorTest {
         rig.emulator.control.raise(EmulatedCgmAlarm.SENSOR_PROBLEM)
         pass(5 * MINUTE)
         assertFalse(rig.listener.readings.last().dataQualityGood)
+        // A code the driver does not know, each minute: its rule makes an alert of it from the second one.
+        assertEquals(Libre3SensorError.UNKNOWN, rig.listener.statuses.last().sensorError)
         val given = rig.emulator.control.state().readings.size
 
         assertTrue(rig.emulator.control.drop(EmulatedCgmAlarm.SENSOR_PROBLEM))
         pass(5 * MINUTE)
         assertTrue(rig.listener.readings.last().dataQualityGood)
+        assertEquals(Libre3SensorError.NONE, rig.listener.statuses.last().sensorError)
         // The readings with no value are not given out.
         assertTrue(rig.emulator.control.state().readings.size in given + 3..given + 5)
     }
@@ -302,17 +305,28 @@ class Libre3EmulatorTest {
         assertEquals(1, rig.emulator.control.state().pairings)
     }
 
-    /** A reset sensor refuses the short reconnect: the driver tries again, then asks for a new NFC scan. */
+    /**
+     * A sensor that forgot the phone refuses the short reconnect: the driver tries again, then asks for a new NFC scan.
+     * The scan brings the link back with the key the driver kept. No new first pairing is made, but the emulator counts
+     * the scan and the reconnect as the pairing again.
+     */
     @Test
-    fun aSensorThatForgotThePhoneMakesTheDriverAskForAScan() = run { rig ->
+    fun aSensorThatForgotThePhoneIsBackAfterAScan() = run { rig ->
         rig.scan()
         rig.link.connect()
         pass(70 * MINUTE)
 
         assertTrue(rig.emulator.control.forgetPhone())
         pass(60 * MINUTE)
-
         assertEquals(1, rig.listener.stopped.size)
+
+        val readings = rig.listener.readings.size
+        rig.scan()
+        rig.link.connect()
+        pass(5 * MINUTE)
+        assertEquals(Libre3LinkState.STREAMING, rig.link.state.value)
+        assertTrue(rig.listener.readings.size > readings)
+        assertEquals(2, rig.emulator.control.state().pairings)
     }
 
     /** A sensor that runs already in another app: the scan takes it over, and readings come at once, with no warm-up. */

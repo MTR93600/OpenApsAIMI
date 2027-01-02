@@ -24,8 +24,9 @@ class AndroidLibre3EmulatorFile(context: Context) : Libre3EmulatorFile {
         }
     }
 
-    private companion object {
+    companion object {
 
+        /** In the private files of the app. A scenario test deletes it, so it starts with a new sensor. */
         const val FILE_NAME = "libre3-emulator.json"
     }
 }

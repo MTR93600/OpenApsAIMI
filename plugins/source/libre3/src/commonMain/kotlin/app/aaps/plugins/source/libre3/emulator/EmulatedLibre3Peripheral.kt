@@ -216,7 +216,7 @@ internal class EmulatedLibre3Peripheral(
 
     /**
      * Each minute's reading after the warm-up, and a health message each 5 minutes, for as long as the link holds. A
-     * sensor that has ended sends its health message each minute and no reading.
+     * sensor that has ended sends its health message each minute and no reading; one with a problem sends it each minute too.
      */
     private suspend fun sendData(s: Session) {
         var lastMinute = -1
@@ -227,7 +227,7 @@ internal class EmulatedLibre3Peripheral(
             if (minute <= lastMinute && !emulator.takeSendNow()) continue
             val first = lastMinute < 0
             lastMinute = minute
-            if (first || minute % STATUS_EVERY_MINUTES == 0 || emulator.ended(sensor, minute))
+            if (first || minute % STATUS_EVERY_MINUTES == 0 || emulator.saysEachMinute(sensor, minute))
                 sendFrame(s, Libre3BluetoothUuids.PATCH_STATUS, emulator.statusFor(sensor, minute))
             when (val send = emulator.readingFor(sensor, minute)) {
                 Libre3Emulator.Send.Nothing,

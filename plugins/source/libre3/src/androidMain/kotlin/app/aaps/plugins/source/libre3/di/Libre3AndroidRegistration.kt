@@ -16,6 +16,13 @@ import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Provides
 
+/** What an instrumented test needs from the Libre 3 driver, read from the app's own graph (as `Libre2Accessors`). */
+@ContributesTo(AppScope::class)
+interface Libre3Accessors {
+
+    val libre3EmulatorHost: Libre3EmulatorHost
+}
+
 /** The Libre 3 on Android, with what it needs of the phone. */
 @ContributesTo(AppScope::class)
 @BindingContainer(includes = [Libre3Registration::class])

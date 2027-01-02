@@ -21,6 +21,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
@@ -54,6 +55,10 @@ import kotlin.time.Clock
  * - one reading each minute after a warm-up of 60 minutes, and only health messages in the warm-up. A minute without a
  *   link is missing: the driver does not read the history of the sensor;
  * - a sensor that ended early says so in its health message (state and code 6) and sends no reading any more.
+ *
+ * A sensor problem that passes ([EmulatedCgmAlarm.SENSOR_PROBLEM]) gives readings with no value and a health message
+ * each minute with an error code that the driver does not know. UNVERIFIED (E2): which code a real Libre 3 sends then is
+ * not known. The driver's rule for a code it does not know (an alert from the second message in a row) is what it tests.
  *
  * UNVERIFIED (E2): what a real sensor would send is not checked with this emulator.
  * - The first pairing uses a plain P-256 key exchange with made-up certificates ([EmulatedLibre3FirstPair]), and the
@@ -96,6 +101,13 @@ class Libre3Emulator(
         val problems: MutableList<Pair<Int, Int?>> = mutableListOf(),
         /** The minutes whose reading it sent to a paired phone. */
         val offered: MutableSet<Int> = mutableSetOf(),
+        /** True after it forgot the phone: it refuses the short reconnect until the next NFC scan. */
+        var waitsForScan: Boolean = false,
+        /**
+         * True after the NFC scan that ended [waitsForScan]. The next session counts as a pairing: for a Libre 3, pairing
+         * again is that scan plus a short reconnect with the key the phone kept.
+         */
+        var pairsOnNextSession: Boolean = false,
     ) {
 
         val activated: Boolean get() = activatedAtMs > 0L
@@ -170,6 +182,9 @@ class Libre3Emulator(
     /** The minute of the sensor on the body now: its newest reading. */
     fun sensorMinute(): Int = lock.withLock { minuteOf(sensor) }
 
+    /** The time of [minute] of the sensor on the body. */
+    fun timeOfMinute(minute: Int): Long = lock.withLock { timeOf(sensor, minute) }
+
     /** The user takes the sensor off and puts a new one on, as from the box: a scan starts it. */
     fun newSensor(): Unit = lock.withLock {
         // One that was never started gave nothing out.
@@ -215,9 +230,11 @@ class Libre3Emulator(
             true
         }
 
-        // A reset sensor also drops the link it had: the short reconnect is then refused.
+        // The sensor drops the link and refuses the short reconnect until the next NFC scan. It keeps the pairing key:
+        // a running Libre 3 that lost the phone reconnects after a new scan, with the key the phone kept (seen on a real
+        // sensor with the Android driver). So the scan is what brings the link back.
         override fun forgetPhone(): Boolean = lock.withLock {
-            sensor.pairingKey = null
+            sensor.waitsForScan = true
             dropOnce = true
             save()
             true
@@ -270,17 +287,25 @@ class Libre3Emulator(
 
     internal fun randomBytes(size: Int): ByteArray = lock.withLock { random.nextBytes(size) }
 
-    /** The pairing key of the sensor, as the last scan left it. */
-    internal fun pairingKeyOf(s: Sensor): ByteArray? = lock.withLock { s.pairingKey?.copyOf() }
+    /** The pairing key for a short reconnect, or null when the sensor has none or waits for a new NFC scan. */
+    internal fun pairingKeyOf(s: Sensor): ByteArray? = lock.withLock { if (s.waitsForScan) null else s.pairingKey?.copyOf() }
 
     internal fun pinOf(s: Sensor): ByteArray = lock.withLock { s.pin.copyOf() }
 
-    /** A session is up: a first pairing leaves its key with the sensor, for the short reconnect. */
+    /**
+     * A session is up: a first pairing leaves its key with the sensor, for the short reconnect. The first session after
+     * the scan that ended a forgotten phone also counts as a pairing.
+     */
     internal fun sessionUp(s: Sensor, firstPairKey: ByteArray?) = lock.withLock {
         links++
         if (firstPairKey != null) {
             s.pairingKey = firstPairKey.copyOf()
             pairings++
+            s.pairsOnNextSession = false
+            save()
+        } else if (s.pairsOnNextSession) {
+            pairings++
+            s.pairsOnNextSession = false
             save()
         }
     }
@@ -309,11 +334,17 @@ class Libre3Emulator(
 
     /** The health message of [s] at [minute]. */
     internal fun statusFor(s: Sensor, minute: Int): ByteArray = lock.withLock {
-        EmulatedLibre3Format.patchStatus(minute, ended = s.failedFrom?.let { minute >= it } == true)
+        EmulatedLibre3Format.patchStatus(minute, ended = ended(s, minute), problem = inProblem(s, minute))
     }
 
-    /** True when [s] has ended: it says so each minute. */
-    internal fun ended(s: Sensor, minute: Int): Boolean = lock.withLock { s.failedFrom?.let { minute >= it } == true }
+    /** True when [s] has ended or has a problem: it says so each minute, and the minute after a problem that it is over. */
+    internal fun saysEachMinute(s: Sensor, minute: Int): Boolean = lock.withLock {
+        ended(s, minute) || inProblem(s, minute) || s.problems.any { (_, to) -> to == minute }
+    }
+
+    private fun ended(s: Sensor, minute: Int): Boolean = s.failedFrom?.let { minute >= it } == true
+
+    private fun inProblem(s: Sensor, minute: Int): Boolean = s.problems.any { (from, to) -> minute >= from && (to == null || minute < to) }
 
     /** The answer to `A1`: the 29 bytes of the patch info, in the layout of the captured frames. */
     internal fun patchInfo(s: Sensor): ByteArray = lock.withLock {
@@ -342,6 +373,8 @@ class Libre3Emulator(
         // for the same serial): the short reconnect then goes on with the new PIN.
         if (receiverId != s.receiverId) s.pairingKey = null
         s.receiverId = receiverId
+        if (s.waitsForScan) s.pairsOnNextSession = true
+        s.waitsForScan = false
         s.pin = random.nextBytes(4)
         save()
         // A new sensor answers with no time; a running one with the time it was started.
@@ -359,7 +392,7 @@ class Libre3Emulator(
 
     /** The value of [minute] of [s], or null when it has none. */
     private fun valueAt(s: Sensor, minute: Int): Int? {
-        if (s.problems.any { (from, to) -> minute >= from && (to == null || minute < to) }) return null
+        if (inProblem(s, minute)) return null
         val at = timeOf(s, minute)
         return glucose.keys.filter { it <= at }.maxOrNull()?.let { glucose[it] } ?: curve(at)
     }
@@ -393,6 +426,8 @@ class Libre3Emulator(
         put("failedFrom", s.failedFrom)
         put("problems", buildJsonArray { s.problems.forEach { (from, to) -> add(buildJsonObject { put("from", from); put("to", to) }) } })
         put("offered", JsonArray(s.offered.sorted().map { JsonPrimitive(it) }))
+        put("waitsForScan", s.waitsForScan)
+        put("pairsOnNextSession", s.pairsOnNextSession)
     }
 
     private fun read(o: JsonObject): Sensor = Sensor(
@@ -407,6 +442,8 @@ class Libre3Emulator(
             p.getValue("from").jsonPrimitive.int to p["to"]?.jsonPrimitive?.intOrNull
         }.toMutableList(),
         offered = o.getValue("offered").jsonArray.map { it.jsonPrimitive.int }.toMutableSet(),
+        waitsForScan = o["waitsForScan"]?.jsonPrimitive?.booleanOrNull ?: false,
+        pairsOnNextSession = o["pairsOnNextSession"]?.jsonPrimitive?.booleanOrNull ?: false,
     )
 
     /**
